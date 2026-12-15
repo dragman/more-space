@@ -5,7 +5,6 @@ import statistics
 import sys
 from collections import defaultdict
 
-root = pathlib.Path(sys.argv[1])
 prices = {"improved_weapon":80, "reinforced_armour":60, "advanced_sensors":60, "cargo_expansion":40, "improved_propulsion":100}
 hulls = {"scout":100, "dreadnaught":160}
 def modules(fleet):
@@ -22,7 +21,7 @@ def repair_cost(m):
     return (prices[m['kind']] * (100-m['integrity']) + 199)//200
 def value(fleet):
     return sum(hulls[s["archetype"]] for s in fleet.values()) + sum(module_value(m) for m in modules(fleet).values())
-def validate(report):
+def validate(report, shared=False):
     assert report["schema_version"] == 4
     peak_fleet = 2
     total_deployed = deployed_capital = expansion = reserve_rounds = 0
@@ -63,7 +62,8 @@ def validate(report):
         assert before["asset_value"] == credits + value(deployed) + sum(map(module_value,before_stash.values()))
         seen_modules.update(fresh)
         s = row["settlement"]
-        assert s["expedition"] == i and int(s["seed"]) == int(report["seed"])+i-1
+        assert s["expedition"] == i
+        if not shared: assert int(s["seed"]) == int(report["seed"])+i-1
         assert 0 <= s["turns"] <= report["max_turns"]
         deployed_ids = set(s["deployed"])
         assert deployed_ids and deployed_ids <= set(deployed)
@@ -90,7 +90,7 @@ def validate(report):
         assert len(recovered) == len(s["recovered_modules"])
         assert not set(recovered) & (set(modules(returned)) | set(modules(reserve)) | set(before_stash))
         lost_ids = set(modules(deployed))-set(modules(returned))
-        assert set(recovered) & seen_modules <= lost_ids
+        if not shared: assert set(recovered) & seen_modules <= lost_ids
         seen_modules.update(recovered)
         assert s["module_pickups"] == len(recovered)+s["module_cargo_lost"]+s["module_cargo_stranded"]
         stash = dict(before_stash, **{}) | recovered
@@ -134,34 +134,36 @@ def validate(report):
     assert credits == 200+cargo-repairs-replacements-spending-module_repairs-expansion
     assert len(report["rounds"]) <= report["requested_expeditions"]
     assert report["terminal"] == ("bankrupt" if not fleet else "completed")
-    if fleet: assert len(report["rounds"]) == report["requested_expeditions"]
+    if fleet and not shared: assert len(report["rounds"]) == report["requested_expeditions"]
     return (len(report["rounds"]),cargo,repairs,replacements,spending,lost_equipment,credits,final["asset_value"],losses,int(not fleet),recovered_count,recovered_value,module_repairs,len(fleet),peak_fleet,total_deployed,deployed_capital,expansion,reserve_rounds,first_loss,recovery_turn)
 
-groups = defaultdict(list)
-seeds = defaultdict(set)
-for path in sorted(root.glob("*.json")):
-    report = json.loads(path.read_text())
-    key = (report["agent"],report["fitting"],report["module_salvage"],report["strategy"])
-    assert report["seed"] not in seeds[key]
-    seeds[key].add(report["seed"])
-    groups[key].append(validate(report))
-assert groups
-for agent,fitting,salvage,strategy in groups:
-    if salvage and (agent,fitting,False,strategy) in groups:
-        assert seeds[agent,fitting,salvage,strategy] == seeds[agent,fitting,False,strategy]
-print("# Persistent campaign comparison")
-print("\nStarting assets: 460 credits (200 cash, 260 hulls). Final assets use replacement prices less module repair costs, not resale prices.")
-print("\n| Agent | Strategy | Fitting | Module salvage | Campaigns | Mean cargo | Mean repairs | Mean replacement | Mean equipment spend | Mean equipment lost | Median final cash | Median final assets | Bankruptcy | Mean modules recovered | Mean recovered value | Mean module repair cost |")
-print("|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
-for (agent,fitting,salvage,strategy),rows in sorted(groups.items()):
-    cols=list(zip(*rows))
-    print(f"| {agent} | {strategy} | {fitting} | {salvage} | {len(rows)} | "+" | ".join(f"{statistics.mean(cols[i]):.1f}" for i in range(1,6))+f" | {statistics.median(cols[6]):.1f} | {statistics.median(cols[7]):.1f} | {sum(cols[9])}/{len(rows)} | {statistics.mean(cols[10]):.1f} | {statistics.mean(cols[11]):.1f} | {statistics.mean(cols[12]):.1f} |")
-
-if any(k[3] != "fixed" for k in groups):
-    assert all(seeds[k] == seeds[k[:3]+('fixed',)] for k in groups)
-    print("\n# Strategic fleet progression")
-    print("\n| Agent | Strategy | Median final hulls | Mean peak hulls | Mean deployed hulls | Mean deployed capital | Mean expansion spend | Cash cargo per 100 cr deployed | Mean reserve rounds | Campaigns losing 2+ hulls in a round | Recovered previous fleet count |")
-    print("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+if __name__ == '__main__':
+    root = pathlib.Path(sys.argv[1])
+    groups = defaultdict(list)
+    seeds = defaultdict(set)
+    for path in sorted(root.glob("*.json")):
+        report = json.loads(path.read_text())
+        key = (report["agent"],report["fitting"],report["module_salvage"],report["strategy"])
+        assert report["seed"] not in seeds[key]
+        seeds[key].add(report["seed"])
+        groups[key].append(validate(report))
+    assert groups
+    for agent,fitting,salvage,strategy in groups:
+        if salvage and (agent,fitting,False,strategy) in groups:
+            assert seeds[agent,fitting,salvage,strategy] == seeds[agent,fitting,False,strategy]
+    print("# Persistent campaign comparison")
+    print("\nStarting assets: 460 credits (200 cash, 260 hulls). Final assets use replacement prices less module repair costs, not resale prices.")
+    print("\n| Agent | Strategy | Fitting | Module salvage | Campaigns | Mean cargo | Mean repairs | Mean replacement | Mean equipment spend | Mean equipment lost | Median final cash | Median final assets | Bankruptcy | Mean modules recovered | Mean recovered value | Mean module repair cost |")
+    print("|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for (agent,fitting,salvage,strategy),rows in sorted(groups.items()):
         cols=list(zip(*rows))
-        print(f"| {agent} | {strategy} | {statistics.median(cols[13]):.1f} | {statistics.mean(cols[14]):.1f} | {sum(cols[15])/max(1,sum(cols[0])):.2f} | {sum(cols[16])/max(1,sum(cols[0])):.1f} | {statistics.mean(cols[17]):.1f} | {100*sum(cols[1])/max(1,sum(cols[16])):.1f} | {statistics.mean(cols[18]):.1f} | {sum(x is not None for x in cols[19])} | {sum(x is not None for x in cols[20])} |")
+        print(f"| {agent} | {strategy} | {fitting} | {salvage} | {len(rows)} | "+" | ".join(f"{statistics.mean(cols[i]):.1f}" for i in range(1,6))+f" | {statistics.median(cols[6]):.1f} | {statistics.median(cols[7]):.1f} | {sum(cols[9])}/{len(rows)} | {statistics.mean(cols[10]):.1f} | {statistics.mean(cols[11]):.1f} | {statistics.mean(cols[12]):.1f} |")
+
+    if any(k[3] != "fixed" for k in groups):
+        assert all(seeds[k] == seeds[k[:3]+('fixed',)] for k in groups)
+        print("\n# Strategic fleet progression")
+        print("\n| Agent | Strategy | Median final hulls | Mean peak hulls | Mean deployed hulls | Mean deployed capital | Mean expansion spend | Cash cargo per 100 cr deployed | Mean reserve rounds | Campaigns losing 2+ hulls in a round | Recovered previous fleet count |")
+        print("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+        for (agent,fitting,salvage,strategy),rows in sorted(groups.items()):
+            cols=list(zip(*rows))
+            print(f"| {agent} | {strategy} | {statistics.median(cols[13]):.1f} | {statistics.mean(cols[14]):.1f} | {sum(cols[15])/max(1,sum(cols[0])):.2f} | {sum(cols[16])/max(1,sum(cols[0])):.1f} | {statistics.mean(cols[17]):.1f} | {100*sum(cols[1])/max(1,sum(cols[16])):.1f} | {statistics.mean(cols[18]):.1f} | {sum(x is not None for x in cols[19])} | {sum(x is not None for x in cols[20])} |")
