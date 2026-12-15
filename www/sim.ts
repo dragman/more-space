@@ -481,6 +481,7 @@ async function animateTurnResolution(
 function cellContentsSummary(cellId: string): string {
     const coord = gridCellMap?.get(cellId);
     const where = coord ? `(${coord.q},${coord.r})` : `cell ${cellId}`;
+    if (campaignMode && !visibleCellsFor(0).has(cellId)) return `${where} | unconfirmed intelligence`;
     const aliveUnits = (campaignMode ? displayedUnits : latestUnits).filter((u) => u.hp > 0 && u.pos.id === cellId);
     const unclaimedLoot = (campaignMode ? displayedLoot : latestLoot).filter((l) => !l.claimed && l.pos.id === cellId);
     const exits = latestExits.filter((e) => e.pos.id === cellId);
@@ -789,6 +790,7 @@ function renderGrid(): void {
         const fill = isVisible ? "rgba(12, 18, 32, 0.8)" : beliefFogFill(lootBelief, teamSignal);
         const poly = document.createElementNS(svgNs, "polygon");
         poly.setAttribute("points", hexPoints(pos.x, pos.y, HEX_SIZE));
+        poly.dataset.cellId = pos.cell.id;
         poly.setAttribute("fill", fill);
         const isValidTarget = validTargets.has(pos.cell.id);
         const isHovered = hoveredCellId === pos.cell.id;
@@ -1239,7 +1241,8 @@ function renderUnits(units: UnitView[]): void {
         }
         const owned = campaignUI?.deployment?.ships.find(s => s.unit_id === unit.id);
         if (owned) {
-            row.textContent = `Ship #${owned.ship_id} · ${unit.archetype} · Hull ${unit.hp}/${owned.max_hp} · Cargo ${unit.inventory_used}/${unit.inventory_slots} · ${owned.cash_cargo} CR unsecured · ${owned.modules.length} modules`;
+            row.dataset.shipId = String(owned.ship_id);
+            row.textContent = `Ship #${owned.ship_id} · ${unit.archetype} · Hull ${unit.hp}/${owned.max_hp} · Cargo ${unit.inventory_used}/${unit.inventory_slots} · ${owned.cash_cargo} CR unsecured · ${owned.modules.length} modules${plannedTo != null ? " · move ordered" : plannedHold ? " · hold ordered" : " · awaiting order"}`;
             row.style.cursor = "pointer";
             row.addEventListener("click", () => { selectUnit(unit.id); focusUnitInGrid(unit); });
         }
@@ -1338,7 +1341,7 @@ function renderBeliefs(beliefs: TeamBeliefView[], view: ViewMode): void {
 }
 
 async function stepSim(): Promise<void> {
-    if (!wasmReady || !simInitialized || resolvingTurn) return;
+    if (!wasmReady || !simInitialized || resolvingTurn || stepBtn.disabled) return;
     resolvingTurn = true;
     try {
         const intent = buildPlayerTurnIntent();
