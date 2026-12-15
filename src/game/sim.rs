@@ -4,6 +4,7 @@ use super::protocol::{
 };
 use crate::hex::{pack_id, CubeCoord, HexGrid};
 use rand::Rng;
+use super::equipment::{self, DeploymentShip, ModuleCargo, OwnedModule, CATALOGUE};
 use std::collections::HashMap;
 
 const BASE_ENEMY_PRIOR: f64 = 0.04;
@@ -126,6 +127,8 @@ struct Unit {
     hp: i32,
     spawn_turn: u32,
     inventory_used: u32,
+    fitted_modules: Vec<ModuleCargo>,
+    module_cargo: Vec<ModuleCargo>,
     stats: UnitStats,
     active_scan_cd: u32,
 }
@@ -211,6 +214,7 @@ struct LootNode {
     pos: CubeCoord,
     value: u32,
     claimed: bool,
+    module: Option<ModuleCargo>,
 }
 
 #[derive(Debug, Clone)]
@@ -231,6 +235,7 @@ struct TeamState {
 
 pub struct SimState {
     config: SimConfig,
+    module_salvage: bool,
     grid: Grid,
     ai: GameAi,
     units: Vec<Unit>,
@@ -250,10 +255,10 @@ pub struct SimState {
 
 impl SimState {
     pub fn new<R: Rng>(rng: &mut R, config: SimConfig) -> Self {
-        Self::new_with_roster(rng, config, None)
+        Self::new_with_roster(rng, config, None, false)
     }
 
-    pub(crate) fn new_with_roster<R: Rng>(rng: &mut R, config: SimConfig, roster: Option<&[(AiArchetype, i32, super::equipment::Bonuses)]>) -> Self {
+    pub(crate) fn new_with_roster<R: Rng>(rng: &mut R, config: SimConfig, roster: Option<&[DeploymentShip]>, module_salvage: bool) -> Self {
         let grid = Grid::new(config.grid_radius);
         let mut teams = build_team_states(rng, &config);
         if let Some(roster) = roster { teams[0].unit_count = roster.len(); }
@@ -271,6 +276,7 @@ impl SimState {
             .collect();
         let mut state = Self {
             config,
+            module_salvage,
             grid,
             ai: GameAi::default(),
             units: Vec::new(),
@@ -539,7 +545,7 @@ impl SimState {
         meta
     }
 
-    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, roster: Option<&[(AiArchetype, i32, super::equipment::Bonuses)]>) {
+    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, roster: Option<&[DeploymentShip]>) {
         self.spawn_exit_points(rng);
         let mut anchors: Vec<CubeCoord> = Vec::new();
         let team_spawns: Vec<(TeamId, usize)> = self
@@ -559,15 +565,26 @@ impl SimState {
                 if archetype == AiArchetype::Dreadnaught {
                     has_dread = true;
                 }
-                let supplied = if *team_id == 0 { roster.map(|r| r[idx]) } else { None };
-                if let Some((kind, _, _)) = supplied { archetype = kind; }
+                let supplied = if *team_id == 0 { roster.map(|r| &r[idx]) } else { None };
+                if let Some(ship) = supplied { archetype = ship.archetype; }
                 let mut stats = unit_stats_for(archetype, self.config.visible_radius);
-                if let Some((_, _, b)) = supplied {
+                let mut fitted = Vec::new();
+                if let Some(ship) = supplied {
+                    let b = equipment::bonuses(ship.modules.iter());
+                    fitted = ship.modules.iter().map(|m| ModuleCargo { kind: m.kind, integrity: m.integrity, owned_id: Some(m.id) }).collect();
                     stats.hp_max += b.hp;
                     stats.bonus_damage += b.damage;
                     stats.scan_range += b.scan;
                     stats.inventory_slots += b.cargo;
                     stats.movement_range += b.movement;
+                }
+                if self.module_salvage && *team_id != 0 && rng.gen_bool(0.35) {
+                    let kind = CATALOGUE[rng.gen_range(0..CATALOGUE.len())].kind;
+                    let module = OwnedModule { id: 0, kind, integrity: 100 };
+                    let b = equipment::bonuses(std::iter::once(&module));
+                    stats.hp_max += b.hp; stats.bonus_damage += b.damage;
+                    stats.scan_range += b.scan; stats.inventory_slots += b.cargo; stats.movement_range += b.movement;
+                    fitted.push(ModuleCargo { kind, integrity: 100, owned_id: None });
                 }
                 let pos = if idx == 0 {
                     anchor
@@ -577,10 +594,9 @@ impl SimState {
                     self.random_far_empty_cell(rng, &anchor, 2)
                 };
                 self.spawn_unit(*team_id, archetype, pos, stats);
-                if let Some((_, hp, _)) = supplied {
-                    let unit = self.units.last_mut().expect("spawned unit");
-                    unit.hp = hp.clamp(1, unit.stats.hp_max);
-                }
+                let unit = self.units.last_mut().expect("spawned unit");
+                unit.fitted_modules = fitted;
+                if let Some(ship) = supplied { unit.hp = ship.hp.clamp(1, unit.stats.hp_max); }
             }
         }
 
@@ -614,6 +630,8 @@ impl SimState {
             hp: stats.hp_max,
             spawn_turn: self.turn,
             inventory_used: 0,
+            fitted_modules: Vec::new(),
+            module_cargo: Vec::new(),
             stats,
             active_scan_cd: 0,
         });
@@ -639,6 +657,15 @@ impl SimState {
     fn spawn_loot<R: Rng>(&mut self, rng: &mut R, pos: CubeCoord) {
         let value = rng.gen_range(10..=60);
         self.spawn_loot_with_value(pos, value);
+        if self.module_salvage && rng.gen_bool(0.20) {
+            let kind = CATALOGUE[rng.gen_range(0..CATALOGUE.len())].kind;
+            self.spawn_module(pos, ModuleCargo { kind, integrity: rng.gen_range(0..=100), owned_id: None });
+        }
+    }
+
+    fn spawn_module(&mut self, pos: CubeCoord, module: ModuleCargo) {
+        self.spawn_loot_with_value(pos, 0);
+        self.loot.last_mut().expect("spawned loot").module = Some(module);
     }
 
     fn spawn_loot_with_value(&mut self, pos: CubeCoord, value: u32) -> u32 {
@@ -649,6 +676,7 @@ impl SimState {
             pos,
             value,
             claimed: false,
+            module: None,
         });
         id
     }
@@ -770,6 +798,7 @@ impl SimState {
 
         self.move_units(rng, &mut events);
         self.resolve_combat(rng, &mut events);
+        if self.module_salvage { self.drop_destroyed_modules(rng); }
         self.remove_destroyed_units();
         self.resolve_loot(&mut events);
         self.resolve_exits(&mut events);
@@ -1206,6 +1235,20 @@ impl SimState {
         }
     }
 
+    fn drop_destroyed_modules<R: Rng>(&mut self, rng: &mut R) {
+        let mut drops = Vec::new();
+        for unit in self.units.iter().filter(|u| u.hp <= 0) {
+            for module in unit.fitted_modules.iter().chain(&unit.module_cargo) {
+                if rng.gen_bool(0.65) {
+                    let mut module = *module;
+                    module.integrity = module.integrity.saturating_sub(rng.gen_range(20..=80));
+                    drops.push((unit.pos, module));
+                }
+            }
+        }
+        for (pos, module) in drops { self.spawn_module(pos, module); }
+    }
+
     fn resolve_loot(&mut self, events: &mut Vec<SimEvent>) {
         for unit in self.units.iter_mut() {
             if unit.hp <= 0 {
@@ -1220,11 +1263,16 @@ impl SimState {
                 }
                 loot.claimed = true;
                 unit.inventory_used += 1;
+                if let Some(module) = loot.module {
+                    unit.module_cargo.push(module);
+                    events.push(SimEvent::ModuleRecovered { unit_id: unit.id, loot_id: loot.id, module });
+                } else {
                 events.push(SimEvent::LootRecovered {
                     unit_id: unit.id,
                     loot_id: loot.id,
                     value: loot.value,
                 });
+                }
             }
         }
     }
