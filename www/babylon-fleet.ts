@@ -1,11 +1,11 @@
 import { Engine, Scene, FreeCamera, Camera, Vector3, Color3, Color4, HemisphericLight, MeshBuilder, StandardMaterial, TransformNode, Mesh, DynamicTexture, ParticleSystem } from "@babylonjs/core";
-import { createStarfield } from "./planet-helpers";
+import { ParallaxBackground } from "./parallax-background";
 
 export type ShipPresentation = {
     id: number; x: number; y: number; scout: boolean; color: [number, number, number];
     moving: boolean;
 };
-type Hull = { root: TransformNode; model: TransformNode; plume: Mesh; particles: ParticleSystem; x: number; y: number; heading: number; moving: boolean };
+type Hull = { length:number; marker:TransformNode; markerMesh:Mesh; accent:StandardMaterial; effects:boolean; root: TransformNode; model: TransformNode; plume: Mesh; particles: ParticleSystem; x: number; y: number; heading: number; moving: boolean };
 type View = { x: number; y: number; width: number; height: number };
 
 export class BabylonFleetRenderer {
@@ -19,11 +19,12 @@ export class BabylonFleetRenderer {
     private engineMaterial: StandardMaterial;
     private view: View | null = null;
     private observer: ResizeObserver;
+    private background:ParallaxBackground;
 
     constructor(private canvas: HTMLCanvasElement, private svg: SVGSVGElement) {
-        this.engine = new Engine(canvas, true, { stencil: true, preserveDrawingBuffer: false });
+        this.engine = new Engine(canvas, true, { stencil: true, preserveDrawingBuffer: false, alpha: true });
         this.scene = new Scene(this.engine);
-        this.scene.clearColor = new Color4(.018,.028,.052,1);
+        this.scene.clearColor = new Color4(0,0,0,0);
         // Looking down the Z axis: SVG x maps to world x; SVG y maps to -world y.
         this.camera = new FreeCamera("tactical-camera",new Vector3(0,0,-1000),this.scene);
         this.camera.setTarget(Vector3.Zero());
@@ -39,7 +40,7 @@ export class BabylonFleetRenderer {
         const gradient=ctx.createRadialGradient(16,16,0,16,16,16);
         gradient.addColorStop(0,"rgba(255,255,255,1)"); gradient.addColorStop(1,"rgba(255,255,255,0)");
         ctx.fillStyle=gradient; ctx.fillRect(0,0,32,32); this.texture.hasAlpha=true; this.texture.update();
-        createStarfield(this.scene,{count:800,radius:750,scaleRange:[.35,1.15],baseName:"sector-stars"});
+        this.background=new ParallaxBackground(canvas);
         this.observer=new ResizeObserver(()=>{this.engine.resize();this.applyCamera();});
         this.observer.observe(canvas);
         this.engine.runRenderLoop(()=>{
@@ -65,19 +66,44 @@ export class BabylonFleetRenderer {
         this.camera.setTarget(new Vector3(x+width/2,-y-height/2,0));
         this.camera.orthoLeft=-halfW;this.camera.orthoRight=halfW;
         this.camera.orthoTop=halfH;this.camera.orthoBottom=-halfH;
+        this.background.update(x+width/2,y+height/2,scale,w,h);
         this.scaleHulls();
     }
     private scaleHulls():void {
         if(!this.view)return;
         const px=Math.min(this.svg.clientWidth/this.view.width,this.svg.clientHeight/this.view.height);
         if(px<=0)return;
-        for(const hull of this.hulls.values())hull.model.scaling.setAll(Math.max(1, 17/(px*9)));
+        let markers=0,models=0;
+        for(const hull of this.hulls.values()){
+            const projected=hull.length*px;
+            // Transition over a full octave of projected size, independently per hull.
+            const t=Math.max(0,Math.min(1,Math.log2(Math.max(.001,projected)/20)));
+            const blend=t*t*(3-2*t);
+            hull.model.setEnabled(blend>.001);
+            hull.marker.setEnabled(blend<.999);
+            // The physical hull is never enlarged. Only the tactical symbol is screen-sized.
+            hull.marker.scaling.set(1/px,1/px,1);
+            hull.markerMesh.visibility=1-blend;
+            for(const mesh of hull.model.getChildMeshes())mesh.visibility=blend;
+            const effects=hull.moving&&projected>=32;
+            if(effects!==hull.effects){
+                hull.effects=effects;hull.plume.setEnabled(effects);
+                if(effects)hull.particles.start();else {hull.particles.stop();hull.particles.reset();}
+            }
+            if(blend<.999)markers++;if(blend>.001)models++;
+        }
+        this.canvas.dataset.markers=String(markers);this.canvas.dataset.models=String(models);
+        this.canvas.dataset.pixelScale=String(px);
     }
     private create(ship:ShipPresentation):Hull {
         const root=new TransformNode("ship-"+ship.id,this.scene);
         const model=new TransformNode("model-"+ship.id,this.scene);model.parent=root;
         const length=ship.scout?9:23, width=ship.scout?4:10;
         const accent=this.material("team-"+ship.id,new Color3(...ship.color),true);
+        const marker=new TransformNode("marker-"+ship.id,this.scene);marker.parent=root;
+        const markerMesh=MeshBuilder.CreateCylinder("symbol-"+ship.id,{height:.25,diameter:ship.scout?16:20,tessellation:ship.scout?3:4},this.scene);
+        markerMesh.rotation.x=Math.PI/2;markerMesh.position.z=-12;
+        markerMesh.parent=marker;markerMesh.material=accent;markerMesh.isPickable=false;
         const box=(name:string,x:number,y:number,z:number,w:number,h:number,d:number,mat:StandardMaterial)=>{
             const m=MeshBuilder.CreateBox(name,{width:w,height:h,depth:d},this.scene);
             m.position.set(x,y,z);m.parent=model;m.material=mat;m.isPickable=false;return m;
@@ -101,7 +127,7 @@ export class BabylonFleetRenderer {
         particles.emitRate=65;particles.minEmitPower=1;particles.maxEmitPower=3;
         particles.direction1=new Vector3(-.5,-3,0);particles.direction2=new Vector3(.5,-6,0);
         particles.updateSpeed=.015;particles.blendMode=ParticleSystem.BLENDMODE_ADD;
-        return {root,model,plume,particles,x:ship.x,y:ship.y,heading:0,moving:false};
+        return {length,marker,markerMesh,accent,effects:false,root,model,plume,particles,x:ship.x,y:ship.y,heading:0,moving:false};
     }
     update(ships:ShipPresentation[]):void {
         const active=new Set(ships.map(s=>s.id));
@@ -112,18 +138,15 @@ export class BabylonFleetRenderer {
             if(ship.moving&&Math.hypot(dx,dy)>.001)h.heading=Math.atan2(-dx,-dy);
             h.root.position.set(ship.x,-ship.y,0);h.model.rotation.z=h.heading;
             h.x=ship.x;h.y=ship.y;
-            if(ship.moving!==h.moving){
-                h.moving=ship.moving;h.plume.setEnabled(ship.moving);
-                if(ship.moving)h.particles.start();else h.particles.stop();
-            }
+            h.moving=ship.moving;
         }
         this.scaleHulls();
     }
     private remove(h:Hull):void {
         // The particle texture and common hull materials belong to the scene.
-        h.particles.dispose(false);const bridge=h.model.getChildMeshes().find(m=>m.name==="bridge");bridge?.material?.dispose();
+        h.particles.dispose(false);h.accent.dispose();
         h.root.dispose();
     }
     reset():void {for(const h of this.hulls.values())this.remove(h);this.hulls.clear();}
-    dispose():void {this.observer.disconnect();this.reset();this.scene.dispose();this.engine.dispose();}
+    dispose():void {this.observer.disconnect();this.background.dispose();this.reset();this.scene.dispose();this.engine.dispose();}
 }

@@ -85,6 +85,10 @@ let cachedGrid: HexGrid | null = null;
 let gridCellMap: Map<string, { q: number; r: number; x: number; y: number; z: number }> | null = null;
 let gridBaseView: { x: number; y: number; width: number; height: number } | null = null;
 let gridCamera = { zoom: 1, panX: 0, panY: 0 };
+let zoomFrame=0;
+let zoomTarget:number|null=null;
+function cancelZoom():void {if(zoomFrame)cancelAnimationFrame(zoomFrame);zoomFrame=0;zoomTarget=null;}
+function clampZoom(z:number):number{return Math.max(fleetRenderer ? .25 : .5,Math.min(fleetRenderer ? 64 : 6,z));}
 let gridPointer: { active: boolean; pointerId: number | null; startX: number; startY: number } = {
     active: false,
     pointerId: null,
@@ -172,6 +176,7 @@ function setRunning(next: boolean): void {
 }
 
 function clearLog(): void {
+    cancelZoom();
     fleetRenderer?.reset();
     logList.innerHTML = "";
     unitList.innerHTML = "";
@@ -325,6 +330,7 @@ function playerUnitsMissingOrders(): UnitView[] {
 }
 
 function focusUnitInGrid(unit: UnitView): void {
+    cancelZoom();
     if (!gridBaseView) return;
     const target = axialToPixel(unit.pos.q, unit.pos.r, HEX_SIZE);
     const baseCenterX = gridBaseView.x + gridBaseView.width / 2;
@@ -646,7 +652,7 @@ function currentSvgViewBox(): { x: number; y: number; width: number; height: num
 
 function applyGridCamera(): void {
     if (!gridBaseView) return;
-    const zoom = Math.max(0.5, Math.min(6.0, gridCamera.zoom));
+    const zoom = clampZoom(gridCamera.zoom);
     gridCamera.zoom = zoom;
     const base = gridBaseView;
     const width = base.width / zoom;
@@ -657,34 +663,36 @@ function applyGridCamera(): void {
     const y = centerY - height / 2;
     gridSvg.setAttribute("viewBox", `${x} ${y} ${width} ${height}`);
     fleetRenderer?.setView({x,y,width,height});
+    if(fleetRenderer){gridSvg.dataset.zoom=String(zoom);gridSvg.style.setProperty("--grid-detail",String(Math.max(.12,Math.min(1,2/zoom))));gridSvg.style.setProperty("--hud-detail",String(Math.max(0,Math.min(1,(12-zoom)/8))));}
 }
 
-function zoomGridAt(clientX: number, clientY: number, scale: number): void {
-    if (!gridBaseView) return;
-    const rect = gridSvg.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const view = currentSvgViewBox();
-    if (!view) return;
-
-    const px = (clientX - rect.left) / rect.width;
-    const py = (clientY - rect.top) / rect.height;
-    const worldX = view.x + px * view.width;
-    const worldY = view.y + py * view.height;
-
-    const nextZoom = Math.max(0.5, Math.min(6.0, gridCamera.zoom * scale));
-    if (Math.abs(nextZoom - gridCamera.zoom) < 1e-6) return;
-    gridCamera.zoom = nextZoom;
-
-    const nextWidth = gridBaseView.width / nextZoom;
-    const nextHeight = gridBaseView.height / nextZoom;
-    const nextX = worldX - px * nextWidth;
-    const nextY = worldY - py * nextHeight;
-    const nextCenterX = nextX + nextWidth / 2;
-    const nextCenterY = nextY + nextHeight / 2;
-
-    gridCamera.panX = nextCenterX - (gridBaseView.x + gridBaseView.width / 2);
-    gridCamera.panY = nextCenterY - (gridBaseView.y + gridBaseView.height / 2);
-    applyGridCamera();
+function zoomGridAt(clientX:number,clientY:number,scale:number,smooth=false):void {
+    if(!gridBaseView)return;
+    const matrix=gridSvg.getScreenCTM();
+    if(!matrix)return;
+    const anchor=new DOMPoint(clientX,clientY).matrixTransform(matrix.inverse());
+    const base=gridBaseView;
+    const cx=base.x+base.width/2+gridCamera.panX,cy=base.y+base.height/2+gridCamera.panY;
+    const initial=gridCamera.zoom;
+    const target=clampZoom((smooth?(zoomTarget??initial):initial)*scale);
+    cancelZoom();
+    if(Math.abs(target-initial)<1e-6)return;
+    const apply=(z:number)=>{
+        gridCamera.zoom=z;
+        // Keep the same world point beneath the cursor despite letterboxing.
+        gridCamera.panX=anchor.x+(cx-anchor.x)*initial/z-(base.x+base.width/2);
+        gridCamera.panY=anchor.y+(cy-anchor.y)*initial/z-(base.y+base.height/2);
+        applyGridCamera();
+    };
+    if(!smooth||!fleetRenderer){apply(target);return;}
+    zoomTarget=target;
+    const start=performance.now();
+    const tick=(now:number)=>{
+        const t=Math.max(0,Math.min(1,(now-start)/180)),e=1-Math.pow(1-t,3);
+        apply(Math.exp(Math.log(initial)+(Math.log(target)-Math.log(initial))*e));
+        if(t<1)zoomFrame=requestAnimationFrame(tick);else{zoomFrame=0;zoomTarget=null;}
+    };
+    zoomFrame=requestAnimationFrame(tick);
 }
 
 function setupGridInteractions(): void {
@@ -699,6 +707,7 @@ function setupGridInteractions(): void {
     gridSvg.addEventListener("contextmenu",e=>e.preventDefault());
     gridSvg.addEventListener("pointerdown",e=>{
         if(resolvingTurn || (e.button!==0&&e.button!==1))return;
+        cancelZoom();
         if(e.pointerType==="touch") {
             touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
             if(touches.size>1){multiTouch=true;drag=null;marquee.style.display="none";suppressGridClick=true;return;}
@@ -731,7 +740,7 @@ function setupGridInteractions(): void {
         }
         if(drag.pan){
             const rect=gridSvg.getBoundingClientRect(),view=currentSvgViewBox();
-            if(view&&rect.width&&rect.height){gridCamera.panX-=(e.clientX-drag.lastX)*view.width/rect.width;gridCamera.panY-=(e.clientY-drag.lastY)*view.height/rect.height;applyGridCamera();}
+            if(view&&rect.width&&rect.height){const scale=Math.min(rect.width/view.width,rect.height/view.height);gridCamera.panX-=(e.clientX-drag.lastX)/scale;gridCamera.panY-=(e.clientY-drag.lastY)/scale;applyGridCamera();}
         }else Object.assign(marquee.style,{display:"block",left:Math.min(drag.x,e.clientX)+"px",top:Math.min(drag.y,e.clientY)+"px",width:Math.abs(e.clientX-drag.x)+"px",height:Math.abs(e.clientY-drag.y)+"px"});
         drag.lastX=e.clientX;drag.lastY=e.clientY;
     });
@@ -761,9 +770,10 @@ function setupGridInteractions(): void {
     gridSvg.addEventListener("pointerup",finish);gridSvg.addEventListener("pointercancel",finish);
     gridWrap.addEventListener("wheel",e=>{
         e.preventDefault();
-        if(e.ctrlKey||e.metaKey){zoomGridAt(e.clientX,e.clientY,e.deltaY<0?GRID_ZOOM_STEP:1/GRID_ZOOM_STEP);return;}
+        if(e.ctrlKey||e.metaKey||(fleetRenderer&&!e.shiftKey&&Math.abs(e.deltaY)>Math.abs(e.deltaX))){const factor=fleetRenderer?Math.exp(-Math.max(-240,Math.min(240,e.deltaY))*.003):(e.deltaY<0?GRID_ZOOM_STEP:1/GRID_ZOOM_STEP);zoomGridAt(e.clientX,e.clientY,factor,!!fleetRenderer);return;}
+        cancelZoom();
         const view=currentSvgViewBox(),rect=gridSvg.getBoundingClientRect();
-        if(view&&rect.width&&rect.height){gridCamera.panX+=e.deltaX*view.width/rect.width;gridCamera.panY+=e.deltaY*view.height/rect.height;applyGridCamera();}
+        if(view&&rect.width&&rect.height){const scale=Math.min(rect.width/view.width,rect.height/view.height);gridCamera.panX+=e.deltaX/scale;gridCamera.panY+=e.deltaY/scale;applyGridCamera();}
     },{passive:false});
 }
 
@@ -811,7 +821,7 @@ function renderGrid(): void {
         poly.setAttribute("points", hexPoints(pos.x, pos.y, HEX_SIZE));
         poly.dataset.cellId = pos.cell.id;
         poly.setAttribute("fill", fill);
-        if(fleetRenderer) poly.setAttribute("fill-opacity",isVisible?".16":".63");
+        if(fleetRenderer) {poly.setAttribute("fill-opacity",isVisible?".16":".63");poly.style.strokeOpacity="var(--grid-detail,1)";poly.setAttribute("vector-effect","non-scaling-stroke");}
         const isValidTarget = validTargets.has(pos.cell.id);
         const isHovered = hoveredCellId === pos.cell.id;
         poly.setAttribute(
@@ -829,6 +839,14 @@ function renderGrid(): void {
         // No full-grid redraw on hover: pointer targets must remain stable during drag.
         poly.addEventListener("click", (event) => {
             if (suppressGridClick || resolvingTurn || performance.now()-lastTouchGesture<350&&lastTouchGesture>0) return;
+            if(fleetRenderer){
+                const matrix=gridSvg.getScreenCTM();
+                const nearest=matrix?playerUnits().map(unit=>{
+                    const p=axialToPixel(unit.pos.q,unit.pos.r,HEX_SIZE),screen=new DOMPoint(p.x,p.y).matrixTransform(matrix);
+                    return {unit,d:Math.hypot(screen.x-event.clientX,screen.y-event.clientY)};
+                }).filter(p=>p.d<=12).sort((a,b)=>a.d-b.d)[0]:null;
+                if(nearest){selectUnit(nearest.unit.id,event.shiftKey);return;}
+            }
             const clickedPlayerUnit = latestUnits.find(
                 (u) => u.team_id === playerTeamId && u.hp > 0 && u.pos.id === pos.cell.id,
             );
@@ -1019,6 +1037,7 @@ function renderGrid(): void {
         const hpBarY = y - HEX_SIZE * 0.78;
 
         const hpBg = document.createElementNS(svgNs, "rect");
+        if(fleetRenderer)hpBg.classList.add("ship-hud");
         hpBg.setAttribute("x", hpBarX.toFixed(2));
         hpBg.setAttribute("y", hpBarY.toFixed(2));
         hpBg.setAttribute("width", hpBarWidth.toFixed(2));
@@ -1031,6 +1050,7 @@ function renderGrid(): void {
         gridSvg.appendChild(hpBg);
 
         const hpFg = document.createElementNS(svgNs, "rect");
+        if(fleetRenderer)hpFg.classList.add("ship-hud");
         hpFg.setAttribute("x", hpBarX.toFixed(2));
         hpFg.setAttribute("y", hpBarY.toFixed(2));
         hpFg.setAttribute("width", (hpBarWidth * hpRatio).toFixed(2));
@@ -1055,6 +1075,7 @@ function renderGrid(): void {
             for (let i = 0; i < slots; i += 1) {
                 const filled = i < unit.inventory_used;
                 const rect = document.createElementNS(svgNs, "rect");
+                if(fleetRenderer)rect.classList.add("ship-hud");
                 rect.setAttribute("x", (startX + i * (pip + gap)).toFixed(2));
                 rect.setAttribute("y", yInv.toFixed(2));
                 rect.setAttribute("width", pip.toFixed(2));
@@ -1533,7 +1554,7 @@ async function boot(): Promise<void> {
             const {BabylonFleetRenderer}=await import("./babylon-fleet");
             fleetRenderer=new BabylonFleetRenderer(canvas,gridSvg);
             gridWrap.dataset.renderer="babylon";
-        } catch(error) {canvas.remove();console.warn("Babylon unavailable; using SVG",error);gridWrap.dataset.renderer="svg-fallback";}
+        } catch(error) {canvas.remove();document.getElementById("parallaxCanvas")?.remove();console.warn("Babylon unavailable; using SVG",error);gridWrap.dataset.renderer="svg-fallback";}
     }
     setupGridInteractions();
     updateViewOptions();
@@ -1583,7 +1604,7 @@ holdBtn.addEventListener("click", () => setHoldForSelectedUnit());
 document.getElementById("touchSelectBtn")?.addEventListener("click",()=>{if(!simInitialized||resolvingTurn)return;touchBoxSelect=!touchBoxSelect;setTouchMode("touchSelectBtn",touchBoxSelect);updateStatus(touchBoxSelect?"Drag a box around friendly ships.":"Drag to pan.");});
 document.getElementById("touchQueueBtn")?.addEventListener("click",()=>{if(!simInitialized||resolvingTurn)return;touchQueue=!touchQueue;setTouchMode("touchQueueBtn",touchQueue);updateStatus(touchQueue?"Tap to append waypoints.":"Tap to replace orders.");});
 document.getElementById("touchClearBtn")?.addEventListener("click",()=>{if(!simInitialized||resolvingTurn)return;selectedUnits.clear();selectedUnitId=null;renderPerspective();updateStatus("Selection cleared.");});
-for(const [id,scale] of [["zoomInBtn",GRID_ZOOM_STEP],["zoomOutBtn",1/GRID_ZOOM_STEP]] as const){document.getElementById(id)?.addEventListener("click",()=>{const r=gridSvg.getBoundingClientRect();zoomGridAt(r.x+r.width/2,r.y+r.height/2,scale);});}
+for(const [id,scale] of [["zoomInBtn",GRID_ZOOM_STEP],["zoomOutBtn",1/GRID_ZOOM_STEP]] as const){document.getElementById(id)?.addEventListener("click",()=>{const r=gridSvg.getBoundingClientRect();zoomGridAt(r.x+r.width/2,r.y+r.height/2,fleetRenderer?Math.pow(1.6,scale>1?1:-1):scale,!!fleetRenderer);});}
 document.getElementById("cycleIdleBtn")?.addEventListener("click",()=>{if(simInitialized&&!resolvingTurn&&!stepBtn.disabled)cycleIdle();});
 document.getElementById("selectAllBtn")?.addEventListener("click", () => {
     if (!simInitialized || resolvingTurn) return;
