@@ -109,6 +109,7 @@ impl WeaponType {
 #[derive(Debug, Clone)]
 struct UnitStats {
     hp_max: i32,
+    bonus_damage: i32,
     movement_range: u32,
     weapon: WeaponType,
     inventory_slots: u32,
@@ -131,7 +132,9 @@ struct Unit {
 
 impl Unit {
     fn weapon_profile(&self) -> WeaponProfile {
-        self.stats.weapon.profile()
+        let mut profile = self.stats.weapon.profile();
+        profile.damage += self.stats.bonus_damage;
+        profile
     }
 }
 
@@ -139,6 +142,7 @@ fn unit_stats_for(archetype: AiArchetype, visible_radius: u32) -> UnitStats {
     match archetype {
         AiArchetype::Scout => UnitStats {
             hp_max: 24,
+            bonus_damage: 0,
             movement_range: 2,
             weapon: WeaponType::PulseLaser,
             inventory_slots: 2,
@@ -147,6 +151,7 @@ fn unit_stats_for(archetype: AiArchetype, visible_radius: u32) -> UnitStats {
         },
         AiArchetype::Dreadnaught => UnitStats {
             hp_max: 32,
+            bonus_damage: 0,
             movement_range: 1,
             weapon: WeaponType::Railgun,
             inventory_slots: 4,
@@ -248,7 +253,7 @@ impl SimState {
         Self::new_with_roster(rng, config, None)
     }
 
-    pub(crate) fn new_with_roster<R: Rng>(rng: &mut R, config: SimConfig, roster: Option<&[(AiArchetype, i32)]>) -> Self {
+    pub(crate) fn new_with_roster<R: Rng>(rng: &mut R, config: SimConfig, roster: Option<&[(AiArchetype, i32, super::equipment::Bonuses)]>) -> Self {
         let grid = Grid::new(config.grid_radius);
         let mut teams = build_team_states(rng, &config);
         if let Some(roster) = roster { teams[0].unit_count = roster.len(); }
@@ -534,7 +539,7 @@ impl SimState {
         meta
     }
 
-    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, roster: Option<&[(AiArchetype, i32)]>) {
+    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, roster: Option<&[(AiArchetype, i32, super::equipment::Bonuses)]>) {
         self.spawn_exit_points(rng);
         let mut anchors: Vec<CubeCoord> = Vec::new();
         let team_spawns: Vec<(TeamId, usize)> = self
@@ -555,8 +560,15 @@ impl SimState {
                     has_dread = true;
                 }
                 let supplied = if *team_id == 0 { roster.map(|r| r[idx]) } else { None };
-                if let Some((kind, _)) = supplied { archetype = kind; }
-                let stats = unit_stats_for(archetype, self.config.visible_radius);
+                if let Some((kind, _, _)) = supplied { archetype = kind; }
+                let mut stats = unit_stats_for(archetype, self.config.visible_radius);
+                if let Some((_, _, b)) = supplied {
+                    stats.hp_max += b.hp;
+                    stats.bonus_damage += b.damage;
+                    stats.scan_range += b.scan;
+                    stats.inventory_slots += b.cargo;
+                    stats.movement_range += b.movement;
+                }
                 let pos = if idx == 0 {
                     anchor
                 } else if team_idx == 0 {
@@ -565,7 +577,7 @@ impl SimState {
                     self.random_far_empty_cell(rng, &anchor, 2)
                 };
                 self.spawn_unit(*team_id, archetype, pos, stats);
-                if let Some((_, hp)) = supplied {
+                if let Some((_, hp, _)) = supplied {
                     let unit = self.units.last_mut().expect("spawned unit");
                     unit.hp = hp.clamp(1, unit.stats.hp_max);
                 }

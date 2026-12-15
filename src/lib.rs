@@ -161,3 +161,33 @@ pub fn campaign_buy(archetype: &str) -> String {
         c.buy(kind)
     })
 }
+
+#[wasm_bindgen]
+pub fn equipment_catalogue() -> String {
+    serde_json::json!({
+        "modules": game::equipment::CATALOGUE,
+        "hardpoints": game::equipment::HARDPOINTS,
+        "capacities": {"scout": 3, "dreadnaught": 5}
+    }).to_string()
+}
+
+#[wasm_bindgen]
+pub fn campaign_buy_module(kind: &str) -> String {
+    campaign_json(|c| {
+        let kind = serde_json::from_value(serde_json::Value::String(kind.to_owned())).map_err(|_| "unknown module")?;
+        c.buy_module(kind)
+    })
+}
+
+#[wasm_bindgen]
+pub fn campaign_fit(ship_id: u32, module_id: u32) -> String {
+    campaign_json(|c| c.fit(ship_id, module_id))
+}
+
+#[wasm_bindgen]
+pub fn campaign_unfit(ship_id: u32, slot: &str) -> String {
+    campaign_json(|c| {
+        let slot = serde_json::from_value(serde_json::Value::String(slot.to_owned())).map_err(|_| "unknown slot")?;
+        c.unfit(ship_id, slot)
+    })
+}
