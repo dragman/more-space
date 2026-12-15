@@ -91,6 +91,9 @@ let gridPointer: { active: boolean; pointerId: number | null; startX: number; st
 let gridInteractionsBound = false;
 let nextCommandId = 1n;
 let selectedUnitId: number | null = null;
+let selectedUnits = new Set<number>();
+let waypointQueues = new Map<number, number[]>();
+let suppressGridClick = false;
 let hoveredCellId: string | null = null;
 let plannedMoves = new Map<number, number>();
 let explicitHolds = new Set<number>();
@@ -179,6 +182,7 @@ function clearLog(): void {
     selectedUnitId = null;
     hoveredCellId = null;
     plannedMoves.clear();
+    waypointQueues.clear(); selectedUnits.clear();
     explicitHolds.clear();
     updateViewOptions();
     updatePlayerTeamLabel();
@@ -330,7 +334,7 @@ function nextUnorderedUnitFromSelection(): UnitView | null {
 }
 
 function updateEndTurnReadyState(): void {
-    const ready = simInitialized && playerUnitsMissingOrders().length === 0;
+    const ready = simInitialized && playerUnits().length > 0;
     stepBtn.classList.toggle("ready", ready);
 }
 
@@ -512,13 +516,12 @@ function buildPlayerTurnIntent(): TeamTurnIntent {
     return { unit_intents };
 }
 
-function selectUnit(unitId: number): void {
-    selectedUnitId = unitId;
-    const unit = latestUnits.find((u) => u.id === unitId);
-    const cellInfo = unit ? cellContentsSummary(unit.pos.id) : `unit ${unitId}`;
-    updateStatus(
-        `Selected unit ${unitId}. ${cellInfo}. Click a highlighted hex to confirm move, or use Hold selected.`,
-    );
+function selectUnit(unitId: number, additive = false): void {
+    if (resolvingTurn || !playerUnits().some(u=>u.id===unitId)) return;
+    if (!additive) selectedUnits.clear();
+    if (additive && selectedUnits.has(unitId)) selectedUnits.delete(unitId); else selectedUnits.add(unitId);
+    selectedUnitId = [...selectedUnits][0] ?? null;
+    updateStatus(`${selectedUnits.size} ships selected. Right-click destination; Shift-right-click adds a waypoint.`);
     renderPerspective();
 }
 
@@ -535,40 +538,38 @@ function selectUnitIfOwned(unitId: number): void {
     selectUnit(unitId);
 }
 
-function planMoveForSelectedUnit(cellId: string): void {
-    const selected = selectedPlayerUnit();
-    const cellInfo = cellContentsSummary(cellId);
-    if (!selected) {
-        updateStatus(`Clicked ${cellInfo}. Select one of your units first.`);
-        return;
+function planMoveForSelectedUnit(cellId: string, append = false): void {
+    if (resolvingTurn || !simInitialized) return;
+    const destination = gridCellMap?.get(cellId);
+    const units = playerUnits().filter(u=>selectedUnits.has(u.id)).sort((a,b)=>a.id-b.id);
+    if (!destination || !units.length) { updateStatus("Select friendly ships first."); return; }
+    const exit = latestExits.some(e=>e.pos.id===cellId);
+    const reserved = new Set<string>();
+    const occupied = new Set(displayedUnits.filter(u=>u.hp>0&&!selectedUnits.has(u.id)).map(u=>u.pos.id));
+    for (const unit of units) {
+        // Exits remove ships from play, so all may use the same exit.
+        const candidates = [...gridCellMap!.entries()].filter(([id])=>!reserved.has(id)&&!occupied.has(id))
+            .sort((a,b)=>cubeDistanceFromAxial(a[1],destination)-cubeDistanceFromAxial(b[1],destination)
+                || cubeDistanceFromAxial(a[1],unit.pos)-cubeDistanceFromAxial(b[1],unit.pos) || a[0].localeCompare(b[0]));
+        const target = exit || units.length===1 ? cellId : candidates[0]?.[0];
+        if (!target) continue;
+        reserved.add(target);
+        const queue = append ? [...(waypointQueues.get(unit.id)??[])] : [];
+        const id = Number(target);
+        if ((queue.at(-1)??Number(unit.pos.id))!==id) queue.push(id);
+        if (queue.length) { waypointQueues.set(unit.id,queue); plannedMoves.set(unit.id,queue[0]); }
+        else { waypointQueues.delete(unit.id); plannedMoves.delete(unit.id); }
+        explicitHolds.delete(unit.id);
     }
-    const validTargets = validMoveTargetsFor(selected);
-    if (!validTargets.has(cellId)) {
-        updateStatus(`Clicked ${cellInfo}. Outside movement range or blocked for unit ${selected.id}.`);
-        return;
-    }
-    const asNumber = Number(cellId);
-    if (!Number.isFinite(asNumber)) {
-        updateStatus(`Invalid cell id ${cellId}.`);
-        return;
-    }
-    plannedMoves.set(selected.id, asNumber);
-    explicitHolds.delete(selected.id);
-    updateStatus(`Planned move for unit ${selected.id} -> ${cellInfo}.`);
-    selectedUnitId = null;
+    updateStatus(`${units.length} ships: ${append?"waypoint appended":"destination ordered"}. Orders continue each turn.`);
     renderPerspective();
 }
 
 function setHoldForSelectedUnit(): void {
-    const selected = selectedPlayerUnit();
-    if (!selected) {
-        updateStatus("Select one of your units from the map first.");
-        return;
-    }
-    plannedMoves.delete(selected.id);
-    explicitHolds.add(selected.id);
-    selectedUnitId = null;
-    updateStatus(`Set unit ${selected.id} to hold this turn.`);
+    if (resolvingTurn) return;
+    if (!selectedUnits.size) { updateStatus("Select friendly ships first."); return; }
+    for (const id of selectedUnits) { waypointQueues.delete(id); plannedMoves.delete(id); explicitHolds.add(id); }
+    updateStatus(`Cancelled movement for ${selectedUnits.size} ships.`);
     renderPerspective();
 }
 
@@ -672,80 +673,54 @@ function zoomGridAt(clientX: number, clientY: number, scale: number): void {
 
 function setupGridInteractions(): void {
     if (gridInteractionsBound) return;
-    gridInteractionsBound = true;
-    gridSvg.style.cursor = "grab";
-    gridSvg.style.touchAction = "none";
-
-    gridSvg.addEventListener("pointerdown", (event) => {
-        if (event.button !== 0) return;
-        gridPointer.active = true;
-        gridPointer.pointerId = event.pointerId;
-        gridPointer.startX = event.clientX;
-        gridPointer.startY = event.clientY;
-        gridSvg.style.cursor = "grab";
+    gridInteractionsBound=true; gridSvg.style.touchAction="none";
+    let drag: {id:number;x:number;y:number;lastX:number;lastY:number;pan:boolean;add:boolean;started:boolean}|null=null;
+    const marquee=document.createElement("div");
+    Object.assign(marquee.style,{position:"fixed",border:"1px solid #5ed0ff",background:"rgba(94,208,255,.14)",pointerEvents:"none",zIndex:"100",display:"none"});
+    document.body.appendChild(marquee);
+    gridSvg.addEventListener("contextmenu",e=>e.preventDefault());
+    gridSvg.addEventListener("pointerdown",e=>{
+        if(resolvingTurn || (e.button!==0&&e.button!==1))return;
+        suppressGridClick=false;
+        drag={id:e.pointerId,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,pan:e.button===1||e.altKey||e.pointerType==="touch",add:e.shiftKey,started:false};
+        if(e.button===1)e.preventDefault();
     });
-
-    gridSvg.addEventListener("pointermove", (event) => {
-        if (!gridPointer.active || gridPointer.pointerId !== event.pointerId) return;
-        if (!gridSvg.hasPointerCapture(event.pointerId)) {
-            const dxStart = event.clientX - gridPointer.startX;
-            const dyStart = event.clientY - gridPointer.startY;
-            if (Math.hypot(dxStart, dyStart) < GRID_DRAG_THRESHOLD_PX) {
-                return;
+    gridSvg.addEventListener("pointermove",e=>{
+        if(!drag||drag.id!==e.pointerId)return;
+        if(!drag.started){
+            if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<GRID_DRAG_THRESHOLD_PX)return;
+            drag.started=true; suppressGridClick=true;gridSvg.setPointerCapture(e.pointerId);
+        }
+        if(drag.pan){
+            const rect=gridSvg.getBoundingClientRect(),view=currentSvgViewBox();
+            if(view&&rect.width&&rect.height){gridCamera.panX-=(e.clientX-drag.lastX)*view.width/rect.width;gridCamera.panY-=(e.clientY-drag.lastY)*view.height/rect.height;applyGridCamera();}
+        }else Object.assign(marquee.style,{display:"block",left:Math.min(drag.x,e.clientX)+"px",top:Math.min(drag.y,e.clientY)+"px",width:Math.abs(e.clientX-drag.x)+"px",height:Math.abs(e.clientY-drag.y)+"px"});
+        drag.lastX=e.clientX;drag.lastY=e.clientY;
+    });
+    const finish=(e:PointerEvent)=>{
+        if(!drag||drag.id!==e.pointerId)return;
+        const d=drag;drag=null;marquee.style.display="none";
+        if(gridSvg.hasPointerCapture(e.pointerId))gridSvg.releasePointerCapture(e.pointerId);
+        if(d.started&&!d.pan&&e.type==="pointerup"){
+            if(!d.add)selectedUnits.clear();
+            const matrix=gridSvg.getScreenCTM();
+            if(matrix)for(const unit of playerUnits()){
+                const p=axialToPixel(unit.pos.q,unit.pos.r,HEX_SIZE);
+                const screen=new DOMPoint(p.x,p.y).matrixTransform(matrix);
+                if(screen.x>=Math.min(d.x,e.clientX)&&screen.x<=Math.max(d.x,e.clientX)&&screen.y>=Math.min(d.y,e.clientY)&&screen.y<=Math.max(d.y,e.clientY))selectedUnits.add(unit.id);
             }
-            gridSvg.style.cursor = "grabbing";
-            gridSvg.setPointerCapture(event.pointerId);
-            gridPointer.startX = event.clientX;
-            gridPointer.startY = event.clientY;
-            return;
+            selectedUnitId=[...selectedUnits][0]??null;
+            updateStatus(`${selectedUnits.size} friendly ships selected.`);renderPerspective();
         }
-        const rect = gridSvg.getBoundingClientRect();
-        const view = currentSvgViewBox();
-        if (!view || rect.width <= 0 || rect.height <= 0) return;
-        const dxPx = event.clientX - gridPointer.startX;
-        const dyPx = event.clientY - gridPointer.startY;
-        const worldPerPxX = view.width / rect.width;
-        const worldPerPxY = view.height / rect.height;
-        gridCamera.panX -= dxPx * worldPerPxX;
-        gridCamera.panY -= dyPx * worldPerPxY;
-        gridPointer.startX = event.clientX;
-        gridPointer.startY = event.clientY;
-        applyGridCamera();
-    });
-
-    const endPan = (event: PointerEvent) => {
-        if (gridPointer.pointerId !== event.pointerId) return;
-        gridPointer.active = false;
-        gridPointer.pointerId = null;
-        gridSvg.style.cursor = "grab";
-        if (gridSvg.hasPointerCapture(event.pointerId)) {
-            gridSvg.releasePointerCapture(event.pointerId);
-        }
+        if(d.started)setTimeout(()=>{suppressGridClick=false},0);
     };
-    gridSvg.addEventListener("pointerup", endPan);
-    gridSvg.addEventListener("pointercancel", endPan);
-
-    gridWrap.addEventListener(
-        "wheel",
-        (event) => {
-            if (event.ctrlKey || event.metaKey) {
-                event.preventDefault();
-                const scale = event.deltaY < 0 ? GRID_ZOOM_STEP : 1 / GRID_ZOOM_STEP;
-                zoomGridAt(event.clientX, event.clientY, scale);
-                return;
-            }
-            const view = currentSvgViewBox();
-            const rect = gridSvg.getBoundingClientRect();
-            if (!view || rect.width <= 0 || rect.height <= 0) return;
-            event.preventDefault();
-            const worldPerPxX = view.width / rect.width;
-            const worldPerPxY = view.height / rect.height;
-            gridCamera.panX += event.deltaX * worldPerPxX;
-            gridCamera.panY += event.deltaY * worldPerPxY;
-            applyGridCamera();
-        },
-        { passive: false },
-    );
+    gridSvg.addEventListener("pointerup",finish);gridSvg.addEventListener("pointercancel",finish);
+    gridWrap.addEventListener("wheel",e=>{
+        e.preventDefault();
+        if(e.ctrlKey||e.metaKey){zoomGridAt(e.clientX,e.clientY,e.deltaY<0?GRID_ZOOM_STEP:1/GRID_ZOOM_STEP);return;}
+        const view=currentSvgViewBox(),rect=gridSvg.getBoundingClientRect();
+        if(view&&rect.width&&rect.height){gridCamera.panX+=e.deltaX*view.width/rect.width;gridCamera.panY+=e.deltaY*view.height/rect.height;applyGridCamera();}
+    },{passive:false});
 }
 
 function renderGrid(): void {
@@ -806,26 +781,20 @@ function renderGrid(): void {
         );
         poly.setAttribute("stroke-width", isHovered ? "2.2" : isValidTarget ? "1.9" : "1");
         poly.style.cursor = "pointer";
-        poly.addEventListener("mouseenter", () => {
-            if (hoveredCellId === pos.cell.id) return;
-            hoveredCellId = pos.cell.id;
-            renderGrid();
-        });
-        poly.addEventListener("mouseleave", () => {
-            if (hoveredCellId !== pos.cell.id) return;
-            hoveredCellId = null;
-            renderGrid();
-        });
-        poly.addEventListener("click", () => {
+        // No full-grid redraw on hover: pointer targets must remain stable during drag.
+        poly.addEventListener("click", (event) => {
+            if (suppressGridClick || resolvingTurn) return;
             const clickedPlayerUnit = latestUnits.find(
                 (u) => u.team_id === playerTeamId && u.hp > 0 && u.pos.id === pos.cell.id,
             );
             if (clickedPlayerUnit) {
-                selectUnitIfOwned(clickedPlayerUnit.id);
+                selectUnit(clickedPlayerUnit.id,event.shiftKey);
                 return;
             }
-            planMoveForSelectedUnit(pos.cell.id);
+            if (selectedUnits.size) planMoveForSelectedUnit(pos.cell.id,event.shiftKey);
+            else { selectedUnits.clear(); selectedUnitId=null; renderPerspective(); }
         });
+        poly.addEventListener("contextmenu", event => { event.preventDefault(); planMoveForSelectedUnit(pos.cell.id,event.shiftKey); });
         gridSvg.appendChild(poly);
     }
 
@@ -878,7 +847,7 @@ function renderGrid(): void {
         }
     }
 
-    const plannedCells = new Set<number>([...plannedMoves.values()]);
+    const plannedCells = new Set<number>([...waypointQueues.values()].flat());
     for (const plannedCell of plannedCells) {
         const coord = gridCellMap?.get(plannedCell.toString());
         if (!coord) continue;
@@ -894,6 +863,14 @@ function renderGrid(): void {
         gridSvg.appendChild(marker);
     }
 
+    // Subsequent waypoints, drawn from the preceding destination.
+    for (const queue of waypointQueues.values()) for(let i=1;i<queue.length;i++) {
+        const a=gridCellMap?.get(String(queue[i-1])), b=gridCellMap?.get(String(queue[i])); if(!a||!b)continue;
+        const from=axialToPixel(a.q,a.r,HEX_SIZE),to=axialToPixel(b.q,b.r,HEX_SIZE);
+        const line=document.createElementNS(svgNs,"line");
+        for(const [k,v] of Object.entries({x1:from.x,y1:from.y,x2:to.x,y2:to.y,stroke:"#5ed0ff","stroke-width":1.5,"stroke-dasharray":"3 4"}))line.setAttribute(k,String(v));
+        line.style.pointerEvents="none";gridSvg.appendChild(line);
+    }
     // Planned move arrows.
     for (const [unitId, toCellId] of plannedMoves.entries()) {
         const unit = latestUnits.find((u) => u.id === unitId);
@@ -1065,7 +1042,7 @@ function renderGrid(): void {
             gridSvg.appendChild(box);
         }
 
-        if (selectedUnitId === unit.id) {
+        if (selectedUnits.has(unit.id)) {
             const rangeRing = document.createElementNS(svgNs, "circle");
             rangeRing.setAttribute("cx", x.toString());
             rangeRing.setAttribute("cy", y.toString());
@@ -1237,15 +1214,15 @@ function renderUnits(units: UnitView[]): void {
         row.innerHTML = `#${unit.id} <span class="mono">${teamName(unit.team_id)}</span> <span class="mono">${unit.archetype}</span> HP ${unit.hp} @ (${unit.pos.q},${unit.pos.r}) · ${unit.weapon_type} r${unit.attack_range} d${unit.attack_damage} · move ${unit.movement_range} · inv ${unit.inventory_used}/${unit.inventory_slots}${
             unit.has_active_scan ? " · scan" : ""
         }${unit.hp <= 0 ? " · destroyed" : ""}${plannedTo ? ` · planned→${plannedTo}` : ""}${plannedHold ? " · planned hold" : ""}`;
-        if (unit.id === selectedUnitId) {
+        if (selectedUnits.has(unit.id)) {
             row.style.color = "#f4c97a";
         }
         const owned = campaignUI?.deployment?.ships.find(s => s.unit_id === unit.id);
         if (owned) {
             row.dataset.shipId = String(owned.ship_id);
-            row.textContent = `Ship #${owned.ship_id} · ${unit.archetype} · Hull ${unit.hp}/${owned.max_hp} · Cargo ${unit.inventory_used}/${unit.inventory_slots} · ${owned.cash_cargo} CR unsecured · ${owned.modules.length} modules${plannedTo != null ? " · move ordered" : plannedHold ? " · hold ordered" : " · awaiting order"}`;
+            row.textContent = `Ship #${owned.ship_id} · ${unit.archetype} · Hull ${unit.hp}/${owned.max_hp} · Cargo ${unit.inventory_used}/${unit.inventory_slots} · ${owned.cash_cargo} CR unsecured · ${owned.modules.length} modules${plannedTo != null ? ` · ${waypointQueues.get(unit.id)?.length??1} waypoint(s)` : " · holding"}`;
             row.style.cursor = "pointer";
-            row.addEventListener("click", () => { selectUnit(unit.id); focusUnitInGrid(unit); });
+            row.addEventListener("click", (e) => { selectUnit(unit.id,e.shiftKey); });
         }
         unitList.appendChild(row);
     }
@@ -1366,16 +1343,17 @@ async function stepSim(): Promise<void> {
         const previousUnitPositions = new Map(
             previousUnits.map((u) => [u.id, { q: u.pos.q, r: u.pos.r, cellId: u.pos.id }]),
         );
-        for (const action of intent.unit_intents) {
-            if (action.type === "move") {
-                plannedMoves.delete(action.unit_id);
-                explicitHolds.delete(action.unit_id);
-            } else {
-                explicitHolds.delete(action.unit_id);
-            }
-        }
-        selectedUnitId = null;
         latestUnits = log.units ?? [];
+        const live = new Map(playerUnits().map(u=>[u.id,u]));
+        for (const [id,queue] of waypointQueues) {
+            const unit = live.get(id);
+            if (unit) while(queue.length && String(queue[0])===unit.pos.id) queue.shift();
+            if (!unit || !queue.length) { waypointQueues.delete(id); plannedMoves.delete(id); }
+            else plannedMoves.set(id,queue[0]);
+        }
+        for (const id of selectedUnits) if (!live.has(id)) selectedUnits.delete(id);
+        selectedUnitId = [...selectedUnits][0] ?? null;
+        for (const id of explicitHolds) if(!live.has(id)) explicitHolds.delete(id);
         latestLoot = log.loot ?? [];
         latestBeliefs = log.beliefs ?? [];
         if (!teamOptionsLocked && (log.teams?.length ?? 0) > 0) {
@@ -1418,16 +1396,6 @@ async function stepSim(): Promise<void> {
 
 function requestEndTurn(): void {
     if (!simInitialized || resolvingTurn || stepBtn.disabled) return;
-    const nextMissing = nextUnorderedUnitFromSelection();
-    if (nextMissing) {
-        selectUnit(nextMissing.id);
-        focusUnitInGrid(nextMissing);
-        const remaining = playerUnitsMissingOrders().length;
-        updateStatus(
-            `Unit ${nextMissing.id} has no order yet (${remaining} unit${remaining === 1 ? "" : "s"} pending).`,
-        );
-        return;
-    }
     void stepSim();
 }
 
