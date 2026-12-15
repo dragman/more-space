@@ -113,6 +113,19 @@ jobs:
           target/release/playtest campaign --seed 42 --expeditions 10 --agent opportunist --fitting combat --module-salvage > /tmp/salvage-b.json
           cmp /tmp/salvage-a.json /tmp/salvage-b.json
           python3 scripts/summarise_campaigns.py playtest-artifacts/module-salvage > playtest-artifacts/module-salvage/review.md
+      - name: Strategic fleet progression experiments
+        run: |
+          mkdir -p playtest-artifacts/strategy
+          for offset in 0 1 2 3 4; do
+            seed=$(python3 -c 'import os,sys; print((int(os.environ["SEED_START"])+50*int(sys.argv[1])) % (2**64-49))' "$offset")
+            for strategy in fixed conservative expansionist quality balanced; do
+              target/release/playtest campaign --seed "$seed" --expeditions 50 --agent opportunist --fitting salvage --module-salvage --strategy "$strategy" > "playtest-artifacts/strategy/$seed-$strategy.json"
+            done
+          done
+          target/release/playtest campaign --seed 42 --expeditions 50 --agent opportunist --fitting salvage --module-salvage --strategy balanced > /tmp/strategy-a.json
+          target/release/playtest campaign --seed 42 --expeditions 50 --agent opportunist --fitting salvage --module-salvage --strategy balanced > /tmp/strategy-b.json
+          cmp /tmp/strategy-a.json /tmp/strategy-b.json
+          python3 scripts/summarise_campaigns.py playtest-artifacts/strategy > playtest-artifacts/strategy/review.md
       - name: Publish readable report to job log and summary
         run: |
           cat playtest-artifacts/review.md
@@ -125,6 +138,8 @@ jobs:
           cat playtest-artifacts/fittings/review.md >> "$GITHUB_STEP_SUMMARY"
           cat playtest-artifacts/module-salvage/review.md
           cat playtest-artifacts/module-salvage/review.md >> "$GITHUB_STEP_SUMMARY"
+          cat playtest-artifacts/strategy/review.md
+          cat playtest-artifacts/strategy/review.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
