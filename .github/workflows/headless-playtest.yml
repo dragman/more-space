@@ -96,6 +96,23 @@ jobs:
             done
           done
           python3 scripts/summarise_campaigns.py playtest-artifacts/fittings > playtest-artifacts/fittings/review.md
+      - name: Module discovery experiments
+        run: |
+          mkdir -p playtest-artifacts/module-salvage
+          for offset in 0 1 2 3 4; do
+            seed=$(python3 -c 'import os,sys; print((int(os.environ["SEED_START"])+10*int(sys.argv[1])) % (2**64-9))' "$offset")
+            for agent in opportunist hunter; do
+              for mode in cash modules; do
+                flags=()
+                if [ "$mode" = modules ]; then flags+=(--module-salvage); fi
+                target/release/playtest campaign --seed "$seed" --expeditions 10 --agent "$agent" --fitting combat "${flags[@]}" > "playtest-artifacts/module-salvage/$seed-$agent-$mode.json"
+              done
+            done
+          done
+          target/release/playtest campaign --seed 42 --expeditions 10 --agent opportunist --fitting combat --module-salvage > /tmp/salvage-a.json
+          target/release/playtest campaign --seed 42 --expeditions 10 --agent opportunist --fitting combat --module-salvage > /tmp/salvage-b.json
+          cmp /tmp/salvage-a.json /tmp/salvage-b.json
+          python3 scripts/summarise_campaigns.py playtest-artifacts/module-salvage > playtest-artifacts/module-salvage/review.md
       - name: Publish readable report to job log and summary
         run: |
           cat playtest-artifacts/review.md
@@ -106,6 +123,8 @@ jobs:
           cat playtest-artifacts/campaign/review.md >> "$GITHUB_STEP_SUMMARY"
           cat playtest-artifacts/fittings/review.md
           cat playtest-artifacts/fittings/review.md >> "$GITHUB_STEP_SUMMARY"
+          cat playtest-artifacts/module-salvage/review.md
+          cat playtest-artifacts/module-salvage/review.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
