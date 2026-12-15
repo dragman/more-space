@@ -15,7 +15,7 @@ mod native {
     use more_space::playtest;
     use std::io::{self, Write};
 
-    const USAGE: &str = "playtest run|batch|campaign [--seed N | --seed-start N] [--runs N] [--expeditions N] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter] [--format json] [--timeline]";
+    const USAGE: &str = "playtest run|batch|campaign [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter] [--format json] [--timeline]";
 
     pub fn execute() -> Result<(), Box<dyn std::error::Error>> {
         let mut args = std::env::args().skip(1);
@@ -33,6 +33,7 @@ mod native {
         let mut timeline = false;
         let mut policy = if mode == "campaign" { playtest::Policy::Opportunist } else { playtest::Policy::Legacy };
         let mut expeditions: u32 = 10;
+        let mut fitting = playtest::Fitting::Budget;
         while let Some(arg) = args.next() {
             if arg == "--timeline" {
                 timeline = true;
@@ -44,6 +45,13 @@ mod native {
                 "--seed-start" if mode == "batch" => seed = value.parse()?,
                 "--runs" if mode == "batch" => runs = value.parse()?,
                 "--expeditions" if mode == "campaign" => expeditions = value.parse()?,
+                "--fitting" if mode == "campaign" => fitting = match value.as_str() {
+                    "budget" => playtest::Fitting::Budget,
+                    "combat" => playtest::Fitting::Combat,
+                    "salvage" => playtest::Fitting::Salvage,
+                    "survival" => playtest::Fitting::Survival,
+                    _ => return Err("unknown fitting strategy".into()),
+                },
                 "--max-turns" => max_turns = value.parse()?,
                 "--agent" if value == "legacy-ai" => policy = playtest::Policy::Legacy,
                 "--agent" if value == "extraction-first" => policy = playtest::Policy::ExtractionFirst,
@@ -61,7 +69,7 @@ mod native {
         }
         if mode == "campaign" {
             if timeline || expeditions == 0 || expeditions > 100 { return Err("campaign requires 1–100 expeditions and no timeline".into()); }
-            let report = playtest::run_campaign(seed, expeditions, max_turns, policy)?;
+            let report = playtest::run_fitted_campaign(seed, expeditions, max_turns, policy, fitting)?;
             println!("{}", serde_json::to_string(&report)?);
             return Ok(());
         }
