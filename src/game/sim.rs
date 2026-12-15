@@ -341,9 +341,26 @@ impl SimState {
         }
 
         self.pending_intents.insert(team_id, intent);
-        let mut ai_intent_meta = HashMap::<u32, IntentMeta>::new();
+        let turn_log = self.resolve_with_legacy_ai(rng);
+        CommandReply::Accepted(AcceptedReply {
+            revision: self.revision,
+            pending_teams: Vec::new(),
+            resolved_turn: Some(turn_log),
+        })
+    }
 
-        // Current playtest mode: one human team, AI auto-submits all others.
+    pub(crate) fn step_legacy_ai<R: Rng>(&mut self, rng: &mut R) -> TurnLog {
+        self.resolve_with_legacy_ai(rng)
+    }
+
+    pub(crate) fn config(&self) -> &SimConfig {
+        &self.config
+    }
+
+    // Fill all unsubmitted teams using the same AI and RNG as the browser.
+    // No command history is needed for an autonomous native run.
+    fn resolve_with_legacy_ai<R: Rng>(&mut self, rng: &mut R) -> TurnLog {
+        let mut ai_intent_meta = HashMap::<u32, IntentMeta>::new();
         for other_team in self.teams.iter().map(|team| team.view.id) {
             if !self.pending_intents.contains_key(&other_team) {
                 let (ai_intent, team_meta) = self.synthesize_ai_intent(rng, other_team);
@@ -352,22 +369,7 @@ impl SimState {
             }
         }
 
-        let pending_teams: Vec<TeamId> = self
-            .teams
-            .iter()
-            .map(|team| team.view.id)
-            .filter(|id| !self.pending_intents.contains_key(id))
-            .collect();
-
-        if !pending_teams.is_empty() {
-            return CommandReply::Accepted(AcceptedReply {
-                revision: self.revision,
-                pending_teams,
-                resolved_turn: None,
-            });
-        }
-
-        let intents = std::mem::take(&mut self.pending_intents);
+         let intents = std::mem::take(&mut self.pending_intents);
         let mut intent_meta = self.intent_meta_from_submitted(&intents);
         intent_meta.extend(ai_intent_meta);
         self.executing_intents = Some(intents);
@@ -375,11 +377,7 @@ impl SimState {
         let turn_log = self.tick(rng);
         self.executing_intents = None;
         self.executing_intent_meta = None;
-        CommandReply::Accepted(AcceptedReply {
-            revision: self.revision,
-            pending_teams: Vec::new(),
-            resolved_turn: Some(turn_log),
-        })
+        turn_log
     }
 
     fn validate_intent(&self, team_id: TeamId, intent: &TeamTurnIntent) -> bool {

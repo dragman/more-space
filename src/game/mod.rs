@@ -55,6 +55,14 @@ impl Game {
         self.sim.tick(&mut self.rng)
     }
 
+    pub(crate) fn step_legacy_ai(&mut self) -> TurnLog {
+        self.sim.step_legacy_ai(&mut self.rng)
+    }
+
+    pub(crate) fn config(&self) -> &SimConfig {
+        self.sim.config()
+    }
+
     pub fn snapshot(&self) -> TurnLog {
         self.sim.snapshot()
     }
