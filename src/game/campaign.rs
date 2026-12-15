@@ -2,6 +2,7 @@
 //! Economy values are deliberately provisional; only extracted cargo is banked.
 use super::{Game, protocol::{CommandReply, TeamTurnIntent}, sim::{AiArchetype, SimEvent, TurnLog}};
 use serde::Serialize;
+use super::equipment::{self, ModuleKind, OwnedModule, Slot};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_FLEET: usize = 6;
@@ -20,6 +21,12 @@ pub struct Ship {
     pub id: u32,
     pub archetype: AiArchetype,
     pub hp: i32,
+    pub modules: BTreeMap<Slot, OwnedModule>,
+}
+
+impl Ship {
+    pub fn max_hp(&self) -> i32 { max_hp(self.archetype) + equipment::bonuses(self.modules.values()).hp }
+    pub fn value(&self) -> u64 { price(self.archetype) + self.modules.values().map(|m| m.kind.definition().price).sum::<u64>() }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -34,6 +41,8 @@ pub struct Settlement {
     pub extracted_value: u64,
     pub lost_value: u64,
     pub stranded_value: u64,
+    pub equipment_lost_value: u64,
+    pub deployed_value: u64,
     pub credits_before: u64,
     pub credits_after: u64,
 }
@@ -42,6 +51,8 @@ pub struct Settlement {
 pub struct CampaignView {
     pub credits: u64,
     pub fleet: Vec<Ship>,
+    pub stash: Vec<OwnedModule>,
+    pub asset_value: u64,
     pub expeditions: u32,
     pub active: bool,
     pub last_settlement: Option<Settlement>,
@@ -58,6 +69,8 @@ struct Active {
     extracted_value: u64,
     lost_value: u64,
     processed_turn: u32,
+    equipment_lost_value: u64,
+    deployed_value: u64,
 }
 
 impl Active {
@@ -78,6 +91,7 @@ impl Active {
                 SimEvent::UnitDestroyed { unit_id } => {
                     if let Some(ship) = self.ships.remove(&unit_id) {
                         self.destroyed.push(ship.id);
+                        self.equipment_lost_value += ship.modules.values().map(|m| m.kind.definition().price).sum::<u64>();
                         self.lost_value += self.cargo.remove(&unit_id).unwrap_or_default();
                     }
                 }
@@ -103,6 +117,8 @@ pub struct Campaign {
     credits: u64,
     fleet: BTreeMap<u32, Ship>,
     next_ship_id: u32,
+    next_module_id: u32,
+    stash: BTreeMap<u32, OwnedModule>,
     expeditions: u32,
     active: Option<Active>,
     last_settlement: Option<Settlement>,
@@ -111,14 +127,16 @@ pub struct Campaign {
 impl Default for Campaign {
     fn default() -> Self {
         let fleet = [(1, AiArchetype::Scout), (2, AiArchetype::Dreadnaught)]
-            .into_iter().map(|(id, archetype)| (id, Ship { id, archetype, hp: max_hp(archetype) })).collect();
-        Self { credits: STARTING_CREDITS, fleet, next_ship_id: 3, expeditions: 0, active: None, last_settlement: None }
+            .into_iter().map(|(id, archetype)| (id, Ship { id, archetype, hp: max_hp(archetype), modules: BTreeMap::new() })).collect();
+        Self { credits: STARTING_CREDITS, fleet, next_ship_id: 3, next_module_id: 1, stash: BTreeMap::new(), expeditions: 0, active: None, last_settlement: None }
     }
 }
 
 impl Campaign {
     pub fn view(&self) -> CampaignView {
         CampaignView { credits: self.credits, fleet: self.fleet.values().cloned().collect(),
+            stash: self.stash.values().cloned().collect(),
+            asset_value: self.credits + self.fleet.values().map(Ship::value).sum::<u64>() + self.stash.values().map(|m| m.kind.definition().price).sum::<u64>() + self.active.as_ref().map_or(0, |a| a.ships.values().chain(a.returned.iter()).map(Ship::value).sum::<u64>() + a.extracted_value),
             expeditions: self.expeditions, active: self.active.is_some(), last_settlement: self.last_settlement.clone() }
     }
     fn require_hangar(&self) -> Result<(), &'static str> {
@@ -132,16 +150,46 @@ impl Campaign {
         let id = self.next_ship_id;
         self.next_ship_id = id.checked_add(1).ok_or("ship ID exhausted")?;
         self.credits -= cost;
-        self.fleet.insert(id, Ship { id, archetype, hp: max_hp(archetype) });
+        self.fleet.insert(id, Ship { id, archetype, hp: max_hp(archetype), modules: BTreeMap::new() });
         Ok(id)
+    }
+    pub fn buy_module(&mut self, kind: ModuleKind) -> Result<u32, &'static str> {
+        self.require_hangar()?;
+        let cost = kind.definition().price;
+        if self.credits < cost { return Err("insufficient credits"); }
+        let id = self.next_module_id;
+        self.next_module_id = id.checked_add(1).ok_or("module ID exhausted")?;
+        self.credits -= cost;
+        self.stash.insert(id, OwnedModule { id, kind });
+        Ok(id)
+    }
+    pub fn fit(&mut self, ship_id: u32, module_id: u32) -> Result<(), &'static str> {
+        self.require_hangar()?;
+        let module = self.stash.get(&module_id).ok_or("unknown stashed module")?;
+        let def = module.kind.definition();
+        let ship = self.fleet.get_mut(&ship_id).ok_or("unknown ship")?;
+        if ship.modules.contains_key(&def.slot) { return Err("slot occupied"); }
+        let used: u32 = ship.modules.values().map(|m| m.kind.definition().fitting_cost).sum();
+        if used + def.fitting_cost > equipment::capacity(ship.archetype) { return Err("fitting capacity exceeded"); }
+        // Additional armour raises capacity, not current HP: fitting cannot heal.
+        ship.modules.insert(def.slot, self.stash.remove(&module_id).expect("validated module"));
+        Ok(())
+    }
+    pub fn unfit(&mut self, ship_id: u32, slot: Slot) -> Result<(), &'static str> {
+        self.require_hangar()?;
+        let ship = self.fleet.get_mut(&ship_id).ok_or("unknown ship")?;
+        let module = ship.modules.remove(&slot).ok_or("slot empty")?;
+        ship.hp = ship.hp.min(ship.max_hp());
+        self.stash.insert(module.id, module);
+        Ok(())
     }
     pub fn repair(&mut self, id: u32) -> Result<u64, &'static str> {
         self.require_hangar()?;
         let ship = self.fleet.get_mut(&id).ok_or("unknown ship")?;
-        let cost = (max_hp(ship.archetype) - ship.hp) as u64 * REPAIR_PER_HP;
+        let cost = (ship.max_hp() - ship.hp) as u64 * REPAIR_PER_HP;
         if self.credits < cost { return Err("insufficient credits"); }
         self.credits -= cost;
-        ship.hp = max_hp(ship.archetype);
+        ship.hp = ship.max_hp();
         Ok(cost)
     }
     pub fn deploy(&mut self, seed: u64, ids: &[u32]) -> Result<TurnLog, &'static str> {
@@ -151,7 +199,8 @@ impl Campaign {
         if unique.len() != ids.len() { return Err("duplicate ship"); }
         let ships: Vec<Ship> = ids.iter().map(|id| self.fleet.get(id).cloned().ok_or("unknown ship"))
             .collect::<Result<_, _>>()?;
-        let roster: Vec<_> = ships.iter().map(|s| (s.archetype, s.hp)).collect();
+        let deployed_value = ships.iter().map(Ship::value).sum();
+        let roster: Vec<_> = ships.iter().map(|s| (s.archetype, s.hp, equipment::bonuses(s.modules.values()))).collect();
         let game = Game::new_with_roster(seed, &roster);
         let snapshot = game.snapshot();
         let units: Vec<_> = snapshot.units.iter().filter(|u| u.team_id == 0).collect();
@@ -164,7 +213,7 @@ impl Campaign {
         for id in ids { self.fleet.remove(id); }
         self.active = Some(Active { game, seed, ships: mapped, deployed: ids.to_vec(),
             cargo: BTreeMap::new(), returned: Vec::new(), destroyed: Vec::new(),
-            extracted_value: 0, lost_value: 0, processed_turn: 0 });
+            extracted_value: 0, lost_value: 0, processed_turn: 0, equipment_lost_value: 0, deployed_value });
         Ok(snapshot)
     }
     pub fn snapshot(&self) -> Option<TurnLog> {
@@ -206,7 +255,7 @@ impl Campaign {
         let settlement = Settlement { expedition, seed: active.seed.to_string(), turns: active.processed_turn,
             deployed: active.deployed, returned: active.returned, destroyed: active.destroyed, stranded,
             extracted_value: active.extracted_value, lost_value: active.lost_value,
-            stranded_value: active.cargo.values().sum(), credits_before: self.credits, credits_after };
+            stranded_value: active.cargo.values().sum(), equipment_lost_value: active.equipment_lost_value + active.ships.values().flat_map(|s| s.modules.values()).map(|m| m.kind.definition().price).sum::<u64>(), deployed_value: active.deployed_value, credits_before: self.credits, credits_after };
         for ship in &settlement.returned { self.fleet.insert(ship.id, ship.clone()); }
         self.credits = credits_after;
         self.expeditions = expedition;
@@ -236,6 +285,29 @@ mod tests {
         assert_eq!(c.view().fleet[0].id, 2);
         assert!(c.settle(true).is_err());
         assert_eq!(c.buy(AiArchetype::Scout).unwrap(), 3);
+    }
+
+    #[test]
+    fn equipment_ownership_capacity_and_loss() {
+        let mut c = Campaign::default();
+        let gun = c.buy_module(ModuleKind::ImprovedWeapon).unwrap();
+        let armour = c.buy_module(ModuleKind::ReinforcedArmour).unwrap();
+        c.fit(1, gun).unwrap();
+        assert!(c.fit(1, armour).is_err());
+        c.fit(2, armour).unwrap();
+        c.unfit(1, Slot::Weapon).unwrap();
+        c.fit(2, gun).unwrap();
+        assert_eq!(c.repair(2).unwrap(), 16);
+        let snap = c.deploy(42, &[2]).unwrap();
+        let u = snap.units.iter().find(|u| u.team_id == 0).unwrap();
+        assert_eq!(u.hp, 40);
+        assert_eq!(u.attack_damage, 7);
+        assert!(c.unfit(2, Slot::Weapon).is_err());
+        let settlement = c.settle(true).unwrap();
+        assert_eq!(settlement.equipment_lost_value, 140);
+        assert_eq!(settlement.deployed_value, 300);
+        assert!(c.view().stash.is_empty());
+        assert_eq!(c.view().fleet.len(), 1);
     }
 
     #[test]
