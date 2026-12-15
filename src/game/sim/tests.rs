@@ -86,6 +86,8 @@ fn make_test_state() -> SimState {
         hp: 16,
         spawn_turn: 0,
         inventory_used: 0,
+        fitted_modules: Vec::new(),
+        module_cargo: Vec::new(),
         stats: unit_stats_for(AiArchetype::Scout, sim.config.visible_radius),
         active_scan_cd: 0,
     });
@@ -97,6 +99,8 @@ fn make_test_state() -> SimState {
         hp: 16,
         spawn_turn: 0,
         inventory_used: 0,
+        fitted_modules: Vec::new(),
+        module_cargo: Vec::new(),
         stats: unit_stats_for(AiArchetype::Scout, sim.config.visible_radius),
         active_scan_cd: 0,
     });
@@ -322,4 +326,25 @@ fn submit_team_move_intent_moves_unit() {
     let log = ok.resolved_turn.expect("turn should resolve");
     let moved = log.units.iter().find(|u| u.id == 1).expect("unit in log");
     assert_eq!(moved.pos.id, to_cell_id.to_string());
+}
+
+#[test]
+fn module_salvage_uses_cargo_slot_and_is_claimed_once() {
+    let mut sim = make_test_state();
+    let pos = sim.units[0].pos;
+    let id = sim.units[0].id;
+    let module = ModuleCargo { kind: equipment::ModuleKind::ImprovedWeapon, integrity: 0, owned_id: Some(7) };
+    sim.spawn_module(pos, module);
+    let mut events = Vec::new();
+    sim.resolve_loot(&mut events);
+    sim.resolve_loot(&mut events);
+    assert_eq!(sim.units[0].inventory_used, 1);
+    assert_eq!(sim.units[0].module_cargo, vec![module]);
+    assert_eq!(events.len(), 1);
+    assert!(matches!(events[0], SimEvent::ModuleRecovered { unit_id, module: m, .. } if unit_id == id && m == module));
+    assert!(sim.loot[0].claimed);
+    let observation = sim.observation(sim.units[0].team_id).unwrap();
+    assert_eq!(observation.carried_modules[&id], vec![module]);
+    let enemy = sim.observation(sim.units[1].team_id).unwrap();
+    assert!(!enemy.carried_modules.contains_key(&id));
 }

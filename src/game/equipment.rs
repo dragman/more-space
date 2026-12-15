@@ -5,8 +5,9 @@ use super::sim::AiArchetype;
 #[serde(rename_all = "snake_case")]
 pub enum Slot { Weapon, Defence, Sensors, Cargo, Propulsion }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../www/bindings/")]
 pub enum ModuleKind { ImprovedWeapon, ReinforcedArmour, AdvancedSensors, CargoExpansion, ImprovedPropulsion }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -53,7 +54,37 @@ pub fn capacity(hull: AiArchetype) -> u32 {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct OwnedModule { pub id: u32, pub kind: ModuleKind }
+pub struct OwnedModule { pub id: u32, pub kind: ModuleKind, pub integrity: u8 }
+
+impl OwnedModule {
+    // Cost to restore to full working condition; rounded up.
+    pub fn repair_cost(&self) -> u64 {
+        (self.kind.definition().price * u64::from(100 - self.integrity) + 199) / 200
+    }
+    pub fn value(&self) -> u64 { self.kind.definition().price - self.repair_cost() }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct ModuleCargo {
+    pub kind: ModuleKind,
+    pub integrity: u8,
+    // Existing player-owned module, if salvaged from a player wreck.
+    pub owned_id: Option<u32>,
+}
+
+impl ModuleCargo {
+    pub fn value(self) -> u64 {
+        OwnedModule { id: 0, kind: self.kind, integrity: self.integrity }.value()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct DeploymentShip {
+    pub archetype: AiArchetype,
+    pub hp: i32,
+    pub modules: Vec<OwnedModule>,
+}
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Bonuses {

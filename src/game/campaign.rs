@@ -2,7 +2,7 @@
 //! Economy values are deliberately provisional; only extracted cargo is banked.
 use super::{Game, protocol::{CommandReply, TeamTurnIntent}, sim::{AiArchetype, SimEvent, TurnLog}};
 use serde::Serialize;
-use super::equipment::{self, ModuleKind, OwnedModule, Slot};
+use super::equipment::{self, ModuleKind, OwnedModule, Slot, ModuleCargo, DeploymentShip};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_FLEET: usize = 6;
@@ -26,7 +26,7 @@ pub struct Ship {
 
 impl Ship {
     pub fn max_hp(&self) -> i32 { max_hp(self.archetype) + equipment::bonuses(self.modules.values()).hp }
-    pub fn value(&self) -> u64 { price(self.archetype) + self.modules.values().map(|m| m.kind.definition().price).sum::<u64>() }
+    pub fn value(&self) -> u64 { price(self.archetype) + self.modules.values().map(OwnedModule::value).sum::<u64>() }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -42,6 +42,10 @@ pub struct Settlement {
     pub lost_value: u64,
     pub stranded_value: u64,
     pub equipment_lost_value: u64,
+    pub recovered_modules: Vec<OwnedModule>,
+    pub module_pickups: u32,
+    pub module_cargo_lost: u32,
+    pub module_cargo_stranded: u32,
     pub deployed_value: u64,
     pub credits_before: u64,
     pub credits_after: u64,
@@ -64,6 +68,10 @@ struct Active {
     ships: BTreeMap<u32, Ship>,
     deployed: Vec<u32>,
     cargo: BTreeMap<u32, u64>,
+    module_cargo: BTreeMap<u32, Vec<ModuleCargo>>,
+    extracted_modules: Vec<ModuleCargo>,
+    module_pickups: u32,
+    module_cargo_lost: u32,
     returned: Vec<Ship>,
     destroyed: Vec<u32>,
     extracted_value: u64,
@@ -88,16 +96,22 @@ impl Active {
                 SimEvent::LootRecovered { unit_id, value, .. } if self.ships.contains_key(&unit_id) => {
                     *self.cargo.entry(unit_id).or_default() += u64::from(value);
                 }
+                SimEvent::ModuleRecovered { unit_id, module, .. } if self.ships.contains_key(&unit_id) => {
+                    self.module_cargo.entry(unit_id).or_default().push(module);
+                    self.module_pickups += 1;
+                }
                 SimEvent::UnitDestroyed { unit_id } => {
                     if let Some(ship) = self.ships.remove(&unit_id) {
                         self.destroyed.push(ship.id);
-                        self.equipment_lost_value += ship.modules.values().map(|m| m.kind.definition().price).sum::<u64>();
+                        self.module_cargo_lost += self.module_cargo.remove(&unit_id).map_or(0, |v| v.len() as u32);
+                        self.equipment_lost_value += ship.modules.values().map(OwnedModule::value).sum::<u64>();
                         self.lost_value += self.cargo.remove(&unit_id).unwrap_or_default();
                     }
                 }
                 SimEvent::UnitExited { unit_id, .. } => {
                     if let Some(ship) = self.ships.remove(&unit_id) {
                         self.returned.push(ship);
+                        self.extracted_modules.extend(self.module_cargo.remove(&unit_id).unwrap_or_default());
                         self.extracted_value += self.cargo.remove(&unit_id).unwrap_or_default();
                     }
                 }
@@ -118,6 +132,7 @@ pub struct Campaign {
     fleet: BTreeMap<u32, Ship>,
     next_ship_id: u32,
     next_module_id: u32,
+    module_salvage: bool,
     stash: BTreeMap<u32, OwnedModule>,
     expeditions: u32,
     active: Option<Active>,
@@ -128,15 +143,19 @@ impl Default for Campaign {
     fn default() -> Self {
         let fleet = [(1, AiArchetype::Scout), (2, AiArchetype::Dreadnaught)]
             .into_iter().map(|(id, archetype)| (id, Ship { id, archetype, hp: max_hp(archetype), modules: BTreeMap::new() })).collect();
-        Self { credits: STARTING_CREDITS, fleet, next_ship_id: 3, next_module_id: 1, stash: BTreeMap::new(), expeditions: 0, active: None, last_settlement: None }
+        Self { credits: STARTING_CREDITS, fleet, next_ship_id: 3, next_module_id: 1, module_salvage: true, stash: BTreeMap::new(), expeditions: 0, active: None, last_settlement: None }
     }
 }
 
 impl Campaign {
+    pub(crate) fn cash_only() -> Self { Self { module_salvage: false, ..Self::default() } }
+    pub fn carried_modules(&self) -> BTreeMap<u32, Vec<ModuleCargo>> {
+        self.active.as_ref().map(|a| a.module_cargo.clone()).unwrap_or_default()
+    }
     pub fn view(&self) -> CampaignView {
         CampaignView { credits: self.credits, fleet: self.fleet.values().cloned().collect(),
             stash: self.stash.values().cloned().collect(),
-            asset_value: self.credits + self.fleet.values().map(Ship::value).sum::<u64>() + self.stash.values().map(|m| m.kind.definition().price).sum::<u64>() + self.active.as_ref().map_or(0, |a| a.ships.values().chain(a.returned.iter()).map(Ship::value).sum::<u64>() + a.extracted_value),
+            asset_value: self.credits + self.fleet.values().map(Ship::value).sum::<u64>() + self.stash.values().map(OwnedModule::value).sum::<u64>() + self.active.as_ref().map_or(0, |a| a.ships.values().chain(a.returned.iter()).map(Ship::value).sum::<u64>() + a.extracted_value + a.extracted_modules.iter().map(|m| m.value()).sum::<u64>()),
             expeditions: self.expeditions, active: self.active.is_some(), last_settlement: self.last_settlement.clone() }
     }
     fn require_hangar(&self) -> Result<(), &'static str> {
@@ -160,12 +179,22 @@ impl Campaign {
         let id = self.next_module_id;
         self.next_module_id = id.checked_add(1).ok_or("module ID exhausted")?;
         self.credits -= cost;
-        self.stash.insert(id, OwnedModule { id, kind });
+        self.stash.insert(id, OwnedModule { id, kind, integrity: 100 });
         Ok(id)
+    }
+    pub fn repair_module(&mut self, id: u32) -> Result<u64, &'static str> {
+        self.require_hangar()?;
+        let module = self.stash.get_mut(&id).ok_or("unknown stashed module")?;
+        let cost = module.repair_cost();
+        if self.credits < cost { return Err("insufficient credits"); }
+        self.credits -= cost;
+        module.integrity = 100;
+        Ok(cost)
     }
     pub fn fit(&mut self, ship_id: u32, module_id: u32) -> Result<(), &'static str> {
         self.require_hangar()?;
         let module = self.stash.get(&module_id).ok_or("unknown stashed module")?;
+        if module.integrity == 0 { return Err("broken module requires repair"); }
         let def = module.kind.definition();
         let ship = self.fleet.get_mut(&ship_id).ok_or("unknown ship")?;
         if ship.modules.contains_key(&def.slot) { return Err("slot occupied"); }
@@ -200,8 +229,8 @@ impl Campaign {
         let ships: Vec<Ship> = ids.iter().map(|id| self.fleet.get(id).cloned().ok_or("unknown ship"))
             .collect::<Result<_, _>>()?;
         let deployed_value = ships.iter().map(Ship::value).sum();
-        let roster: Vec<_> = ships.iter().map(|s| (s.archetype, s.hp, equipment::bonuses(s.modules.values()))).collect();
-        let game = Game::new_with_roster(seed, &roster);
+        let roster: Vec<_> = ships.iter().map(|s| DeploymentShip { archetype: s.archetype, hp: s.hp, modules: s.modules.values().cloned().collect() }).collect();
+        let game = Game::new_with_roster(seed, &roster, self.module_salvage);
         let snapshot = game.snapshot();
         let units: Vec<_> = snapshot.units.iter().filter(|u| u.team_id == 0).collect();
         assert_eq!(units.len(), ships.len());
@@ -212,7 +241,7 @@ impl Campaign {
         }).collect();
         for id in ids { self.fleet.remove(id); }
         self.active = Some(Active { game, seed, ships: mapped, deployed: ids.to_vec(),
-            cargo: BTreeMap::new(), returned: Vec::new(), destroyed: Vec::new(),
+            cargo: BTreeMap::new(), module_cargo: BTreeMap::new(), extracted_modules: Vec::new(), module_pickups: 0, module_cargo_lost: 0, returned: Vec::new(), destroyed: Vec::new(),
             extracted_value: 0, lost_value: 0, processed_turn: 0, equipment_lost_value: 0, deployed_value });
         Ok(snapshot)
     }
@@ -250,12 +279,27 @@ impl Campaign {
         if !active.ships.is_empty() && !abandon { return Err("ships still deployed"); }
         let credits_after = self.credits.checked_add(active.extracted_value).ok_or("credit overflow")?;
         let expedition = self.expeditions.checked_add(1).ok_or("expedition count overflow")?;
+        // Allocate fresh IDs only for newly discovered items; reclaimed own
+        // modules keep their previous IDs. Validate before changing campaign.
+        let mut next_id = self.next_module_id;
+        let mut recovered_modules = Vec::new();
+        for module in &active.extracted_modules {
+            let id = match module.owned_id {
+                Some(id) => id,
+                None => { let id = next_id; next_id = next_id.checked_add(1).ok_or("module ID exhausted")?; id }
+            };
+            recovered_modules.push(OwnedModule { id, kind: module.kind, integrity: module.integrity });
+        }
         let active = self.active.take().expect("checked active");
+        self.next_module_id = next_id;
+        for module in &recovered_modules {
+            assert!(self.stash.insert(module.id, module.clone()).is_none());
+        }
         let stranded = active.ships.values().map(|s| s.id).collect();
         let settlement = Settlement { expedition, seed: active.seed.to_string(), turns: active.processed_turn,
             deployed: active.deployed, returned: active.returned, destroyed: active.destroyed, stranded,
             extracted_value: active.extracted_value, lost_value: active.lost_value,
-            stranded_value: active.cargo.values().sum(), equipment_lost_value: active.equipment_lost_value + active.ships.values().flat_map(|s| s.modules.values()).map(|m| m.kind.definition().price).sum::<u64>(), deployed_value: active.deployed_value, credits_before: self.credits, credits_after };
+            stranded_value: active.cargo.values().sum(), equipment_lost_value: active.equipment_lost_value + active.ships.values().flat_map(|s| s.modules.values()).map(OwnedModule::value).sum::<u64>(), deployed_value: active.deployed_value, recovered_modules, module_pickups: active.module_pickups, module_cargo_lost: active.module_cargo_lost, module_cargo_stranded: active.module_cargo.values().map(|v| v.len() as u32).sum(), credits_before: self.credits, credits_after };
         for ship in &settlement.returned { self.fleet.insert(ship.id, ship.clone()); }
         self.credits = credits_after;
         self.expeditions = expedition;
@@ -311,8 +355,56 @@ mod tests {
     }
 
     #[test]
-    fn real_expedition_redeploys_returned_ships_with_damage() {
+    fn reclaimed_module_retains_identity_after_wreck() {
+        let mut c = Campaign::cash_only();
+        let id = c.buy_module(ModuleKind::ImprovedWeapon).unwrap();
+        c.fit(1, id).unwrap();
+        c.deploy(42, &[1, 2]).unwrap();
+        let a = c.active.as_mut().unwrap();
+        let lost = *a.ships.iter().find(|(_,s)| s.id == 1).unwrap().0;
+        let survivor = *a.ships.iter().find(|(_,s)| s.id == 2).unwrap().0;
+        let mut log = a.game.snapshot();
+        log.turn = 1;
+        log.units.retain(|u| u.team_id != 0);
+        log.events = vec![
+            SimEvent::UnitDestroyed { unit_id: lost },
+            SimEvent::ModuleRecovered { unit_id: survivor, loot_id: 999, module: ModuleCargo { kind: ModuleKind::ImprovedWeapon, integrity: 25, owned_id: Some(id) } },
+            SimEvent::UnitExited { unit_id: survivor, exit_id: 1 },
+        ];
+        a.record(&log);
+        a.record(&log); // duplicate reply
+        let result = c.settle(false).unwrap();
+        assert_eq!(result.module_pickups, 1);
+        assert_eq!(result.recovered_modules[0].id, id);
+        assert_eq!(result.recovered_modules[0].integrity, 25);
+        assert_eq!(c.view().stash.len(), 1);
+        assert_eq!(result.equipment_lost_value, 80);
+        assert_eq!(c.repair_module(id).unwrap(), 30);
+    }
+
+    #[test]
+    fn broken_salvage_repair_and_ownership() {
         let mut c = Campaign::default();
+        c.deploy(42, &[1]).unwrap();
+        let a = c.active.as_mut().unwrap();
+        // Isolate settlement from tactical movement; real pickup/drop tested in sim.
+        a.extracted_modules.push(ModuleCargo { kind: ModuleKind::ImprovedWeapon, integrity: 0, owned_id: None });
+        a.module_pickups = 1;
+        let s = c.settle(true).unwrap();
+        assert_eq!(s.recovered_modules.len(), 1);
+        let id = s.recovered_modules[0].id;
+        assert_eq!(c.view().credits, STARTING_CREDITS);
+        assert!(c.fit(2, id).is_err());
+        assert_eq!(c.repair_module(id).unwrap(), 40);
+        c.fit(2, id).unwrap();
+        assert!(c.view().stash.is_empty());
+        assert_eq!(c.view().fleet[0].modules[&Slot::Weapon].integrity, 100);
+        assert!(c.settle(true).is_err());
+    }
+
+    #[test]
+    fn real_expedition_redeploys_returned_ships_with_damage() {
+        let mut c = Campaign::cash_only();
         c.deploy(42, &[1, 2]).unwrap();
         let mut agent = ExtractionFirst::default();
         for _ in 0..60 {
