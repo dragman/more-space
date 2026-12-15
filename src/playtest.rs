@@ -415,9 +415,29 @@ fn make_agent(policy: Policy) -> Box<dyn Agent> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fitting { Budget, Combat, Salvage, Survival }
+impl Fitting {
+    pub fn name(self) -> &'static str {
+        match self { Self::Budget => "budget", Self::Combat => "combat", Self::Salvage => "salvage", Self::Survival => "survival" }
+    }
+    fn modules(self) -> &'static [crate::game::equipment::ModuleKind] {
+        use crate::game::equipment::ModuleKind::*;
+        match self {
+            Self::Budget => &[],
+            Self::Combat => &[ImprovedWeapon, ReinforcedArmour],
+            Self::Salvage => &[AdvancedSensors, CargoExpansion],
+            Self::Survival => &[ImprovedPropulsion, ReinforcedArmour],
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct CampaignRound {
     pub settlement: crate::game::campaign::Settlement,
+    pub before: crate::game::campaign::CampaignView,
+    pub equipment_cost: u64,
+    pub fitting_repair_cost: u64,
     pub repair_cost: u64,
     pub replacement_cost: u64,
     pub after: crate::game::campaign::CampaignView,
@@ -428,6 +448,7 @@ pub struct CampaignReport {
     pub schema_version: u32,
     pub seed: String,
     pub agent: &'static str,
+    pub fitting: &'static str,
     pub requested_expeditions: u32,
     pub max_turns: u32,
     pub rounds: Vec<CampaignRound>,
@@ -438,7 +459,12 @@ pub struct CampaignReport {
 /// Run a persistent campaign with a simple, fixed hangar policy: repair affordable
 /// damage and replace lost ships up to the original two-hull roster size.
 pub fn run_campaign(seed: u64, expeditions: u32, max_turns: u32, policy: Policy) -> Result<CampaignReport, &'static str> {
+    run_fitted_campaign(seed, expeditions, max_turns, policy, Fitting::Budget)
+}
+
+pub fn run_fitted_campaign(seed: u64, expeditions: u32, max_turns: u32, policy: Policy, fitting: Fitting) -> Result<CampaignReport, &'static str> {
     use crate::game::{campaign::{Campaign, price}, sim::AiArchetype};
+    use crate::game::equipment::capacity;
     if policy == Policy::Legacy { return Err("campaign requires an observation-based policy"); }
     if expeditions == 0 || max_turns == 0 { return Err("positive expedition and turn limits required"); }
     seed.checked_add(u64::from(expeditions - 1)).ok_or("seed range overflows")?;
@@ -447,6 +473,25 @@ pub fn run_campaign(seed: u64, expeditions: u32, max_turns: u32, policy: Policy)
     for offset in 0..expeditions {
         let ids: Vec<_> = campaign.view().fleet.iter().map(|s| s.id).collect();
         if ids.is_empty() { break; }
+        let mut equipment_cost = 0;
+        let mut fitting_repair_cost = 0;
+        for ship in campaign.view().fleet {
+            let mut used: u32 = ship.modules.values().map(|m| m.kind.definition().fitting_cost).sum();
+            for &kind in fitting.modules() {
+                let def = kind.definition();
+                if ship.modules.contains_key(&def.slot) || used + def.fitting_cost > capacity(ship.archetype) { continue; }
+                // Reserve 40 credits against repair/replacement; no free experimental equipment.
+                if campaign.view().credits < def.price + 40 { continue; }
+                let module = campaign.buy_module(kind)?;
+                campaign.fit(ship.id, module)?;
+                equipment_cost += def.price;
+                used += def.fitting_cost;
+            }
+            if fitting != Fitting::Budget {
+                if let Ok(cost) = campaign.repair(ship.id) { fitting_repair_cost += cost; }
+            }
+        }
+        let before = campaign.view();
         campaign.deploy(seed + u64::from(offset), &ids)?;
         let mut agent = make_agent(policy);
         for _ in 0..max_turns {
@@ -469,10 +514,10 @@ pub fn run_campaign(seed: u64, expeditions: u32, max_turns: u32, policy: Policy)
             if campaign.buy(kind).is_err() { break; }
             replacement_cost += price(kind);
         }
-        rounds.push(CampaignRound { settlement, repair_cost, replacement_cost, after: campaign.view() });
+        rounds.push(CampaignRound { settlement, before, equipment_cost, fitting_repair_cost, repair_cost, replacement_cost, after: campaign.view() });
     }
     let final_state = campaign.view();
     let terminal = if final_state.fleet.is_empty() { "bankrupt" } else { "completed" };
-    Ok(CampaignReport { schema_version: 1, seed: seed.to_string(), agent: policy.name(),
+    Ok(CampaignReport { schema_version: 2, seed: seed.to_string(), agent: policy.name(), fitting: fitting.name(),
         requested_expeditions: expeditions, max_turns, rounds, final_state, terminal })
 }
