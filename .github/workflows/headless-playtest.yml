@@ -86,6 +86,16 @@ jobs:
           target/release/playtest campaign --seed "$SEED_START" --expeditions 10 --agent opportunist > /tmp/campaign-repeat.json
           cmp /tmp/campaign-repeat.json playtest-artifacts/campaign/opportunist.json
           python3 scripts/summarise_campaigns.py playtest-artifacts/campaign > playtest-artifacts/campaign/review.md
+      - name: Matched fitting experiments
+        run: |
+          mkdir -p playtest-artifacts/fittings
+          for offset in 0 1 2 3 4; do
+            seed=$(python3 -c 'import os,sys; print(int(os.environ["SEED_START"])+10*int(sys.argv[1]))' "$offset")
+            for fitting in budget combat salvage survival; do
+              target/release/playtest campaign --seed "$seed" --expeditions 10 --agent opportunist --fitting "$fitting" > "playtest-artifacts/fittings/$seed-$fitting.json"
+            done
+          done
+          python3 scripts/summarise_campaigns.py playtest-artifacts/fittings > playtest-artifacts/fittings/review.md
       - name: Publish readable report to job log and summary
         run: |
           cat playtest-artifacts/review.md
@@ -94,6 +104,8 @@ jobs:
           cat playtest-artifacts/comparison.md >> "$GITHUB_STEP_SUMMARY"
           cat playtest-artifacts/campaign/review.md
           cat playtest-artifacts/campaign/review.md >> "$GITHUB_STEP_SUMMARY"
+          cat playtest-artifacts/fittings/review.md
+          cat playtest-artifacts/fittings/review.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
