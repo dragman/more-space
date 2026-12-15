@@ -663,7 +663,7 @@ function applyGridCamera(): void {
     const y = centerY - height / 2;
     gridSvg.setAttribute("viewBox", `${x} ${y} ${width} ${height}`);
     fleetRenderer?.setView({x,y,width,height});
-    if(fleetRenderer){gridSvg.dataset.zoom=String(zoom);gridSvg.style.setProperty("--grid-detail",String(Math.max(.12,Math.min(1,2/zoom))));}
+    if(fleetRenderer){gridSvg.dataset.zoom=String(zoom);gridSvg.style.setProperty("--grid-detail",String(Math.max(.12,Math.min(1,2/zoom))));gridSvg.style.setProperty("--hud-detail",String(Math.max(0,Math.min(1,(12-zoom)/8))));}
 }
 
 function zoomGridAt(clientX:number,clientY:number,scale:number,smooth=false):void {
@@ -821,7 +821,7 @@ function renderGrid(): void {
         poly.setAttribute("points", hexPoints(pos.x, pos.y, HEX_SIZE));
         poly.dataset.cellId = pos.cell.id;
         poly.setAttribute("fill", fill);
-        if(fleetRenderer) poly.setAttribute("fill-opacity",isVisible?".16":".63");
+        if(fleetRenderer) {poly.setAttribute("fill-opacity",isVisible?".16":".63");poly.style.strokeOpacity="var(--grid-detail,1)";poly.setAttribute("vector-effect","non-scaling-stroke");}
         const isValidTarget = validTargets.has(pos.cell.id);
         const isHovered = hoveredCellId === pos.cell.id;
         poly.setAttribute(
@@ -1037,6 +1037,7 @@ function renderGrid(): void {
         const hpBarY = y - HEX_SIZE * 0.78;
 
         const hpBg = document.createElementNS(svgNs, "rect");
+        if(fleetRenderer)hpBg.classList.add("ship-hud");
         hpBg.setAttribute("x", hpBarX.toFixed(2));
         hpBg.setAttribute("y", hpBarY.toFixed(2));
         hpBg.setAttribute("width", hpBarWidth.toFixed(2));
@@ -1049,6 +1050,7 @@ function renderGrid(): void {
         gridSvg.appendChild(hpBg);
 
         const hpFg = document.createElementNS(svgNs, "rect");
+        if(fleetRenderer)hpFg.classList.add("ship-hud");
         hpFg.setAttribute("x", hpBarX.toFixed(2));
         hpFg.setAttribute("y", hpBarY.toFixed(2));
         hpFg.setAttribute("width", (hpBarWidth * hpRatio).toFixed(2));
@@ -1073,6 +1075,7 @@ function renderGrid(): void {
             for (let i = 0; i < slots; i += 1) {
                 const filled = i < unit.inventory_used;
                 const rect = document.createElementNS(svgNs, "rect");
+                if(fleetRenderer)rect.classList.add("ship-hud");
                 rect.setAttribute("x", (startX + i * (pip + gap)).toFixed(2));
                 rect.setAttribute("y", yInv.toFixed(2));
                 rect.setAttribute("width", pip.toFixed(2));
