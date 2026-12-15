@@ -1,4 +1,5 @@
 pub mod body;
+pub mod agent;
 pub mod hazard;
 pub mod naming;
 pub mod protocol;
@@ -57,6 +58,14 @@ impl Game {
 
     pub(crate) fn step_legacy_ai(&mut self) -> TurnLog {
         self.sim.step_legacy_ai(&mut self.rng)
+    }
+
+    pub(crate) fn observation(&self, team_id: u8) -> Option<agent::TeamObservation> {
+        self.sim.observation(team_id)
+    }
+
+    pub(crate) fn step_agent(&mut self, team_id: u8, intent: TeamTurnIntent) -> CommandReply {
+        self.sim.step_agent(&mut self.rng, team_id, intent)
     }
 
     pub(crate) fn config(&self) -> &SimConfig {
