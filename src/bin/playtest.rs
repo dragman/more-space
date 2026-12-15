@@ -15,7 +15,7 @@ mod native {
     use more_space::playtest;
     use std::io::{self, Write};
 
-    const USAGE: &str = "playtest run|batch [--seed N | --seed-start N] [--runs N] [--max-turns N] [--agent legacy-ai] [--format json] [--timeline]";
+    const USAGE: &str = "playtest run|batch [--seed N | --seed-start N] [--runs N] [--max-turns N] [--agent legacy-ai|extraction-first] [--format json] [--timeline]";
 
     pub fn execute() -> Result<(), Box<dyn std::error::Error>> {
         let mut args = std::env::args().skip(1);
@@ -31,6 +31,7 @@ mod native {
         let mut runs: u64 = if mode == "batch" { 10 } else { 1 };
         let mut max_turns: u32 = 60;
         let mut timeline = false;
+        let mut policy = playtest::Policy::Legacy;
         while let Some(arg) = args.next() {
             if arg == "--timeline" {
                 timeline = true;
@@ -42,7 +43,8 @@ mod native {
                 "--seed-start" if mode == "batch" => seed = value.parse()?,
                 "--runs" if mode == "batch" => runs = value.parse()?,
                 "--max-turns" => max_turns = value.parse()?,
-                "--agent" if value == "legacy-ai" => {},
+                "--agent" if value == "legacy-ai" => policy = playtest::Policy::Legacy,
+                "--agent" if value == "extraction-first" => policy = playtest::Policy::ExtractionFirst,
                 "--format" if value == "json" => {},
                 _ => return Err(format!("unsupported argument {arg} {value}").into()),
             }
@@ -58,7 +60,7 @@ mod native {
         let mut out = stdout.lock();
         // One JSON object per line; stream rather than retaining an entire batch.
         for offset in 0..runs {
-            let report = playtest::run(seed + offset, max_turns, timeline);
+            let report = playtest::run_with_policy(seed + offset, max_turns, timeline, policy);
             serde_json::to_writer(&mut out, &report)?;
             writeln!(out)?;
         }
