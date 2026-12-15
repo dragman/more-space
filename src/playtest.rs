@@ -418,6 +418,8 @@ fn make_agent(policy: Policy) -> Box<dyn Agent> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fitting { Budget, Combat, Salvage, Survival }
+
+pub use crate::game::strategy::Strategy;
 impl Fitting {
     pub fn name(self) -> &'static str {
         match self { Self::Budget => "budget", Self::Combat => "combat", Self::Salvage => "salvage", Self::Survival => "survival" }
@@ -442,6 +444,7 @@ pub struct CampaignRound {
     pub fitting_repair_cost: u64,
     pub repair_cost: u64,
     pub replacement_cost: u64,
+    pub expansion_cost: u64,
     pub after: crate::game::campaign::CampaignView,
 }
 
@@ -451,6 +454,7 @@ pub struct CampaignReport {
     pub seed: String,
     pub agent: &'static str,
     pub fitting: &'static str,
+    pub strategy: &'static str,
     pub module_salvage: bool,
     pub requested_expeditions: u32,
     pub max_turns: u32,
@@ -470,7 +474,12 @@ pub fn run_fitted_campaign(seed: u64, expeditions: u32, max_turns: u32, policy: 
 }
 
 pub fn run_salvage_campaign(seed: u64, expeditions: u32, max_turns: u32, policy: Policy, fitting: Fitting, module_salvage: bool) -> Result<CampaignReport, &'static str> {
+    run_strategic_campaign(seed, expeditions, max_turns, policy, fitting, module_salvage, Strategy::Fixed)
+}
+
+pub fn run_strategic_campaign(seed: u64, expeditions: u32, max_turns: u32, policy: Policy, fitting: Fitting, module_salvage: bool, strategy: Strategy) -> Result<CampaignReport, &'static str> {
     use crate::game::{campaign::{Campaign, price}, sim::AiArchetype};
+    let profile = strategy.profile();
     use crate::game::equipment::capacity;
     if policy == Policy::Legacy { return Err("campaign requires an observation-based policy"); }
     if expeditions == 0 || max_turns == 0 { return Err("positive expedition and turn limits required"); }
@@ -478,12 +487,12 @@ pub fn run_salvage_campaign(seed: u64, expeditions: u32, max_turns: u32, policy:
     let mut campaign = if module_salvage { Campaign::default() } else { Campaign::cash_only() };
     let mut rounds = Vec::new();
     for offset in 0..expeditions {
-        let ids: Vec<_> = campaign.view().fleet.iter().map(|s| s.id).collect();
+        let ids = strategy.select(&campaign.view());
         if ids.is_empty() { break; }
         let mut equipment_cost = 0;
         let mut module_repair_cost = 0;
         let mut fitting_repair_cost = 0;
-        for ship in campaign.view().fleet {
+        for ship in campaign.view().fleet.into_iter().filter(|s| ids.contains(&s.id)) {
             let mut used: u32 = ship.modules.values().map(|m| m.kind.definition().fitting_cost).sum();
             for &kind in fitting.modules() {
                 let def = kind.definition();
@@ -491,11 +500,11 @@ pub fn run_salvage_campaign(seed: u64, expeditions: u32, max_turns: u32, policy:
                 // Prefer reclaimed modules of the desired kind; restore before fitting.
                 let stash = campaign.view().stash;
                 let module = if let Some(module) = stash.iter().filter(|m| m.kind == kind).max_by_key(|m| (m.integrity, std::cmp::Reverse(m.id))) {
-                    if campaign.view().credits < module.repair_cost() + 40 { continue; }
+                    if campaign.view().credits < module.repair_cost() + profile.cash_reserve { continue; }
                     module_repair_cost += campaign.repair_module(module.id)?;
                     module.id
                 } else {
-                    if campaign.view().credits < def.price + 40 { continue; }
+                    if !profile.buy_modules || campaign.view().credits < def.price + profile.cash_reserve { continue; }
                     equipment_cost += def.price;
                     campaign.buy_module(kind)?
                 };
@@ -522,6 +531,7 @@ pub fn run_salvage_campaign(seed: u64, expeditions: u32, max_turns: u32, policy:
             if let Ok(cost) = campaign.repair(ship.id) { repair_cost += cost; }
         }
         let mut replacement_cost = 0;
+        // Emergency purchases can draw down reserves to restore a minimum fleet.
         while campaign.view().fleet.len() < 2 {
             let kind = if campaign.view().fleet.iter().any(|s| s.archetype == AiArchetype::Scout) {
                 AiArchetype::Dreadnaught
@@ -529,10 +539,18 @@ pub fn run_salvage_campaign(seed: u64, expeditions: u32, max_turns: u32, policy:
             if campaign.buy(kind).is_err() { break; }
             replacement_cost += price(kind);
         }
-        rounds.push(CampaignRound { settlement, before, equipment_cost, module_repair_cost, fitting_repair_cost, repair_cost, replacement_cost, after: campaign.view() });
+        let mut expansion_cost = 0;
+        while strategy != Strategy::Fixed && campaign.view().fleet.len() < profile.fleet_limit {
+            let view = campaign.view();
+            let kind = strategy.next_hull(&view);
+            if view.credits < price(kind) + profile.expansion_reserve { break; }
+            campaign.buy(kind)?;
+            expansion_cost += price(kind);
+        }
+        rounds.push(CampaignRound { settlement, before, equipment_cost, module_repair_cost, fitting_repair_cost, repair_cost, replacement_cost, expansion_cost, after: campaign.view() });
     }
     let final_state = campaign.view();
     let terminal = if final_state.fleet.is_empty() { "bankrupt" } else { "completed" };
-    Ok(CampaignReport { schema_version: 3, seed: seed.to_string(), agent: policy.name(), fitting: fitting.name(), module_salvage,
+    Ok(CampaignReport { schema_version: 4, seed: seed.to_string(), agent: policy.name(), fitting: fitting.name(), strategy: strategy.name(), module_salvage,
         requested_expeditions: expeditions, max_turns, rounds, final_state, terminal })
 }
