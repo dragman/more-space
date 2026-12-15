@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
         const errors=[];
         page.on("pageerror",e=>errors.push(e.message));
         page.on("dialog",d=>d.accept());
-        await page.goto("http://127.0.0.1:4173/more-space/campaign.html");
+        await page.goto("http://127.0.0.1:4173/more-space/campaign.html?seed=42");
         await page.locator("#deployBtn").waitFor();
         assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
         for(let expedition=1;expedition<=2;expedition++){
