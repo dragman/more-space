@@ -1,6 +1,15 @@
 //! Native, offline baseline runner. Legacy AI can inspect hidden state.
 use crate::game::{sim::{CellRef, SimConfig, SimEvent, UnitView}, Game};
 use serde::Serialize;
+use crate::game::{agent::{Agent, ExtractionFirst}, protocol::CommandReply};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Policy { Legacy, ExtractionFirst }
+impl Policy {
+    pub fn name(self) -> &'static str {
+        match self { Self::Legacy => "legacy-ai", Self::ExtractionFirst => "extraction-first" }
+    }
+}
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -125,10 +134,15 @@ pub struct Report {
 /// Run until team 0 has no units left or the harness turn cap is reached.
 /// Timeline is opt-in; no complete turn logs or command replies are retained.
 pub fn run(seed: u64, max_turns: u32, timeline: bool) -> Report {
-    run_game(Game::new(seed), seed, max_turns, timeline)
+    run_with_policy(seed, max_turns, timeline, Policy::Legacy)
 }
 
-fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report {
+pub fn run_with_policy(seed: u64, max_turns: u32, timeline: bool, policy: Policy) -> Report {
+    run_game(Game::new(seed), seed, max_turns, timeline, policy)
+}
+
+fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: Policy) -> Report {
+    let mut agent = ExtractionFirst::default();
     let initial = game.snapshot();
     let owners: BTreeMap<u32, u8> =
         initial.units.iter().map(|u| (u.id, u.team_id)).collect();
@@ -146,7 +160,17 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report
     let mut turns = 0;
     let mut summaries = Vec::new();
     while turns < max_turns && teams[&0].remaining > 0 {
-        let log = game.step_legacy_ai();
+        let log = match policy {
+            Policy::Legacy => game.step_legacy_ai(),
+            Policy::ExtractionFirst => {
+                let observation = game.observation(0).expect("controlled team exists");
+                let intent = agent.decide(&observation);
+                match game.step_agent(0, intent) {
+                    CommandReply::Accepted(reply) => reply.resolved_turn.expect("resolved turn"),
+                    CommandReply::Rejected(reply) => panic!("invalid agent intent: {:?}", reply),
+                }
+            }
+        };
         turns = log.turn;
         let mut summary = TurnSummary {
             turn: turns, moves: 0, attacks: 0, destroyed: 0, extracted: 0,
@@ -266,8 +290,11 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report
         schema_version: 3,
         seed: seed.to_string(),
         engine_version: env!("CARGO_PKG_VERSION"),
-        agent: "legacy-ai",
-        information_model: "legacy AI accesses authoritative enemy state; not fair player observations",
+        agent: policy.name(),
+        information_model: match policy {
+            Policy::Legacy => "legacy AI accesses authoritative enemy state; not fair player observations",
+            Policy::ExtractionFirst => "team 0 uses own units, known exits and team beliefs; opponents remain legacy AI",
+        },
         config: game.config().clone(),
         max_turns,
         controlled_team: 0,
@@ -282,6 +309,30 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restricted_observation_and_extraction_policy() {
+        let mut game = Game::new(42);
+        let obs = game.observation(0).unwrap();
+        assert!(obs.own_units.iter().all(|u| u.team_id == 0));
+        assert!(game.observation(u8::MAX).is_none());
+        let json = serde_json::to_value(&obs).unwrap();
+        for key in ["units", "loot", "events", "teams"] { assert!(json.get(key).is_none()); }
+        let intent = ExtractionFirst::default().decide(&obs);
+        assert_eq!(intent.unit_intents.len(), obs.own_units.len());
+        assert!(matches!(game.step_agent(0, intent), CommandReply::Accepted(_)));
+        assert_eq!(game.revision(), 1);
+    }
+
+    #[test]
+    fn extraction_policy_is_repeatable() {
+        let a = run_with_policy(42, 20, true, Policy::ExtractionFirst);
+        let b = run_with_policy(42, 20, true, Policy::ExtractionFirst);
+        assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap());
+        let legacy = run(42, 20, true);
+        assert_eq!(serde_json::to_value(&a.config).unwrap(), serde_json::to_value(&legacy.config).unwrap());
+        assert!(a.timeline.iter().any(|t| t.controlled.moves > 0));
+    }
 
     #[test]
     fn cargo_ledger_settles_once_and_keeps_owners_separate() {
