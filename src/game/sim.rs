@@ -260,9 +260,16 @@ impl SimState {
     }
 
     pub(crate) fn new_with_roster<R: Rng>(rng: &mut R, config: SimConfig, roster: Option<&[DeploymentShip]>, module_salvage: bool) -> Self {
+        let rosters = roster.map(|r| std::collections::BTreeMap::from([(0, r)])).unwrap_or_default();
+        Self::new_with_rosters(rng, config, &rosters, module_salvage)
+    }
+
+    pub(crate) fn new_with_rosters<R: Rng>(rng: &mut R, config: SimConfig, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>, module_salvage: bool) -> Self {
         let grid = Grid::new(config.grid_radius);
         let mut teams = build_team_states(rng, &config);
-        if let Some(roster) = roster { teams[0].unit_count = roster.len(); }
+        for team in &mut teams {
+            if let Some(roster) = rosters.get(&team.view.id) { team.unit_count = roster.len(); }
+        }
         let beliefs = vec![
             CellBelief {
                 enemy: BASE_ENEMY_PRIOR,
@@ -295,7 +302,7 @@ impl SimState {
             executing_intent_meta: None,
             command_history: HashMap::new(),
         };
-        state.spawn_defaults(rng, roster);
+        state.spawn_defaults(rng, rosters);
         state.initialize_starting_beliefs(rng);
         state
     }
@@ -573,7 +580,7 @@ impl SimState {
         meta
     }
 
-    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, roster: Option<&[DeploymentShip]>) {
+    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>) {
         self.spawn_exit_points(rng);
         let mut anchors: Vec<CubeCoord> = Vec::new();
         let team_spawns: Vec<(TeamId, usize)> = self
@@ -593,7 +600,7 @@ impl SimState {
                 if archetype == AiArchetype::Dreadnaught {
                     has_dread = true;
                 }
-                let supplied = if *team_id == 0 { roster.map(|r| &r[idx]) } else { None };
+                let supplied = rosters.get(team_id).map(|r| &r[idx]);
                 if let Some(ship) = supplied { archetype = ship.archetype; }
                 let mut stats = unit_stats_for(archetype, self.config.visible_radius);
                 let mut fitted = Vec::new();
@@ -606,7 +613,7 @@ impl SimState {
                     stats.inventory_slots += b.cargo;
                     stats.movement_range += b.movement;
                 }
-                if self.module_salvage && *team_id != 0 && rng.gen_bool(0.35) {
+                if self.module_salvage && supplied.is_none() && *team_id != 0 && rng.gen_bool(0.35) {
                     let kind = CATALOGUE[rng.gen_range(0..CATALOGUE.len())].kind;
                     let module = OwnedModule { id: 0, kind, integrity: 100 };
                     let b = equipment::bonuses(std::iter::once(&module));

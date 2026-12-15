@@ -522,9 +522,7 @@ pub fn run_salvage_campaign(seed: u64, expeditions: u32, max_turns: u32, policy:
 }
 
 pub fn run_strategic_campaign(seed: u64, expeditions: u32, max_turns: u32, policy: Policy, fitting: Fitting, module_salvage: bool, strategy: Strategy) -> Result<CampaignReport, &'static str> {
-    use crate::game::{campaign::{Campaign, price}, sim::AiArchetype};
-    let profile = strategy.profile();
-    use crate::game::equipment::capacity;
+    use crate::game::campaign::Campaign;
     if policy == Policy::Legacy { return Err("campaign requires an observation-based policy"); }
     if expeditions == 0 || max_turns == 0 { return Err("positive expedition and turn limits required"); }
     seed.checked_add(u64::from(expeditions - 1)).ok_or("seed range overflows")?;
@@ -533,32 +531,7 @@ pub fn run_strategic_campaign(seed: u64, expeditions: u32, max_turns: u32, polic
     for offset in 0..expeditions {
         let ids = strategy.select(&campaign.view());
         if ids.is_empty() { break; }
-        let mut equipment_cost = 0;
-        let mut module_repair_cost = 0;
-        let mut fitting_repair_cost = 0;
-        for ship in campaign.view().fleet.into_iter().filter(|s| ids.contains(&s.id)) {
-            let mut used: u32 = ship.modules.values().map(|m| m.kind.definition().fitting_cost).sum();
-            for &kind in fitting.modules() {
-                let def = kind.definition();
-                if ship.modules.contains_key(&def.slot) || used + def.fitting_cost > capacity(ship.archetype) { continue; }
-                // Prefer reclaimed modules of the desired kind; restore before fitting.
-                let stash = campaign.view().stash;
-                let module = if let Some(module) = stash.iter().filter(|m| m.kind == kind).max_by_key(|m| (m.integrity, std::cmp::Reverse(m.id))) {
-                    if campaign.view().credits < module.repair_cost() + profile.cash_reserve { continue; }
-                    module_repair_cost += campaign.repair_module(module.id)?;
-                    module.id
-                } else {
-                    if !profile.buy_modules || campaign.view().credits < def.price + profile.cash_reserve { continue; }
-                    equipment_cost += def.price;
-                    campaign.buy_module(kind)?
-                };
-                campaign.fit(ship.id, module)?;
-                used += def.fitting_cost;
-            }
-            if fitting != Fitting::Budget {
-                if let Ok(cost) = campaign.repair(ship.id) { fitting_repair_cost += cost; }
-            }
-        }
+        let (equipment_cost, module_repair_cost, fitting_repair_cost) = prepare_fleet(&mut campaign, &ids, fitting, strategy)?;
         let before = campaign.view();
         campaign.deploy(seed + u64::from(offset), &ids)?;
         let mut agent = make_agent(policy);
@@ -570,27 +543,7 @@ pub fn run_strategic_campaign(seed: u64, expeditions: u32, max_turns: u32, polic
             }
         }
         let settlement = campaign.settle(true)?;
-        let mut repair_cost = 0;
-        for ship in campaign.view().fleet {
-            if let Ok(cost) = campaign.repair(ship.id) { repair_cost += cost; }
-        }
-        let mut replacement_cost = 0;
-        // Emergency purchases can draw down reserves to restore a minimum fleet.
-        while campaign.view().fleet.len() < 2 {
-            let kind = if campaign.view().fleet.iter().any(|s| s.archetype == AiArchetype::Scout) {
-                AiArchetype::Dreadnaught
-            } else { AiArchetype::Scout };
-            if campaign.buy(kind).is_err() { break; }
-            replacement_cost += price(kind);
-        }
-        let mut expansion_cost = 0;
-        while strategy != Strategy::Fixed && campaign.view().fleet.len() < profile.fleet_limit {
-            let view = campaign.view();
-            let kind = strategy.next_hull(&view);
-            if view.credits < price(kind) + profile.expansion_reserve { break; }
-            campaign.buy(kind)?;
-            expansion_cost += price(kind);
-        }
+        let (repair_cost, replacement_cost, expansion_cost) = reinvest(&mut campaign, strategy)?;
         rounds.push(CampaignRound { settlement, before, equipment_cost, module_repair_cost, fitting_repair_cost, repair_cost, replacement_cost, expansion_cost, after: campaign.view() });
     }
     let final_state = campaign.view();
@@ -636,6 +589,191 @@ mod ecosystem_tests {
                 assert_eq!(t.initial_units, t.extracted+t.destroyed+t.remaining);
                 assert_eq!(t.recovered_value, t.extracted_value+t.lost_value+t.carried_value);
             }
+        }
+    }
+}
+
+fn prepare_fleet(campaign: &mut crate::game::campaign::Campaign, ids: &[u32], fitting: Fitting, strategy: Strategy) -> Result<(u64,u64,u64), &'static str> {
+    use crate::game::equipment::capacity;
+    let profile = strategy.profile();
+        let mut equipment_cost = 0;
+        let mut module_repair_cost = 0;
+        let mut fitting_repair_cost = 0;
+        for ship in campaign.view().fleet.into_iter().filter(|s| ids.contains(&s.id)) {
+            let mut used: u32 = ship.modules.values().map(|m| m.kind.definition().fitting_cost).sum();
+            for &kind in fitting.modules() {
+                let def = kind.definition();
+                if ship.modules.contains_key(&def.slot) || used + def.fitting_cost > capacity(ship.archetype) { continue; }
+                // Prefer reclaimed modules of the desired kind; restore before fitting.
+                let stash = campaign.view().stash;
+                let module = if let Some(module) = stash.iter().filter(|m| m.kind == kind).max_by_key(|m| (m.integrity, std::cmp::Reverse(m.id))) {
+                    if campaign.view().credits < module.repair_cost() + profile.cash_reserve { continue; }
+                    module_repair_cost += campaign.repair_module(module.id)?;
+                    module.id
+                } else {
+                    if !profile.buy_modules || campaign.view().credits < def.price + profile.cash_reserve { continue; }
+                    equipment_cost += def.price;
+                    campaign.buy_module(kind)?
+                };
+                campaign.fit(ship.id, module)?;
+                used += def.fitting_cost;
+            }
+            if fitting != Fitting::Budget {
+                if let Ok(cost) = campaign.repair(ship.id) { fitting_repair_cost += cost; }
+            }
+        }
+
+    Ok((equipment_cost,module_repair_cost,fitting_repair_cost))
+}
+fn reinvest(campaign: &mut crate::game::campaign::Campaign, strategy: Strategy) -> Result<(u64,u64,u64), &'static str> {
+    use crate::game::{campaign::price, sim::AiArchetype};
+    let profile = strategy.profile();
+        let mut repair_cost = 0;
+        for ship in campaign.view().fleet {
+            if let Ok(cost) = campaign.repair(ship.id) { repair_cost += cost; }
+        }
+        let mut replacement_cost = 0;
+        // Emergency purchases can draw down reserves to restore a minimum fleet.
+        while campaign.view().fleet.len() < 2 {
+            let kind = if campaign.view().fleet.iter().any(|s| s.archetype == AiArchetype::Scout) {
+                AiArchetype::Dreadnaught
+            } else { AiArchetype::Scout };
+            if campaign.buy(kind).is_err() { break; }
+            replacement_cost += price(kind);
+        }
+        let mut expansion_cost = 0;
+        while strategy != Strategy::Fixed && campaign.view().fleet.len() < profile.fleet_limit {
+            let view = campaign.view();
+            let kind = strategy.next_hull(&view);
+            if view.credits < price(kind) + profile.expansion_reserve { break; }
+            campaign.buy(kind)?;
+            expansion_cost += price(kind);
+        }
+
+    Ok((repair_cost,replacement_cost,expansion_cost))
+}
+
+#[derive(Debug, Serialize)]
+pub struct RivalReport {
+    pub owner: u8,
+    pub agent: &'static str,
+    pub strategy: &'static str,
+    pub fitting: &'static str,
+    pub rounds: Vec<CampaignRound>,
+    pub final_state: crate::game::campaign::CampaignView,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SharedRound {
+    pub seed: String,
+    pub turns: u32,
+    pub participants: BTreeMap<u8,u8>, // encounter team -> persistent owner
+    pub barbarian_teams: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RivalEcosystemReport {
+    pub schema_version: u32,
+    pub seed: String,
+    pub rival_slots: usize,
+    pub requested_expeditions: u32,
+    pub max_turns: u32,
+    pub encounters: Vec<SharedRound>,
+    pub owners: Vec<RivalReport>,
+}
+
+pub fn run_rival_ecosystem(seed: u64, expeditions: u32, max_turns: u32, rival_slots: usize) -> Result<RivalEcosystemReport, &'static str> {
+    use crate::game::campaign::Campaign;
+    if expeditions == 0 || max_turns == 0 || rival_slots > 4 { return Err("invalid ecosystem bounds"); }
+    seed.checked_add(u64::from(expeditions-1)).ok_or("seed range overflows")?;
+    let profiles = [
+        (Policy::Opportunist, Strategy::Conservative, Fitting::Salvage),
+        (Policy::Opportunist, Strategy::Expansionist, Fitting::Salvage),
+        (Policy::SelectiveHunter, Strategy::Quality, Fitting::Combat),
+        (Policy::Cautious, Strategy::Conservative, Fitting::Survival),
+        (Policy::Greedy, Strategy::Balanced, Fitting::Salvage),
+    ];
+    let mut owners: Vec<_> = (0..profiles.len()).map(|id| Campaign::rival_owner(id as u8)).collect();
+    let mut histories: Vec<Vec<CampaignRound>> = (0..profiles.len()).map(|_| Vec::new()).collect();
+    let mut encounters = Vec::new();
+    for offset in 0..expeditions {
+        if owners[0].view().fleet.is_empty() { break; }
+        let encounter_seed = seed + u64::from(offset);
+        let mut participants = vec![0usize];
+        // Rotate available rivals without consuming tactical RNG. Nonparticipants remain dormant.
+        for index in 0..4 {
+            let id = 1 + ((offset as usize + index) % 4);
+            if participants.len() > rival_slots { break; }
+            if !owners[id].view().fleet.is_empty() { participants.push(id); }
+        }
+        let mut prepared = Vec::new();
+        let mut rosters = BTreeMap::new();
+        let mut mapping = BTreeMap::new();
+        for (team,&id) in participants.iter().enumerate() {
+            let (_,strategy,fitting) = profiles[id];
+            let ids = strategy.select(&owners[id].view());
+            let costs = prepare_fleet(&mut owners[id], &ids, fitting, strategy)?;
+            let before = owners[id].view();
+            rosters.insert(team as u8, owners[id].shared_roster(&ids)?);
+            mapping.insert(team as u8,id as u8);
+            prepared.push((id, ids, costs, before));
+        }
+        // Fixed encounter team count isolates nominal population composition.
+        let mut game = Game::new_shared(encounter_seed,&rosters,5);
+        let initial = game.snapshot();
+        for (team,(id,ids,_,_)) in prepared.iter().enumerate() {
+            owners[*id].begin_shared(encounter_seed,team as u8,ids,&initial)?;
+        }
+        let mut agents: Vec<_> = initial.teams.iter().map(|t| {
+            let policy = participants.get(t.id as usize).map(|&id| profiles[id].0).unwrap_or(Policy::Hunter);
+            (t.id,make_agent(policy))
+        }).collect();
+        let mut turns = 0;
+        for _ in 0..max_turns {
+            if participants.iter().all(|&id| owners[id].ready_to_settle()) { break; }
+            let orders = agents.iter_mut().map(|(team,agent)| {
+                let obs = game.observation(*team).expect("encounter team");
+                (*team,agent.decide(&obs))
+            }).collect();
+            let log = game.step_joint(orders)?;
+            turns = log.turn;
+            for &id in &participants { owners[id].record_shared(&log); }
+        }
+        for (id,_,(equipment_cost,module_repair_cost,fitting_repair_cost),before) in prepared {
+            let settlement = owners[id].settle(true)?;
+            let (repair_cost,replacement_cost,expansion_cost) = reinvest(&mut owners[id],profiles[id].1)?;
+            histories[id].push(CampaignRound { settlement,before,equipment_cost,module_repair_cost,fitting_repair_cost,repair_cost,replacement_cost,expansion_cost,after:owners[id].view() });
+        }
+        // Every module is globally unique across fitted equipment and stashes.
+        let mut module_ids = std::collections::BTreeSet::new();
+        for owner in &owners {
+            let view = owner.view();
+            for module in view.stash.iter().chain(view.fleet.iter().flat_map(|s| s.modules.values())) {
+                assert!(module_ids.insert(module.id), "module duplicated across owners");
+            }
+        }
+        encounters.push(SharedRound { seed: encounter_seed.to_string(), turns, participants:mapping, barbarian_teams:5-participants.len() });
+    }
+    let owners = owners.iter().zip(histories).enumerate().map(|(id,(owner,rounds))| {
+        let (agent,strategy,fitting) = profiles[id];
+        RivalReport { owner:id as u8, agent:agent.name(), strategy:strategy.name(), fitting:fitting.name(), rounds, final_state:owner.view() }
+    }).collect();
+    Ok(RivalEcosystemReport { schema_version:1,seed:seed.to_string(),rival_slots,requested_expeditions:expeditions,max_turns,encounters,owners })
+}
+
+#[cfg(test)]
+mod rival_tests {
+    use super::*;
+    #[test]
+    fn shared_campaign_is_repeatable_and_dormant_owners_unchanged() {
+        let a = run_rival_ecosystem(42,3,10,2).unwrap();
+        let b = run_rival_ecosystem(42,3,10,2).unwrap();
+        assert_eq!(serde_json::to_string(&a).unwrap(),serde_json::to_string(&b).unwrap());
+        assert!(a.encounters.iter().all(|e| e.participants.len()+e.barbarian_teams==5));
+        let c = run_rival_ecosystem(42,3,10,0).unwrap();
+        for owner in &c.owners[1..] {
+            assert!(owner.rounds.is_empty());
+            assert_eq!(owner.final_state.asset_value,460);
         }
     }
 }
