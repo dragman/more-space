@@ -67,7 +67,7 @@ jobs:
           python3 scripts/summarise_playtests.py playtest-artifacts target/release/playtest
       - name: Paired policy experiments
         run: |
-          for agent in extraction-first explorer opportunist cautious greedy hunter; do
+          for agent in extraction-first explorer opportunist cautious greedy hunter selective-hunter; do
             mkdir -p "playtest-artifacts/$agent"
             cp playtest-artifacts/provenance.json "playtest-artifacts/$agent/"
             target/release/playtest run --seed 42 --agent "$agent" --max-turns 60 --timeline > /tmp/policy-a.json
@@ -80,7 +80,7 @@ jobs:
       - name: Persistent deployment experiments
         run: |
           mkdir -p playtest-artifacts/campaign
-          for agent in extraction-first explorer opportunist cautious greedy hunter; do
+          for agent in extraction-first explorer opportunist cautious greedy hunter selective-hunter; do
             target/release/playtest campaign --seed "$SEED_START" --expeditions 10 --agent "$agent" > "playtest-artifacts/campaign/$agent.json"
           done
           target/release/playtest campaign --seed "$SEED_START" --expeditions 10 --agent opportunist > /tmp/campaign-repeat.json
@@ -101,7 +101,7 @@ jobs:
           mkdir -p playtest-artifacts/module-salvage
           for offset in 0 1 2 3 4; do
             seed=$(python3 -c 'import os,sys; print((int(os.environ["SEED_START"])+10*int(sys.argv[1])) % (2**64-9))' "$offset")
-            for agent in opportunist hunter; do
+            for agent in opportunist hunter selective-hunter; do
               for mode in cash modules; do
                 flags=()
                 if [ "$mode" = modules ]; then flags+=(--module-salvage); fi
