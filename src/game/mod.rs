@@ -1,4 +1,5 @@
 pub mod body;
+pub mod campaign;
 pub mod agent;
 pub mod hazard;
 pub mod naming;
@@ -21,6 +22,13 @@ impl Game {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         let config = Self::randomized_config(&mut rng);
         let sim = SimState::new(&mut rng, config);
+        Self { rng, sim }
+    }
+
+    pub(crate) fn new_with_roster(seed: u64, roster: &[(sim::AiArchetype, i32)]) -> Self {
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        let config = Self::randomized_config(&mut rng);
+        let sim = SimState::new_with_roster(&mut rng, config, Some(roster));
         Self { rng, sim }
     }
 

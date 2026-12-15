@@ -245,8 +245,13 @@ pub struct SimState {
 
 impl SimState {
     pub fn new<R: Rng>(rng: &mut R, config: SimConfig) -> Self {
+        Self::new_with_roster(rng, config, None)
+    }
+
+    pub(crate) fn new_with_roster<R: Rng>(rng: &mut R, config: SimConfig, roster: Option<&[(AiArchetype, i32)]>) -> Self {
         let grid = Grid::new(config.grid_radius);
-        let teams = build_team_states(rng, &config);
+        let mut teams = build_team_states(rng, &config);
+        if let Some(roster) = roster { teams[0].unit_count = roster.len(); }
         let beliefs = vec![
             CellBelief {
                 enemy: BASE_ENEMY_PRIOR,
@@ -277,7 +282,7 @@ impl SimState {
             executing_intent_meta: None,
             command_history: HashMap::new(),
         };
-        state.spawn_defaults(rng);
+        state.spawn_defaults(rng, roster);
         state.initialize_starting_beliefs(rng);
         state
     }
@@ -529,7 +534,7 @@ impl SimState {
         meta
     }
 
-    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R) {
+    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, roster: Option<&[(AiArchetype, i32)]>) {
         self.spawn_exit_points(rng);
         let mut anchors: Vec<CubeCoord> = Vec::new();
         let team_spawns: Vec<(TeamId, usize)> = self
@@ -549,6 +554,8 @@ impl SimState {
                 if archetype == AiArchetype::Dreadnaught {
                     has_dread = true;
                 }
+                let supplied = if *team_id == 0 { roster.map(|r| r[idx]) } else { None };
+                if let Some((kind, _)) = supplied { archetype = kind; }
                 let stats = unit_stats_for(archetype, self.config.visible_radius);
                 let pos = if idx == 0 {
                     anchor
@@ -558,6 +565,10 @@ impl SimState {
                     self.random_far_empty_cell(rng, &anchor, 2)
                 };
                 self.spawn_unit(*team_id, archetype, pos, stats);
+                if let Some((_, hp)) = supplied {
+                    let unit = self.units.last_mut().expect("spawned unit");
+                    unit.hp = hp.clamp(1, unit.stats.hp_max);
+                }
             }
         }
 

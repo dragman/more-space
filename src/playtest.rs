@@ -142,14 +142,7 @@ pub fn run_with_policy(seed: u64, max_turns: u32, timeline: bool, policy: Policy
 }
 
 fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: Policy) -> Report {
-    let mut agent: Box<dyn Agent> = match policy {
-        Policy::Legacy | Policy::ExtractionFirst => Box::new(ExtractionFirst::default()),
-        Policy::Explorer => Box::new(ExpeditionAgent::new(ExpeditionStyle::Explorer)),
-        Policy::Opportunist => Box::new(ExpeditionAgent::new(ExpeditionStyle::Opportunist)),
-        Policy::Cautious => Box::new(ExpeditionAgent::new(ExpeditionStyle::Cautious)),
-        Policy::Greedy => Box::new(ExpeditionAgent::new(ExpeditionStyle::Greedy)),
-        Policy::Hunter => Box::new(ExpeditionAgent::new(ExpeditionStyle::Hunter)),
-    };
+    let mut agent = make_agent(policy);
     let initial = game.snapshot();
     let owners: BTreeMap<u32, u8> =
         initial.units.iter().map(|u| (u.id, u.team_id)).collect();
@@ -409,4 +402,77 @@ mod tests {
             assert_eq!(team.recovered_value, team.extracted_value + team.lost_value + team.carried_value);
         }
     }
+}
+
+fn make_agent(policy: Policy) -> Box<dyn Agent> {
+    match policy {
+        Policy::Legacy | Policy::ExtractionFirst => Box::new(ExtractionFirst::default()),
+        Policy::Explorer => Box::new(ExpeditionAgent::new(ExpeditionStyle::Explorer)),
+        Policy::Opportunist => Box::new(ExpeditionAgent::new(ExpeditionStyle::Opportunist)),
+        Policy::Cautious => Box::new(ExpeditionAgent::new(ExpeditionStyle::Cautious)),
+        Policy::Greedy => Box::new(ExpeditionAgent::new(ExpeditionStyle::Greedy)),
+        Policy::Hunter => Box::new(ExpeditionAgent::new(ExpeditionStyle::Hunter)),
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct CampaignRound {
+    pub settlement: crate::game::campaign::Settlement,
+    pub repair_cost: u64,
+    pub replacement_cost: u64,
+    pub after: crate::game::campaign::CampaignView,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CampaignReport {
+    pub schema_version: u32,
+    pub seed: String,
+    pub agent: &'static str,
+    pub requested_expeditions: u32,
+    pub max_turns: u32,
+    pub rounds: Vec<CampaignRound>,
+    pub final_state: crate::game::campaign::CampaignView,
+    pub terminal: &'static str,
+}
+
+/// Run a persistent campaign with a simple, fixed hangar policy: repair affordable
+/// damage and replace lost ships up to the original two-hull roster size.
+pub fn run_campaign(seed: u64, expeditions: u32, max_turns: u32, policy: Policy) -> Result<CampaignReport, &'static str> {
+    use crate::game::{campaign::{Campaign, price}, sim::AiArchetype};
+    if policy == Policy::Legacy { return Err("campaign requires an observation-based policy"); }
+    if expeditions == 0 || max_turns == 0 { return Err("positive expedition and turn limits required"); }
+    seed.checked_add(u64::from(expeditions - 1)).ok_or("seed range overflows")?;
+    let mut campaign = Campaign::default();
+    let mut rounds = Vec::new();
+    for offset in 0..expeditions {
+        let ids: Vec<_> = campaign.view().fleet.iter().map(|s| s.id).collect();
+        if ids.is_empty() { break; }
+        campaign.deploy(seed + u64::from(offset), &ids)?;
+        let mut agent = make_agent(policy);
+        for _ in 0..max_turns {
+            if campaign.ready_to_settle() { break; }
+            let obs = campaign.observation().ok_or("missing observation")?;
+            if !matches!(campaign.step_agent(agent.decide(&obs))?, CommandReply::Accepted(_)) {
+                return Err("agent command rejected");
+            }
+        }
+        let settlement = campaign.settle(true)?;
+        let mut repair_cost = 0;
+        for ship in campaign.view().fleet {
+            if let Ok(cost) = campaign.repair(ship.id) { repair_cost += cost; }
+        }
+        let mut replacement_cost = 0;
+        while campaign.view().fleet.len() < 2 {
+            let kind = if campaign.view().fleet.iter().any(|s| s.archetype == AiArchetype::Scout) {
+                AiArchetype::Dreadnaught
+            } else { AiArchetype::Scout };
+            if campaign.buy(kind).is_err() { break; }
+            replacement_cost += price(kind);
+        }
+        rounds.push(CampaignRound { settlement, repair_cost, replacement_cost, after: campaign.view() });
+    }
+    let final_state = campaign.view();
+    let terminal = if final_state.fleet.is_empty() { "bankrupt" } else { "completed" };
+    Ok(CampaignReport { schema_version: 1, seed: seed.to_string(), agent: policy.name(),
+        requested_expeditions: expeditions, max_turns, rounds, final_state, terminal })
 }

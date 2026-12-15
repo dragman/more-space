@@ -100,3 +100,20 @@ cargo; a native event ledger separates extracted, lost and still-carried value.
 The optional timeline contains controlled-team unit paths and decision records,
 not full replay data or a player-visible observation. No network or inference required.
 See [the implementation plan](docs/headless-playtesting.md) for remaining work.
+
+## Persistent deployments (experimental)
+
+```bash
+cargo run --release --bin playtest -- campaign --seed 42 --expeditions 10 --agent opportunist
+```
+
+Campaigns start with a scout, a dreadnaught and 200 credits. Extracted loot
+converts to credits at 1:1. Repairs cost 2 credits/HP; replacement scout and
+dreadnaught hulls cost 100 and 160. The native campaign automatically repairs
+when affordable and tries to restore the two-ship roster. Unextracted ships
+and cargo are forfeited on explicit abandonment or headless turn-cap expiry.
+These are provisional balance constants. Ship identity and damage persist
+between encounters; encounter unit IDs are local. Opponents remain legacy AI.
+The separate WASM campaign API supports deployment, commands, settlement,
+repair and purchase; the existing tactical UI has not yet been migrated.
+Campaign state is in memory only, not a durable save file.

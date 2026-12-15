@@ -11,6 +11,7 @@ use game::Game;
 
 thread_local! {
     static GAME: RefCell<Option<Game>> = RefCell::new(None);
+    static CAMPAIGN: RefCell<Option<game::campaign::Campaign>> = RefCell::new(None);
 }
 
 fn with_game_mut<R>(f: impl FnOnce(&mut Game) -> R) -> Result<R, &'static str> {
@@ -93,4 +94,70 @@ pub fn hex_grid(radius: u32) -> String {
 #[wasm_bindgen]
 pub fn hex_window(center_q: i32, center_r: i32, radius: u32) -> String {
     hex::window_json(center_q, center_r, radius)
+}
+
+// Separate campaign API: standalone tactical mode remains unchanged.
+fn campaign_json<T: serde::Serialize>(f: impl FnOnce(&mut game::campaign::Campaign) -> Result<T, &'static str>) -> String {
+    CAMPAIGN.with(|cell| {
+        let mut campaign = cell.borrow_mut();
+        let result = campaign.as_mut().ok_or("campaign not initialized").and_then(f);
+        match result {
+            Ok(value) => serde_json::json!({"ok": true, "value": value}).to_string(),
+            Err(error) => serde_json::json!({"ok": false, "error": error}).to_string(),
+        }
+    })
+}
+
+#[wasm_bindgen]
+pub fn init_campaign() -> String {
+    CAMPAIGN.with(|cell| *cell.borrow_mut() = Some(game::campaign::Campaign::default()));
+    campaign_state()
+}
+
+#[wasm_bindgen]
+pub fn campaign_state() -> String {
+    campaign_json(|c| Ok(c.view()))
+}
+
+#[wasm_bindgen]
+pub fn campaign_deploy(seed: u64, ship_ids_json: &str) -> String {
+    campaign_json(|c| {
+        let ids: Vec<u32> = serde_json::from_str(ship_ids_json).map_err(|_| "invalid ship IDs")?;
+        c.deploy(seed, &ids)
+    })
+}
+
+#[wasm_bindgen]
+pub fn campaign_snapshot() -> String {
+    campaign_json(|c| c.snapshot().ok_or("no active expedition"))
+}
+
+#[wasm_bindgen]
+pub fn campaign_submit(command_id: u64, expected_revision: u64, intent_json: &str) -> String {
+    campaign_json(|c| {
+        let intent: TeamTurnIntent = serde_json::from_str(intent_json).map_err(|_| "invalid intent JSON")?;
+        c.submit(command_id, expected_revision, intent)
+    })
+}
+
+#[wasm_bindgen]
+pub fn campaign_settle(abandon: bool) -> String {
+    campaign_json(|c| c.settle(abandon))
+}
+
+#[wasm_bindgen]
+pub fn campaign_repair(ship_id: u32) -> String {
+    campaign_json(|c| c.repair(ship_id))
+}
+
+#[wasm_bindgen]
+pub fn campaign_buy(archetype: &str) -> String {
+    campaign_json(|c| {
+        let kind = match archetype {
+            "scout" => game::sim::AiArchetype::Scout,
+            "dreadnaught" => game::sim::AiArchetype::Dreadnaught,
+            _ => return Err("unknown archetype"),
+        };
+        c.buy(kind)
+    })
 }

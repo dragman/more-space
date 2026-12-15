@@ -1,0 +1,262 @@
+//! Persistent fleet ownership across fresh tactical encounters.
+//! Economy values are deliberately provisional; only extracted cargo is banked.
+use super::{Game, protocol::{CommandReply, TeamTurnIntent}, sim::{AiArchetype, SimEvent, TurnLog}};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const MAX_FLEET: usize = 6;
+pub const REPAIR_PER_HP: u64 = 2;
+pub const STARTING_CREDITS: u64 = 200;
+
+pub fn max_hp(kind: AiArchetype) -> i32 {
+    match kind { AiArchetype::Scout => 24, AiArchetype::Dreadnaught => 32 }
+}
+pub fn price(kind: AiArchetype) -> u64 {
+    match kind { AiArchetype::Scout => 100, AiArchetype::Dreadnaught => 160 }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Ship {
+    pub id: u32,
+    pub archetype: AiArchetype,
+    pub hp: i32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Settlement {
+    pub expedition: u32,
+    pub seed: String,
+    pub turns: u32,
+    pub deployed: Vec<u32>,
+    pub returned: Vec<Ship>,
+    pub destroyed: Vec<u32>,
+    pub stranded: Vec<u32>,
+    pub extracted_value: u64,
+    pub lost_value: u64,
+    pub stranded_value: u64,
+    pub credits_before: u64,
+    pub credits_after: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CampaignView {
+    pub credits: u64,
+    pub fleet: Vec<Ship>,
+    pub expeditions: u32,
+    pub active: bool,
+    pub last_settlement: Option<Settlement>,
+}
+
+struct Active {
+    game: Game,
+    seed: u64,
+    ships: BTreeMap<u32, Ship>,
+    deployed: Vec<u32>,
+    cargo: BTreeMap<u32, u64>,
+    returned: Vec<Ship>,
+    destroyed: Vec<u32>,
+    extracted_value: u64,
+    lost_value: u64,
+    processed_turn: u32,
+}
+
+impl Active {
+    fn record(&mut self, log: &TurnLog) {
+        // Cached command replies must never settle cargo twice.
+        if log.turn <= self.processed_turn { return; }
+        assert_eq!(log.turn, self.processed_turn + 1);
+        for event in &log.events {
+            match *event {
+                SimEvent::Attack { target_id, damage, .. } => {
+                    if let Some(ship) = self.ships.get_mut(&target_id) {
+                        ship.hp = (ship.hp - damage.max(0)).max(0);
+                    }
+                }
+                SimEvent::LootRecovered { unit_id, value, .. } if self.ships.contains_key(&unit_id) => {
+                    *self.cargo.entry(unit_id).or_default() += u64::from(value);
+                }
+                SimEvent::UnitDestroyed { unit_id } => {
+                    if let Some(ship) = self.ships.remove(&unit_id) {
+                        self.destroyed.push(ship.id);
+                        self.lost_value += self.cargo.remove(&unit_id).unwrap_or_default();
+                    }
+                }
+                SimEvent::UnitExited { unit_id, .. } => {
+                    if let Some(ship) = self.ships.remove(&unit_id) {
+                        self.returned.push(ship);
+                        self.extracted_value += self.cargo.remove(&unit_id).unwrap_or_default();
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Live health is reconciled against engine state, not inferred alone.
+        for unit in log.units.iter().filter(|u| u.team_id == 0) {
+            let ship = self.ships.get(&unit.id).expect("owned live unit");
+            assert_eq!(ship.hp, unit.hp);
+        }
+        self.processed_turn = log.turn;
+    }
+}
+
+pub struct Campaign {
+    credits: u64,
+    fleet: BTreeMap<u32, Ship>,
+    next_ship_id: u32,
+    expeditions: u32,
+    active: Option<Active>,
+    last_settlement: Option<Settlement>,
+}
+
+impl Default for Campaign {
+    fn default() -> Self {
+        let fleet = [(1, AiArchetype::Scout), (2, AiArchetype::Dreadnaught)]
+            .into_iter().map(|(id, archetype)| (id, Ship { id, archetype, hp: max_hp(archetype) })).collect();
+        Self { credits: STARTING_CREDITS, fleet, next_ship_id: 3, expeditions: 0, active: None, last_settlement: None }
+    }
+}
+
+impl Campaign {
+    pub fn view(&self) -> CampaignView {
+        CampaignView { credits: self.credits, fleet: self.fleet.values().cloned().collect(),
+            expeditions: self.expeditions, active: self.active.is_some(), last_settlement: self.last_settlement.clone() }
+    }
+    fn require_hangar(&self) -> Result<(), &'static str> {
+        if self.active.is_some() { Err("expedition active") } else { Ok(()) }
+    }
+    pub fn buy(&mut self, archetype: AiArchetype) -> Result<u32, &'static str> {
+        self.require_hangar()?;
+        if self.fleet.len() >= MAX_FLEET { return Err("fleet full"); }
+        let cost = price(archetype);
+        if self.credits < cost { return Err("insufficient credits"); }
+        let id = self.next_ship_id;
+        self.next_ship_id = id.checked_add(1).ok_or("ship ID exhausted")?;
+        self.credits -= cost;
+        self.fleet.insert(id, Ship { id, archetype, hp: max_hp(archetype) });
+        Ok(id)
+    }
+    pub fn repair(&mut self, id: u32) -> Result<u64, &'static str> {
+        self.require_hangar()?;
+        let ship = self.fleet.get_mut(&id).ok_or("unknown ship")?;
+        let cost = (max_hp(ship.archetype) - ship.hp) as u64 * REPAIR_PER_HP;
+        if self.credits < cost { return Err("insufficient credits"); }
+        self.credits -= cost;
+        ship.hp = max_hp(ship.archetype);
+        Ok(cost)
+    }
+    pub fn deploy(&mut self, seed: u64, ids: &[u32]) -> Result<TurnLog, &'static str> {
+        self.require_hangar()?;
+        if ids.is_empty() || ids.len() > MAX_FLEET { return Err("invalid deployment size"); }
+        let unique: BTreeSet<_> = ids.iter().copied().collect();
+        if unique.len() != ids.len() { return Err("duplicate ship"); }
+        let ships: Vec<Ship> = ids.iter().map(|id| self.fleet.get(id).cloned().ok_or("unknown ship"))
+            .collect::<Result<_, _>>()?;
+        let roster: Vec<_> = ships.iter().map(|s| (s.archetype, s.hp)).collect();
+        let game = Game::new_with_roster(seed, &roster);
+        let snapshot = game.snapshot();
+        let units: Vec<_> = snapshot.units.iter().filter(|u| u.team_id == 0).collect();
+        assert_eq!(units.len(), ships.len());
+        let mapped = units.into_iter().zip(ships).map(|(u, ship)| {
+            assert_eq!(u.archetype, ship.archetype);
+            assert_eq!(u.hp, ship.hp);
+            (u.id, ship)
+        }).collect();
+        for id in ids { self.fleet.remove(id); }
+        self.active = Some(Active { game, seed, ships: mapped, deployed: ids.to_vec(),
+            cargo: BTreeMap::new(), returned: Vec::new(), destroyed: Vec::new(),
+            extracted_value: 0, lost_value: 0, processed_turn: 0 });
+        Ok(snapshot)
+    }
+    pub fn snapshot(&self) -> Option<TurnLog> {
+        self.active.as_ref().map(|a| a.game.snapshot())
+    }
+    pub(crate) fn observation(&self) -> Option<super::agent::TeamObservation> {
+        self.active.as_ref()?.game.observation(0)
+    }
+    pub fn submit(&mut self, command_id: u64, expected_revision: u64, intent: TeamTurnIntent) -> Result<CommandReply, &'static str> {
+        let active = self.active.as_mut().ok_or("no active expedition")?;
+        if active.ships.is_empty() { return Err("expedition resolved; settle first"); }
+        let reply = active.game.submit_team_intent(command_id, expected_revision, 0, intent);
+        if let CommandReply::Accepted(ref accepted) = reply {
+            if let Some(ref log) = accepted.resolved_turn { active.record(log); }
+        }
+        Ok(reply)
+    }
+    pub(crate) fn step_agent(&mut self, intent: TeamTurnIntent) -> Result<CommandReply, &'static str> {
+        let active = self.active.as_mut().ok_or("no active expedition")?;
+        if active.ships.is_empty() { return Err("expedition resolved; settle first"); }
+        let reply = active.game.step_agent(0, intent);
+        if let CommandReply::Accepted(ref accepted) = reply {
+            if let Some(ref log) = accepted.resolved_turn { active.record(log); }
+        }
+        Ok(reply)
+    }
+    pub fn ready_to_settle(&self) -> bool {
+        self.active.as_ref().is_some_and(|a| a.ships.is_empty())
+    }
+    /// Voluntary abandonment (or harness timeout) forfeits every unextracted ship
+    /// and its cargo. No free recall or resurrection.
+    pub fn settle(&mut self, abandon: bool) -> Result<Settlement, &'static str> {
+        let active = self.active.as_ref().ok_or("no active expedition")?;
+        if !active.ships.is_empty() && !abandon { return Err("ships still deployed"); }
+        let credits_after = self.credits.checked_add(active.extracted_value).ok_or("credit overflow")?;
+        let expedition = self.expeditions.checked_add(1).ok_or("expedition count overflow")?;
+        let active = self.active.take().expect("checked active");
+        let stranded = active.ships.values().map(|s| s.id).collect();
+        let settlement = Settlement { expedition, seed: active.seed.to_string(), turns: active.processed_turn,
+            deployed: active.deployed, returned: active.returned, destroyed: active.destroyed, stranded,
+            extracted_value: active.extracted_value, lost_value: active.lost_value,
+            stranded_value: active.cargo.values().sum(), credits_before: self.credits, credits_after };
+        for ship in &settlement.returned { self.fleet.insert(ship.id, ship.clone()); }
+        self.credits = credits_after;
+        self.expeditions = expedition;
+        self.last_settlement = Some(settlement.clone());
+        Ok(settlement)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::agent::{Agent, ExtractionFirst};
+
+    #[test]
+    fn deployment_validation_and_abandonment_are_transactional() {
+        let mut c = Campaign::default();
+        assert!(c.deploy(42, &[1, 1]).is_err());
+        assert!(c.deploy(42, &[1, 999]).is_err());
+        assert_eq!(c.view().fleet.len(), 2);
+        let s = c.deploy(42, &[1]).unwrap();
+        assert_eq!(s.units.iter().filter(|u| u.team_id == 0).count(), 1);
+        assert!(c.buy(AiArchetype::Scout).is_err());
+        assert!(c.repair(2).is_err());
+        assert!(c.settle(false).is_err());
+        let result = c.settle(true).unwrap();
+        assert_eq!(result.stranded, vec![1]);
+        assert_eq!(c.view().fleet[0].id, 2);
+        assert!(c.settle(true).is_err());
+        assert_eq!(c.buy(AiArchetype::Scout).unwrap(), 3);
+    }
+
+    #[test]
+    fn real_expedition_redeploys_returned_ships_with_damage() {
+        let mut c = Campaign::default();
+        c.deploy(42, &[1, 2]).unwrap();
+        let mut agent = ExtractionFirst::default();
+        for _ in 0..60 {
+            if c.ready_to_settle() { break; }
+            let obs = c.observation().unwrap();
+            assert!(matches!(c.step_agent(agent.decide(&obs)).unwrap(), CommandReply::Accepted(_)));
+        }
+        let result = c.settle(true).unwrap();
+        assert_eq!(result.deployed.len(), result.returned.len() + result.destroyed.len() + result.stranded.len());
+        assert_eq!(result.credits_after, STARTING_CREDITS + result.extracted_value);
+        assert!(!result.returned.is_empty());
+        let ids: Vec<_> = result.returned.iter().map(|s| s.id).collect();
+        let next = c.deploy(43, &ids).unwrap();
+        for (u, ship) in next.units.iter().filter(|u| u.team_id == 0).zip(&result.returned) {
+            assert_eq!(u.hp, ship.hp);
+            assert_eq!(u.archetype, ship.archetype);
+        }
+    }
+}
