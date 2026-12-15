@@ -1135,6 +1135,7 @@ function initSim(): void {
 }
 
 function loadTactical(log: TurnLog): void {
+    setControlTab("turn");
     nextCommandId = 1n;
     selectedUnitId = null;
     plannedMoves.clear();
