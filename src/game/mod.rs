@@ -26,10 +26,10 @@ impl Game {
         Self { rng, sim }
     }
 
-    pub(crate) fn new_with_roster(seed: u64, roster: &[(sim::AiArchetype, i32, equipment::Bonuses)]) -> Self {
+    pub(crate) fn new_with_roster(seed: u64, roster: &[equipment::DeploymentShip], module_salvage: bool) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         let config = Self::randomized_config(&mut rng);
-        let sim = SimState::new_with_roster(&mut rng, config, Some(roster));
+        let sim = SimState::new_with_roster(&mut rng, config, Some(roster), module_salvage);
         Self { rng, sim }
     }
 
