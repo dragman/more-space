@@ -15,7 +15,7 @@ mod native {
     use more_space::playtest;
     use std::io::{self, Write};
 
-    const USAGE: &str = "playtest run|batch|campaign [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--module-salvage] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter] [--format json] [--timeline]";
+    const USAGE: &str = "playtest run|batch|campaign [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--module-salvage] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--format json] [--timeline]";
 
     pub fn execute() -> Result<(), Box<dyn std::error::Error>> {
         let mut args = std::env::args().skip(1);
@@ -62,6 +62,7 @@ mod native {
                 "--agent" if value == "cautious" => policy = playtest::Policy::Cautious,
                 "--agent" if value == "greedy" => policy = playtest::Policy::Greedy,
                 "--agent" if value == "hunter" => policy = playtest::Policy::Hunter,
+                "--agent" if value == "selective-hunter" => policy = playtest::Policy::SelectiveHunter,
                 "--format" if value == "json" => {},
                 _ => return Err(format!("unsupported argument {arg} {value}").into()),
             }

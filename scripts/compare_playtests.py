@@ -17,7 +17,7 @@ def team(r):
 
 baseline = load(root / "runs.jsonl")
 policies = {"legacy-ai": baseline}
-for agent in ("extraction-first", "explorer", "opportunist", "cautious", "greedy", "hunter"):
+for agent in ("extraction-first", "explorer", "opportunist", "cautious", "greedy", "hunter", "selective-hunter"):
     policies[agent] = load(root / agent / "runs.jsonl")
 for agent, runs in policies.items():
     assert runs.keys() == baseline.keys() and runs

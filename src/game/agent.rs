@@ -1,7 +1,20 @@
 use super::protocol::{TeamId, TeamTurnIntent, UnitIntent};
-use super::sim::{CellRef, ExitPointView, TeamBeliefCell, UnitView};
+use super::sim::{AiArchetype, CellRef, ExitPointView, TeamBeliefCell, UnitView};
 use serde::Serialize;
 use std::collections::BTreeMap;
+
+/// Current visual contact only; no exact enemy HP, inventory or hidden fittings.
+#[derive(Debug, Clone, Serialize)]
+pub struct VisibleContact {
+    pub id: u32,
+    pub team_id: TeamId,
+    pub pos: CellRef,
+    pub archetype: AiArchetype,
+    // Upper bound of observed health quartile (25, 50, 75, 100).
+    pub health_band: u32,
+    pub attack_range: u32,
+    pub attack_damage: i32,
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TeamObservation {
@@ -10,6 +23,7 @@ pub struct TeamObservation {
     pub team_id: TeamId,
     pub grid_radius: u32,
     pub own_units: Vec<UnitView>,
+    pub visible_contacts: Vec<VisibleContact>,
     pub carried_modules: BTreeMap<u32, Vec<super::equipment::ModuleCargo>>,
     pub known_exits: Vec<ExitPointView>,
     pub beliefs: Vec<TeamBeliefCell>,
@@ -176,5 +190,119 @@ impl Agent for ExpeditionAgent {
             orders.push(order.clone());
         }
         TeamTurnIntent { unit_intents: orders }
+    }
+}
+
+
+/// Experimental hunter: assess local threats each turn rather than chasing
+/// every enemy signal. Uses the same movement-only orders and automatic combat
+/// as other policies. No hidden contacts or persistent enemy tracks.
+#[derive(Default)]
+pub struct SelectiveHunter {
+    initial_hp: BTreeMap<u32, i32>,
+    extracting: std::collections::BTreeSet<u32>,
+    extraction: ExtractionFirst,
+    visited: BTreeMap<u32, std::collections::BTreeSet<u64>>,
+}
+
+fn contact_power(c: &VisibleContact) -> f64 {
+    let hull_hp = match c.archetype { AiArchetype::Scout => 24.0, AiArchetype::Dreadnaught => 32.0 };
+    // Upper health band and observed firepower are conservative estimates.
+    hull_hp * f64::from(c.health_band) / 100.0 * f64::from(c.attack_damage.max(1)) * f64::from(c.attack_range.max(1))
+}
+fn own_power(u: &UnitView) -> f64 {
+    f64::from(u.hp.max(0)) * f64::from(u.attack_damage.max(1)) * f64::from(u.attack_range.max(1))
+}
+
+fn engagement_score(unit: &UnitView, target: &VisibleContact, contacts: &[VisibleContact]) -> Option<f64> {
+    let d = distance(&unit.pos, &target.pos);
+    // All visible nearby enemies are potential threats, regardless of team.
+    // Do not count friendly ships as support: they may have other objectives.
+    let opposition: f64 = contacts.iter().filter(|c| c.id == target.id ||
+        distance(&c.pos, &target.pos) <= c.attack_range.saturating_add(2) ||
+        distance(&c.pos, &unit.pos) <= c.attack_range.saturating_add(1))
+        .map(contact_power).sum();
+    let ratio = own_power(unit) / opposition.max(1.0);
+    if ratio < 1.5 { return None; }
+    // Prefer expensive hulls and observed weapon upgrades, but only after
+    // the safety gate. Value is a proxy, not a claim about actual cargo.
+    let hull_value = match target.archetype { AiArchetype::Scout => 100.0, AiArchetype::Dreadnaught => 160.0 };
+    let base_damage = match target.archetype { AiArchetype::Scout => 4, AiArchetype::Dreadnaught => 5 };
+    let value = hull_value + if target.attack_damage > base_damage { 80.0 } else { 0.0 };
+    Some(value * ratio.min(3.0) / (1.0 + f64::from(d)))
+}
+
+impl Agent for SelectiveHunter {
+    fn decide(&mut self, obs: &TeamObservation) -> TeamTurnIntent {
+        let exits = self.extraction.decide(obs);
+        let mut reserved = std::collections::BTreeSet::new();
+        let mut orders = Vec::new();
+        for unit in &obs.own_units {
+            let initial = *self.initial_hp.entry(unit.id).or_insert(unit.hp);
+            let here = crate::hex::pack_id(unit.pos.q, unit.pos.r);
+            let visited = self.visited.entry(unit.id).or_default();
+            visited.insert(here);
+            let valuable_cargo = obs.carried_modules.get(&unit.id).is_some_and(|m| m.iter().any(|m| m.value() >= 40));
+            if obs.turn >= 24 || i64::from(unit.hp)*100 <= i64::from(initial)*60 ||
+                unit.inventory_used >= unit.inventory_slots || valuable_cargo {
+                self.extracting.insert(unit.id);
+            }
+            if !self.extracting.contains(&unit.id) {
+                let target = obs.visible_contacts.iter()
+                    .filter(|c| !reserved.contains(&c.id))
+                    .filter_map(|c| engagement_score(unit,c,&obs.visible_contacts).map(|score| (c,score)))
+                    .max_by(|(a,x),(b,y)| x.total_cmp(y).then_with(|| b.id.cmp(&a.id)));
+                if let Some((contact,_)) = target {
+                    reserved.insert(contact.id);
+                    // Hold within weapon range; automatic combat chooses actual target.
+                    orders.push(if distance(&unit.pos,&contact.pos) <= unit.attack_range {
+                        UnitIntent::Hold { unit_id: unit.id }
+                    } else {
+                        UnitIntent::Move { unit_id: unit.id, to_cell_id: crate::hex::pack_id(contact.pos.q,contact.pos.r) }
+                    });
+                    continue;
+                }
+                // Avoid searching while a dangerous contact is visible. With
+                // no visible enemies, investigate signals from outside visual
+                // range, or pick up loot. Reassess at the next observation.
+                if obs.visible_contacts.is_empty() {
+                    let target = obs.beliefs.iter().filter_map(|b| {
+                        let id = b.cell_id.parse::<u64>().ok()?;
+                        if visited.contains(&id) || obs.known_exits.iter().any(|e| e.pos.id == b.cell_id) { return None; }
+                        let d = distance(&unit.pos,&cell(id));
+                        if b.loot < 0.35 && (b.enemy < 0.5 || d <= unit.visible_radius) { return None; }
+                        Some((id, 8.0*b.loot + 4.0*b.enemy - 0.35*f64::from(d)))
+                    }).max_by(|(a,x),(b,y)| x.total_cmp(y).then_with(|| b.cmp(a)));
+                    if let Some((id,_)) = target {
+                        orders.push(UnitIntent::Move { unit_id: unit.id, to_cell_id: id });
+                        continue;
+                    }
+                }
+                self.extracting.insert(unit.id);
+            }
+            orders.push(exits.unit_intents.iter().find(|o| match o {
+                UnitIntent::Move {unit_id,..} | UnitIntent::Hold {unit_id} => *unit_id == unit.id
+            }).expect("exit order for own unit").clone());
+        }
+        TeamTurnIntent { unit_intents: orders }
+    }
+}
+
+#[cfg(test)]
+mod selective_tests {
+    use super::*;
+    #[test]
+    fn weak_contact_is_preferred_and_escorts_veto_attack() {
+        let unit = UnitView { id: 1, team_id: 0, archetype: AiArchetype::Dreadnaught, hp: 32,
+            pos: cell(crate::hex::pack_id(0,0)), attack_range: 3, attack_damage: 5, movement_range: 1,
+            weapon_type: super::super::sim::WeaponType::Railgun, inventory_slots: 4,
+            inventory_used: 0, visible_radius: 4, has_active_scan: true };
+        let weak = VisibleContact { id: 2, team_id: 1, pos: cell(crate::hex::pack_id(2,0)),
+            archetype: AiArchetype::Scout, health_band: 25, attack_range: 2, attack_damage: 4 };
+        let strong = VisibleContact { id: 3, team_id: 1, pos: cell(crate::hex::pack_id(2,1)),
+            archetype: AiArchetype::Dreadnaught, health_band: 100, attack_range: 3, attack_damage: 7 };
+        assert!(engagement_score(&unit,&weak,&[weak.clone()]).is_some());
+        assert!(engagement_score(&unit,&strong,&[strong.clone()]).is_none());
+        assert!(engagement_score(&unit,&weak,&[weak.clone(),strong]).is_none());
     }
 }
