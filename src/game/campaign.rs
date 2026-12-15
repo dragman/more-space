@@ -452,4 +452,36 @@ mod tests {
             assert_eq!(u.archetype, ship.archetype);
         }
     }
+    #[test]
+    fn shared_wreck_transfers_module_between_owners() {
+        let mut a = Campaign::rival_owner(0);
+        let mut b = Campaign::rival_owner(1);
+        let id = a.buy_module(ModuleKind::ImprovedWeapon).unwrap();
+        a.fit(1,id).unwrap();
+        assert_ne!(id,b.buy_module(ModuleKind::ImprovedWeapon).unwrap());
+        let rosters = BTreeMap::from([(0,a.shared_roster(&[1]).unwrap()),(1,b.shared_roster(&[1]).unwrap())]);
+        let game = Game::new_shared(42,&rosters,2);
+        let mut log = game.snapshot();
+        a.begin_shared(42,0,&[1],&log).unwrap();
+        b.begin_shared(42,1,&[1],&log).unwrap();
+        let lost = log.units.iter().find(|u| u.team_id==0).unwrap().id;
+        let survivor = log.units.iter().find(|u| u.team_id==1).unwrap().id;
+        log.turn = 1;
+        log.units.clear();
+        log.events = vec![
+            SimEvent::UnitDestroyed { unit_id:lost },
+            SimEvent::ModuleRecovered { unit_id:survivor, loot_id:999, module:ModuleCargo { kind:ModuleKind::ImprovedWeapon, integrity:50, owned_id:Some(id) } },
+            SimEvent::UnitExited { unit_id:survivor, exit_id:1 },
+        ];
+        a.record_shared(&log);
+        b.record_shared(&log);
+        b.record_shared(&log);
+        assert_eq!(a.settle(false).unwrap().equipment_lost_value,80);
+        assert_eq!(b.settle(false).unwrap().recovered_modules[0].id,id);
+        assert!(a.view().stash.is_empty());
+        assert_eq!(a.view().fleet.len(),1);
+        assert_eq!(b.view().fleet.len(),2);
+        assert_eq!(b.view().stash.len(),2);
+    }
+
 }
