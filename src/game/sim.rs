@@ -365,6 +365,21 @@ impl SimState {
         })
     }
 
+    /// Atomic joint turn. Every team supplies exactly one complete order set,
+    /// including empty orders for eliminated teams. Reject before mutating state.
+    pub(crate) fn step_joint<R: Rng>(&mut self, rng: &mut R, orders: Vec<(TeamId, TeamTurnIntent)>) -> Result<TurnLog, &'static str> {
+        if !self.pending_intents.is_empty() || orders.len() != self.teams.len() { return Err("incomplete joint turn"); }
+        let mut intents = HashMap::new();
+        for (team, intent) in orders {
+            if !self.teams.iter().any(|t| t.view.id == team) || !self.validate_intent(team, &intent) ||
+                intent.unit_intents.len() != self.units.iter().filter(|u| u.team_id == team && u.hp > 0).count() ||
+                intents.insert(team, intent).is_some() { return Err("invalid joint order"); }
+        }
+        self.pending_intents = intents;
+        // All teams are present: no legacy movement intent is synthesised.
+        Ok(self.resolve_with_legacy_ai(rng))
+    }
+
     pub(crate) fn step_legacy_ai<R: Rng>(&mut self, rng: &mut R) -> TurnLog {
         self.resolve_with_legacy_ai(rng)
     }
