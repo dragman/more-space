@@ -1,4 +1,5 @@
-"""Compare identical starting seeds; subsequent RNG paths may diverge."""
+"""Compare policies on matched starting seeds; subsequent RNG paths may diverge."""
+import collections
 import json
 import pathlib
 import statistics
@@ -14,29 +15,34 @@ def load(path):
 def team(r):
     return next(t for t in r["teams"] if t["team_id"] == r["controlled_team"])
 
-a = load(root / "runs.jsonl")
-b = load(root / "extraction-first" / "runs.jsonl")
-assert a.keys() == b.keys() and a
-for seed in a:
-    x, y = a[seed], b[seed]
-    assert x["agent"] == "legacy-ai" and y["agent"] == "extraction-first"
-    assert x["config"] == y["config"] and x["max_turns"] == y["max_turns"]
-    assert [(t["team_id"], t["initial_units"]) for t in x["teams"]] == [(t["team_id"], t["initial_units"]) for t in y["teams"]]
+baseline = load(root / "runs.jsonl")
+policies = {"legacy-ai": baseline}
+for agent in ("extraction-first", "explorer", "opportunist"):
+    policies[agent] = load(root / agent / "runs.jsonl")
+for agent, runs in policies.items():
+    assert runs.keys() == baseline.keys() and runs
+    for seed, y in runs.items():
+        x = baseline[seed]
+        assert y["agent"] == agent
+        assert x["config"] == y["config"] and x["max_turns"] == y["max_turns"]
+        assert [(t["team_id"], t["initial_units"]) for t in x["teams"]] == [(t["team_id"], t["initial_units"]) for t in y["teams"]]
 
 print("# Paired policy comparison")
-print(f"\n{len(a)} identical starting seeds; RNG paths may diverge after actions. Legacy opponents in both.")
-print("\n| Metric | Legacy median | Extraction-first median | Median paired delta (new-old) |")
-print("|---|---:|---:|---:|")
-for label, fn in [("Turns", lambda r: r["turns"]),
-                  ("Units extracted", lambda r: team(r)["extracted"]),
-                  ("Units destroyed", lambda r: team(r)["destroyed"]),
-                  ("Cargo extracted", lambda r: team(r)["extracted_value"]),
-                  ("Cargo recovered", lambda r: team(r)["recovered_value"])]:
-    old = [fn(a[k]) for k in a]
-    new = [fn(b[k]) for k in a]
-    print(f"| {label} | {statistics.median(old)} | {statistics.median(new)} | {statistics.median(y-x for x,y in zip(old,new))} |")
-print("\n| Seed | Legacy outcome | Extraction-first outcome | Turns old/new | Cargo extracted old/new |")
+print(f"\n{len(baseline)} identical starting seeds; RNG paths may diverge after actions. Legacy opponents in all runs.")
+print("\n| Policy | Full extraction | Mixed | Destroyed | Cap | Median turns | Median cargo extracted | Total cargo extracted | Median units lost |")
+print("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+for agent, runs in policies.items():
+    rows = list(runs.values())
+    counts = collections.Counter(r["terminal"] for r in rows)
+    print(f"| {agent} | {counts['extracted']} | {counts['mixed']} | {counts['destroyed']} | {counts['turn_cap']} | "
+          f"{statistics.median(r['turns'] for r in rows)} | {statistics.median(team(r)['extracted_value'] for r in rows)} | "
+          f"{sum(team(r)['extracted_value'] for r in rows)} | {statistics.median(team(r)['destroyed'] for r in rows)} |")
+print("\n| Seed | Legacy | Extraction-first | Explorer | Opportunist |")
 print("|---|---|---|---|---|")
-for k in a:
-    x,y = a[k],b[k]
-    print(f"| {k} | {x['terminal']} | {y['terminal']} | {x['turns']}/{y['turns']} | {team(x)['extracted_value']}/{team(y)['extracted_value']} |")
+print("<!-- Each cell: terminal / turns / extracted cargo -->")
+for seed in baseline:
+    cells = []
+    for runs in policies.values():
+        r = runs[seed]
+        cells.append(f"{r['terminal']} / {r['turns']} / {team(r)['extracted_value']}")
+    print("| " + " | ".join([seed] + cells) + " |")

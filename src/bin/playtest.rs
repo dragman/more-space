@@ -15,7 +15,7 @@ mod native {
     use more_space::playtest;
     use std::io::{self, Write};
 
-    const USAGE: &str = "playtest run|batch [--seed N | --seed-start N] [--runs N] [--max-turns N] [--agent legacy-ai|extraction-first] [--format json] [--timeline]";
+    const USAGE: &str = "playtest run|batch [--seed N | --seed-start N] [--runs N] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist] [--format json] [--timeline]";
 
     pub fn execute() -> Result<(), Box<dyn std::error::Error>> {
         let mut args = std::env::args().skip(1);
@@ -45,6 +45,8 @@ mod native {
                 "--max-turns" => max_turns = value.parse()?,
                 "--agent" if value == "legacy-ai" => policy = playtest::Policy::Legacy,
                 "--agent" if value == "extraction-first" => policy = playtest::Policy::ExtractionFirst,
+                "--agent" if value == "explorer" => policy = playtest::Policy::Explorer,
+                "--agent" if value == "opportunist" => policy = playtest::Policy::Opportunist,
                 "--format" if value == "json" => {},
                 _ => return Err(format!("unsupported argument {arg} {value}").into()),
             }

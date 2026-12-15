@@ -65,15 +65,17 @@ jobs:
         run: |
           /usr/bin/time -v -o playtest-artifacts/resources.txt target/release/playtest batch --seed-start "$SEED_START" --runs "$RUNS" --max-turns 60 > playtest-artifacts/runs.jsonl
           python3 scripts/summarise_playtests.py playtest-artifacts target/release/playtest
-      - name: Paired extraction-first experiment
+      - name: Paired policy experiments
         run: |
-          mkdir -p playtest-artifacts/extraction-first
-          cp playtest-artifacts/provenance.json playtest-artifacts/extraction-first/
-          target/release/playtest run --seed 42 --agent extraction-first --max-turns 60 --timeline > /tmp/extraction-a.json
-          target/release/playtest run --seed 42 --agent extraction-first --max-turns 60 --timeline > /tmp/extraction-b.json
-          cmp /tmp/extraction-a.json /tmp/extraction-b.json
-          target/release/playtest batch --agent extraction-first --seed-start "$SEED_START" --runs "$RUNS" --max-turns 60 > playtest-artifacts/extraction-first/runs.jsonl
-          python3 scripts/summarise_playtests.py playtest-artifacts/extraction-first target/release/playtest
+          for agent in extraction-first explorer opportunist; do
+            mkdir -p "playtest-artifacts/$agent"
+            cp playtest-artifacts/provenance.json "playtest-artifacts/$agent/"
+            target/release/playtest run --seed 42 --agent "$agent" --max-turns 60 --timeline > /tmp/policy-a.json
+            target/release/playtest run --seed 42 --agent "$agent" --max-turns 60 --timeline > /tmp/policy-b.json
+            cmp /tmp/policy-a.json /tmp/policy-b.json
+            /usr/bin/time -v -o "playtest-artifacts/$agent/resources.txt" target/release/playtest batch --agent "$agent" --seed-start "$SEED_START" --runs "$RUNS" --max-turns 60 > "playtest-artifacts/$agent/runs.jsonl"
+            python3 scripts/summarise_playtests.py "playtest-artifacts/$agent" target/release/playtest
+          done
           python3 scripts/compare_playtests.py playtest-artifacts > playtest-artifacts/comparison.md
       - name: Publish readable report to job log and summary
         run: |
