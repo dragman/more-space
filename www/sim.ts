@@ -32,21 +32,21 @@ type HexGrid = {
     cells: HexCell[];
 };
 
-const seedInput = document.getElementById("seedInput") as HTMLInputElement;
-const initBtn = document.getElementById("initBtn") as HTMLButtonElement;
-const newSimBtn = document.getElementById("newSimBtn") as HTMLButtonElement;
-const initModal = document.getElementById("initModal") as HTMLDivElement;
+const seedInput = (document.getElementById("seedInput") ?? document.createElement("input")) as HTMLInputElement;
+const initBtn = (document.getElementById("initBtn") ?? document.createElement("button")) as HTMLButtonElement;
+const newSimBtn = (document.getElementById("newSimBtn") ?? document.createElement("button")) as HTMLButtonElement;
+const initModal = (document.getElementById("initModal") ?? document.createElement("div")) as HTMLDivElement;
 const stepBtn = document.getElementById("stepBtn") as HTMLButtonElement;
-const runBtn = document.getElementById("runBtn") as HTMLButtonElement;
-const clearBtn = document.getElementById("clearBtn") as HTMLButtonElement;
-const speedInput = document.getElementById("speedInput") as HTMLInputElement;
-const viewModeSelect = document.getElementById("viewMode") as HTMLSelectElement;
-const logList = document.getElementById("logList") as HTMLDivElement;
+const runBtn = (document.getElementById("runBtn") ?? document.createElement("button")) as HTMLButtonElement;
+const clearBtn = (document.getElementById("clearBtn") ?? document.createElement("button")) as HTMLButtonElement;
+const speedInput = (document.getElementById("speedInput") ?? document.createElement("input")) as HTMLInputElement;
+const viewModeSelect = (document.getElementById("viewMode") ?? document.createElement("select")) as HTMLSelectElement;
+const logList = (document.getElementById("logList") ?? document.createElement("div")) as HTMLDivElement;
 const unitList = document.getElementById("unitList") as HTMLDivElement;
-const lootList = document.getElementById("lootList") as HTMLDivElement;
-const beliefList = document.getElementById("beliefList") as HTMLDivElement;
+const lootList = (document.getElementById("lootList") ?? document.createElement("div")) as HTMLDivElement;
+const beliefList = (document.getElementById("beliefList") ?? document.createElement("div")) as HTMLDivElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
-const playerTeamEl = document.getElementById("playerTeam") as HTMLDivElement;
+const playerTeamEl = (document.getElementById("playerTeam") ?? document.createElement("div")) as HTMLDivElement;
 const holdBtn = document.getElementById("holdBtn") as HTMLButtonElement;
 const gridSvg = document.getElementById("gridSvg") as unknown as SVGSVGElement;
 const gridWrap = gridSvg.parentElement as HTMLDivElement;
@@ -130,6 +130,7 @@ function updateStatus(text: string): void {
 }
 
 function setInitModalOpen(open: boolean): void {
+    if(campaignMode){initModal.hidden=true;return;}
     initModal.hidden = !open;
     if (open) {
         setRunning(false);
@@ -303,7 +304,7 @@ function renderPerspective(): void {
     displayedUnits = filterUnitsForView(latestUnits, view);
     displayedLoot = filterLootForView(latestLoot, latestUnits, view);
     renderUnits(displayedUnits);
-    renderLoot(displayedLoot);
+    if(!campaignMode)renderLoot(displayedLoot);
     renderBeliefs(latestBeliefs, view);
     renderGrid();
     updateEndTurnReadyState();
@@ -1153,7 +1154,7 @@ function initSim(): void {
 function loadTactical(log: TurnLog): void {
     setControlTab("turn");
     touchBoxSelect=false;touchQueue=false;setTouchMode("touchSelectBtn",false);setTouchMode("touchQueueBtn",false);
-    if(coarsePointer.matches){const intel=document.getElementById("intelOverlay") as HTMLDetailsElement|null;if(intel)intel.open=false;}
+    if(campaignMode){setFleetOpen(!coarsePointer.matches);const turn=document.getElementById("turnLabel");if(turn)turn.textContent="Turn 0";const notice=document.getElementById("combatNotice");if(notice)notice.hidden=true;}
     nextCommandId = 1n;
     selectedUnitId = null;
     plannedMoves.clear();
@@ -1218,7 +1219,27 @@ function describeEvent(event: SimEvent): string {
     }
 }
 
+let noticeTimer:number|undefined;
+function renderCampaignNotice(log:TurnLog):void {
+    const turn=document.getElementById("turnLabel");if(turn)turn.textContent="Turn "+log.turn;
+    const notice=document.getElementById("combatNotice");if(!notice)return;
+    const d=campaignUI?.deployment;
+    const messages:string[]=[];
+    for(const e of log.events??[]){
+        switch(e.type){
+            case "attack":if(e.hit)messages.push("Combat hit · "+e.damage+" damage");break;
+            case "unit_destroyed":messages.push("Ship lost");break;
+            case "unit_exited":messages.push("Ship extracted");break;
+            case "loot_recovered":messages.push("Salvage recovered · "+e.value+" CR");break;
+            case "module_recovered":messages.push("Equipment recovered");break;
+        }
+    }
+    if(noticeTimer!==undefined)window.clearTimeout(noticeTimer);
+    notice.textContent=messages.slice(-3).join(" · ");notice.hidden=!messages.length;
+    if(messages.length)noticeTimer=window.setTimeout(()=>{notice.hidden=true;},5000);
+}
 function renderLog(log: TurnLog): void {
+    if(campaignMode){renderCampaignNotice(log);return;}
     const entry = document.createElement("div");
     entry.className = "log-entry";
 
@@ -1242,7 +1263,41 @@ function renderLog(log: TurnLog): void {
     logList.scrollTop = logList.scrollHeight;
 }
 
+function setFleetOpen(open:boolean):void {
+    const panel=document.getElementById("fleetPanel"), btn=document.getElementById("fleetToggleBtn");
+    if(panel)panel.hidden=!open;if(btn)btn.setAttribute("aria-expanded",String(open));
+}
+function renderCampaignFleet():void {
+    unitList.replaceChildren();
+    const d=campaignUI?.deployment;
+    const units=playerUnits().filter(u=>d?.ships.some(s=>s.unit_id===u.id));
+    const summary=document.getElementById("fleetSummary");
+    if(summary)summary.textContent=units.length+" active · "+units.filter(u=>!plannedMoves.has(u.id)).length+" idle";
+    const outcomes=document.getElementById("fleetOutcomes");
+    if(outcomes)outcomes.textContent=d?[d.returned.length? "Extracted: "+d.returned.map(id=>"#"+id).join(", "):"",d.destroyed.length?"Lost: "+d.destroyed.map(id=>"#"+id).join(", "):""].filter(Boolean).join(" · "):"";
+    if(!units.length){unitList.textContent="No active ships.";return;}
+    for(const unit of units){
+        const ship=d!.ships.find(s=>s.unit_id===unit.id)!;
+        const row=document.createElement("button");row.type="button";row.className="fleet-row";row.dataset.shipId=String(ship.ship_id);
+        row.setAttribute("aria-pressed",String(selectedUnits.has(unit.id)));
+        const head=document.createElement("span");head.className="fleet-row-head";
+        const name=document.createElement("span");name.textContent=(unit.archetype==="scout"?"Scout":"Dreadnaught")+" #"+ship.ship_id;
+        const state=document.createElement("span");const count=waypointQueues.get(unit.id)?.length??0;state.textContent=count? "Moving · "+count:"Idle";
+        head.append(name,state);
+        const track=document.createElement("span");track.className="hull-track";
+        const fill=document.createElement("span");fill.className="hull-fill";const ratio=Math.max(0,Math.min(1,unit.hp/ship.max_hp));fill.style.width=ratio*100+"%";fill.style.background=ratio<.33?"#f26363":ratio<.66?"#f4c97a":"#81eca2";track.append(fill);
+        const detail=document.createElement("span");detail.className="fleet-row-detail";
+        const hull=document.createElement("span");hull.textContent="Hull "+unit.hp+"/"+ship.max_hp;
+        const cargo=document.createElement("span");cargo.textContent="Cargo "+unit.inventory_used+"/"+unit.inventory_slots;
+        detail.append(hull,cargo);
+        const loot=document.createElement("span");loot.className="fleet-row-detail";loot.textContent=ship.cash_cargo+" CR · "+ship.modules.length+" modules unsecured";
+        row.append(head,track,detail,loot);
+        row.addEventListener("click",e=>{if(resolvingTurn)return;selectUnit(unit.id,e.shiftKey);focusUnitInGrid(unit);if(coarsePointer.matches)setFleetOpen(false);});
+        unitList.append(row);
+    }
+}
 function renderUnits(units: UnitView[]): void {
+    if(campaignMode){renderCampaignFleet();return;}
     unitList.innerHTML = "";
     if (!units.length) {
         unitList.textContent = "No units yet.";
@@ -1422,7 +1477,7 @@ async function stepSim(): Promise<void> {
         } else renderLog(log);
         renderPerspective();
         await animateTurnResolution(log, previousUnits, previousUnitPositions);
-        updateStatus(`Turn ${log.turn} resolved at revision ${reply.revision}.`);
+        updateStatus(campaignMode?`Turn ${log.turn} resolved.`:`Turn ${log.turn} resolved at revision ${reply.revision}.`);
         if (campaignUI?.deployment?.ready) {
             stepBtn.disabled = true; holdBtn.disabled = true; setRunning(false);
             updateStatus("All deployed ships resolved. Settle expedition.");
@@ -1459,6 +1514,7 @@ async function boot(): Promise<void> {
     } else setInitModalOpen(true);
 }
 
+document.getElementById("fleetToggleBtn")?.addEventListener("click",()=>{const panel=document.getElementById("fleetPanel");if(panel)setFleetOpen(panel.hidden);});
 initBtn.addEventListener("click", () => initSim());
 newSimBtn.addEventListener("click", () => setInitModalOpen(true));
 stepBtn.addEventListener("click", () => requestEndTurn());
