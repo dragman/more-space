@@ -81,6 +81,7 @@ let teamOptionsLocked = false;
 let latestAttacks: { attackerId: number; targetId: number; weaponType: WeaponType; hit: boolean }[] = [];
 let latestExits: ExitPointView[] = [];
 let latestGridRadius: number | null = null;
+let cachedGrid: HexGrid | null = null;
 let gridCellMap: Map<string, { q: number; r: number; x: number; y: number; z: number }> | null = null;
 let gridBaseView: { x: number; y: number; width: number; height: number } | null = null;
 let gridCamera = { zoom: 1, panX: 0, panY: 0 };
@@ -426,7 +427,7 @@ async function animateMoveEventsBatch(
                     r: move.from.r + (move.to.r - move.from.r) * eased,
                 });
             }
-            renderGrid();
+            if(fleetRenderer)updateBabylonFleet();else renderGrid();
             if (t < 1) {
                 window.requestAnimationFrame(tick);
             } else {
@@ -468,7 +469,7 @@ async function animateTurnResolution(
             if (!previousVisible || !currentVisible) return false;
             const fromVisible = previousVisible.has(move.from.id);
             const toVisible = currentVisible.has(move.to.id);
-            return fromVisible || toVisible;
+            return fleetRenderer ? fromVisible : fromVisible || toVisible;
         })
         .map(({ unit_id, move }) => ({
             unit_id,
@@ -769,8 +770,8 @@ function setupGridInteractions(): void {
 function renderGrid(): void {
     if (!wasmReady) return;
     const radius = latestGridRadius ?? 6;
-    const json = hex_window(0, 0, radius);
-    const grid = JSON.parse(json) as HexGrid;
+    if(!cachedGrid || cachedGrid.radius!==radius)cachedGrid=JSON.parse(hex_window(0,0,radius)) as HexGrid;
+    const grid=cachedGrid;
     gridCellMap = new Map(
         grid.cells.map((cell) => [cell.id, { q: cell.q, r: cell.r, x: cell.x, y: cell.y, z: cell.z }]),
     );
@@ -1106,12 +1107,7 @@ function renderGrid(): void {
         }
     }
 
-    fleetRenderer?.update(displayedUnits.filter(u=>u.hp>0).map(unit=>{
-        const p=unitRenderAxial(unit), {x,y}=axialToPixel(p.q,p.r,HEX_SIZE);
-        const color=teamById(unit.team_id)?.color??{r:150,g:160,b:180};
-        const moving=playbackMotion.has(unit.id) && Math.hypot(p.q-unit.pos.q,p.r-unit.pos.r)>.001;
-        return {id:unit.id,x,y,scout:unit.archetype==="scout",color:[color.r/255,color.g/255,color.b/255] as [number,number,number],moving};
-    }));
+    updateBabylonFleet();
     for (const marker of deathMarkers) {
         const { x, y } = axialToPixel(marker.q, marker.r, HEX_SIZE);
         const life = Math.max(0, Math.min(1, (marker.expiresAt - performance.now()) / 380));
@@ -1126,6 +1122,15 @@ function renderGrid(): void {
         ring.style.pointerEvents = "none";
         gridSvg.appendChild(ring);
     }
+}
+
+function updateBabylonFleet():void {
+    fleetRenderer?.update(displayedUnits.filter(u=>u.hp>0).map(unit=>{
+        const p=unitRenderAxial(unit), {x,y}=axialToPixel(p.q,p.r,HEX_SIZE);
+        const color=teamById(unit.team_id)?.color??{r:150,g:160,b:180};
+        const moving=playbackMotion.has(unit.id) && Math.hypot(p.q-unit.pos.q,p.r-unit.pos.r)>.001;
+        return {id:unit.id,x,y,scout:unit.archetype==="scout",color:[color.r/255,color.g/255,color.b/255] as [number,number,number],moving};
+    }));
 }
 
 function clamp01(v: number): number {
@@ -1491,7 +1496,10 @@ async function stepSim(): Promise<void> {
             const events = log.events.filter(e => e.type === "turn_start" || (e.type === "scan_result" && e.team_id === 0) || (e.type === "attack" && (own.has(e.attacker_id) || own.has(e.target_id))) || ("unit_id" in e && own.has(e.unit_id)));
             renderLog({...log, events});
         } else renderLog(log);
-        if(fleetRenderer) for(const e of log.events??[]) if(e.type==="unit_moved"&&!playbackMotion.has(e.unit_id)) playbackMotion.set(e.unit_id,{q:e.from.q,r:e.from.r});
+        if(fleetRenderer) {
+            const visible=visibleCellsForUnits(playerTeamId,previousUnits);
+            for(const e of log.events??[]) if(e.type==="unit_moved"&&visible.has(e.from.id)&&!playbackMotion.has(e.unit_id)) playbackMotion.set(e.unit_id,{q:e.from.q,r:e.from.r});
+        }
         renderPerspective();
         await animateTurnResolution(log, previousUnits, previousUnitPositions);
         if(fleetRenderer){playbackMotion.clear();renderGrid();}
