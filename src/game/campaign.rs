@@ -355,6 +355,34 @@ mod tests {
     }
 
     #[test]
+    fn reclaimed_module_retains_identity_after_wreck() {
+        let mut c = Campaign::cash_only();
+        let id = c.buy_module(ModuleKind::ImprovedWeapon).unwrap();
+        c.fit(1, id).unwrap();
+        c.deploy(42, &[1, 2]).unwrap();
+        let a = c.active.as_mut().unwrap();
+        let lost = *a.ships.iter().find(|(_,s)| s.id == 1).unwrap().0;
+        let survivor = *a.ships.iter().find(|(_,s)| s.id == 2).unwrap().0;
+        let mut log = a.game.snapshot();
+        log.turn = 1;
+        log.units.retain(|u| u.team_id != 0);
+        log.events = vec![
+            SimEvent::UnitDestroyed { unit_id: lost },
+            SimEvent::ModuleRecovered { unit_id: survivor, loot_id: 999, module: ModuleCargo { kind: ModuleKind::ImprovedWeapon, integrity: 25, owned_id: Some(id) } },
+            SimEvent::UnitExited { unit_id: survivor, exit_id: 1 },
+        ];
+        a.record(&log);
+        a.record(&log); // duplicate reply
+        let result = c.settle(false).unwrap();
+        assert_eq!(result.module_pickups, 1);
+        assert_eq!(result.recovered_modules[0].id, id);
+        assert_eq!(result.recovered_modules[0].integrity, 25);
+        assert_eq!(c.view().stash.len(), 1);
+        assert_eq!(result.equipment_lost_value, 80);
+        assert_eq!(c.repair_module(id).unwrap(), 30);
+    }
+
+    #[test]
     fn broken_salvage_repair_and_ownership() {
         let mut c = Campaign::default();
         c.deploy(42, &[1]).unwrap();
