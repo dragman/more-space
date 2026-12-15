@@ -22,7 +22,7 @@ export class BabylonFleetRenderer {
     private background:ParallaxBackground;
 
     constructor(private canvas: HTMLCanvasElement, private svg: SVGSVGElement) {
-        this.engine = new Engine(canvas, true, { stencil: true, preserveDrawingBuffer: false });
+        this.engine = new Engine(canvas, true, { stencil: true, preserveDrawingBuffer: false, alpha: true });
         this.scene = new Scene(this.engine);
         this.scene.clearColor = new Color4(0,0,0,0);
         // Looking down the Z axis: SVG x maps to world x; SVG y maps to -world y.
@@ -82,7 +82,7 @@ export class BabylonFleetRenderer {
             hull.model.setEnabled(blend>.001);
             hull.marker.setEnabled(blend<.999);
             // The physical hull is never enlarged. Only the tactical symbol is screen-sized.
-            hull.marker.scaling.setAll(1/px);
+            hull.marker.scaling.set(1/px,1/px,1);
             hull.markerMesh.visibility=1-blend;
             for(const mesh of hull.model.getChildMeshes())mesh.visibility=blend;
             const effects=hull.moving&&projected>=32;
