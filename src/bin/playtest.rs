@@ -15,7 +15,7 @@ mod native {
     use more_space::playtest;
     use std::io::{self, Write};
 
-    const USAGE: &str = "playtest run|batch|campaign [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--module-salvage] [--strategy fixed|conservative|expansionist|quality|balanced] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--format json] [--timeline]";
+    const USAGE: &str = "playtest run|batch|campaign [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--module-salvage] [--strategy fixed|conservative|expansionist|quality|balanced] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--population mixed|salvagers|predators|cautious] [--format json] [--timeline]";
 
     pub fn execute() -> Result<(), Box<dyn std::error::Error>> {
         let mut args = std::env::args().skip(1);
@@ -35,6 +35,7 @@ mod native {
         let mut expeditions: u32 = 10;
         let mut fitting = playtest::Fitting::Budget;
         let mut module_salvage = false;
+        let mut population = None;
         let mut strategy = playtest::Strategy::Fixed;
         while let Some(arg) = args.next() {
             if arg == "--module-salvage" && mode == "campaign" { module_salvage = true; continue; }
@@ -63,6 +64,13 @@ mod native {
                     "balanced" => playtest::Strategy::Balanced,
                     _ => return Err("unknown strategic policy".into()),
                 },
+                "--population" if mode != "campaign" => population = Some(match value.as_str() {
+                    "mixed" => playtest::Population::Mixed,
+                    "salvagers" => playtest::Population::Salvagers,
+                    "predators" => playtest::Population::Predators,
+                    "cautious" => playtest::Population::Cautious,
+                    _ => return Err("unknown population".into()),
+                }),
                 "--max-turns" => max_turns = value.parse()?,
                 "--agent" if value == "legacy-ai" => policy = playtest::Policy::Legacy,
                 "--agent" if value == "extraction-first" => policy = playtest::Policy::ExtractionFirst,
@@ -88,12 +96,16 @@ mod native {
         if mode == "batch" && timeline {
             return Err("use run --timeline for selected seeds; batch is summary-only".into());
         }
+        if population.is_some() && policy == playtest::Policy::Legacy { return Err("population requires an observation-based agent".into()); }
         seed.checked_add(runs - 1).ok_or("seed range overflows u64")?;
         let stdout = io::stdout();
         let mut out = stdout.lock();
         // One JSON object per line; stream rather than retaining an entire batch.
         for offset in 0..runs {
-            let report = playtest::run_with_policy(seed + offset, max_turns, timeline, policy);
+            let report = match population {
+                Some(pop) => playtest::run_ecosystem(seed + offset, max_turns, timeline, policy, pop),
+                None => playtest::run_with_policy(seed + offset, max_turns, timeline, policy),
+            };
             serde_json::to_writer(&mut out, &report)?;
             writeln!(out)?;
         }

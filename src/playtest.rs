@@ -12,6 +12,23 @@ impl Policy {
 }
 use std::collections::BTreeMap;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Population { Mixed, Salvagers, Predators, Cautious }
+impl Population {
+    pub fn name(self) -> &'static str {
+        match self { Self::Mixed => "mixed", Self::Salvagers => "salvagers", Self::Predators => "predators", Self::Cautious => "cautious" }
+    }
+    fn opponent(self, index: usize, seed: u64) -> Policy {
+        let pool: &[Policy] = match self {
+            Self::Mixed => &[Policy::Opportunist, Policy::Cautious, Policy::Greedy, Policy::SelectiveHunter, Policy::Explorer],
+            Self::Salvagers => &[Policy::Opportunist, Policy::Greedy],
+            Self::Predators => &[Policy::Hunter, Policy::SelectiveHunter],
+            Self::Cautious => &[Policy::Cautious, Policy::ExtractionFirst],
+        };
+        pool[(index + (seed % pool.len() as u64) as usize) % pool.len()]
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Terminal {
@@ -119,6 +136,10 @@ pub struct Report {
     pub seed: String,
     pub engine_version: &'static str,
     pub agent: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub population: Option<&'static str>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub team_policies: BTreeMap<u8, &'static str>,
     pub information_model: &'static str,
     pub config: SimConfig,
     pub max_turns: u32,
@@ -138,12 +159,26 @@ pub fn run(seed: u64, max_turns: u32, timeline: bool) -> Report {
 }
 
 pub fn run_with_policy(seed: u64, max_turns: u32, timeline: bool, policy: Policy) -> Report {
-    run_game(Game::new(seed), seed, max_turns, timeline, policy)
+    run_game(Game::new(seed), seed, max_turns, timeline, policy, None)
 }
 
-fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: Policy) -> Report {
+pub fn run_ecosystem(seed: u64, max_turns: u32, timeline: bool, policy: Policy, population: Population) -> Report {
+    assert!(policy != Policy::Legacy, "ecosystem requires observation-based policies");
+    run_game(Game::new(seed), seed, max_turns, timeline, policy, Some(population))
+}
+
+fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: Policy, population: Option<Population>) -> Report {
     let mut agent = make_agent(policy);
     let initial = game.snapshot();
+    let mut joint_agents: Vec<(u8, Box<dyn Agent>)> = Vec::new();
+    let mut team_policies = BTreeMap::new();
+    if let Some(pop) = population {
+        for (index, team) in initial.teams.iter().enumerate() {
+            let p = if team.id == 0 { policy } else { pop.opponent(index.saturating_sub(1), seed) };
+            team_policies.insert(team.id, p.name());
+            joint_agents.push((team.id, make_agent(p)));
+        }
+    }
     let owners: BTreeMap<u32, u8> =
         initial.units.iter().map(|u| (u.id, u.team_id)).collect();
     let mut teams: BTreeMap<u8, TeamMetrics> = initial.teams.iter().map(|t| {
@@ -159,8 +194,15 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: P
     let exits = initial.exits;
     let mut turns = 0;
     let mut summaries = Vec::new();
-    while turns < max_turns && teams[&0].remaining > 0 {
-        let log = match policy {
+    while turns < max_turns && if population.is_some() { teams.values().any(|t| t.remaining > 0) } else { teams[&0].remaining > 0 } {
+        let log = if population.is_some() {
+            // Collect every decision at the same revision before any mutation.
+            let orders = joint_agents.iter_mut().map(|(id, agent)| {
+                let obs = game.observation(*id).expect("team exists");
+                (*id, agent.decide(&obs))
+            }).collect();
+            game.step_joint(orders).expect("complete valid joint orders")
+        } else { match policy {
             Policy::Legacy => game.step_legacy_ai(),
             Policy::ExtractionFirst | Policy::Explorer | Policy::Opportunist | Policy::Cautious | Policy::Greedy | Policy::Hunter | Policy::SelectiveHunter => {
                 let observation = game.observation(0).expect("controlled team exists");
@@ -170,7 +212,7 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: P
                     CommandReply::Rejected(reply) => panic!("invalid agent intent: {:?}", reply),
                 }
             }
-        };
+        }};
         turns = log.turn;
         let mut summary = TurnSummary {
             turn: turns, moves: 0, attacks: 0, destroyed: 0, extracted: 0,
@@ -291,10 +333,12 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: P
         seed: seed.to_string(),
         engine_version: env!("CARGO_PKG_VERSION"),
         agent: policy.name(),
-        information_model: match policy {
+        population: population.map(Population::name),
+        team_policies,
+        information_model: if population.is_some() { "all teams use own units, known exits, team beliefs and current visible contacts; simultaneous movement orders" } else { match policy {
             Policy::Legacy => "legacy AI accesses authoritative enemy state; not fair player observations",
             Policy::ExtractionFirst | Policy::Explorer | Policy::Opportunist | Policy::Cautious | Policy::Greedy | Policy::Hunter | Policy::SelectiveHunter => "team 0 uses own units, known exits, team beliefs and current visible contacts; opponents remain legacy AI",
-        },
+        }},
         config: game.config().clone(),
         max_turns,
         controlled_team: 0,
@@ -571,6 +615,26 @@ mod strategic_tests {
                     assert_eq!(after.modules, ship.modules);
                     assert!(after.hp >= ship.hp);
                 }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod ecosystem_tests {
+    use super::*;
+    #[test]
+    fn all_team_experiment_is_repeatable_and_conserves_cargo() {
+        for pop in [Population::Mixed, Population::Salvagers, Population::Predators, Population::Cautious] {
+            let a = run_ecosystem(42, 60, true, Policy::Opportunist, pop);
+            let b = run_ecosystem(42, 60, true, Policy::Opportunist, pop);
+            assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap());
+            assert_eq!(a.team_policies.len(), a.teams.len());
+            assert!(a.team_policies.values().all(|p| *p != "legacy-ai"));
+            assert!(a.turns == 60 || a.teams.iter().all(|t| t.remaining == 0));
+            for t in a.teams {
+                assert_eq!(t.initial_units, t.extracted+t.destroyed+t.remaining);
+                assert_eq!(t.recovered_value, t.extracted_value+t.lost_value+t.carried_value);
             }
         }
     }

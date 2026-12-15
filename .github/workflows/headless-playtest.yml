@@ -126,6 +126,19 @@ jobs:
           target/release/playtest campaign --seed 42 --expeditions 50 --agent opportunist --fitting salvage --module-salvage --strategy balanced > /tmp/strategy-b.json
           cmp /tmp/strategy-a.json /tmp/strategy-b.json
           python3 scripts/summarise_campaigns.py playtest-artifacts/strategy > playtest-artifacts/strategy/review.md
+      - name: Mixed-agent ecosystem experiments
+        run: |
+          mkdir -p playtest-artifacts/ecosystem
+          for population in mixed salvagers predators cautious; do
+            for agent in opportunist cautious greedy hunter selective-hunter; do
+              target/release/playtest batch --seed-start "$SEED_START" --runs "$RUNS" --max-turns 60 --agent "$agent" --population "$population" > "playtest-artifacts/ecosystem/$population-$agent.jsonl"
+            done
+          done
+          target/release/playtest run --seed 42 --agent selective-hunter --population mixed --timeline > /tmp/ecosystem-a.json
+          target/release/playtest run --seed 42 --agent selective-hunter --population mixed --timeline > /tmp/ecosystem-b.json
+          cmp /tmp/ecosystem-a.json /tmp/ecosystem-b.json
+          cp /tmp/ecosystem-a.json playtest-artifacts/ecosystem/seed-42.json
+          python3 scripts/summarise_ecosystem.py playtest-artifacts/ecosystem > playtest-artifacts/ecosystem/review.md
       - name: Publish readable report to job log and summary
         run: |
           cat playtest-artifacts/review.md
@@ -140,6 +153,8 @@ jobs:
           cat playtest-artifacts/module-salvage/review.md >> "$GITHUB_STEP_SUMMARY"
           cat playtest-artifacts/strategy/review.md
           cat playtest-artifacts/strategy/review.md >> "$GITHUB_STEP_SUMMARY"
+          cat playtest-artifacts/ecosystem/review.md
+          cat playtest-artifacts/ecosystem/review.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4

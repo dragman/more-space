@@ -236,6 +236,7 @@ struct TeamState {
 pub struct SimState {
     config: SimConfig,
     module_salvage: bool,
+    joint_turn: bool,
     grid: Grid,
     ai: GameAi,
     units: Vec<Unit>,
@@ -277,6 +278,7 @@ impl SimState {
         let mut state = Self {
             config,
             module_salvage,
+            joint_turn: false,
             grid,
             ai: GameAi::default(),
             units: Vec::new(),
@@ -363,6 +365,24 @@ impl SimState {
             pending_teams: Vec::new(),
             resolved_turn: Some(turn_log),
         })
+    }
+
+    /// Atomic joint turn. Every team supplies exactly one complete order set,
+    /// including empty orders for eliminated teams. Reject before mutating state.
+    pub(crate) fn step_joint<R: Rng>(&mut self, rng: &mut R, orders: Vec<(TeamId, TeamTurnIntent)>) -> Result<TurnLog, &'static str> {
+        if !self.pending_intents.is_empty() || orders.len() != self.teams.len() { return Err("incomplete joint turn"); }
+        let mut intents = HashMap::new();
+        for (team, intent) in orders {
+            if !self.teams.iter().any(|t| t.view.id == team) || !self.validate_intent(team, &intent) ||
+                intent.unit_intents.len() != self.units.iter().filter(|u| u.team_id == team && u.hp > 0).count() ||
+                intents.insert(team, intent).is_some() { return Err("invalid joint order"); }
+        }
+        self.pending_intents = intents;
+        // All teams are present: no legacy movement intent is synthesised.
+        self.joint_turn = true;
+        let log = self.resolve_with_legacy_ai(rng);
+        self.joint_turn = false;
+        Ok(log)
     }
 
     pub(crate) fn step_legacy_ai<R: Rng>(&mut self, rng: &mut R) -> TurnLog {
@@ -917,7 +937,9 @@ impl SimState {
             if unit.hp <= 0 || unit.active_scan_cd > 0 || !unit.stats.has_active_scan {
                 continue;
             }
-            if !self.ai.should_active_scan(rng, &unit, self) {
+            // Joint agents have movement-only commands. Use a common automatic
+            // scan policy based solely on own cooldown, not legacy hidden-state AI.
+            if !self.joint_turn && !self.ai.should_active_scan(rng, &unit, self) {
                 continue;
             }
 

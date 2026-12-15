@@ -359,3 +359,19 @@ fn visible_contacts_are_range_limited_and_health_is_quantised() {
     sim.units[0].stats.scan_range = 2;
     assert!(sim.observation(0).unwrap().visible_contacts.is_empty());
 }
+
+#[test]
+fn joint_turn_rejects_partial_or_foreign_orders_without_advancing() {
+    let mut sim = make_test_state();
+    let mut rng = ChaCha8Rng::seed_from_u64(42);
+    let order = |id| TeamTurnIntent { unit_intents: vec![UnitIntent::Hold { unit_id: id }] };
+    let before = serde_json::to_string(&sim.snapshot()).unwrap();
+    assert!(sim.step_joint(&mut rng, vec![(0, order(1))]).is_err());
+    assert!(sim.step_joint(&mut rng, vec![(0, order(2)), (1, order(1))]).is_err());
+    assert!(sim.step_joint(&mut rng, vec![(0, order(1)), (0, order(1))]).is_err());
+    assert_eq!(serde_json::to_string(&sim.snapshot()).unwrap(), before);
+    let log = sim.step_joint(&mut rng, vec![(0, order(1)), (1, order(2))]).unwrap();
+    assert_eq!(log.turn, 1);
+    assert_eq!(log.events.iter().filter(|e| matches!(e, SimEvent::UnitDecision { reason, .. } if reason == "intent hold")).count(), 2);
+    assert!(!sim.joint_turn);
+}

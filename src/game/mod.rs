@@ -74,6 +74,10 @@ impl Game {
         self.sim.observation(team_id)
     }
 
+    pub(crate) fn step_joint(&mut self, orders: Vec<(u8, TeamTurnIntent)>) -> Result<TurnLog, &'static str> {
+        self.sim.step_joint(&mut self.rng, orders)
+    }
+
     pub(crate) fn step_agent(&mut self, team_id: u8, intent: TeamTurnIntent) -> CommandReply {
         self.sim.step_agent(&mut self.rng, team_id, intent)
     }
