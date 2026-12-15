@@ -15,7 +15,7 @@ mod native {
     use more_space::playtest;
     use std::io::{self, Write};
 
-    const USAGE: &str = "playtest run|batch|campaign [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--module-salvage] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--format json] [--timeline]";
+    const USAGE: &str = "playtest run|batch|campaign [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--module-salvage] [--strategy fixed|conservative|expansionist|quality|balanced] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--format json] [--timeline]";
 
     pub fn execute() -> Result<(), Box<dyn std::error::Error>> {
         let mut args = std::env::args().skip(1);
@@ -35,6 +35,7 @@ mod native {
         let mut expeditions: u32 = 10;
         let mut fitting = playtest::Fitting::Budget;
         let mut module_salvage = false;
+        let mut strategy = playtest::Strategy::Fixed;
         while let Some(arg) = args.next() {
             if arg == "--module-salvage" && mode == "campaign" { module_salvage = true; continue; }
             if arg == "--timeline" {
@@ -54,6 +55,14 @@ mod native {
                     "survival" => playtest::Fitting::Survival,
                     _ => return Err("unknown fitting strategy".into()),
                 },
+                "--strategy" if mode == "campaign" => strategy = match value.as_str() {
+                    "fixed" => playtest::Strategy::Fixed,
+                    "conservative" => playtest::Strategy::Conservative,
+                    "expansionist" => playtest::Strategy::Expansionist,
+                    "quality" => playtest::Strategy::Quality,
+                    "balanced" => playtest::Strategy::Balanced,
+                    _ => return Err("unknown strategic policy".into()),
+                },
                 "--max-turns" => max_turns = value.parse()?,
                 "--agent" if value == "legacy-ai" => policy = playtest::Policy::Legacy,
                 "--agent" if value == "extraction-first" => policy = playtest::Policy::ExtractionFirst,
@@ -72,7 +81,7 @@ mod native {
         }
         if mode == "campaign" {
             if timeline || expeditions == 0 || expeditions > 100 { return Err("campaign requires 1–100 expeditions and no timeline".into()); }
-            let report = playtest::run_salvage_campaign(seed, expeditions, max_turns, policy, fitting, module_salvage)?;
+            let report = playtest::run_strategic_campaign(seed, expeditions, max_turns, policy, fitting, module_salvage, strategy)?;
             println!("{}", serde_json::to_string(&report)?);
             return Ok(());
         }
