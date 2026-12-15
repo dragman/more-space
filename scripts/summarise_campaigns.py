@@ -27,6 +27,7 @@ def validate(report):
     peak_fleet = 2
     total_deployed = deployed_capital = expansion = reserve_rounds = 0
     first_loss = recovery_turn = None
+    recovery_target = None
     stash = {}
     recovered_count = recovered_value = module_repairs = 0
     credits = 200
@@ -66,6 +67,8 @@ def validate(report):
         assert 0 <= s["turns"] <= report["max_turns"]
         deployed_ids = set(s["deployed"])
         assert deployed_ids and deployed_ids <= set(deployed)
+        assert len(deployed_ids) <= {'fixed':2,'conservative':2,'expansionist':6,'quality':2,'balanced':4}[report['strategy']]
+        if report['strategy'] in ('conservative','quality','balanced') and len(deployed)>1: assert len(deployed_ids)<len(deployed)
         reserve = {k:v for k,v in deployed.items() if k not in deployed_ids}
         deployed = {k:v for k,v in deployed.items() if k in deployed_ids}
         if report["strategy"] == "fixed": assert not reserve
@@ -111,8 +114,10 @@ def validate(report):
         assert len(after) <= 6
         peak_fleet = max(peak_fleet,len(after))
         expansion += row["expansion_cost"]
-        if len(destroyed)+len(stranded) >= 2 and first_loss is None: first_loss = i
-        if first_loss is not None and recovery_turn is None and len(after) >= len(deployed)+len(reserve): recovery_turn = i-first_loss
+        if len(destroyed)+len(stranded) >= 2 and first_loss is None:
+            first_loss = i
+            recovery_target = len(deployed)+len(reserve)
+        if first_loss is not None and recovery_turn is None and len(after) >= recovery_target: recovery_turn = i-first_loss
         assert row["after"]["asset_value"] == credits+value(after)+sum(map(module_value,stash.values()))
         seen_ships.update(after)
         fleet = after
@@ -147,15 +152,16 @@ for agent,fitting,salvage,strategy in groups:
 print("# Persistent campaign comparison")
 print("\nStarting assets: 460 credits (200 cash, 260 hulls). Final assets use replacement prices less module repair costs, not resale prices.")
 print("\n| Agent | Strategy | Fitting | Module salvage | Campaigns | Mean cargo | Mean repairs | Mean replacement | Mean equipment spend | Mean equipment lost | Median final cash | Median final assets | Bankruptcy | Mean modules recovered | Mean recovered value | Mean module repair cost |")
-print("|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+print("|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
 for (agent,fitting,salvage,strategy),rows in sorted(groups.items()):
     cols=list(zip(*rows))
     print(f"| {agent} | {strategy} | {fitting} | {salvage} | {len(rows)} | "+" | ".join(f"{statistics.mean(cols[i]):.1f}" for i in range(1,6))+f" | {statistics.median(cols[6]):.1f} | {statistics.median(cols[7]):.1f} | {sum(cols[9])}/{len(rows)} | {statistics.mean(cols[10]):.1f} | {statistics.mean(cols[11]):.1f} | {statistics.mean(cols[12]):.1f} |")
 
 if any(k[3] != "fixed" for k in groups):
+    assert all(seeds[k] == seeds[k[:3]+('fixed',)] for k in groups)
     print("\n# Strategic fleet progression")
-    print("\n| Agent | Strategy | Median final hulls | Mean peak hulls | Mean deployed hulls | Mean deployed capital | Mean expansion spend | Mean reserve rounds | Campaigns losing 2+ hulls in a round | Recovered previous fleet count |")
+    print("\n| Agent | Strategy | Median final hulls | Mean peak hulls | Mean deployed hulls | Mean deployed capital | Mean expansion spend | Cash cargo per 100 cr deployed | Mean reserve rounds | Campaigns losing 2+ hulls in a round | Recovered previous fleet count |")
     print("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|")
     for (agent,fitting,salvage,strategy),rows in sorted(groups.items()):
         cols=list(zip(*rows))
-        print(f"| {agent} | {strategy} | {statistics.median(cols[13]):.1f} | {statistics.mean(cols[14]):.1f} | {sum(cols[15])/max(1,sum(cols[0])):.2f} | {sum(cols[16])/max(1,sum(cols[0])):.1f} | {statistics.mean(cols[17]):.1f} | {statistics.mean(cols[18]):.1f} | {sum(x is not None for x in cols[19])} | {sum(x is not None for x in cols[20])} |")
+        print(f"| {agent} | {strategy} | {statistics.median(cols[13]):.1f} | {statistics.mean(cols[14]):.1f} | {sum(cols[15])/max(1,sum(cols[0])):.2f} | {sum(cols[16])/max(1,sum(cols[0])):.1f} | {statistics.mean(cols[17]):.1f} | {100*sum(cols[1])/max(1,sum(cols[16])):.1f} | {statistics.mean(cols[18]):.1f} | {sum(x is not None for x in cols[19])} | {sum(x is not None for x in cols[20])} |")
