@@ -73,19 +73,20 @@ export class BabylonFleetRenderer {
         if(!this.view)return;
         const px=Math.min(this.svg.clientWidth/this.view.width,this.svg.clientHeight/this.view.height);
         if(px<=0)return;
+        // Shared reference scale: all hulls crossfade together, regardless of class or fleet composition.
+        // Start when a reference scout projects to 14px; finish at 28px.
+        const t=Math.max(0,Math.min(1,Math.log2(Math.max(.001,9*px)/14)));
+        const blend=t*t*(3-2*t);
         let markers=0,models=0;
         for(const hull of this.hulls.values()){
             const projected=hull.length*px;
-            // Transition over a full octave of projected size, independently per hull.
-            const t=Math.max(0,Math.min(1,Math.log2(Math.max(.001,projected)/20)));
-            const blend=t*t*(3-2*t);
             hull.model.setEnabled(blend>.001);
             hull.marker.setEnabled(blend<.999);
             // The physical hull is never enlarged. Only the tactical symbol is screen-sized.
             hull.marker.scaling.set(1/px,1/px,1);
             hull.markerMesh.visibility=1-blend;
             for(const mesh of hull.model.getChildMeshes())mesh.visibility=blend;
-            const effects=hull.moving&&projected>=32;
+            const effects=hull.moving&&blend>=.999&&projected>=32;
             if(effects!==hull.effects){
                 hull.effects=effects;hull.plume.setEnabled(effects);
                 if(effects)hull.particles.start();else {hull.particles.stop();hull.particles.reset();}
@@ -94,6 +95,8 @@ export class BabylonFleetRenderer {
         }
         this.canvas.dataset.markers=String(markers);this.canvas.dataset.models=String(models);
         this.canvas.dataset.pixelScale=String(px);
+        this.canvas.dataset.lodBlend=String(blend);
+        this.canvas.dataset.shipCount=String(this.hulls.size);
     }
     private create(ship:ShipPresentation):Hull {
         const root=new TransformNode("ship-"+ship.id,this.scene);
