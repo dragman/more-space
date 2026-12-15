@@ -1,0 +1,79 @@
+name: Headless playtesting
+
+on:
+  pull_request:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Number of sequential seeds (1-100)
+        default: '20'
+        required: true
+        type: string
+      seed_start:
+        description: First seed (non-negative integer)
+        default: '0'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: headless-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  playtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RUNS: ${{ inputs.runs || '10' }}
+      SEED_START: ${{ inputs.seed_start || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate bounds and capture provenance
+        run: |
+          mkdir -p playtest-artifacts
+          python3 - <<'PY'
+          import os, json, subprocess
+          runs = int(os.environ['RUNS'])
+          seed = int(os.environ['SEED_START'])
+          if not (1 <= runs <= 100 and 0 <= seed <= 2**64-runs):
+              raise SystemExit('Invalid runs or seed range')
+          with open('playtest-artifacts/provenance.json', 'w') as f:
+              json.dump({
+                  'commit': subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip(),
+                  'rustc': subprocess.check_output(['rustc','--version'], text=True).strip(),
+                  'cargo': subprocess.check_output(['cargo','--version'], text=True).strip(),
+                  'runs': runs, 'seed_start': str(seed), 'max_turns': 60,
+                  'run_id': os.environ['GITHUB_RUN_ID'],
+                  'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
+              }, f, indent=2)
+          PY
+      - name: Native tests
+        run: cargo test --all-targets
+      - name: Release build
+        run: cargo build --release --bin playtest
+      - name: Check repeatability
+        run: |
+          target/release/playtest run --seed 42 --max-turns 60 --timeline > playtest-artifacts/seed-42.json
+          target/release/playtest run --seed 42 --max-turns 60 --timeline > /tmp/playtest-repeat.json
+          cmp playtest-artifacts/seed-42.json /tmp/playtest-repeat.json
+      - name: Batch and select representative expeditions
+        run: |
+          /usr/bin/time -v -o playtest-artifacts/resources.txt target/release/playtest batch --seed-start "$SEED_START" --runs "$RUNS" --max-turns 60 > playtest-artifacts/runs.jsonl
+          python3 scripts/summarise_playtests.py playtest-artifacts target/release/playtest
+      - name: Publish readable report to job log and summary
+        run: |
+          cat playtest-artifacts/review.md
+          cat playtest-artifacts/review.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: headless-playtest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: playtest-artifacts/
+          retention-days: 7
+          if-no-files-found: warn
