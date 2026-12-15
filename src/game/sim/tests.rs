@@ -348,3 +348,14 @@ fn module_salvage_uses_cargo_slot_and_is_claimed_once() {
     let enemy = sim.observation(sim.units[1].team_id).unwrap();
     assert!(!enemy.carried_modules.contains_key(&id));
 }
+
+#[test]
+fn visible_contacts_are_range_limited_and_health_is_quantised() {
+    let mut sim = make_test_state();
+    sim.units[1].hp = 10;
+    let obs = sim.observation(0).unwrap();
+    assert_eq!(obs.visible_contacts.len(), 1);
+    assert_eq!(obs.visible_contacts[0].health_band, 50);
+    sim.units[0].stats.scan_range = 2;
+    assert!(sim.observation(0).unwrap().visible_contacts.is_empty());
+}
