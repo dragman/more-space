@@ -376,6 +376,13 @@ impl SimState {
             turn: self.turn, revision: self.revision, team_id,
             grid_radius: self.config.grid_radius,
             own_units: snapshot.units.into_iter().filter(|u| u.team_id == team_id).collect(),
+            visible_contacts: self.units.iter().filter(|enemy| enemy.team_id != team_id && enemy.hp > 0 && self.units.iter().any(|own| own.team_id == team_id && own.hp > 0 && cube_distance(&own.pos, &enemy.pos) <= own.stats.scan_range)).map(|enemy| {
+                let weapon = enemy.weapon_profile();
+                let hp = enemy.hp.max(1) as u32;
+                let max_hp = enemy.stats.hp_max.max(1) as u32;
+                let health_band = ((hp * 4 + max_hp - 1) / max_hp).min(4) * 25;
+                super::agent::VisibleContact { id: enemy.id, team_id: enemy.team_id, pos: CellRef::from_coord(&enemy.pos), archetype: enemy.archetype, health_band, attack_range: weapon.range, attack_damage: weapon.damage }
+            }).collect(),
             carried_modules: self.units.iter().filter(|u| u.team_id == team_id).map(|u| (u.id, u.module_cargo.clone())).collect(),
             known_exits: snapshot.exits,
             beliefs: snapshot.beliefs.into_iter().find(|b| b.team_id == team_id)?.cells,
