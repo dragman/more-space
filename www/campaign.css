@@ -84,3 +84,5 @@ a{color:var(--accent)}
 .grid-wrap[data-renderer=babylon] .map-legend,.grid-wrap[data-renderer=babylon] .map-zoom,.grid-wrap[data-renderer=babylon] .combat-notice{z-index:2}
 
 #parallaxCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:block}
+
+.grid-wrap[data-renderer=babylon] .ship-hud{opacity:var(--hud-detail,1)}
