@@ -33,6 +33,8 @@ def main():
         for team in run["teams"]:
             assert team["recovered_value"] == team["extracted_value"] + team["lost_value"] + team["carried_value"]
 
+    agent = runs[0]["agent"]
+    assert all(r["agent"] == agent for r in runs)
     ordered = sorted(runs, key=lambda r: (player(r)["recovered_value"], int(r["seed"])))
     selections = [
         ("low recovered value", ordered[0]),
@@ -53,7 +55,8 @@ def main():
         f"Runs: {len(runs)}; first seed: {provenance['seed_start']}; cap: {provenance['max_turns']} turns.",
         f"Toolchain: {provenance['rustc']}",
         "",
-        "Legacy AI uses hidden state. Cargo ledger: recovered = extracted + lost + still carried.",
+        f"Controlled policy: {agent}. {runs[0]['information_model']}",
+        "Cargo ledger: recovered = extracted + lost + still carried.",
         "Controlled-team events and legacy AI decision reasons are separate from global events.",
         "Reasons may contain hidden information; this is reviewer-only telemetry.",
         "Movement counts individual movement steps. No inferred human enjoyment.",
@@ -77,7 +80,7 @@ def main():
     ]
     for seed, reasons in chosen.items():
         data = subprocess.check_output([executable, "run", "--seed", seed, "--max-turns",
-                                        str(provenance["max_turns"]), "--timeline"], text=True)
+                                        str(provenance["max_turns"]), "--agent", agent, "--timeline"], text=True)
         report = json.loads(data)
         original = next(r for r in runs if r["seed"] == seed)
         assert {k: v for k, v in report.items() if k != "timeline"} == original
@@ -112,7 +115,7 @@ def main():
         # Keep the decision sample bounded and preserve the full records in JSON.
         selected_turns = sorted(set([1, report["turns"]] +
             [t["turn"] for t in timeline if t["controlled"]["destroyed"] or t["controlled"]["extracted"]]))
-        lines += ["", "Legacy AI rationale at selected turns (reviewer-only):"]
+        lines += ["", "Decision metadata at selected turns (reviewer-only):"]
         for t in timeline:
             if t["turn"] in selected_turns:
                 for d in t["controlled"]["decisions"]:
