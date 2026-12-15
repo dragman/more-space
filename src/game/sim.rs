@@ -376,6 +376,7 @@ impl SimState {
             turn: self.turn, revision: self.revision, team_id,
             grid_radius: self.config.grid_radius,
             own_units: snapshot.units.into_iter().filter(|u| u.team_id == team_id).collect(),
+            carried_modules: self.units.iter().filter(|u| u.team_id == team_id).map(|u| (u.id, u.module_cargo.clone())).collect(),
             known_exits: snapshot.exits,
             beliefs: snapshot.beliefs.into_iter().find(|b| b.team_id == team_id)?.cells,
         })
