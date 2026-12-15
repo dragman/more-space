@@ -760,3 +760,20 @@ pub fn run_rival_ecosystem(seed: u64, expeditions: u32, max_turns: u32, rival_sl
     }).collect();
     Ok(RivalEcosystemReport { schema_version:1,seed:seed.to_string(),rival_slots,requested_expeditions:expeditions,max_turns,encounters,owners })
 }
+
+#[cfg(test)]
+mod rival_tests {
+    use super::*;
+    #[test]
+    fn shared_campaign_is_repeatable_and_dormant_owners_unchanged() {
+        let a = run_rival_ecosystem(42,3,10,2).unwrap();
+        let b = run_rival_ecosystem(42,3,10,2).unwrap();
+        assert_eq!(serde_json::to_string(&a).unwrap(),serde_json::to_string(&b).unwrap());
+        assert!(a.encounters.iter().all(|e| e.participants.len()+e.barbarian_teams==5));
+        let c = run_rival_ecosystem(42,3,10,0).unwrap();
+        for owner in &c.owners[1..] {
+            assert!(owner.rounds.is_empty());
+            assert_eq!(owner.final_state.asset_value,460);
+        }
+    }
+}
