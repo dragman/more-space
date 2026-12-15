@@ -63,7 +63,8 @@ pub struct CampaignView {
 }
 
 struct Active {
-    game: Game,
+    game: Option<Game>,
+    team_id: u8,
     seed: u64,
     ships: BTreeMap<u32, Ship>,
     deployed: Vec<u32>,
@@ -119,7 +120,7 @@ impl Active {
             }
         }
         // Live health is reconciled against engine state, not inferred alone.
-        for unit in log.units.iter().filter(|u| u.team_id == 0) {
+        for unit in log.units.iter().filter(|u| u.team_id == self.team_id) {
             let ship = self.ships.get(&unit.id).expect("owned live unit");
             assert_eq!(ship.hp, unit.hp);
         }
@@ -148,6 +149,10 @@ impl Default for Campaign {
 }
 
 impl Campaign {
+    pub(crate) fn rival_owner(owner: u8) -> Self {
+        // Globally distinct allocation ranges; recovered modules keep their IDs across owners.
+        Self { next_module_id: (u32::from(owner) << 24) + 1, ..Self::default() }
+    }
     pub(crate) fn cash_only() -> Self { Self { module_salvage: false, ..Self::default() } }
     pub fn carried_modules(&self) -> BTreeMap<u32, Vec<ModuleCargo>> {
         self.active.as_ref().map(|a| a.module_cargo.clone()).unwrap_or_default()
@@ -240,21 +245,45 @@ impl Campaign {
             (u.id, ship)
         }).collect();
         for id in ids { self.fleet.remove(id); }
-        self.active = Some(Active { game, seed, ships: mapped, deployed: ids.to_vec(),
+        self.active = Some(Active { game: Some(game), team_id: 0, seed, ships: mapped, deployed: ids.to_vec(),
             cargo: BTreeMap::new(), module_cargo: BTreeMap::new(), extracted_modules: Vec::new(), module_pickups: 0, module_cargo_lost: 0, returned: Vec::new(), destroyed: Vec::new(),
             extracted_value: 0, lost_value: 0, processed_turn: 0, equipment_lost_value: 0, deployed_value });
         Ok(snapshot)
     }
+    pub(crate) fn shared_roster(&self, ids: &[u32]) -> Result<Vec<DeploymentShip>, &'static str> {
+        self.require_hangar()?;
+        if ids.is_empty() || ids.len() > MAX_FLEET || ids.iter().collect::<BTreeSet<_>>().len() != ids.len() { return Err("invalid shared roster"); }
+        ids.iter().map(|id| {
+            let s = self.fleet.get(id).ok_or("unknown ship")?;
+            Ok(DeploymentShip { archetype: s.archetype, hp: s.hp, modules: s.modules.values().cloned().collect() })
+        }).collect()
+    }
+    pub(crate) fn begin_shared(&mut self, seed: u64, team_id: u8, ids: &[u32], snapshot: &TurnLog) -> Result<(), &'static str> {
+        self.shared_roster(ids)?;
+        let ships: Vec<_> = ids.iter().map(|id| self.fleet[id].clone()).collect();
+        let units: Vec<_> = snapshot.units.iter().filter(|u| u.team_id == team_id).collect();
+        if units.len() != ships.len() || units.iter().zip(&ships).any(|(u,s)| u.archetype != s.archetype || u.hp != s.hp) { return Err("shared roster mismatch"); }
+        let deployed_value = ships.iter().map(Ship::value).sum();
+        let mapped = units.into_iter().zip(ships).map(|(u,s)| (u.id,s)).collect();
+        for id in ids { self.fleet.remove(id); }
+        self.active = Some(Active { game: None, team_id, seed, ships: mapped, deployed: ids.to_vec(),
+            cargo: BTreeMap::new(), module_cargo: BTreeMap::new(), extracted_modules: Vec::new(), module_pickups: 0, module_cargo_lost: 0, returned: Vec::new(), destroyed: Vec::new(),
+            extracted_value: 0, lost_value: 0, processed_turn: 0, equipment_lost_value: 0, deployed_value });
+        Ok(())
+    }
+    pub(crate) fn record_shared(&mut self, log: &TurnLog) {
+        self.active.as_mut().expect("shared expedition active").record(log);
+    }
     pub fn snapshot(&self) -> Option<TurnLog> {
-        self.active.as_ref().map(|a| a.game.snapshot())
+        self.active.as_ref()?.game.as_ref().map(Game::snapshot)
     }
     pub(crate) fn observation(&self) -> Option<super::agent::TeamObservation> {
-        self.active.as_ref()?.game.observation(0)
+        self.active.as_ref()?.game.as_ref()?.observation(0)
     }
     pub fn submit(&mut self, command_id: u64, expected_revision: u64, intent: TeamTurnIntent) -> Result<CommandReply, &'static str> {
         let active = self.active.as_mut().ok_or("no active expedition")?;
         if active.ships.is_empty() { return Err("expedition resolved; settle first"); }
-        let reply = active.game.submit_team_intent(command_id, expected_revision, 0, intent);
+        let reply = active.game.as_mut().ok_or("shared expedition")?.submit_team_intent(command_id, expected_revision, 0, intent);
         if let CommandReply::Accepted(ref accepted) = reply {
             if let Some(ref log) = accepted.resolved_turn { active.record(log); }
         }
@@ -263,7 +292,7 @@ impl Campaign {
     pub(crate) fn step_agent(&mut self, intent: TeamTurnIntent) -> Result<CommandReply, &'static str> {
         let active = self.active.as_mut().ok_or("no active expedition")?;
         if active.ships.is_empty() { return Err("expedition resolved; settle first"); }
-        let reply = active.game.step_agent(0, intent);
+        let reply = active.game.as_mut().ok_or("shared expedition")?.step_agent(0, intent);
         if let CommandReply::Accepted(ref accepted) = reply {
             if let Some(ref log) = accepted.resolved_turn { active.record(log); }
         }
@@ -363,7 +392,7 @@ mod tests {
         let a = c.active.as_mut().unwrap();
         let lost = *a.ships.iter().find(|(_,s)| s.id == 1).unwrap().0;
         let survivor = *a.ships.iter().find(|(_,s)| s.id == 2).unwrap().0;
-        let mut log = a.game.snapshot();
+        let mut log = a.game.as_ref().unwrap().snapshot();
         log.turn = 1;
         log.units.retain(|u| u.team_id != 0);
         log.events = vec![
