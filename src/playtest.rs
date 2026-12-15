@@ -4,10 +4,10 @@ use serde::Serialize;
 use crate::game::{agent::{Agent, ExtractionFirst, ExpeditionAgent, ExpeditionStyle}, protocol::CommandReply};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Policy { Legacy, ExtractionFirst, Explorer, Opportunist }
+pub enum Policy { Legacy, ExtractionFirst, Explorer, Opportunist, Cautious, Greedy, Hunter }
 impl Policy {
     pub fn name(self) -> &'static str {
-        match self { Self::Legacy => "legacy-ai", Self::ExtractionFirst => "extraction-first", Self::Explorer => "explorer", Self::Opportunist => "opportunist" }
+        match self { Self::Legacy => "legacy-ai", Self::ExtractionFirst => "extraction-first", Self::Explorer => "explorer", Self::Opportunist => "opportunist", Self::Cautious => "cautious", Self::Greedy => "greedy", Self::Hunter => "hunter" }
     }
 }
 use std::collections::BTreeMap;
@@ -146,6 +146,9 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: P
         Policy::Legacy | Policy::ExtractionFirst => Box::new(ExtractionFirst::default()),
         Policy::Explorer => Box::new(ExpeditionAgent::new(ExpeditionStyle::Explorer)),
         Policy::Opportunist => Box::new(ExpeditionAgent::new(ExpeditionStyle::Opportunist)),
+        Policy::Cautious => Box::new(ExpeditionAgent::new(ExpeditionStyle::Cautious)),
+        Policy::Greedy => Box::new(ExpeditionAgent::new(ExpeditionStyle::Greedy)),
+        Policy::Hunter => Box::new(ExpeditionAgent::new(ExpeditionStyle::Hunter)),
     };
     let initial = game.snapshot();
     let owners: BTreeMap<u32, u8> =
@@ -166,7 +169,7 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: P
     while turns < max_turns && teams[&0].remaining > 0 {
         let log = match policy {
             Policy::Legacy => game.step_legacy_ai(),
-            Policy::ExtractionFirst | Policy::Explorer | Policy::Opportunist => {
+            Policy::ExtractionFirst | Policy::Explorer | Policy::Opportunist | Policy::Cautious | Policy::Greedy | Policy::Hunter => {
                 let observation = game.observation(0).expect("controlled team exists");
                 let intent = agent.decide(&observation);
                 match game.step_agent(0, intent) {
@@ -297,7 +300,7 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: P
         agent: policy.name(),
         information_model: match policy {
             Policy::Legacy => "legacy AI accesses authoritative enemy state; not fair player observations",
-            Policy::ExtractionFirst | Policy::Explorer | Policy::Opportunist => "team 0 uses own units, known exits and team beliefs; opponents remain legacy AI",
+            Policy::ExtractionFirst | Policy::Explorer | Policy::Opportunist | Policy::Cautious | Policy::Greedy | Policy::Hunter => "team 0 uses own units, known exits and team beliefs; opponents remain legacy AI",
         },
         config: game.config().clone(),
         max_turns,
@@ -340,7 +343,7 @@ mod tests {
 
     #[test]
     fn expedition_policies_are_repeatable() {
-        for policy in [Policy::Explorer, Policy::Opportunist] {
+        for policy in [Policy::Explorer, Policy::Opportunist, Policy::Cautious, Policy::Greedy, Policy::Hunter] {
             let a = run_with_policy(42, 60, true, policy);
             let b = run_with_policy(42, 60, true, policy);
             assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap());

@@ -17,7 +17,7 @@ def team(r):
 
 baseline = load(root / "runs.jsonl")
 policies = {"legacy-ai": baseline}
-for agent in ("extraction-first", "explorer", "opportunist"):
+for agent in ("extraction-first", "explorer", "opportunist", "cautious", "greedy", "hunter"):
     policies[agent] = load(root / agent / "runs.jsonl")
 for agent, runs in policies.items():
     assert runs.keys() == baseline.keys() and runs
@@ -37,8 +37,8 @@ for agent, runs in policies.items():
     print(f"| {agent} | {counts['extracted']} | {counts['mixed']} | {counts['destroyed']} | {counts['turn_cap']} | "
           f"{statistics.median(r['turns'] for r in rows)} | {statistics.median(team(r)['extracted_value'] for r in rows)} | "
           f"{sum(team(r)['extracted_value'] for r in rows)} | {statistics.median(team(r)['destroyed'] for r in rows)} |")
-print("\n| Seed | Legacy | Extraction-first | Explorer | Opportunist |")
-print("|---|---|---|---|---|")
+print("\n| Seed | " + " | ".join(policies) + " |")
+print("|" + "---|" * (len(policies) + 1))
 print("<!-- Each cell: terminal / turns / extracted cargo -->")
 for seed in baseline:
     cells = []

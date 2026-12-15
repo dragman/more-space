@@ -67,7 +67,7 @@ jobs:
           python3 scripts/summarise_playtests.py playtest-artifacts target/release/playtest
       - name: Paired policy experiments
         run: |
-          for agent in extraction-first explorer opportunist; do
+          for agent in extraction-first explorer opportunist cautious greedy hunter; do
             mkdir -p "playtest-artifacts/$agent"
             cp playtest-artifacts/provenance.json "playtest-artifacts/$agent/"
             target/release/playtest run --seed 42 --agent "$agent" --max-turns 60 --timeline > /tmp/policy-a.json
