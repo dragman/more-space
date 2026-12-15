@@ -770,10 +770,13 @@ function setupGridInteractions(): void {
     gridSvg.addEventListener("pointerup",finish);gridSvg.addEventListener("pointercancel",finish);
     gridWrap.addEventListener("wheel",e=>{
         e.preventDefault();
-        if(e.ctrlKey||e.metaKey||(fleetRenderer&&!e.shiftKey&&Math.abs(e.deltaY)>Math.abs(e.deltaX))){const factor=fleetRenderer?Math.exp(-Math.max(-240,Math.min(240,e.deltaY))*.003):(e.deltaY<0?GRID_ZOOM_STEP:1/GRID_ZOOM_STEP);zoomGridAt(e.clientX,e.clientY,factor,!!fleetRenderer);return;}
+        // Ordinary wheel/trackpad scrolling pans on both axes. Browser pinch gestures carry ctrlKey.
+        const unit=e.deltaMode===1?16:e.deltaMode===2?gridSvg.clientHeight:1;
+        const dx=e.deltaX*unit,dy=e.deltaY*unit;
+        if(e.ctrlKey||e.metaKey){const factor=fleetRenderer?Math.exp(-Math.max(-240,Math.min(240,dy))*.003):(dy<0?GRID_ZOOM_STEP:1/GRID_ZOOM_STEP);zoomGridAt(e.clientX,e.clientY,factor,!!fleetRenderer);return;}
         cancelZoom();
         const view=currentSvgViewBox(),rect=gridSvg.getBoundingClientRect();
-        if(view&&rect.width&&rect.height){const scale=Math.min(rect.width/view.width,rect.height/view.height);gridCamera.panX+=e.deltaX/scale;gridCamera.panY+=e.deltaY/scale;applyGridCamera();}
+        if(view&&rect.width&&rect.height){const scale=Math.min(rect.width/view.width,rect.height/view.height);gridCamera.panX+=dx/scale;gridCamera.panY+=dy/scale;applyGridCamera();}
     },{passive:false});
 }
 
