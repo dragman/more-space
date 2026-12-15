@@ -85,3 +85,18 @@ npm run dev
 Notes:
 - Rust source debugging depends on DWARF info in wasm; this repo enables that for `wasm-pack --dev`.
 - Release builds (`npm run wasm`) are still optimized for production and do not include debug-focused settings.
+
+## Offline headless playtesting (legacy baseline)
+
+```bash
+cargo run --release --bin playtest -- run --seed 42 --max-turns 60 --timeline
+cargo run --release --bin playtest -- batch --seed-start 0 --runs 10 > runs.jsonl
+```
+
+The native runner emits one JSON report per line and stops when team 0 has
+extracted, died or reached the turn cap. Legacy AI uses some hidden state;
+this is a baseline, not a fair player agent. Recovered cargo is not extracted
+cargo; a native event ledger separates extracted, lost and still-carried value.
+The optional timeline contains controlled-team unit paths and decision records,
+not full replay data or a player-visible observation. No network or inference required.
+See [the implementation plan](docs/headless-playtesting.md) for remaining work.

@@ -3,6 +3,8 @@ use wasm_bindgen::prelude::*;
 
 mod game;
 mod hex;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod playtest;
 use game::protocol::{CommandReply, RejectReason, RejectedReply, TeamTurnIntent};
 use game::system::universe_json;
 use game::Game;
