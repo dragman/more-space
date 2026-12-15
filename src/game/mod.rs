@@ -34,6 +34,15 @@ impl Game {
         Self { rng, sim }
     }
 
+    pub(crate) fn new_shared(seed: u64, rosters: &std::collections::BTreeMap<u8, Vec<equipment::DeploymentShip>>, team_count: usize) -> Self {
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        let mut config = Self::randomized_config(&mut rng);
+        config.team_count = team_count;
+        let borrowed = rosters.iter().map(|(&id, ships)| (id, ships.as_slice())).collect();
+        let sim = SimState::new_with_rosters(&mut rng, config, &borrowed, true);
+        Self { rng, sim }
+    }
+
     pub fn new_with_config(seed: u64, config: SimConfig) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         let sim = SimState::new(&mut rng, config);
