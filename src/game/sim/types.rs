@@ -213,6 +213,11 @@ pub enum SimEvent {
         value: u32,
         pos: CellRef,
     },
+    ModuleRecovered {
+        unit_id: u32,
+        loot_id: u32,
+        module: super::super::equipment::ModuleCargo,
+    },
     UnitExited {
         unit_id: u32,
         exit_id: u32,
