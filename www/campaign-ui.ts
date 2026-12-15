@@ -34,9 +34,18 @@ export class CampaignUI {
     private selected=new Set<number>();
     private before:State|null=null;
     private seed=BigInt(Date.now());
+    private initialSeed():bigint {
+        const raw=new URLSearchParams(location.search).get("seed");
+        if(raw!==null && /^\d{1,20}$/.test(raw)){
+            const value=BigInt(raw);
+            if(value < (1n<<64n)-1000n)return value;
+        }
+        return BigInt(Date.now());
+    }
     deployment:Deployment|null=null;
     constructor(private onDeploy:(log:TurnLog)=>void, private onEnd:()=>void) {}
     start():void {
+        this.seed=this.initialSeed();
         const s=unwrap<State>(init_campaign());
         this.selected=new Set(s.fleet.map(x=>x.id));
         this.hangar();
