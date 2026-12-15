@@ -23,7 +23,10 @@ def repair_cost(m):
 def value(fleet):
     return sum(hulls[s["archetype"]] for s in fleet.values()) + sum(module_value(m) for m in modules(fleet).values())
 def validate(report):
-    assert report["schema_version"] == 3
+    assert report["schema_version"] == 4
+    peak_fleet = 2
+    total_deployed = deployed_capital = expansion = reserve_rounds = 0
+    first_loss = recovery_turn = None
     stash = {}
     recovered_count = recovered_value = module_repairs = 0
     credits = 200
@@ -61,7 +64,14 @@ def validate(report):
         s = row["settlement"]
         assert s["expedition"] == i and int(s["seed"]) == int(report["seed"])+i-1
         assert 0 <= s["turns"] <= report["max_turns"]
-        assert set(s["deployed"]) == set(deployed)
+        deployed_ids = set(s["deployed"])
+        assert deployed_ids and deployed_ids <= set(deployed)
+        reserve = {k:v for k,v in deployed.items() if k not in deployed_ids}
+        deployed = {k:v for k,v in deployed.items() if k in deployed_ids}
+        if report["strategy"] == "fixed": assert not reserve
+        reserve_rounds += bool(reserve)
+        total_deployed += len(deployed)
+        deployed_capital += s["deployed_value"]
         returned = {ship["id"]:ship for ship in s["returned"]}
         destroyed, stranded = set(s["destroyed"]), set(s["stranded"])
         assert len(returned)+len(destroyed)+len(stranded) == len(deployed)
@@ -75,7 +85,7 @@ def validate(report):
         assert s["equipment_lost_value"] == sum(module_value(m) for k in destroyed|stranded for m in deployed[k]["modules"].values())
         recovered = {m["id"]:m for m in s["recovered_modules"]}
         assert len(recovered) == len(s["recovered_modules"])
-        assert not set(recovered) & (set(modules(returned)) | set(before_stash))
+        assert not set(recovered) & (set(modules(returned)) | set(modules(reserve)) | set(before_stash))
         lost_ids = set(modules(deployed))-set(modules(returned))
         assert set(recovered) & seen_modules <= lost_ids
         seen_modules.update(recovered)
@@ -86,7 +96,8 @@ def validate(report):
         recovered_value += sum(map(module_value,recovered.values()))
         assert s["credits_before"] == credits
         assert s["credits_after"] == credits + s["extracted_value"]
-        credits = s["credits_after"] - row["repair_cost"] - row["replacement_cost"]
+        credits = s["credits_after"] - row["repair_cost"] - row["replacement_cost"] - row["expansion_cost"]
+        returned = reserve | returned
         after = {ship["id"]:ship for ship in row["after"]["fleet"]}
         assert credits >= 0 and credits == row["after"]["credits"]
         assert set(returned) <= set(after)
@@ -96,7 +107,12 @@ def validate(report):
             assert after[k]["archetype"] == returned[k]["archetype"]
             assert after[k]["hp"] >= returned[k]["hp"]
         assert row["repair_cost"] == 2*sum(after[k]["hp"]-ship["hp"] for k,ship in returned.items())
-        assert row["replacement_cost"] == sum(hulls[after[k]["archetype"]] for k in set(after)-set(returned))
+        assert row["replacement_cost"] + row["expansion_cost"] == sum(hulls[after[k]["archetype"]] for k in set(after)-set(returned))
+        assert len(after) <= 6
+        peak_fleet = max(peak_fleet,len(after))
+        expansion += row["expansion_cost"]
+        if len(destroyed)+len(stranded) >= 2 and first_loss is None: first_loss = i
+        if first_loss is not None and recovery_turn is None and len(after) >= len(deployed)+len(reserve): recovery_turn = i-first_loss
         assert row["after"]["asset_value"] == credits+value(after)+sum(map(module_value,stash.values()))
         seen_ships.update(after)
         fleet = after
@@ -110,28 +126,36 @@ def validate(report):
     assert final["credits"] == credits and not final["active"] and {m["id"]:m for m in final["stash"]} == stash
     assert {s["id"]:s for s in final["fleet"]} == fleet
     assert final["asset_value"] == credits+value(fleet)+sum(map(module_value,stash.values()))
-    assert credits == 200+cargo-repairs-replacements-spending-module_repairs
+    assert credits == 200+cargo-repairs-replacements-spending-module_repairs-expansion
     assert len(report["rounds"]) <= report["requested_expeditions"]
     assert report["terminal"] == ("bankrupt" if not fleet else "completed")
     if fleet: assert len(report["rounds"]) == report["requested_expeditions"]
-    return (len(report["rounds"]),cargo,repairs,replacements,spending,lost_equipment,credits,final["asset_value"],losses,int(not fleet),recovered_count,recovered_value,module_repairs)
+    return (len(report["rounds"]),cargo,repairs,replacements,spending,lost_equipment,credits,final["asset_value"],losses,int(not fleet),recovered_count,recovered_value,module_repairs,len(fleet),peak_fleet,total_deployed,deployed_capital,expansion,reserve_rounds,first_loss,recovery_turn)
 
 groups = defaultdict(list)
 seeds = defaultdict(set)
 for path in sorted(root.glob("*.json")):
     report = json.loads(path.read_text())
-    key = (report["agent"],report["fitting"],report["module_salvage"])
+    key = (report["agent"],report["fitting"],report["module_salvage"],report["strategy"])
     assert report["seed"] not in seeds[key]
     seeds[key].add(report["seed"])
     groups[key].append(validate(report))
 assert groups
-for agent,fitting,salvage in groups:
-    if salvage and (agent,fitting,False) in groups:
-        assert seeds[agent,fitting,salvage] == seeds[agent,fitting,False]
+for agent,fitting,salvage,strategy in groups:
+    if salvage and (agent,fitting,False,strategy) in groups:
+        assert seeds[agent,fitting,salvage,strategy] == seeds[agent,fitting,False,strategy]
 print("# Persistent campaign comparison")
 print("\nStarting assets: 460 credits (200 cash, 260 hulls). Final assets use replacement prices less module repair costs, not resale prices.")
-print("\n| Agent | Fitting | Module salvage | Campaigns | Mean cargo | Mean repairs | Mean replacement | Mean equipment spend | Mean equipment lost | Median final cash | Median final assets | Bankruptcy | Mean modules recovered | Mean recovered value | Mean module repair cost |")
-print("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
-for (agent,fitting,salvage),rows in sorted(groups.items()):
+print("\n| Agent | Strategy | Fitting | Module salvage | Campaigns | Mean cargo | Mean repairs | Mean replacement | Mean equipment spend | Mean equipment lost | Median final cash | Median final assets | Bankruptcy | Mean modules recovered | Mean recovered value | Mean module repair cost |")
+print("|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+for (agent,fitting,salvage,strategy),rows in sorted(groups.items()):
     cols=list(zip(*rows))
-    print(f"| {agent} | {fitting} | {salvage} | {len(rows)} | "+" | ".join(f"{statistics.mean(cols[i]):.1f}" for i in range(1,6))+f" | {statistics.median(cols[6]):.1f} | {statistics.median(cols[7]):.1f} | {sum(cols[9])}/{len(rows)} | {statistics.mean(cols[10]):.1f} | {statistics.mean(cols[11]):.1f} | {statistics.mean(cols[12]):.1f} |")
+    print(f"| {agent} | {strategy} | {fitting} | {salvage} | {len(rows)} | "+" | ".join(f"{statistics.mean(cols[i]):.1f}" for i in range(1,6))+f" | {statistics.median(cols[6]):.1f} | {statistics.median(cols[7]):.1f} | {sum(cols[9])}/{len(rows)} | {statistics.mean(cols[10]):.1f} | {statistics.mean(cols[11]):.1f} | {statistics.mean(cols[12]):.1f} |")
+
+if any(k[3] != "fixed" for k in groups):
+    print("\n# Strategic fleet progression")
+    print("\n| Agent | Strategy | Median final hulls | Mean peak hulls | Mean deployed hulls | Mean deployed capital | Mean expansion spend | Mean reserve rounds | Campaigns losing 2+ hulls in a round | Recovered previous fleet count |")
+    print("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for (agent,fitting,salvage,strategy),rows in sorted(groups.items()):
+        cols=list(zip(*rows))
+        print(f"| {agent} | {strategy} | {statistics.median(cols[13]):.1f} | {statistics.mean(cols[14]):.1f} | {sum(cols[15])/max(1,sum(cols[0])):.2f} | {sum(cols[16])/max(1,sum(cols[0])):.1f} | {statistics.mean(cols[17]):.1f} | {statistics.mean(cols[18]):.1f} | {sum(x is not None for x in cols[19])} | {sum(x is not None for x in cols[20])} |")
