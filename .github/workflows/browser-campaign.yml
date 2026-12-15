@@ -94,7 +94,9 @@ jobs:
           node scripts/campaign-smoke.cjs || desktop_status=$?
           node scripts/campaign-mobile-smoke.cjs || mobile_status=$?
           printf 'Desktop status: %s\nMobile status: %s\n' "$desktop_status" "$mobile_status"
-          test "$desktop_status" -eq 0 && test "$mobile_status" -eq 0
+          babylon_status=0
+          node scripts/campaign-babylon-smoke.cjs || babylon_status=$?
+          test "$desktop_status" -eq 0 && test "$mobile_status" -eq 0 && test "$babylon_status" -eq 0
       - name: Upload verified production build
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
