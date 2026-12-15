@@ -191,3 +191,13 @@ pub fn campaign_unfit(ship_id: u32, slot: &str) -> String {
         c.unfit(ship_id, slot)
     })
 }
+
+#[wasm_bindgen]
+pub fn campaign_carried_modules() -> String {
+    campaign_json(|c| Ok(c.carried_modules()))
+}
+
+#[wasm_bindgen]
+pub fn campaign_repair_module(module_id: u32) -> String {
+    campaign_json(|c| c.repair_module(module_id))
+}
