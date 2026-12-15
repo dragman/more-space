@@ -958,6 +958,10 @@ function renderGrid(): void {
         const renderedPos = unitRenderAxial(unit);
         const { x, y } = axialToPixel(renderedPos.q, renderedPos.r, HEX_SIZE);
         const dead = unit.hp <= 0;
+        if (unit.team_id===playerTeamId && !dead) {
+            const anchor=document.createElementNS(svgNs,"circle");
+            anchor.setAttribute("cx",String(x));anchor.setAttribute("cy",String(y));anchor.setAttribute("r","2");anchor.setAttribute("fill","none");anchor.style.pointerEvents="none";anchor.dataset.ownUnit=String(unit.id);anchor.dataset.q=String(unit.pos.q);anchor.dataset.r=String(unit.pos.r);anchor.dataset.cellId=unit.pos.id;anchor.dataset.selected=String(selectedUnits.has(unit.id));anchor.dataset.queue=JSON.stringify(waypointQueues.get(unit.id)??[]);gridSvg.appendChild(anchor);
+        }
         const color = dead ? "#8b94a1" : teamColor(unit.team_id, 0.95);
         const fill = dead ? "rgba(95, 103, 118, 0.45)" : teamColor(unit.team_id, 0.38);
         const strokeWidth = dead ? "1.6" : "2";
@@ -1141,7 +1145,7 @@ function loadTactical(log: TurnLog): void {
     holdBtn.disabled = false;
     viewModeSelect.disabled = campaignMode;
     renderPerspective();
-    updateStatus("Plan turn 1 now.");
+    updateStatus("Select ships and order destinations. Idle ships hold when you end the turn.");
 }
 
 function describeEvent(event: SimEvent): string {
@@ -1445,6 +1449,11 @@ clearBtn.addEventListener("click", () => {
     renderPerspective();
 });
 holdBtn.addEventListener("click", () => setHoldForSelectedUnit());
+document.getElementById("selectAllBtn")?.addEventListener("click", () => {
+    if (!simInitialized || resolvingTurn) return;
+    selectedUnits = new Set(playerUnits().map(u=>u.id)); selectedUnitId=[...selectedUnits][0]??null;
+    updateStatus(`${selectedUnits.size} friendly ships selected.`); renderPerspective();
+});
 viewModeSelect.addEventListener("change", () => renderPerspective());
 speedInput.addEventListener("change", () => {
     if (running) {
