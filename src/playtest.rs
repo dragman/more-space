@@ -1,5 +1,5 @@
 //! Native, offline baseline runner. Legacy AI can inspect hidden state.
-use crate::game::{sim::{SimConfig, SimEvent}, Game};
+use crate::game::{sim::{CellRef, SimConfig, SimEvent, UnitView}, Game};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -20,6 +20,9 @@ pub struct TeamMetrics {
     pub destroyed: u32,
     pub remaining: u32,
     pub recovered_value: u64,
+    pub extracted_value: u64,
+    pub lost_value: u64,
+    pub carried_value: u64,
     pub damage_dealt: u64,
     pub damage_taken: u64,
     pub moves: u64,
@@ -48,6 +51,49 @@ pub struct ControlledTurn {
     pub extracted: u32,
     pub remaining: u32,
     pub decisions: Vec<DecisionRecord>,
+    pub units: Vec<UnitTrace>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UnitTrace {
+    pub unit_id: u32,
+    pub before: UnitView,
+    pub after: Option<UnitView>,
+    pub path: Vec<CellRef>,
+    pub cargo_before: u64,
+    pub cargo_after: u64,
+    pub extracted_value: u64,
+    pub lost_value: u64,
+    pub exit_distance_before: Option<u32>,
+    pub exit_distance_after: Option<u32>,
+    pub target_distance_before: Option<u32>,
+    pub target_distance_after: Option<u32>,
+    pub damage_taken: u64,
+    pub terminal: Option<&'static str>,
+}
+
+fn distance(a: &CellRef, b: &CellRef) -> u32 {
+    let q = i64::from(a.q) - i64::from(b.q);
+    let r = i64::from(a.r) - i64::from(b.r);
+    q.abs().max(r.abs()).max((q + r).abs()) as u32
+}
+
+// Current combat creates new salvage on death, not a drop of carried items.
+// Account for acquired cargo once, until its owner exits or is destroyed.
+#[derive(Default)]
+struct CargoLedger {
+    carried: BTreeMap<u32, u64>,
+}
+impl CargoLedger {
+    fn value(&self, id: u32) -> u64 {
+        self.carried.get(&id).copied().unwrap_or_default()
+    }
+    fn recover(&mut self, id: u32, value: u32) {
+        *self.carried.entry(id).or_default() += u64::from(value);
+    }
+    fn settle(&mut self, id: u32) -> u64 {
+        self.carried.remove(&id).unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -94,6 +140,9 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report
         m.initial_units += 1;
         m.remaining += 1;
     }
+    let mut ledger = CargoLedger::default();
+    let mut previous = initial.units;
+    let exits = initial.exits;
     let mut turns = 0;
     let mut summaries = Vec::new();
     while turns < max_turns && teams[&0].remaining > 0 {
@@ -103,14 +152,29 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report
             turn: turns, moves: 0, attacks: 0, destroyed: 0, extracted: 0,
             recovered_value: 0, controlled: ControlledTurn::default(),
         };
+        if timeline {
+            for u in previous.iter().filter(|u| u.team_id == 0) {
+                summary.controlled.units.push(UnitTrace {
+                    unit_id: u.id, before: u.clone(), after: None, path: Vec::new(),
+                    cargo_before: ledger.value(u.id), cargo_after: 0,
+                    extracted_value: 0, lost_value: 0,
+                    exit_distance_before: exits.iter().map(|e| distance(&u.pos, &e.pos)).min(),
+                    exit_distance_after: None, target_distance_before: None,
+                    target_distance_after: None, damage_taken: 0, terminal: None,
+                });
+            }
+        }
         for event in log.events {
             match event {
                 SimEvent::UnitDecision { unit_id, intent, reason, target } if timeline && owners[&unit_id] == 0 => {
                     summary.controlled.decisions.push(DecisionRecord { unit_id, intent, reason, target });
                 }
-                SimEvent::UnitMoved { unit_id, .. } => {
+                SimEvent::UnitMoved { unit_id, to, .. } => {
                     teams.get_mut(&owners[&unit_id]).unwrap().moves += 1;
                     summary.moves += 1;
+                    if let Some(u) = summary.controlled.units.iter_mut().find(|u| u.unit_id == unit_id) {
+                        u.path.push(to);
+                    }
                     if owners[&unit_id] == 0 { summary.controlled.moves += 1; }
                 }
                 SimEvent::Attack { attacker_id, target_id, damage, .. } => {
@@ -124,21 +188,37 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report
                     if owners[&target_id] == 0 {
                         summary.controlled.incoming_attacks += 1;
                         summary.controlled.damage_taken += damage;
+                        if let Some(u) = summary.controlled.units.iter_mut().find(|u| u.unit_id == target_id) {
+                            u.damage_taken += damage;
+                        }
                     }
                 }
                 SimEvent::UnitDestroyed { unit_id } => {
                     teams.get_mut(&owners[&unit_id]).unwrap().destroyed += 1;
                     summary.destroyed += 1;
+                    let lost = ledger.settle(unit_id);
+                    teams.get_mut(&owners[&unit_id]).unwrap().lost_value += lost;
+                    if let Some(u) = summary.controlled.units.iter_mut().find(|u| u.unit_id == unit_id) {
+                        u.lost_value = lost;
+                        u.terminal = Some("destroyed");
+                    }
                     if owners[&unit_id] == 0 { summary.controlled.destroyed += 1; }
                 }
                 SimEvent::UnitExited { unit_id, .. } => {
                     teams.get_mut(&owners[&unit_id]).unwrap().extracted += 1;
                     summary.extracted += 1;
+                    let extracted = ledger.settle(unit_id);
+                    teams.get_mut(&owners[&unit_id]).unwrap().extracted_value += extracted;
+                    if let Some(u) = summary.controlled.units.iter_mut().find(|u| u.unit_id == unit_id) {
+                        u.extracted_value = extracted;
+                        u.terminal = Some("extracted");
+                    }
                     if owners[&unit_id] == 0 { summary.controlled.extracted += 1; }
                 }
                 SimEvent::LootRecovered { unit_id, value, .. } => {
                     teams.get_mut(&owners[&unit_id]).unwrap().recovered_value += u64::from(value);
                     summary.recovered_value += u64::from(value);
+                    ledger.recover(unit_id, value);
                     if owners[&unit_id] == 0 { summary.controlled.recovered_value += u64::from(value); }
                 }
                 _ => {}
@@ -147,15 +227,32 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report
         for m in teams.values_mut() {
             m.remaining = 0;
         }
-        for unit in log.units {
+        for unit in &log.units {
             teams.get_mut(&unit.team_id).unwrap().remaining += 1;
         }
+        for u in &mut summary.controlled.units {
+            u.after = log.units.iter().find(|v| v.id == u.unit_id).cloned();
+            u.cargo_after = ledger.value(u.unit_id);
+            let end = u.after.as_ref().map(|v| &v.pos)
+                .or_else(|| u.path.last()).unwrap_or(&u.before.pos);
+            u.exit_distance_after = exits.iter().map(|e| distance(end, &e.pos)).min();
+            if let Some(target) = summary.controlled.decisions.iter()
+                .find(|d| d.unit_id == u.unit_id).and_then(|d| d.target.as_ref()) {
+                u.target_distance_before = Some(distance(&u.before.pos, target));
+                u.target_distance_after = Some(distance(end, target));
+            }
+        }
+        previous = log.units;
         summary.controlled.remaining = teams[&0].remaining;
         if timeline {
             summaries.push(summary);
         }
     }
+    for (id, value) in ledger.carried {
+        teams.get_mut(&owners[&id]).unwrap().carried_value += value;
+    }
     let player = &teams[&0];
+    let extracted_value = player.extracted_value;
     let terminal = if player.remaining > 0 {
         Terminal::TurnCap
     } else if player.destroyed == 0 {
@@ -166,7 +263,7 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report
         Terminal::Mixed
     };
     Report {
-        schema_version: 2,
+        schema_version: 3,
         seed: seed.to_string(),
         engine_version: env!("CARGO_PKG_VERSION"),
         agent: "legacy-ai",
@@ -177,7 +274,7 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report
         terminal,
         turns,
         teams: teams.into_values().collect(),
-        extracted_value: None,
+        extracted_value: Some(extracted_value),
         timeline: summaries,
     }
 }
@@ -185,6 +282,17 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cargo_ledger_settles_once_and_keeps_owners_separate() {
+        let mut ledger = CargoLedger::default();
+        ledger.recover(1, 10);
+        ledger.recover(1, 20);
+        ledger.recover(2, 5);
+        assert_eq!(ledger.settle(1), 30);
+        assert_eq!(ledger.settle(1), 0);
+        assert_eq!(ledger.value(2), 5);
+    }
 
     #[test]
     fn seeded_report_is_repeatable() {
@@ -226,6 +334,7 @@ mod tests {
         assert_eq!(report.timeline.iter().map(|t| t.controlled.damage_taken).sum::<u64>(), controlled.damage_taken);
         for team in report.teams {
             assert_eq!(team.initial_units, team.remaining + team.extracted + team.destroyed);
+            assert_eq!(team.recovered_value, team.extracted_value + team.lost_value + team.carried_value);
         }
     }
 }
