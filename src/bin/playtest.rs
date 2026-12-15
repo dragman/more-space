@@ -15,7 +15,7 @@ mod native {
     use more_space::playtest;
     use std::io::{self, Write};
 
-    const USAGE: &str = "playtest run|batch|campaign [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter] [--format json] [--timeline]";
+    const USAGE: &str = "playtest run|batch|campaign [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--module-salvage] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter] [--format json] [--timeline]";
 
     pub fn execute() -> Result<(), Box<dyn std::error::Error>> {
         let mut args = std::env::args().skip(1);
@@ -34,7 +34,9 @@ mod native {
         let mut policy = if mode == "campaign" { playtest::Policy::Opportunist } else { playtest::Policy::Legacy };
         let mut expeditions: u32 = 10;
         let mut fitting = playtest::Fitting::Budget;
+        let mut module_salvage = false;
         while let Some(arg) = args.next() {
+            if arg == "--module-salvage" && mode == "campaign" { module_salvage = true; continue; }
             if arg == "--timeline" {
                 timeline = true;
                 continue;
@@ -69,7 +71,7 @@ mod native {
         }
         if mode == "campaign" {
             if timeline || expeditions == 0 || expeditions > 100 { return Err("campaign requires 1–100 expeditions and no timeline".into()); }
-            let report = playtest::run_fitted_campaign(seed, expeditions, max_turns, policy, fitting)?;
+            let report = playtest::run_salvage_campaign(seed, expeditions, max_turns, policy, fitting, module_salvage)?;
             println!("{}", serde_json::to_string(&report)?);
             return Ok(());
         }
