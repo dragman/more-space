@@ -1,0 +1,56 @@
+name: Browser campaign
+on:
+  pull_request:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: browser-campaign-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Regenerate Rust TypeScript bindings
+        run: cargo test --all-targets
+      - name: Install wasm-pack
+        run: curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+      - name: Build WASM
+        run: npm run wasm
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Build frontend
+        run: npm run build
+      - name: Install browser test tooling
+        run: |
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - name: Campaign smoke test
+        run: |
+          mkdir -p browser-artifacts
+          npm run preview -- --host 127.0.0.1 --port 4173 > browser-artifacts/server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/more-space/campaign.html >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/campaign-smoke.cjs
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: campaign-browser-${{ github.run_id }}-${{ github.run_attempt }}
+          path: browser-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
