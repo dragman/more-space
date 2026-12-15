@@ -154,6 +154,24 @@ impl Campaign {
         Self { next_module_id: (u32::from(owner) << 24) + 1, ..Self::default() }
     }
     pub(crate) fn cash_only() -> Self { Self { module_salvage: false, ..Self::default() } }
+    pub fn revision(&self) -> Result<u64, &'static str> {
+        self.active.as_ref().and_then(|a| a.game.as_ref()).map(Game::revision).ok_or("no active expedition")
+    }
+    pub fn deployment_status(&self) -> Result<serde_json::Value, &'static str> {
+        let a = self.active.as_ref().ok_or("no active expedition")?;
+        Ok(serde_json::json!({
+            "ships": a.ships.iter().map(|(unit_id, ship)| serde_json::json!({
+                "unit_id": unit_id, "ship_id": ship.id, "max_hp": ship.max_hp(),
+                "cash_cargo": a.cargo.get(unit_id).copied().unwrap_or_default(),
+                "modules": a.module_cargo.get(unit_id).cloned().unwrap_or_default()
+            })).collect::<Vec<_>>(),
+            "secured_cash": a.extracted_value,
+            "secured_modules": a.extracted_modules.len(),
+            "returned": a.returned.iter().map(|s| s.id).collect::<Vec<_>>(),
+            "destroyed": a.destroyed,
+            "ready": a.ships.is_empty()
+        }))
+    }
     pub fn carried_modules(&self) -> BTreeMap<u32, Vec<ModuleCargo>> {
         self.active.as_ref().map(|a| a.module_cargo.clone()).unwrap_or_default()
     }
