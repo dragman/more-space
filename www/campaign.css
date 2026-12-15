@@ -1,0 +1,80 @@
+:root{color-scheme:dark;--bg:#080d19;--panel:#111b2b;--line:#293b50;--text:#e8eff9;--muted:#a0b3ca;--accent:#5ed0ff;--green:#81eca2}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,sans-serif}
+body{overflow:hidden}
+[hidden]{display:none!important}
+button{min-height:40px;padding:8px 12px;border:1px solid var(--line);border-radius:7px;background:#1c2c40;color:var(--text);font:inherit;font-weight:600;cursor:pointer;touch-action:manipulation}
+button:hover{border-color:var(--accent)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{border-color:var(--accent);background:#163d50;color:var(--accent)}
+button.danger{color:#f2a3a3}
+.turn-btn{background:#276b80;border-color:#4196aa;color:white}
+kbd{font:11px system-ui;color:var(--muted);margin-left:4px}
+h1,h2,p{margin:0}
+h1{font-size:18px}h2{font-size:15px}
+a{color:var(--accent)}
+#app{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:8px;gap:8px}
+.expedition-header{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--panel);padding:8px 12px;border:1px solid var(--line);border-radius:8px}
+.expedition-heading,.expedition-actions{display:flex;align-items:center;gap:10px}
+#turnLabel,.expedition-account{color:var(--muted);font-size:13px}
+.expedition-account{color:var(--green)}
+.battlefield{min-height:0;display:flex;gap:8px;position:relative}
+.grid-wrap{flex:1;min-width:0;min-height:0;background:#0b1322;border:1px solid var(--line);border-radius:8px;position:relative;overflow:hidden}
+#gridSvg{display:block;width:100%;height:100%;touch-action:none}
+#gridSvg text{fill:var(--muted);font-size:10px;pointer-events:none}
+.map-legend,.map-zoom,.combat-notice{position:absolute}
+.map-legend{left:10px;bottom:10px;display:flex;gap:10px;font-size:12px;pointer-events:none}
+.legend-loot{color:#f4c97a}.legend-exit{color:var(--green)}
+.map-zoom{right:8px;bottom:8px;display:flex;gap:4px}
+.map-zoom button{min-width:40px}
+.combat-notice{top:8px;left:8px;max-width:calc(100% - 16px);padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:#101b2bea;color:var(--text);font-size:12px;pointer-events:none}
+.fleet-panel{flex:0 0 250px;min-height:0;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}
+.fleet-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+#fleetSummary,.fleet-outcomes{color:var(--muted);font-size:12px}
+.fleet-list{display:grid;gap:6px}
+.fleet-row{display:grid;width:100%;text-align:left;gap:5px;padding:8px;background:#162235;font-weight:400}
+.fleet-row[aria-pressed=true]{background:#20394b}
+.fleet-row-head,.fleet-row-detail{display:flex;justify-content:space-between;gap:8px}
+.fleet-row-head{font-weight:600}
+.fleet-row-detail{font-size:12px;color:var(--muted)}
+.hull-track{height:5px;border-radius:4px;background:#344051;overflow:hidden}
+.hull-fill{display:block;height:100%;background:var(--green)}
+.fleet-outcomes{margin-top:8px}
+.command-deck{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.command-status{font-size:12px;color:var(--muted);min-height:1.4em;margin-bottom:5px}
+.command-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#stepBtn{margin-left:auto}
+.touch-only{display:none}
+#campaignPanel{max-width:960px;margin:auto;padding:24px;height:100dvh;overflow:auto}
+.campaign-header{display:flex;align-items:center;justify-content:space-between}
+#campaignPanel h2{margin:18px 0 10px}
+#campaignPanel p{margin:8px 0;color:var(--muted)}
+.fleet-card{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:12px;margin:8px 0;display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.fleet-card label{flex:1;min-width:190px;cursor:pointer}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+#deployBtn,#returnHangarBtn{background:#276b80;border-color:#4196aa}
+@media(pointer:coarse),(max-width:980px) and (max-height:600px){
+ #app{padding:4px;gap:4px}
+ .expedition-header{padding:3px 6px;gap:6px}
+ .expedition-heading,.expedition-actions{gap:4px}
+ h1{font-size:14px}
+ #turnLabel,.expedition-account{font-size:11px}
+ button{min-height:42px;padding:6px 8px;font-size:12px}
+ .battlefield{gap:4px}
+ .fleet-panel{position:absolute;right:0;top:0;bottom:0;width:min(240px,40vw);z-index:4;box-shadow:-8px 0 24px #0008}
+ .command-deck{padding:4px 6px}
+ .command-bar{gap:4px}
+ .command-status{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .touch-only{display:inline-block}
+ kbd{display:none}
+ #campaignPanel{padding:12px}
+ .map-legend{font-size:10px;bottom:6px;left:6px}
+}
+@media(max-width:550px) and (orientation:portrait){
+ .expedition-header{flex-wrap:wrap}
+ .expedition-actions{margin-left:auto}
+ .fleet-panel{width:min(280px,85vw)}
+ .command-bar{justify-content:center}
+ #stepBtn{margin-left:0}
+}
