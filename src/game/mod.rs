@@ -1,6 +1,7 @@
 pub mod body;
 pub mod campaign;
 pub mod equipment;
+pub mod strategy;
 pub mod agent;
 pub mod hazard;
 pub mod naming;
