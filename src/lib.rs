@@ -201,3 +201,24 @@ pub fn campaign_carried_modules() -> String {
 pub fn campaign_repair_module(module_id: u32) -> String {
     campaign_json(|c| c.repair_module(module_id))
 }
+
+#[wasm_bindgen]
+pub fn campaign_revision() -> String {
+    campaign_json(|c| c.revision().map(|r| r.to_string()))
+}
+#[wasm_bindgen]
+pub fn campaign_deployment_status() -> String {
+    campaign_json(|c| c.deployment_status())
+}
+#[wasm_bindgen]
+pub fn campaign_hull_catalogue() -> String {
+    use game::campaign::{price,max_hp,MAX_FLEET,REPAIR_PER_HP};
+    use game::sim::AiArchetype::*;
+    serde_json::json!({
+        "hulls": [
+            {"archetype":Scout,"price":price(Scout),"max_hp":max_hp(Scout)},
+            {"archetype":Dreadnaught,"price":price(Dreadnaught),"max_hp":max_hp(Dreadnaught)}
+        ],
+        "max_fleet":MAX_FLEET,"repair_per_hp":REPAIR_PER_HP
+    }).to_string()
+}
