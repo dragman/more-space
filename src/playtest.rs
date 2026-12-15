@@ -1,13 +1,13 @@
 //! Native, offline baseline runner. Legacy AI can inspect hidden state.
 use crate::game::{sim::{CellRef, SimConfig, SimEvent, UnitView}, Game};
 use serde::Serialize;
-use crate::game::{agent::{Agent, ExtractionFirst}, protocol::CommandReply};
+use crate::game::{agent::{Agent, ExtractionFirst, ExpeditionAgent, ExpeditionStyle}, protocol::CommandReply};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Policy { Legacy, ExtractionFirst }
+pub enum Policy { Legacy, ExtractionFirst, Explorer, Opportunist }
 impl Policy {
     pub fn name(self) -> &'static str {
-        match self { Self::Legacy => "legacy-ai", Self::ExtractionFirst => "extraction-first" }
+        match self { Self::Legacy => "legacy-ai", Self::ExtractionFirst => "extraction-first", Self::Explorer => "explorer", Self::Opportunist => "opportunist" }
     }
 }
 use std::collections::BTreeMap;
@@ -142,7 +142,11 @@ pub fn run_with_policy(seed: u64, max_turns: u32, timeline: bool, policy: Policy
 }
 
 fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: Policy) -> Report {
-    let mut agent = ExtractionFirst::default();
+    let mut agent: Box<dyn Agent> = match policy {
+        Policy::Legacy | Policy::ExtractionFirst => Box::new(ExtractionFirst::default()),
+        Policy::Explorer => Box::new(ExpeditionAgent::new(ExpeditionStyle::Explorer)),
+        Policy::Opportunist => Box::new(ExpeditionAgent::new(ExpeditionStyle::Opportunist)),
+    };
     let initial = game.snapshot();
     let owners: BTreeMap<u32, u8> =
         initial.units.iter().map(|u| (u.id, u.team_id)).collect();
@@ -162,7 +166,7 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: P
     while turns < max_turns && teams[&0].remaining > 0 {
         let log = match policy {
             Policy::Legacy => game.step_legacy_ai(),
-            Policy::ExtractionFirst => {
+            Policy::ExtractionFirst | Policy::Explorer | Policy::Opportunist => {
                 let observation = game.observation(0).expect("controlled team exists");
                 let intent = agent.decide(&observation);
                 match game.step_agent(0, intent) {
@@ -293,7 +297,7 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: P
         agent: policy.name(),
         information_model: match policy {
             Policy::Legacy => "legacy AI accesses authoritative enemy state; not fair player observations",
-            Policy::ExtractionFirst => "team 0 uses own units, known exits and team beliefs; opponents remain legacy AI",
+            Policy::ExtractionFirst | Policy::Explorer | Policy::Opportunist => "team 0 uses own units, known exits and team beliefs; opponents remain legacy AI",
         },
         config: game.config().clone(),
         max_turns,
@@ -332,6 +336,20 @@ mod tests {
         let legacy = run(42, 20, true);
         assert_eq!(serde_json::to_value(&a.config).unwrap(), serde_json::to_value(&legacy.config).unwrap());
         assert!(a.timeline.iter().any(|t| t.controlled.moves > 0));
+    }
+
+    #[test]
+    fn expedition_policies_are_repeatable() {
+        for policy in [Policy::Explorer, Policy::Opportunist] {
+            let a = run_with_policy(42, 60, true, policy);
+            let b = run_with_policy(42, 60, true, policy);
+            assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap());
+            assert!(a.timeline.iter().any(|t| t.controlled.moves > 0));
+            for team in a.teams {
+                assert_eq!(team.recovered_value, team.extracted_value + team.lost_value + team.carried_value);
+                assert_eq!(team.initial_units, team.extracted + team.destroyed + team.remaining);
+            }
+        }
     }
 
     #[test]
