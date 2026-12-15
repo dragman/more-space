@@ -21,7 +21,7 @@ def main():
         range(int(provenance["seed_start"]), int(provenance["seed_start"]) + len(runs))
     )
     for run in runs:
-        assert run["schema_version"] == 1
+        assert run["schema_version"] == 2
         assert 0 <= run["turns"] <= provenance["max_turns"]
         for team in run["teams"]:
             assert team["initial_units"] == team["extracted"] + team["destroyed"] + team["remaining"]
@@ -52,7 +52,8 @@ def main():
         f"Toolchain: {provenance['rustc']}",
         "",
         "Legacy AI uses hidden state. Recovered value is NOT extracted value.",
-        "Timelines count events across all teams, not player-visible decisions.",
+        "Controlled-team events and legacy AI decision reasons are separate from global events.",
+        "Reasons may contain hidden information; this is reviewer-only telemetry.",
         "Movement counts individual movement steps. No inferred human enjoyment.",
         "",
         "## Batch outcomes (controlled team 0)",
@@ -77,20 +78,38 @@ def main():
         report = json.loads(data)
         original = next(r for r in runs if r["seed"] == seed)
         assert {k: v for k, v in report.items() if k != "timeline"} == original
+        timeline = report.get("timeline", [])
+        assert [t["turn"] for t in timeline] == list(range(1, report["turns"] + 1))
+        p = player(report)
+        for key in ("moves", "attacks", "damage_taken", "recovered_value", "destroyed", "extracted"):
+            assert sum(t["controlled"][key] for t in timeline) == p[key], (seed, key)
         (root / f"selected-{seed}.json").write_text(data)
         p = player(report)
         lines.append(f"| {seed} | {', '.join(reasons)} | {report['terminal']} | {report['turns']} | "
                      f"{p['recovered_value']} | {p['extracted']} | {p['destroyed']} |")
     for seed in chosen:
         report = json.loads((root / f"selected-{seed}.json").read_text())
-        lines += ["", f"### Seed {seed}: non-movement event turns", "",
-                  "| Turn | Attacks | Destroyed | Exited | Recovered value |",
-                  "|---:|---:|---:|---:|---:|"]
-        events = [t for t in report.get("timeline", []) if any(t[k] for k in
-                  ("attacks", "destroyed", "extracted", "recovered_value"))]
-        for t in events:
-            lines.append(f"| {t['turn']} | {t['attacks']} | {t['destroyed']} | {t['extracted']} | {t['recovered_value']} |")
-        lines.append(f"Other turns omitted from this table: {report['turns'] - len(events)}.")
+        lines += ["", f"### Seed {seed}: controlled-team timeline", "",
+                  "| Turn | Moves | Attacks out/in | Damage | Loot | Lost/exited | Remaining |",
+                  "|---:|---:|---:|---:|---:|---:|---:|"]
+        timeline = report.get("timeline", [])
+        for t in timeline:
+            c = t["controlled"]
+            lines.append(f"| {t['turn']} | {c['moves']} | {c['attacks']}/{c['incoming_attacks']} | "
+                         f"{c['damage_taken']} | {c['recovered_value']} | "
+                         f"{c['destroyed']}/{c['extracted']} | {c['remaining']} |")
+        # Keep the decision sample bounded and preserve the full records in JSON.
+        selected_turns = sorted(set([1, report["turns"]] +
+            [t["turn"] for t in timeline if t["controlled"]["destroyed"] or t["controlled"]["extracted"]]))
+        lines += ["", "Legacy AI rationale at selected turns (reviewer-only):"]
+        for t in timeline:
+            if t["turn"] in selected_turns:
+                for d in t["controlled"]["decisions"]:
+                    target = d["target"]
+                    dest = f" ({target['q']},{target['r']})" if target else ""
+                    reason = d["reason"].replace("\n", " ")[:160]
+                    lines.append(f"- T{t['turn']} unit {d['unit_id']}: {d['intent']}{dest}: {reason}")
+        lines.append("Other decision records are available in the selected seed JSON.")
     lines += ["", "## Review instructions", "",
               "Identify notable patterns and candidate lulls, cite seeds and turns, distinguish observations",
               "from hypotheses, and propose up to three paired-seed experiments. Do not infer agency,",
