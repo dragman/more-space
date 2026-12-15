@@ -236,6 +236,7 @@ struct TeamState {
 pub struct SimState {
     config: SimConfig,
     module_salvage: bool,
+    joint_turn: bool,
     grid: Grid,
     ai: GameAi,
     units: Vec<Unit>,
@@ -277,6 +278,7 @@ impl SimState {
         let mut state = Self {
             config,
             module_salvage,
+            joint_turn: false,
             grid,
             ai: GameAi::default(),
             units: Vec::new(),
@@ -377,7 +379,10 @@ impl SimState {
         }
         self.pending_intents = intents;
         // All teams are present: no legacy movement intent is synthesised.
-        Ok(self.resolve_with_legacy_ai(rng))
+        self.joint_turn = true;
+        let log = self.resolve_with_legacy_ai(rng);
+        self.joint_turn = false;
+        Ok(log)
     }
 
     pub(crate) fn step_legacy_ai<R: Rng>(&mut self, rng: &mut R) -> TurnLog {
@@ -932,7 +937,9 @@ impl SimState {
             if unit.hp <= 0 || unit.active_scan_cd > 0 || !unit.stats.has_active_scan {
                 continue;
             }
-            if !self.ai.should_active_scan(rng, &unit, self) {
+            // Joint agents have movement-only commands. Use a common automatic
+            // scan policy based solely on own cooldown, not legacy hidden-state AI.
+            if !self.joint_turn && !self.ai.should_active_scan(rng, &unit, self) {
                 continue;
             }
 
