@@ -2,8 +2,17 @@ name: Headless playtesting
 
 on:
   pull_request:
-  push:
-    branches: [master, main]
+    paths:
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'scripts/**.py'
+      - '.github/workflows/headless-playtest.yml'
+      - '.cargo/**'
+      - 'rust-toolchain*'
+  schedule:
+    - cron: '17 4 * * 1'
   workflow_dispatch:
     inputs:
       runs:
@@ -26,13 +35,22 @@ concurrency:
 
 jobs:
   playtest:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       RUNS: ${{ inputs.runs || '10' }}
       SEED_START: ${{ inputs.seed_start || '0' }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-${{ github.sha }}
+          restore-keys: |
+            native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
       - name: Validate bounds and capture provenance
         run: |
           mkdir -p playtest-artifacts
@@ -62,10 +80,12 @@ jobs:
           target/release/playtest run --seed 42 --max-turns 60 --timeline > /tmp/playtest-repeat.json
           cmp playtest-artifacts/seed-42.json /tmp/playtest-repeat.json
       - name: Batch and select representative expeditions
+        if: github.event_name != 'pull_request'
         run: |
           /usr/bin/time -v -o playtest-artifacts/resources.txt target/release/playtest batch --seed-start "$SEED_START" --runs "$RUNS" --max-turns 60 > playtest-artifacts/runs.jsonl
           python3 scripts/summarise_playtests.py playtest-artifacts target/release/playtest
       - name: Paired policy experiments
+        if: github.event_name != 'pull_request'
         run: |
           for agent in extraction-first explorer opportunist cautious greedy hunter selective-hunter; do
             mkdir -p "playtest-artifacts/$agent"
@@ -78,6 +98,7 @@ jobs:
           done
           python3 scripts/compare_playtests.py playtest-artifacts > playtest-artifacts/comparison.md
       - name: Persistent deployment experiments
+        if: github.event_name != 'pull_request'
         run: |
           mkdir -p playtest-artifacts/campaign
           for agent in extraction-first explorer opportunist cautious greedy hunter selective-hunter; do
@@ -87,6 +108,7 @@ jobs:
           cmp /tmp/campaign-repeat.json playtest-artifacts/campaign/opportunist.json
           python3 scripts/summarise_campaigns.py playtest-artifacts/campaign > playtest-artifacts/campaign/review.md
       - name: Matched fitting experiments
+        if: github.event_name != 'pull_request'
         run: |
           mkdir -p playtest-artifacts/fittings
           for offset in 0 1 2 3 4; do
@@ -97,6 +119,7 @@ jobs:
           done
           python3 scripts/summarise_campaigns.py playtest-artifacts/fittings > playtest-artifacts/fittings/review.md
       - name: Module discovery experiments
+        if: github.event_name != 'pull_request'
         run: |
           mkdir -p playtest-artifacts/module-salvage
           for offset in 0 1 2 3 4; do
@@ -114,6 +137,7 @@ jobs:
           cmp /tmp/salvage-a.json /tmp/salvage-b.json
           python3 scripts/summarise_campaigns.py playtest-artifacts/module-salvage > playtest-artifacts/module-salvage/review.md
       - name: Strategic fleet progression experiments
+        if: github.event_name != 'pull_request'
         run: |
           mkdir -p playtest-artifacts/strategy
           for offset in 0 1 2 3 4; do
@@ -127,6 +151,7 @@ jobs:
           cmp /tmp/strategy-a.json /tmp/strategy-b.json
           python3 scripts/summarise_campaigns.py playtest-artifacts/strategy > playtest-artifacts/strategy/review.md
       - name: Mixed-agent ecosystem experiments
+        if: github.event_name != 'pull_request'
         run: |
           mkdir -p playtest-artifacts/ecosystem
           for population in mixed salvagers predators cautious; do
@@ -140,6 +165,7 @@ jobs:
           cp /tmp/ecosystem-a.json playtest-artifacts/ecosystem/seed-42.json
           python3 scripts/summarise_ecosystem.py playtest-artifacts/ecosystem > playtest-artifacts/ecosystem/review.md
       - name: Persistent rival experiments
+        if: github.event_name != 'pull_request'
         run: |
           mkdir -p playtest-artifacts/rivals
           for offset in 0 1 2 3 4; do
@@ -153,6 +179,7 @@ jobs:
           cmp /tmp/rivals-a.json /tmp/rivals-b.json
           python3 scripts/summarise_rivals.py playtest-artifacts/rivals > playtest-artifacts/rivals/review.md
       - name: Publish readable report to job log and summary
+        if: github.event_name != 'pull_request'
         run: |
           cat playtest-artifacts/review.md
           cat playtest-artifacts/review.md >> "$GITHUB_STEP_SUMMARY"
@@ -170,6 +197,12 @@ jobs:
           cat playtest-artifacts/ecosystem/review.md >> "$GITHUB_STEP_SUMMARY"
           cat playtest-artifacts/rivals/review.md
           cat playtest-artifacts/rivals/review.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Targeted campaign repeatability
+        if: github.event_name == 'pull_request'
+        run: |
+          target/release/playtest campaign --seed 42 --expeditions 3 --agent opportunist --module-salvage > playtest-artifacts/campaign-smoke.json
+          target/release/playtest campaign --seed 42 --expeditions 3 --agent opportunist --module-salvage > /tmp/campaign-smoke-repeat.json
+          cmp playtest-artifacts/campaign-smoke.json /tmp/campaign-smoke-repeat.json
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,8 +1,36 @@
 name: Browser campaign
 on:
   pull_request:
+    paths:
+      - 'www/**'
+      - 'src/**'
+      - 'Cargo.*'
+      - 'build.rs'
+      - '.cargo/**'
+      - 'rust-toolchain*'
+      - 'package*.json'
+      - 'vite.config.*'
+      - 'tsconfig.json'
+      - '.nvmrc'
+      - 'scripts/**.cjs'
+      - '.github/workflows/browser-campaign.yml'
+      - '.github/workflows/deploy-pages.yml'
   push:
     branches: [master, main]
+    paths:
+      - 'www/**'
+      - 'src/**'
+      - 'Cargo.*'
+      - 'build.rs'
+      - '.cargo/**'
+      - 'rust-toolchain*'
+      - 'package*.json'
+      - 'vite.config.*'
+      - 'tsconfig.json'
+      - '.nvmrc'
+      - 'scripts/**.cjs'
+      - '.github/workflows/browser-campaign.yml'
+      - '.github/workflows/deploy-pages.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,11 +47,22 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Restore compiled WASM and generated bindings
+        id: wasm-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            pkg
+            www/bindings
+          key: wasm-v1-${{ runner.os }}-${{ hashFiles('src/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', '.cargo/**', 'rust-toolchain*', 'package.json') }}
       - name: Regenerate Rust TypeScript bindings
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
         run: cargo test --all-targets
       - name: Install wasm-pack
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
         run: curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
       - name: Build WASM
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
         run: npm run wasm
       - name: Install frontend dependencies
         run: npm ci
@@ -31,6 +70,11 @@ jobs:
         run: npx tsc --noEmit
       - name: Build frontend
         run: npm run build
+      - name: Restore Chromium binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-ubuntu-24.04-playwright-1.51.1
       - name: Install browser test tooling
         run: |
           npm install --no-save --package-lock=false playwright@1.51.1
@@ -51,6 +95,14 @@ jobs:
           node scripts/campaign-mobile-smoke.cjs || mobile_status=$?
           printf 'Desktop status: %s\nMobile status: %s\n' "$desktop_status" "$mobile_status"
           test "$desktop_status" -eq 0 && test "$mobile_status" -eq 0
+      - name: Upload verified production build
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-dist
+          path: dist/
+          include-hidden-files: true
+          retention-days: 2
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@v4
