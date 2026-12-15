@@ -12,20 +12,22 @@ const assert=require("node:assert/strict");
   await page.locator("[data-own-unit]").nth(1).waitFor({state:"attached"});
   await page.locator("#selectAllBtn").click();
   assert.equal(await page.locator('[data-own-unit][data-selected="true"]').count(),2);
-  const canvas=page.locator("#fleetCanvas");
   const zoom=()=>page.locator("#gridSvg").getAttribute("data-zoom").then(Number);
   await page.waitForFunction(()=>Number(document.querySelector("#fleetCanvas").dataset.markers)>=2);
   await page.screenshot({path:"browser-artifacts/babylon-strategic.png"});
   const background=await page.locator("#parallaxCanvas").getAttribute("data-camera");
   const initial=await zoom();
-  // Repeated input accumulates towards a multiplicative zoom target.
-  for(let i=0;i<9;i++)await page.locator("#zoomInBtn").click();
-  await page.waitForFunction(()=>Number(document.querySelector("#gridSvg").dataset.zoom)>32);
+  // Eight steps reach 42.95x without saturating the 64x upper bound.
+  const closeZoom=initial*Math.pow(1.6,8);
+  for(let i=0;i<8;i++)await page.locator("#zoomInBtn").click();
+  await page.waitForFunction(z=>Math.abs(Number(document.querySelector("#gridSvg").dataset.zoom)-z)<.02,closeZoom);
+  console.log("Close zoom:",await zoom());
   await page.waitForFunction(()=>Number(document.querySelector("#fleetCanvas").dataset.models)>=2);
   assert.notEqual(await page.locator("#parallaxCanvas").getAttribute("data-camera"),background);
   await page.screenshot({path:"browser-artifacts/babylon-close.png"});
-  for(let i=0;i<9;i++)await page.locator("#zoomOutBtn").click();
+  for(let i=0;i<8;i++)await page.locator("#zoomOutBtn").click();
   await page.waitForFunction(z=>Math.abs(Number(document.querySelector("#gridSvg").dataset.zoom)-z)<.02,initial);
+  console.log("Restored zoom:",await zoom());
   await page.waitForFunction(()=>Number(document.querySelector("#fleetCanvas").dataset.markers)>=2);
   await page.locator("#holdBtn").click();
   await page.locator("#stepBtn").click();
