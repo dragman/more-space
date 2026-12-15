@@ -1,5 +1,6 @@
 import initWasm, { hex_window, init_game, revision, snapshot, submit_team_intent } from "../pkg/more_space.js";
 import { CampaignUI } from "./campaign-ui";
+import type { BabylonFleetRenderer } from "./babylon-fleet";
 import type { SimEvent } from "./bindings/SimEvent";
 import type { LootView } from "./bindings/LootView";
 import type { TeamBeliefCell } from "./bindings/TeamBeliefCell";
@@ -65,6 +66,7 @@ type ViewMode = "global" | TeamId;
 
 const campaignMode = document.body.dataset.campaign === "true";
 let campaignUI: CampaignUI | null = null;
+let fleetRenderer: BabylonFleetRenderer | null = null;
 let running = false;
 let timer: number | null = null;
 let wasmReady = false;
@@ -169,6 +171,7 @@ function setRunning(next: boolean): void {
 }
 
 function clearLog(): void {
+    fleetRenderer?.reset();
     logList.innerHTML = "";
     unitList.innerHTML = "";
     lootList.innerHTML = "";
@@ -409,15 +412,18 @@ async function animateMoveEventsBatch(
     moves: Array<{ unit_id: number; from: { q: number; r: number }; to: { q: number; r: number } }>,
 ): Promise<void> {
     if (moves.length === 0) return;
-    const durationMs = 220;
+    const durationMs = fleetRenderer ? 900 : 220;
     const startTime = performance.now();
     await new Promise<void>((resolve) => {
         const tick = (now: number) => {
             const t = Math.max(0, Math.min(1, (now - startTime) / durationMs));
             for (const move of moves) {
+                const scout = latestUnits.find(u=>u.id===move.unit_id)?.archetype === 'scout';
+                const progress = fleetRenderer ? (scout ? Math.min(1,t*1.5) : t) : t;
+                const eased = fleetRenderer ? progress*progress*(3-2*progress) : progress;
                 playbackMotion.set(move.unit_id, {
-                    q: move.from.q + (move.to.q - move.from.q) * t,
-                    r: move.from.r + (move.to.r - move.from.r) * t,
+                    q: move.from.q + (move.to.q - move.from.q) * eased,
+                    r: move.from.r + (move.to.r - move.from.r) * eased,
                 });
             }
             renderGrid();
@@ -649,6 +655,7 @@ function applyGridCamera(): void {
     const x = centerX - width / 2;
     const y = centerY - height / 2;
     gridSvg.setAttribute("viewBox", `${x} ${y} ${width} ${height}`);
+    fleetRenderer?.setView({x,y,width,height});
 }
 
 function zoomGridAt(clientX: number, clientY: number, scale: number): void {
@@ -803,6 +810,7 @@ function renderGrid(): void {
         poly.setAttribute("points", hexPoints(pos.x, pos.y, HEX_SIZE));
         poly.dataset.cellId = pos.cell.id;
         poly.setAttribute("fill", fill);
+        if(fleetRenderer) poly.setAttribute("fill-opacity",isVisible?".16":".63");
         const isValidTarget = validTargets.has(pos.cell.id);
         const isHovered = hoveredCellId === pos.cell.id;
         poly.setAttribute(
@@ -1059,6 +1067,7 @@ function renderGrid(): void {
             }
         }
 
+        if (!fleetRenderer || dead) {
         if (unit.archetype === "scout") {
             const tri = document.createElementNS(svgNs, "polygon");
             tri.setAttribute("points", regularPolygonPoints(x, y, HEX_SIZE * 0.45, 3));
@@ -1082,6 +1091,7 @@ function renderGrid(): void {
             gridSvg.appendChild(box);
         }
 
+        }
         if (selectedUnits.has(unit.id)) {
             const rangeRing = document.createElementNS(svgNs, "circle");
             rangeRing.setAttribute("cx", x.toString());
@@ -1096,6 +1106,12 @@ function renderGrid(): void {
         }
     }
 
+    fleetRenderer?.update(displayedUnits.filter(u=>u.hp>0).map(unit=>{
+        const p=unitRenderAxial(unit), {x,y}=axialToPixel(p.q,p.r,HEX_SIZE);
+        const color=teamById(unit.team_id)?.color??{r:150,g:160,b:180};
+        const moving=playbackMotion.has(unit.id) && Math.hypot(p.q-unit.pos.q,p.r-unit.pos.r)>.001;
+        return {id:unit.id,x,y,scout:unit.archetype==="scout",color:[color.r/255,color.g/255,color.b/255] as [number,number,number],moving};
+    }));
     for (const marker of deathMarkers) {
         const { x, y } = axialToPixel(marker.q, marker.r, HEX_SIZE);
         const life = Math.max(0, Math.min(1, (marker.expiresAt - performance.now()) / 380));
@@ -1475,8 +1491,10 @@ async function stepSim(): Promise<void> {
             const events = log.events.filter(e => e.type === "turn_start" || (e.type === "scan_result" && e.team_id === 0) || (e.type === "attack" && (own.has(e.attacker_id) || own.has(e.target_id))) || ("unit_id" in e && own.has(e.unit_id)));
             renderLog({...log, events});
         } else renderLog(log);
+        if(fleetRenderer) for(const e of log.events??[]) if(e.type==="unit_moved"&&!playbackMotion.has(e.unit_id)) playbackMotion.set(e.unit_id,{q:e.from.q,r:e.from.r});
         renderPerspective();
         await animateTurnResolution(log, previousUnits, previousUnitPositions);
+        if(fleetRenderer){playbackMotion.clear();renderGrid();}
         updateStatus(campaignMode?`Turn ${log.turn} resolved.`:`Turn ${log.turn} resolved at revision ${reply.revision}.`);
         if (campaignUI?.deployment?.ready) {
             stepBtn.disabled = true; holdBtn.disabled = true; setRunning(false);
@@ -1501,6 +1519,14 @@ async function boot(): Promise<void> {
     updateStatus("Wasm ready. Start a simulation.");
     initBtn.disabled = false;
     newSimBtn.disabled = false;
+    if(campaignMode && new URLSearchParams(location.search).get("renderer")==="babylon") {
+        const canvas=document.createElement("canvas");canvas.id="fleetCanvas";canvas.setAttribute("aria-hidden","true");gridWrap.prepend(canvas);
+        try {
+            const {BabylonFleetRenderer}=await import("./babylon-fleet");
+            fleetRenderer=new BabylonFleetRenderer(canvas,gridSvg);
+            gridWrap.dataset.renderer="babylon";
+        } catch(error) {canvas.remove();console.warn("Babylon unavailable; using SVG",error);gridWrap.dataset.renderer="svg-fallback";}
+    }
     setupGridInteractions();
     updateViewOptions();
     updatePlayerTeamLabel();
