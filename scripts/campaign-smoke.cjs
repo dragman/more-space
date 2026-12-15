@@ -18,15 +18,14 @@ const assert = require("node:assert/strict");
             await page.locator("#app").waitFor({state:"visible"});
             await page.locator("#unitList [data-ship-id]").first().waitFor();
             assert.equal(await page.locator("#unitList [data-ship-id]").count(),1);
-            assert.equal(await page.locator("#viewMode option").count(),1);
-            assert.equal(await page.locator("#viewMode").isDisabled(),true);
+            assert.equal(await page.locator("#viewMode, #beliefList, #logList, #lootList").count(),0);
+            assert.match(await page.locator("#unitList").innerText(),/Hull.*Cargo/s);
             await page.locator("#unitList [data-ship-id]").first().click();
             await page.locator("#holdBtn").click();
             await page.locator("#stepBtn").click();
             await page.waitForFunction(()=>/Turn 1 resolved|All deployed ships resolved/.test(document.getElementById("status").textContent));
             if(await page.locator("#settleBtn").isVisible()) await page.locator("#settleBtn").click();
             else {
-                await page.locator('[data-control-tab="session"]').click();
                 await page.locator("#abandonBtn").click();
             }
             await page.locator("#returnHangarBtn").waitFor();
@@ -43,6 +42,7 @@ const assert = require("node:assert/strict");
         // Fresh deterministic campaign: test real marquee, group waypoints and repeated turns.
         await page.goto("http://127.0.0.1:4173/more-space/campaign.html?seed=42");
         await page.locator("#deployBtn").click();
+        await page.locator("#fleetToggleBtn").click();
         const own=page.locator("[data-own-unit]");
         await own.nth(1).waitFor({state:"attached"});
         const points=await own.evaluateAll(nodes=>nodes.map(n=>{
