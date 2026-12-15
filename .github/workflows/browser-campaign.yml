@@ -35,7 +35,7 @@ jobs:
         run: |
           npm install --no-save --package-lock=false playwright@1.51.1
           npx playwright install --with-deps chromium
-      - name: Campaign smoke test
+      - name: Desktop and mobile campaign smoke tests
         run: |
           mkdir -p browser-artifacts
           npm run preview -- --host 127.0.0.1 --port 4173 > browser-artifacts/server.log 2>&1 &
@@ -45,7 +45,12 @@ jobs:
             if curl -fsS http://127.0.0.1:4173/more-space/campaign.html >/dev/null; then break; fi
             sleep 1
           done
-          node scripts/campaign-smoke.cjs
+          desktop_status=0
+          mobile_status=0
+          node scripts/campaign-smoke.cjs || desktop_status=$?
+          node scripts/campaign-mobile-smoke.cjs || mobile_status=$?
+          printf 'Desktop status: %s\nMobile status: %s\n' "$desktop_status" "$mobile_status"
+          test "$desktop_status" -eq 0 && test "$mobile_status" -eq 0
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@v4

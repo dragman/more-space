@@ -94,6 +94,11 @@ let selectedUnitId: number | null = null;
 let selectedUnits = new Set<number>();
 let waypointQueues = new Map<number, number[]>();
 let suppressGridClick = false;
+let touchBoxSelect = false;
+let touchQueue = false;
+let lastTouchGesture = 0;
+const coarsePointer = matchMedia('(pointer: coarse)');
+function setTouchMode(id:string, enabled:boolean):void { document.getElementById(id)?.setAttribute('aria-pressed',String(enabled)); }
 let hoveredCellId: string | null = null;
 let plannedMoves = new Map<number, number>();
 let explicitHolds = new Set<number>();
@@ -337,7 +342,7 @@ function updateEndTurnReadyState(): void {
     const ready = simInitialized && playerUnits().length > 0;
     stepBtn.classList.toggle("ready", ready);
     const idleButton=document.getElementById("cycleIdleBtn") as HTMLButtonElement|null;
-    if(idleButton){const count=playerUnits().filter(u=>!plannedMoves.has(u.id)).length;idleButton.textContent=`Idle ships: ${count} (Tab)`;idleButton.disabled=!simInitialized||count===0;}
+    if(idleButton){const count=playerUnits().filter(u=>!plannedMoves.has(u.id)).length;idleButton.textContent=`Idle ships: ${count}${coarsePointer.matches?"":" (Tab)"}`;idleButton.disabled=!simInitialized||count===0;}
 }
 
 function selectedPlayerUnit(): UnitView | null {
@@ -677,17 +682,39 @@ function setupGridInteractions(): void {
     if (gridInteractionsBound) return;
     gridInteractionsBound=true; gridSvg.style.touchAction="none";
     let drag: {id:number;x:number;y:number;lastX:number;lastY:number;pan:boolean;add:boolean;started:boolean}|null=null;
+    const touches=new Map<number,{x:number;y:number}>();
+    let multiTouch=false;
     const marquee=document.createElement("div");
     Object.assign(marquee.style,{position:"fixed",border:"1px solid #5ed0ff",background:"rgba(94,208,255,.14)",pointerEvents:"none",zIndex:"100",display:"none"});
     document.body.appendChild(marquee);
     gridSvg.addEventListener("contextmenu",e=>e.preventDefault());
     gridSvg.addEventListener("pointerdown",e=>{
         if(resolvingTurn || (e.button!==0&&e.button!==1))return;
+        if(e.pointerType==="touch") {
+            touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+            if(touches.size>1){multiTouch=true;drag=null;marquee.style.display="none";suppressGridClick=true;return;}
+        }
         suppressGridClick=false;
-        drag={id:e.pointerId,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,pan:e.button===1||e.altKey||e.pointerType==="touch",add:e.shiftKey,started:false};
+        drag={id:e.pointerId,x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,pan:e.button===1||e.altKey||(e.pointerType==="touch"&&!touchBoxSelect),add:e.shiftKey,started:false};
         if(e.button===1)e.preventDefault();
     });
     gridSvg.addEventListener("pointermove",e=>{
+        if(e.pointerType==="touch"&&touches.has(e.pointerId)) {
+            const previous=[...touches.values()];
+            touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+            if(multiTouch){
+                const next=[...touches.values()];
+                if(previous.length===2&&next.length===2){
+                    const midpoint=(p:{x:number;y:number}[])=>({x:(p[0].x+p[1].x)/2,y:(p[0].y+p[1].y)/2});
+                    const distance=(p:{x:number;y:number}[])=>Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);
+                    const a=midpoint(previous),b=midpoint(next),d=distance(previous);
+                    const matrix=gridSvg.getScreenCTM();
+                    if(matrix){const inv=matrix.inverse(),p=new DOMPoint(a.x,a.y).matrixTransform(inv),q=new DOMPoint(b.x,b.y).matrixTransform(inv);gridCamera.panX+=p.x-q.x;gridCamera.panY+=p.y-q.y;applyGridCamera();}
+                    if(d>0)zoomGridAt(b.x,b.y,distance(next)/d);
+                }
+                return;
+            }
+        }
         if(!drag||drag.id!==e.pointerId)return;
         if(!drag.started){
             if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<GRID_DRAG_THRESHOLD_PX)return;
@@ -700,8 +727,13 @@ function setupGridInteractions(): void {
         drag.lastX=e.clientX;drag.lastY=e.clientY;
     });
     const finish=(e:PointerEvent)=>{
+        if(e.pointerType==="touch"){
+            touches.delete(e.pointerId);
+            if(multiTouch){lastTouchGesture=performance.now();if(!touches.size){multiTouch=false;suppressGridClick=false;}return;}
+        }
         if(!drag||drag.id!==e.pointerId)return;
         const d=drag;drag=null;marquee.style.display="none";
+        if(d.started&&e.pointerType==="touch")lastTouchGesture=performance.now();
         if(gridSvg.hasPointerCapture(e.pointerId))gridSvg.releasePointerCapture(e.pointerId);
         if(d.started&&!d.pan&&e.type==="pointerup"){
             if(!d.add)selectedUnits.clear();
@@ -712,6 +744,7 @@ function setupGridInteractions(): void {
                 if(screen.x>=Math.min(d.x,e.clientX)&&screen.x<=Math.max(d.x,e.clientX)&&screen.y>=Math.min(d.y,e.clientY)&&screen.y<=Math.max(d.y,e.clientY))selectedUnits.add(unit.id);
             }
             selectedUnitId=[...selectedUnits][0]??null;
+            if(e.pointerType==="touch"){touchBoxSelect=false;setTouchMode("touchSelectBtn",false);}
             updateStatus(`${selectedUnits.size} friendly ships selected.`);renderPerspective();
         }
         if(d.started)setTimeout(()=>{suppressGridClick=false},0);
@@ -785,7 +818,7 @@ function renderGrid(): void {
         poly.style.cursor = "pointer";
         // No full-grid redraw on hover: pointer targets must remain stable during drag.
         poly.addEventListener("click", (event) => {
-            if (suppressGridClick || resolvingTurn) return;
+            if (suppressGridClick || resolvingTurn || performance.now()-lastTouchGesture<350&&lastTouchGesture>0) return;
             const clickedPlayerUnit = latestUnits.find(
                 (u) => u.team_id === playerTeamId && u.hp > 0 && u.pos.id === pos.cell.id,
             );
@@ -793,10 +826,10 @@ function renderGrid(): void {
                 selectUnit(clickedPlayerUnit.id,event.shiftKey);
                 return;
             }
-            if (selectedUnits.size) planMoveForSelectedUnit(pos.cell.id,event.shiftKey);
+            if (selectedUnits.size) planMoveForSelectedUnit(pos.cell.id,event.shiftKey||touchQueue);
             else { selectedUnits.clear(); selectedUnitId=null; renderPerspective(); }
         });
-        poly.addEventListener("contextmenu", event => { event.preventDefault(); planMoveForSelectedUnit(pos.cell.id,event.shiftKey); });
+        poly.addEventListener("contextmenu", event => { event.preventDefault(); if(!coarsePointer.matches)planMoveForSelectedUnit(pos.cell.id,event.shiftKey||touchQueue); });
         gridSvg.appendChild(poly);
     }
 
@@ -1119,6 +1152,8 @@ function initSim(): void {
 
 function loadTactical(log: TurnLog): void {
     setControlTab("turn");
+    touchBoxSelect=false;touchQueue=false;setTouchMode("touchSelectBtn",false);setTouchMode("touchQueueBtn",false);
+    if(coarsePointer.matches){const intel=document.getElementById("intelOverlay") as HTMLDetailsElement|null;if(intel)intel.open=false;}
     nextCommandId = 1n;
     selectedUnitId = null;
     plannedMoves.clear();
@@ -1455,6 +1490,10 @@ clearBtn.addEventListener("click", () => {
     renderPerspective();
 });
 holdBtn.addEventListener("click", () => setHoldForSelectedUnit());
+document.getElementById("touchSelectBtn")?.addEventListener("click",()=>{if(!simInitialized||resolvingTurn)return;touchBoxSelect=!touchBoxSelect;setTouchMode("touchSelectBtn",touchBoxSelect);updateStatus(touchBoxSelect?"Drag a box around friendly ships.":"Drag to pan.");});
+document.getElementById("touchQueueBtn")?.addEventListener("click",()=>{if(!simInitialized||resolvingTurn)return;touchQueue=!touchQueue;setTouchMode("touchQueueBtn",touchQueue);updateStatus(touchQueue?"Tap to append waypoints.":"Tap to replace orders.");});
+document.getElementById("touchClearBtn")?.addEventListener("click",()=>{if(!simInitialized||resolvingTurn)return;selectedUnits.clear();selectedUnitId=null;renderPerspective();updateStatus("Selection cleared.");});
+for(const [id,scale] of [["zoomInBtn",GRID_ZOOM_STEP],["zoomOutBtn",1/GRID_ZOOM_STEP]] as const){document.getElementById(id)?.addEventListener("click",()=>{const r=gridSvg.getBoundingClientRect();zoomGridAt(r.x+r.width/2,r.y+r.height/2,scale);});}
 document.getElementById("cycleIdleBtn")?.addEventListener("click",()=>{if(simInitialized&&!resolvingTurn&&!stepBtn.disabled)cycleIdle();});
 document.getElementById("selectAllBtn")?.addEventListener("click", () => {
     if (!simInitialized || resolvingTurn) return;
