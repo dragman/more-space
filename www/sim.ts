@@ -1,4 +1,5 @@
 import initWasm, { hex_window, init_game, revision, snapshot, submit_team_intent } from "../pkg/more_space.js";
+import { CampaignUI } from "./campaign-ui";
 import type { SimEvent } from "./bindings/SimEvent";
 import type { LootView } from "./bindings/LootView";
 import type { TeamBeliefCell } from "./bindings/TeamBeliefCell";
@@ -62,6 +63,8 @@ const GRID_DRAG_THRESHOLD_PX = 6;
 type TeamId = number;
 type ViewMode = "global" | TeamId;
 
+const campaignMode = document.body.dataset.campaign === "true";
+let campaignUI: CampaignUI | null = null;
 let running = false;
 let timer: number | null = null;
 let wasmReady = false;
@@ -211,6 +214,11 @@ function viewOptionValue(teamId: TeamId): string {
 function updateViewOptions(): void {
     const active = currentViewMode();
     viewModeSelect.innerHTML = "";
+    if (campaignMode) {
+        const option = document.createElement("option");
+        option.value = viewOptionValue(0); option.textContent = "Player intelligence";
+        viewModeSelect.appendChild(option); return;
+    }
     const globalOption = document.createElement("option");
     globalOption.value = "global";
     globalOption.textContent = "View: Global";
@@ -242,6 +250,7 @@ function weaponLineColor(weaponType: WeaponType): string {
 }
 
 function currentViewMode(): ViewMode {
+    if (campaignMode) return 0;
     const raw = viewModeSelect.value;
     if (raw.startsWith("team:")) {
         const id = Number(raw.slice("team:".length));
@@ -332,7 +341,7 @@ function selectedPlayerUnit(): UnitView | null {
 
 function validMoveTargetsFor(unit: UnitView): Set<string> {
     const occupied = new Set(
-        latestUnits
+        (campaignMode ? displayedUnits : latestUnits)
             .filter((u) => u.hp > 0 && u.id !== unit.id)
             .map((u) => u.pos.id),
     );
@@ -472,8 +481,8 @@ async function animateTurnResolution(
 function cellContentsSummary(cellId: string): string {
     const coord = gridCellMap?.get(cellId);
     const where = coord ? `(${coord.q},${coord.r})` : `cell ${cellId}`;
-    const aliveUnits = latestUnits.filter((u) => u.hp > 0 && u.pos.id === cellId);
-    const unclaimedLoot = latestLoot.filter((l) => !l.claimed && l.pos.id === cellId);
+    const aliveUnits = (campaignMode ? displayedUnits : latestUnits).filter((u) => u.hp > 0 && u.pos.id === cellId);
+    const unclaimedLoot = (campaignMode ? displayedLoot : latestLoot).filter((l) => !l.claimed && l.pos.id === cellId);
     const exits = latestExits.filter((e) => e.pos.id === cellId);
 
     const unitPart =
@@ -974,7 +983,7 @@ function renderGrid(): void {
         const fill = dead ? "rgba(95, 103, 118, 0.45)" : teamColor(unit.team_id, 0.38);
         const strokeWidth = dead ? "1.6" : "2";
 
-        const hpMax = Math.max(1, unitMaxHp(unit.archetype));
+        const hpMax = Math.max(1, campaignUI?.deployment?.ships.find(s => s.unit_id === unit.id)?.max_hp ?? unitMaxHp(unit.archetype));
         const hpRatio = Math.max(0, Math.min(1, unit.hp / hpMax));
         const hpBarWidth = HEX_SIZE * 0.92;
         const hpBarHeight = 2.8;
@@ -1116,17 +1125,22 @@ function beliefFogFill(loot: number, teamSignal: Map<TeamId, number>): string {
 }
 
 function initSim(): void {
-    if (!wasmReady) return;
+    if (!wasmReady || campaignMode) return;
     const seed = parseSeed();
     init_game(seed);
+    loadTactical(JSON.parse(snapshot()) as TurnLog);
+    updateStatus(`Initialized with seed ${seed.toString()}. Plan turn 1 now.`);
+}
+
+function loadTactical(log: TurnLog): void {
     nextCommandId = 1n;
     selectedUnitId = null;
     plannedMoves.clear();
     explicitHolds.clear();
     clearLog();
-    const payload = snapshot();
-    if (payload.startsWith("{")) {
-        const log = JSON.parse(payload) as TurnLog;
+    gridCamera = { zoom: 1, panX: 0, panY: 0 };
+    playbackMotion.clear(); deathMarkers = [];
+    {
         latestUnits = log.units ?? [];
         latestLoot = log.loot ?? [];
         latestBeliefs = log.beliefs ?? [];
@@ -1142,12 +1156,12 @@ function initSim(): void {
     simInitialized = true;
     setInitModalOpen(false);
     stepBtn.disabled = false;
-    runBtn.disabled = false;
-    clearBtn.disabled = false;
+    runBtn.disabled = campaignMode;
+    clearBtn.disabled = campaignMode;
     holdBtn.disabled = false;
-    viewModeSelect.disabled = false;
+    viewModeSelect.disabled = campaignMode;
     renderPerspective();
-    updateStatus(`Initialized with seed ${seed.toString()}. Plan turn 1 now.`);
+    updateStatus("Plan turn 1 now.");
 }
 
 function describeEvent(event: SimEvent): string {
@@ -1170,6 +1184,8 @@ function describeEvent(event: SimEvent): string {
             return `Unit ${event.unit_id} destroyed.`;
         case "loot_recovered":
             return `Unit ${event.unit_id} recovered loot ${event.loot_id} (+${event.value}).`;
+        case "module_recovered":
+            return `Unit ${event.unit_id} recovered ${event.module.kind} (${event.module.integrity}% condition).`;
         case "loot_dropped":
             return `Unit ${event.unit_id} dropped loot ${event.loot_id} (+${event.value}) at (${event.pos.q},${event.pos.r}).`;
         case "unit_exited":
@@ -1220,6 +1236,12 @@ function renderUnits(units: UnitView[]): void {
         }${unit.hp <= 0 ? " · destroyed" : ""}${plannedTo ? ` · planned→${plannedTo}` : ""}${plannedHold ? " · planned hold" : ""}`;
         if (unit.id === selectedUnitId) {
             row.style.color = "#f4c97a";
+        }
+        const owned = campaignUI?.deployment?.ships.find(s => s.unit_id === unit.id);
+        if (owned) {
+            row.textContent = `Ship #${owned.ship_id} · ${unit.archetype} · Hull ${unit.hp}/${owned.max_hp} · Cargo ${unit.inventory_used}/${unit.inventory_slots} · ${owned.cash_cargo} CR unsecured · ${owned.modules.length} modules`;
+            row.style.cursor = "pointer";
+            row.addEventListener("click", () => { selectUnit(unit.id); focusUnitInGrid(unit); });
         }
         unitList.appendChild(row);
     }
@@ -1319,20 +1341,8 @@ async function stepSim(): Promise<void> {
     if (!wasmReady || !simInitialized || resolvingTurn) return;
     resolvingTurn = true;
     try {
-        const expectedRevision = revision();
         const intent = buildPlayerTurnIntent();
-        const payload = submit_team_intent(
-            nextCommandId,
-            expectedRevision,
-            playerTeamId,
-            JSON.stringify(intent),
-        );
-        nextCommandId += 1n;
-        if (!payload.startsWith("{")) {
-            updateStatus(`Command error: ${payload}`);
-            return;
-        }
-        const reply = JSON.parse(payload) as CommandReply;
+        const reply = campaignUI ? campaignUI.submit(nextCommandId++, intent) : JSON.parse(submit_team_intent(nextCommandId++, revision(), playerTeamId, JSON.stringify(intent))) as CommandReply;
         if (reply.status === "rejected") {
             updateStatus(
                 `Command rejected (${reply.reason}), local rev=${reply.current_revision}.${reply.detail ? ` detail: ${reply.detail}` : ""}`,
@@ -1380,10 +1390,20 @@ async function stepSim(): Promise<void> {
                 hit: event.hit,
             }));
         latestGridRadius = typeof log.grid_radius === "number" ? log.grid_radius : null;
-        renderLog(log);
+        if (campaignUI) {
+            campaignUI.refresh();
+            // Only own events appear in the campaign log; never expose enemy orders or scan results.
+            const own = new Set(previousUnits.filter(u => u.team_id === 0).map(u => u.id));
+            const events = log.events.filter(e => e.type === "turn_start" || (e.type === "scan_result" && e.team_id === 0) || (e.type === "attack" && (own.has(e.attacker_id) || own.has(e.target_id))) || ("unit_id" in e && own.has(e.unit_id)));
+            renderLog({...log, events});
+        } else renderLog(log);
         renderPerspective();
         await animateTurnResolution(log, previousUnits, previousUnitPositions);
         updateStatus(`Turn ${log.turn} resolved at revision ${reply.revision}.`);
+        if (campaignUI?.deployment?.ready) {
+            stepBtn.disabled = true; holdBtn.disabled = true; setRunning(false);
+            updateStatus("All deployed ships resolved. Settle expedition.");
+        }
     } catch (err) {
         updateStatus(`Command error: ${(err as Error).message}`);
         setRunning(false);
@@ -1393,6 +1413,7 @@ async function stepSim(): Promise<void> {
 }
 
 function requestEndTurn(): void {
+    if (!simInitialized || resolvingTurn || stepBtn.disabled) return;
     const nextMissing = nextUnorderedUnitFromSelection();
     if (nextMissing) {
         selectUnit(nextMissing.id);
@@ -1416,7 +1437,13 @@ async function boot(): Promise<void> {
     updateViewOptions();
     updatePlayerTeamLabel();
     renderPerspective();
-    setInitModalOpen(true);
+    if (campaignMode) {
+        campaignUI = new CampaignUI(loadTactical, () => { simInitialized = false; stepBtn.disabled = true; holdBtn.disabled = true; clearLog(); });
+        campaignUI.start();
+        document.getElementById("settleBtn")!.addEventListener("click", () => { if (!resolvingTurn) { try { campaignUI!.settle(false); } catch(e) { updateStatus((e as Error).message); } } });
+        document.getElementById("abandonBtn")!.addEventListener("click", () => { if (!resolvingTurn) { try { campaignUI!.settle(true); } catch(e) { updateStatus((e as Error).message); } } });
+        window.addEventListener("beforeunload", e => { e.preventDefault(); e.returnValue = ""; });
+    } else setInitModalOpen(true);
 }
 
 initBtn.addEventListener("click", () => initSim());
@@ -1473,4 +1500,5 @@ viewModeSelect.disabled = true;
 
 boot().catch((err) => {
     updateStatus(`Failed to init wasm: ${(err as Error).message}`);
+    if (campaignMode) document.getElementById("campaignMessage")!.textContent = `Failed to start campaign: ${(err as Error).message}`;
 });
