@@ -34,6 +34,28 @@ pub struct TurnSummary {
     pub destroyed: u32,
     pub extracted: u32,
     pub recovered_value: u64,
+    pub controlled: ControlledTurn,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct ControlledTurn {
+    pub moves: u32,
+    pub attacks: u32,
+    pub incoming_attacks: u32,
+    pub damage_taken: u64,
+    pub recovered_value: u64,
+    pub destroyed: u32,
+    pub extracted: u32,
+    pub remaining: u32,
+    pub decisions: Vec<DecisionRecord>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DecisionRecord {
+    pub unit_id: u32,
+    pub intent: crate::game::sim::DecisionIntent,
+    pub reason: String,
+    pub target: Option<crate::game::sim::CellRef>,
 }
 
 #[derive(Debug, Serialize)]
@@ -79,13 +101,17 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report
         turns = log.turn;
         let mut summary = TurnSummary {
             turn: turns, moves: 0, attacks: 0, destroyed: 0, extracted: 0,
-            recovered_value: 0,
+            recovered_value: 0, controlled: ControlledTurn::default(),
         };
         for event in log.events {
             match event {
+                SimEvent::UnitDecision { unit_id, intent, reason, target } if timeline && owners[&unit_id] == 0 => {
+                    summary.controlled.decisions.push(DecisionRecord { unit_id, intent, reason, target });
+                }
                 SimEvent::UnitMoved { unit_id, .. } => {
                     teams.get_mut(&owners[&unit_id]).unwrap().moves += 1;
                     summary.moves += 1;
+                    if owners[&unit_id] == 0 { summary.controlled.moves += 1; }
                 }
                 SimEvent::Attack { attacker_id, target_id, damage, .. } => {
                     let damage = damage.max(0) as u64;
@@ -94,18 +120,26 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report
                     attacker.damage_dealt += damage;
                     teams.get_mut(&owners[&target_id]).unwrap().damage_taken += damage;
                     summary.attacks += 1;
+                    if owners[&attacker_id] == 0 { summary.controlled.attacks += 1; }
+                    if owners[&target_id] == 0 {
+                        summary.controlled.incoming_attacks += 1;
+                        summary.controlled.damage_taken += damage;
+                    }
                 }
                 SimEvent::UnitDestroyed { unit_id } => {
                     teams.get_mut(&owners[&unit_id]).unwrap().destroyed += 1;
                     summary.destroyed += 1;
+                    if owners[&unit_id] == 0 { summary.controlled.destroyed += 1; }
                 }
                 SimEvent::UnitExited { unit_id, .. } => {
                     teams.get_mut(&owners[&unit_id]).unwrap().extracted += 1;
                     summary.extracted += 1;
+                    if owners[&unit_id] == 0 { summary.controlled.extracted += 1; }
                 }
                 SimEvent::LootRecovered { unit_id, value, .. } => {
                     teams.get_mut(&owners[&unit_id]).unwrap().recovered_value += u64::from(value);
                     summary.recovered_value += u64::from(value);
+                    if owners[&unit_id] == 0 { summary.controlled.recovered_value += u64::from(value); }
                 }
                 _ => {}
             }
@@ -116,6 +150,7 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report
         for unit in log.units {
             teams.get_mut(&unit.team_id).unwrap().remaining += 1;
         }
+        summary.controlled.remaining = teams[&0].remaining;
         if timeline {
             summaries.push(summary);
         }
@@ -131,7 +166,7 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool) -> Report
         Terminal::Mixed
     };
     Report {
-        schema_version: 1,
+        schema_version: 2,
         seed: seed.to_string(),
         engine_version: env!("CARGO_PKG_VERSION"),
         agent: "legacy-ai",
@@ -184,6 +219,11 @@ mod tests {
         let report = run(42, 12, true);
         assert!(report.turns <= 12);
         assert_eq!(report.turns as usize, report.timeline.len());
+        let controlled = &report.teams[0];
+        assert_eq!(report.timeline.iter().map(|t| t.controlled.recovered_value).sum::<u64>(), controlled.recovered_value);
+        assert_eq!(report.timeline.iter().map(|t| u64::from(t.controlled.moves)).sum::<u64>(), controlled.moves);
+        assert_eq!(report.timeline.iter().map(|t| u64::from(t.controlled.attacks)).sum::<u64>(), controlled.attacks);
+        assert_eq!(report.timeline.iter().map(|t| t.controlled.damage_taken).sum::<u64>(), controlled.damage_taken);
         for team in report.teams {
             assert_eq!(team.initial_units, team.remaining + team.extracted + team.destroyed);
         }
