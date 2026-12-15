@@ -554,3 +554,24 @@ pub fn run_strategic_campaign(seed: u64, expeditions: u32, max_turns: u32, polic
     Ok(CampaignReport { schema_version: 4, seed: seed.to_string(), agent: policy.name(), fitting: fitting.name(), strategy: strategy.name(), module_salvage,
         requested_expeditions: expeditions, max_turns, rounds, final_state, terminal })
 }
+
+#[cfg(test)]
+mod strategic_tests {
+    use super::*;
+    #[test]
+    fn strategic_campaign_is_repeatable_and_reserves_survive() {
+        let a = run_strategic_campaign(42, 3, 10, Policy::Opportunist, Fitting::Salvage, true, Strategy::Balanced).unwrap();
+        let b = run_strategic_campaign(42, 3, 10, Policy::Opportunist, Fitting::Salvage, true, Strategy::Balanced).unwrap();
+        assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap());
+        assert_eq!(a.rounds[0].settlement.deployed.len(), 1);
+        for round in &a.rounds {
+            for ship in &round.before.fleet {
+                if !round.settlement.deployed.contains(&ship.id) {
+                    let after = round.after.fleet.iter().find(|s| s.id == ship.id).expect("reserve hull survives");
+                    assert_eq!(after.modules, ship.modules);
+                    assert!(after.hp >= ship.hp);
+                }
+            }
+        }
+    }
+}
