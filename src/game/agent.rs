@@ -10,6 +10,7 @@ pub struct TeamObservation {
     pub team_id: TeamId,
     pub grid_radius: u32,
     pub own_units: Vec<UnitView>,
+    pub carried_modules: BTreeMap<u32, Vec<super::equipment::ModuleCargo>>,
     pub known_exits: Vec<ExitPointView>,
     pub beliefs: Vec<TeamBeliefCell>,
 }
