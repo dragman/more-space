@@ -336,6 +336,8 @@ function nextUnorderedUnitFromSelection(): UnitView | null {
 function updateEndTurnReadyState(): void {
     const ready = simInitialized && playerUnits().length > 0;
     stepBtn.classList.toggle("ready", ready);
+    const idleButton=document.getElementById("cycleIdleBtn") as HTMLButtonElement|null;
+    if(idleButton){const count=playerUnits().filter(u=>!plannedMoves.has(u.id)).length;idleButton.textContent=`Idle ships: ${count} (Tab)`;idleButton.disabled=!simInitialized||count===0;}
 }
 
 function selectedPlayerUnit(): UnitView | null {
@@ -1425,23 +1427,27 @@ async function boot(): Promise<void> {
 initBtn.addEventListener("click", () => initSim());
 newSimBtn.addEventListener("click", () => setInitModalOpen(true));
 stepBtn.addEventListener("click", () => requestEndTurn());
+function cycleIdle(backwards = false): void {
+    const idle = playerUnits().filter(u => !plannedMoves.has(u.id)).sort((a,b)=>a.id-b.id);
+    if (!idle.length) { updateStatus("No idle ships. All surviving ships have movement orders."); return; }
+    const current = idle.findIndex(u=>u.id===selectedUnitId);
+    const index = current < 0 ? (backwards ? idle.length-1 : 0) : (current+(backwards?-1:1)+idle.length)%idle.length;
+    selectUnit(idle[index].id);
+    focusUnitInGrid(idle[index]);
+    updateStatus(`Idle ship ${index+1}/${idle.length} selected.`);
+}
 window.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
-        return;
-    }
+    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || !simInitialized || resolvingTurn || stepBtn.disabled || !initModal.hidden) return;
     const active = document.activeElement as HTMLElement | null;
     const tag = active?.tagName;
-    if (
-        active?.isContentEditable ||
-        tag === "INPUT" ||
-        tag === "TEXTAREA" ||
-        tag === "SELECT" ||
-        stepBtn.disabled
-    ) {
-        return;
+    if (active?.isContentEditable || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    switch(event.key.toLowerCase()) {
+        case "tab": event.preventDefault(); cycleIdle(event.shiftKey); break;
+        case "enter": event.preventDefault(); requestEndTurn(); break;
+        case "a": event.preventDefault(); document.getElementById("selectAllBtn")?.click(); break;
+        case "h": event.preventDefault(); setHoldForSelectedUnit(); break;
+        case "escape": event.preventDefault(); selectedUnits.clear(); selectedUnitId=null; renderPerspective(); updateStatus("Selection cleared."); break;
     }
-    event.preventDefault();
-    requestEndTurn();
 });
 runBtn.addEventListener("click", () => setRunning(!running));
 clearBtn.addEventListener("click", () => {
@@ -1449,6 +1455,7 @@ clearBtn.addEventListener("click", () => {
     renderPerspective();
 });
 holdBtn.addEventListener("click", () => setHoldForSelectedUnit());
+document.getElementById("cycleIdleBtn")?.addEventListener("click",()=>{if(simInitialized&&!resolvingTurn&&!stepBtn.disabled)cycleIdle();});
 document.getElementById("selectAllBtn")?.addEventListener("click", () => {
     if (!simInitialized || resolvingTurn) return;
     selectedUnits = new Set(playerUnits().map(u=>u.id)); selectedUnitId=[...selectedUnits][0]??null;
