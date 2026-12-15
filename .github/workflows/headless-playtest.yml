@@ -65,10 +65,22 @@ jobs:
         run: |
           /usr/bin/time -v -o playtest-artifacts/resources.txt target/release/playtest batch --seed-start "$SEED_START" --runs "$RUNS" --max-turns 60 > playtest-artifacts/runs.jsonl
           python3 scripts/summarise_playtests.py playtest-artifacts target/release/playtest
+      - name: Paired extraction-first experiment
+        run: |
+          mkdir -p playtest-artifacts/extraction-first
+          cp playtest-artifacts/provenance.json playtest-artifacts/extraction-first/
+          target/release/playtest run --seed 42 --agent extraction-first --max-turns 60 --timeline > /tmp/extraction-a.json
+          target/release/playtest run --seed 42 --agent extraction-first --max-turns 60 --timeline > /tmp/extraction-b.json
+          cmp /tmp/extraction-a.json /tmp/extraction-b.json
+          target/release/playtest batch --agent extraction-first --seed-start "$SEED_START" --runs "$RUNS" --max-turns 60 > playtest-artifacts/extraction-first/runs.jsonl
+          python3 scripts/summarise_playtests.py playtest-artifacts/extraction-first target/release/playtest
+          python3 scripts/compare_playtests.py playtest-artifacts > playtest-artifacts/comparison.md
       - name: Publish readable report to job log and summary
         run: |
           cat playtest-artifacts/review.md
           cat playtest-artifacts/review.md >> "$GITHUB_STEP_SUMMARY"
+          cat playtest-artifacts/comparison.md
+          cat playtest-artifacts/comparison.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4

@@ -353,6 +353,22 @@ impl SimState {
         self.resolve_with_legacy_ai(rng)
     }
 
+    pub(crate) fn observation(&self, team_id: TeamId) -> Option<super::agent::TeamObservation> {
+        if !self.teams.iter().any(|t| t.view.id == team_id) { return None; }
+        let snapshot = self.snapshot();
+        Some(super::agent::TeamObservation {
+            turn: self.turn, revision: self.revision, team_id,
+            grid_radius: self.config.grid_radius,
+            own_units: snapshot.units.into_iter().filter(|u| u.team_id == team_id).collect(),
+            known_exits: snapshot.exits,
+            beliefs: snapshot.beliefs.into_iter().find(|b| b.team_id == team_id)?.cells,
+        })
+    }
+
+    pub(crate) fn step_agent<R: Rng>(&mut self, rng: &mut R, team_id: TeamId, intent: TeamTurnIntent) -> CommandReply {
+        self.submit_team_intent(rng, team_id, intent)
+    }
+
     pub(crate) fn config(&self) -> &SimConfig {
         &self.config
     }
