@@ -404,7 +404,8 @@
             </div>
             <div class="control-panel" data-control-panel="turn">
               <button id="stepBtn" class="turn-btn">End turn</button>
-              <button id="holdBtn" class="secondary">Hold selected</button>
+              <button id="holdBtn" class="secondary">Cancel selected orders</button>
+              <button id="selectAllBtn" class="secondary">Select fleet</button>
               <button id="runBtn" class="secondary">Auto</button>
               <input id="speedInput" type="number" min="100" step="100" value="900" />
             </div>
@@ -420,6 +421,7 @@
             </div>
           </div>
           <div class="control-status">
+            <p>Drag to select · right-click to move · Shift-click destination to queue · middle/Alt-drag to pan</p>
             <div class="status" id="playerTeam">Player team: Team 0</div>
             <div class="status" id="status">Loading wasm…</div>
           </div>
