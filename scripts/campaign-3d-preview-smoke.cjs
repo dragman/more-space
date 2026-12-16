@@ -1,0 +1,37 @@
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+(async()=>{
+ const browser=await chromium.launch({headless:true,args:["--enable-webgl","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+ let page;
+ try {
+  page=await browser.newPage({viewport:{width:1280,height:900}});
+  const errors=[];page.on("pageerror",e=>errors.push(e.message));
+  await page.goto("http://127.0.0.1:4173/more-space/experiment.html?test=1");
+  const canvas=page.locator("#scene");
+  await page.waitForFunction(()=>document.querySelector("#scene").dataset.ready==="true",null,{timeout:45000});
+  assert.equal(await canvas.getAttribute("data-visible-cells"),"161");
+  assert.equal(await canvas.getAttribute("data-selected"),"2");
+  await page.screenshot({path:"browser-artifacts/3d-preview-dreadnought.png"});
+  await page.locator("#scout").click();
+  await page.waitForFunction(()=>document.querySelector("#scene").dataset.selected==="1");
+  await page.waitForTimeout(300);
+  await page.screenshot({path:"browser-artifacts/3d-preview-scout.png"});
+  const before=await canvas.getAttribute("data-camera");
+  await canvas.dispatchEvent("wheel",{deltaX:30,deltaY:20,deltaMode:0});
+  await page.waitForFunction(before=>document.querySelector("#scene").dataset.camera!==before,before);
+  await page.locator("#scout").click();
+  await page.waitForTimeout(300);
+  const target=JSON.parse(await canvas.getAttribute("data-test-target"));
+  await page.mouse.click(target.x,target.y);
+  await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,target.id);
+  await page.locator("#endTurn").click();
+  await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="1");
+  assert.equal(await canvas.getAttribute("data-visible-cells"),"152");
+  await page.locator("#overview").click();
+  await page.waitForTimeout(300);
+  await page.screenshot({path:"browser-artifacts/3d-preview-overview.png"});
+  assert.deepEqual(errors,[]);
+  console.log("Native 3D preview smoke passed");
+ }catch(e){if(page&&!page.isClosed())await page.screenshot({path:"browser-artifacts/3d-preview-failure.png"}).catch(()=>{});throw e;}
+ finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});
