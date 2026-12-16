@@ -22,3 +22,5 @@ assert.equal(reply.resolved_turn.turn,1);
 const after=coverage(reply.resolved_turn);
 assert.notDeepEqual(before,after);
 console.log(JSON.stringify({seed:42,boardCells:board.length,visibleBefore:before.size,visibleAfter:after.size,turn:reply.resolved_turn.turn,destination:destination.id},null,2));
+
+await import("./verify-environment.mjs");

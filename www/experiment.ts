@@ -1,7 +1,8 @@
 import { ArcRotateCamera, Axis, Color3, Color4, Engine, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
-import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window } from "../pkg/more_space.js";
+import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe } from "../pkg/more_space.js";
 import { createPreviewEnvironment } from "./preview-environment";
+import { describeEnvironment, EnvironmentKind, Universe } from "./environment-descriptor";
 
 type Cell = { id:string; q:number; r:number };
 type Unit = {id:number; team_id:number; archetype:string; hp:number; visible_radius:number; pos:Cell};
@@ -34,10 +35,15 @@ const cam=new ArcRotateCamera("hex-cam",Math.PI/2,Math.PI/3.2,28,Vector3.Zero(),
 cam.lowerRadiusLimit=7;cam.upperRadiusLimit=120;cam.lowerBetaLimit=.65;cam.upperBetaLimit=Math.PI/2.05;
 cam.allowUpsideDown=false;cam.panningAxis=new Vector3(1,0,1);cam.panningSensibility=850;cam.minZ=.1;cam.maxZ=18000;
 cam.inputs.removeByType("ArcRotateCameraMouseWheelInput");cam.inputs.removeByType("ArcRotateCameraKeyboardMoveInput");cam.attachControl(canvas,true);
-const light=new HemisphericLight("light",Vector3.Up(),scene);light.intensity=.7;light.groundColor=new Color3(.04,.07,.12);
+const light=new HemisphericLight("light",Vector3.Up(),scene);light.intensity=.32;light.groundColor=new Color3(.04,.07,.12);
 if(!lite){const glow=new GlowLayer("hex-glow",scene,{blurKernelSize:32});glow.intensity=.1;}
 
-createPreviewEnvironment(scene, lite);
+const mode=params.get("environment");
+const kind:EnvironmentKind=mode==="belt"||mode==="deep"?mode:"orbit";
+const env=describeEnvironment(JSON.parse(generate_universe(42n)) as Universe,kind);
+createPreviewEnvironment(scene,env,lite);
+canvas.dataset.environment=env.kind;
+canvas.dataset.location=env.location;
 const material=(name:string,color:Color3)=>{const m=new StandardMaterial(name,scene);m.diffuseColor=color;m.specularColor=new Color3(.25,.25,.25);return m;};
 const hullMat=material("hull",new Color3(.57,.66,.76));const panelMat=material("panel",new Color3(.14,.23,.34));
 const ownedMat=material("friendly",new Color3(.12,.8,.54));ownedMat.emissiveColor=new Color3(.02,.28,.15);
@@ -50,7 +56,7 @@ const makeGrid=(name:string,locations:Cell[],color:Color3,width:number)=>{if(!lo
 const recalc=()=>{
  const allies=friendly();visible=new Set(cells.filter(c=>allies.some(u=>distance(c,u.pos)<=u.visible_radius)).map(c=>c.id));
  sensorGrid?.dispose(false,true);
- sensorGrid=makeGrid("sensor-coverage",cells.filter(c=>visible.has(c.id)),new Color3(.21,.57,.77),.065);
+ sensorGrid=makeGrid("sensor-coverage",cells.filter(c=>visible.has(c.id)),new Color3(.17,.40,.58),.038);
  for(const m of extras)m.dispose();extras=[];
  for(const node of log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id))){
   const m=MeshBuilder.CreateSphere("salvage",{diameter:.35,segments:8},scene);m.position=world(node.pos,.18);m.material=ownedMat;m.isPickable=false;extras.push(m);

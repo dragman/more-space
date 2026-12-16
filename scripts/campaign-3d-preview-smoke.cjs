@@ -6,11 +6,13 @@ const assert = require("node:assert/strict");
  try {
   page=await browser.newPage({viewport:{width:1280,height:900}});
   const errors=[];page.on("pageerror",e=>errors.push(e.message));
+  page.on("console",m=>{if(m.type()==="error"&&/shader|webgl|effect/i.test(m.text()))errors.push(m.text());});
   await page.goto("http://127.0.0.1:4173/more-space/experiment.html?test=1");
   const canvas=page.locator("#scene");
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.ready==="true",null,{timeout:45000});
   assert.equal(await canvas.getAttribute("data-visible-cells"),"161");
   assert.equal(await canvas.getAttribute("data-selected"),"2");
+  assert.equal(await canvas.getAttribute("data-environment"),"orbit");
   await page.screenshot({path:"browser-artifacts/3d-preview-dreadnought.png"});
   await page.locator("#scout").click();
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.selected==="1");
@@ -30,6 +32,13 @@ const assert = require("node:assert/strict");
   await page.locator("#overview").click();
   await page.waitForTimeout(300);
   await page.screenshot({path:"browser-artifacts/3d-preview-overview.png"});
+  for(const kind of ["belt","deep"]){
+   await page.goto("http://127.0.0.1:4173/more-space/experiment.html?test=1&environment="+kind);
+   await page.waitForFunction(()=>document.querySelector("#scene").dataset.ready==="true",null,{timeout:45000});
+   assert.equal(await canvas.getAttribute("data-environment"),kind);
+   assert.equal(await canvas.getAttribute("data-visible-cells"),"161");
+   await page.screenshot({path:"browser-artifacts/3d-preview-"+kind+".png"});
+  }
   assert.deepEqual(errors,[]);
   console.log("Native 3D preview smoke passed");
  }catch(e){if(page&&!page.isClosed())await page.screenshot({path:"browser-artifacts/3d-preview-failure.png"}).catch(()=>{});throw e;}

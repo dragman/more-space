@@ -1,42 +1,89 @@
-import { Color3, Scene, ShaderMaterial, Vector3 } from "@babylonjs/core";
-import { bodyStyle, createNebula, createPlanetMesh, createStarfield, createSystemStar } from "./planet-helpers";
+import { Color3, DirectionalLight, Effect, Matrix, Mesh, MeshBuilder, Quaternion, Scene, ShaderMaterial, StandardMaterial, Vector3 } from "@babylonjs/core";
+import { bodyStyle, createPlanetMesh, createStarfield, createSystemStar } from "./planet-helpers";
+import { EnvironmentDescriptor } from "./environment-descriptor";
 
-// Large bodies are fixed in the sector's world, not attached to the camera.
-// The distances deliberately exceed the finite tactical board by an order of
-// magnitude. Keep the playing surface and the centre of the view uncluttered.
-export const PREVIEW_STAR = { position: [3500, 400, -3500] as const, radius: 120 };
-export const PREVIEW_BODIES = [
-    { name: "Outer giant", kind: "Planetoid", position: [-450, -400, -1000] as const,
-      radius: 165, baseColor: 0x4c423a, highlightColor: 0xc1a887, rim: 0.09 },
-    { name: "Distant moon", kind: "Moon", position: [550, -575, -1500] as const,
-      radius: 38, baseColor: 0x343a48, highlightColor: 0x92939a, rim: 0.025 },
-] as const;
-
-export function createPreviewEnvironment(scene: Scene, lite = false): void {
-    createStarfield(scene, {
-        baseName: "starfield", radius: 8400, count: lite ? 1200 : 6000,
-        scaleRange: [2.2, 10.6], tintVariance: true, seed: 4242,
-    });
-    createNebula(scene, {
-        seed: 4242, color: new Color3(0.28, 0.43, 0.65), alpha: 0.24,
-        y: -220, size: 6000, scale: 1.4, rotationSpeed: 0.0000015, name: "hex-nebula",
-    });
-    const starPosition = new Vector3(...PREVIEW_STAR.position);
-    createSystemStar(scene, {
-        color: new Color3(1, 0.85, 0.65), intensity: 1.5,
-        size: PREVIEW_STAR.radius * 2, position: starPosition, name: "hex-system-star",
-    });
-    for (const p of PREVIEW_BODIES) {
-        const orb = { name: p.name, kind: p.kind };
-        const style = { ...bodyStyle(orb, 700), radius: p.radius,
-            baseColor: p.baseColor, highlightColor: p.highlightColor, ring: null };
-        const body = createPlanetMesh(orb, style, scene);
-        body.root.position.set(p.position[0], p.position[1], p.position[2]);
-        body.mesh.rotation.z = 0.18;
-        body.mesh.isPickable = false;
-        const material = body.mesh.material as ShaderMaterial;
-        material.setFloat("u_realistic", 1);
-        material.setFloat("u_rimStrength", p.rim);
-        material.setVector3("u_lightDir", starPosition.subtract(body.root.position).normalize());
+// All celestial geometry is outside the tactical board. The far sky has no
+// positional parallax; progressively nearer geometry moves with actual camera
+// translation. Nothing here participates in hex picking or simulation.
+function createSky(scene: Scene, env: EnvironmentDescriptor): void {
+    Effect.ShadersStore.campaignSkyVertexShader = `
+    precision highp float;
+    attribute vec3 position;
+    uniform mat4 worldViewProjection;
+    varying vec3 direction;
+    void main(){ direction=position; gl_Position=worldViewProjection*vec4(position,1.0); }`;
+    Effect.ShadersStore.campaignSkyFragmentShader = `
+    precision highp float;
+    varying vec3 direction;
+    uniform vec3 tint;
+    uniform float seed;
+    float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7))+seed)*43758.5453);}
+    float noise(vec3 p){
+        vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+        return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+                   mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
     }
+    void main(){
+        vec3 d=normalize(direction);
+        float band=exp(-pow(dot(d,normalize(vec3(.28,.83,-.48)))*3.2,2.0));
+        float clouds=noise(d*7.0)*.55+noise(d*19.0)*.30+noise(d*48.0)*.15;
+        float dust=smoothstep(.35,.77,clouds)*band;
+        vec3 col=vec3(.012,.018,.032)+tint*(dust*.21+band*.018);
+        gl_FragColor=vec4(col,1.0);
+    }`;
+    const sky = MeshBuilder.CreateSphere("distant-sky",{diameter:29000,segments:24,sideOrientation:Mesh.BACKSIDE},scene);
+    const mat=new ShaderMaterial("distant-sky-material",scene,{vertex:"campaignSky",fragment:"campaignSky"},
+        {attributes:["position"],uniforms:["worldViewProjection","tint","seed"]});
+    mat.setVector3("tint",new Vector3(...env.skyTint)); mat.setFloat("seed",env.seed%997);
+    sky.material=mat; sky.isPickable=false; sky.infiniteDistance=true; sky.applyFog=false;
+}
+
+function createBelt(scene: Scene, env: EnvironmentDescriptor, lite: boolean): void {
+    let state=env.seed;
+    const random=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
+    const material=new StandardMaterial("belt-rock",scene);
+    material.diffuseColor=new Color3(.32,.29,.26);
+    material.specularColor=new Color3(.025,.025,.025);
+    // Background belt, not collision geometry. Keep every rock below the board.
+    for(let variant=0;variant<3;variant++){
+        const base=MeshBuilder.CreateIcoSphere("belt-"+variant,{radius:1,subdivisions:1,flat:true},scene);
+        base.material=material;base.isPickable=false;base.applyFog=false;
+        const count=lite?30:85, matrices=new Float32Array(count*16);
+        for(let i=0;i<count;i++){
+            const x=(random()-.5)*2600;
+            const z=(random()-.5)*2300;
+            const y=-150-random()*550;
+            const size=2+Math.pow(random(),3)*22;
+            const scale=new Vector3(size*(.6+random()),size*(.5+random()),size*(.6+random()));
+            const rotation=Quaternion.RotationYawPitchRoll(random()*6.28,random()*6.28,random()*6.28);
+            Matrix.Compose(scale,rotation,new Vector3(x,y,z)).copyToArray(matrices,16*i);
+        }
+        base.thinInstanceSetBuffer("matrix",matrices,16);
+        base.thinInstanceRefreshBoundingInfo(true);
+    }
+}
+
+export function createPreviewEnvironment(scene: Scene, env: EnvironmentDescriptor, lite = false): void {
+    createSky(scene,env);
+    createStarfield(scene,{baseName:"far-stars",radius:12500,count:lite?3000:12500,
+        scaleRange:[3.0,14],tintVariance:true,seed:env.seed});
+    createStarfield(scene,{baseName:"near-stars",radius:7200,count:lite?750:2600,
+        scaleRange:[3,12],tintVariance:true,seed:env.seed^0x8945});
+    const starPosition=new Vector3(...env.star.position);
+    const starColor=new Color3(...env.star.color);
+    createSystemStar(scene,{color:starColor,intensity:1.3,size:env.star.radius*2,position:starPosition,name:env.star.name});
+    const key=new DirectionalLight("system-key",starPosition.negate().normalize(),scene);
+    key.diffuse=starColor; key.intensity=.85;
+    for(const p of env.bodies){
+        const orb={name:p.name,kind:p.kind};
+        const style={...bodyStyle(orb,700),radius:p.radius,baseColor:p.baseColor,highlightColor:p.highlightColor,ring:null};
+        const body=createPlanetMesh(orb,style,scene);
+        body.root.position.set(...p.position);
+        body.mesh.rotation.z=.18;body.mesh.isPickable=false;body.mesh.applyFog=false;
+        const material=body.mesh.material as ShaderMaterial;
+        material.setFloat("u_realistic",1);
+        material.setFloat("u_rimStrength",p.rim);
+        material.setVector3("u_lightDir",starPosition.subtract(body.root.position).normalize());
+    }
+    if(env.belt)createBelt(scene,env,lite);
 }
