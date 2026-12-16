@@ -43,8 +43,8 @@ export class ShipModels {
                         let mat=variants.get(friendly);
                         if(!mat){
                             mat=source.clone("FactionAccent-"+(friendly?"friendly":"hostile"));
-                            mat.albedoColor=friendly?new Color3(.04,.70,.38):new Color3(.75,.12,.08);
-                            mat.emissiveColor=mat.albedoColor.scale(.45);
+                            mat.albedoColor=friendly?new Color3(.14,.76,.42):new Color3(.80,.19,.13);
+                            mat.emissiveColor=mat.albedoColor.scale(.12);
                             variants.set(friendly,mat);
                         }
                         mesh.material=mat;

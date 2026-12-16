@@ -15,7 +15,13 @@ for(const [name,length,width,height] of [["scout",1.48,.89,.32],["dreadnought",3
  assert.ok(gltf.materials.some(m=>m.name==="FactionAccent"));
  assert.ok(gltf.materials.some(m=>m.name==="EngineGlow"));
  assert.ok(Math.abs(gltf.nodes.find(n=>n.name==="NoseReference").translation[2]-length/2)<1e-5);
- assert.ok(!gltf.images?.length,"No source photograph textures should be shipped");
+ assert.equal(gltf.images?.length,1,"One embedded tinted atlas per model");
+ assert.ok(gltf.images[0].bufferView!==undefined&&!gltf.images[0].uri);
+ const hull=gltf.materials.find(m=>m.name==="HullTextured");
+ assert.ok(hull?.pbrMetallicRoughness?.baseColorTexture);
+ for(const mesh of gltf.meshes)for(const p of mesh.primitives){
+  if(gltf.materials[p.material].pbrMetallicRoughness?.baseColorTexture)assert.ok(p.attributes.TEXCOORD_0!==undefined);
+ }
  assert.ok(bytes.length<100000,"Hull should remain a small web asset");
  console.log(name,bytes.length,"bytes; centred, +Z forward, expected dimensions");
 }
