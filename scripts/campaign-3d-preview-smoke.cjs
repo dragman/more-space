@@ -42,8 +42,16 @@ const assert = require("node:assert/strict");
   const again=JSON.parse(await canvas.getAttribute("data-test-target"));
   await page.mouse.click(again.x,again.y);
   await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,again.id);
-  await page.locator("#endTurn").click();
-  await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="1");
+  const starting=await page.locator("#endTurn").evaluate(el=>{
+   el.click();
+   const {playing,playbackPhase,visibleCells,turn}=document.querySelector("#scene").dataset;
+   return {playing,playbackPhase,visibleCells,turn,locked:el.disabled};
+  });
+  assert.deepEqual(starting,{playing:"true",playbackPhase:"movement",visibleCells:"161",turn:"0",locked:true});
+  await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="1"&&document.querySelector("#scene").dataset.playing==="false");
+  assert.equal(await canvas.getAttribute("data-playback-phase"),"idle");
+  assert.ok(Number(await canvas.getAttribute("data-playback-duration"))>=250);
+  assert.equal(await canvas.getAttribute("data-error"),null);
   assert.equal(await canvas.getAttribute("data-visible-cells"),"152");
   assert.equal(await canvas.getAttribute("data-order-count"),"0");
   assert.equal(await canvas.getAttribute("data-friendly-trail-count"),"1");
