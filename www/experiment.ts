@@ -1,7 +1,7 @@
 import { ArcRotateCamera, Axis, Color3, Color4, Engine, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
 import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window } from "../pkg/more_space.js";
-import { bodyStyle, createNebula, createPlanetMesh, createStarfield, createSystemStar } from "./planet-helpers";
+import { createPreviewEnvironment } from "./preview-environment";
 
 type Cell = { id:string; q:number; r:number };
 type Unit = {id:number; team_id:number; archetype:string; hp:number; visible_radius:number; pos:Cell};
@@ -37,18 +37,7 @@ cam.inputs.removeByType("ArcRotateCameraMouseWheelInput");cam.inputs.removeByTyp
 const light=new HemisphericLight("light",Vector3.Up(),scene);light.intensity=.7;light.groundColor=new Color3(.04,.07,.12);
 if(!lite){const glow=new GlowLayer("hex-glow",scene,{blurKernelSize:32});glow.intensity=.1;}
 
-createStarfield(scene,{baseName:"starfield",radius:8400,count:lite?1200:6000,scaleRange:[2.2,10.6],tintVariance:true});
-
-createNebula(scene,{seed:4242,color:new Color3(.45,.72,1),alpha:.45,y:-220,size:6000,scale:1.4,rotationSpeed:.0000015,name:"hex-nebula"});
-
-createSystemStar(scene,{color:new Color3(1,.56,.58),intensity:2.6,size:1020,position:new Vector3(-900,-520,-4600),name:"hex-system-star"});
-// Same original planet shader and geometry in real 3D space. Trial placement puts
-// a few bodies within sight of the small tactical sector, not in screen-space.
-
-for(const p of [{name:"Planet 1",kind:"Planetoid",x:-110,y:-65,z:-220,s:35},{name:"Planet 2",kind:"Moon",x:95,y:-80,z:-85,s:23},{name:"Planet 3",kind:"Planetoid",x:0,y:-160,z:-380,s:37}]){
- const orb={name:p.name,kind:p.kind};const style=bodyStyle(orb,700);
- const body=createPlanetMesh(orb,style,scene);body.root.scaling.setAll(p.s);body.root.position.set(p.x,p.y,p.z);body.root.rotation.y=.9;body.mesh.isPickable=false;
-}
+createPreviewEnvironment(scene, lite);
 const material=(name:string,color:Color3)=>{const m=new StandardMaterial(name,scene);m.diffuseColor=color;m.specularColor=new Color3(.25,.25,.25);return m;};
 const hullMat=material("hull",new Color3(.57,.66,.76));const panelMat=material("panel",new Color3(.14,.23,.34));
 const ownedMat=material("friendly",new Color3(.12,.8,.54));ownedMat.emissiveColor=new Color3(.02,.28,.15);
