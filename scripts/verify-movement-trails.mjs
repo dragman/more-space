@@ -4,7 +4,7 @@ import ts from "typescript";
 
 const source=fs.readFileSync(new URL("../www/movement-trails.ts",import.meta.url),"utf8");
 const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
-const {collectMovementTrails,spawnHeading,movementHeading,rememberMovementHeadings}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+const {collectMovementTrails}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
 
 export function verifyMovementTrails(previous,resolved,before,after,scout,destination){
     const actual=collectMovementTrails(resolved.events,previous.units,before,after);
@@ -25,18 +25,11 @@ export function verifyMovementTrails(previous,resolved,before,after,scout,destin
     const trails=collectMovementTrails(events,units,seen,seen);
     assert.deepEqual(trails.map(t=>[t.unitId,t.cells.map(c=>c.id)]),[[1,["a","b","c"]],[2,["a","b"]],[2,["d","e","f"]]]);
     assert.deepEqual(collectMovementTrails([],units,seen,seen),[]);
-    const seed=42n;
-    const headings=new Map([[1,spawnHeading(seed,1)],[2,spawnHeading(seed,2)]]);
-    assert.equal(spawnHeading(seed,1),headings.get(1));
-    assert.notEqual(headings.get(1),headings.get(2));
-    const held=headings.get(2);
-    rememberMovementHeadings(headings,[trails[0]],[{...units[0],pos:c},units[1]]);
-    assert.ok(Math.abs(headings.get(1)-Math.PI/6)<1e-12, "face final leg of bent route");
-    assert.equal(movementHeading(a,b),Math.PI/2);
-    assert.equal(headings.get(2),held, "stationary ship retains heading");
-    rememberMovementHeadings(headings,[],units);
-    assert.equal(headings.get(2),held);
-    rememberMovementHeadings(headings,[trails[1]], [{...units[1],pos:e}]);
-    assert.equal(headings.get(2),held,"partial hidden path must not change heading");
-    console.log("Movement trails and headings verified against actual WASM events, bent routes and hidden contacts");
+    const scoutMove=resolved.events.find(e=>e.type==="unit_moved"&&e.unit_id===scout.id);
+    const resolvedScout=resolved.units.find(u=>u.id===scout.id);
+    assert.equal(scoutMove.from_heading,scout.heading);
+    assert.equal(scoutMove.to_heading,resolvedScout.heading);
+    const held=resolved.units.find(u=>u.id===2);
+    assert.equal(held.heading,previous.units.find(u=>u.id===2).heading);
+    console.log("Movement trails verified against WASM events, canonical heading and hidden contacts");
 }

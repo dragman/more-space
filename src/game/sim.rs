@@ -124,6 +124,7 @@ struct Unit {
     team_id: TeamId,
     archetype: AiArchetype,
     pos: CubeCoord,
+    heading: HexHeading,
     hp: i32,
     spawn_turn: u32,
     inventory_used: u32,
@@ -662,6 +663,7 @@ impl SimState {
             team_id,
             archetype,
             pos,
+            heading: HexHeading::at_spawn(id, &pos),
             hp: stats.hp_max,
             spawn_turn: self.turn,
             inventory_used: 0,
@@ -853,6 +855,7 @@ impl SimState {
                     archetype: unit.archetype,
                     hp: unit.hp,
                     pos: CellRef::from_coord(&unit.pos),
+                    heading: unit.heading,
                     attack_range: weapon.range,
                     attack_damage: weapon.damage,
                     movement_range: unit.stats.movement_range,
@@ -1174,6 +1177,7 @@ impl SimState {
             });
             let mut steps = unit.stats.movement_range.max(1);
             let mut current = unit.pos;
+            let mut heading = unit.heading;
             while steps > 0 {
                 if let MovementIntent::Toward(target_pos) = intent {
                     if current == target_pos {
@@ -1206,14 +1210,20 @@ impl SimState {
                 }
                 let from = CellRef::from_coord(&current);
                 let to = CellRef::from_coord(&next);
+                let from_heading = heading;
+                heading = HexHeading::from_step(&current, &next)
+                    .expect("movement candidate is an adjacent hex");
                 current = next;
                 if let Some(real_unit) = self.units.iter_mut().find(|u| u.id == unit.id) {
                     real_unit.pos = current;
+                    real_unit.heading = heading;
                 }
                 events.push(SimEvent::UnitMoved {
                     unit_id: unit.id,
                     from,
                     to,
+                    from_heading,
+                    to_heading: heading,
                     movement_range: unit.stats.movement_range,
                 });
                 steps = steps.saturating_sub(1);
@@ -1227,7 +1237,7 @@ impl SimState {
             if attacker.hp <= 0 {
                 continue;
             }
-            let target_id = self
+            let target = self
                 .units
                 .iter()
                 .find(|unit| {
@@ -1236,14 +1246,17 @@ impl SimState {
                         && unit.hp > 0
                         && cube_distance(&attacker.pos, &unit.pos) <= weapon.range
                 })
-                .map(|unit| unit.id);
-            if let Some(target_id) = target_id {
+                .map(|unit| (unit.id, unit.pos));
+            if let Some((target_id, target_pos)) = target {
                 let weapon = attacker.weapon_profile();
                 let hit = rng.gen_bool(weapon.accuracy);
                 let damage = if hit { weapon.damage } else { 0 };
                 events.push(SimEvent::Attack {
                     attacker_id: attacker.id,
                     target_id,
+                    attacker_pos: CellRef::from_coord(&attacker.pos),
+                    attacker_heading: attacker.heading,
+                    target_pos: CellRef::from_coord(&target_pos),
                     weapon_type: attacker.stats.weapon,
                     weapon_range: weapon.range,
                     base_damage: weapon.damage,
