@@ -26,3 +26,5 @@ console.log(JSON.stringify({seed:42,boardCells:board.length,visibleBefore:before
 await import("./verify-environment.mjs");
 const {verifyMovementTrails}=await import("./verify-movement-trails.mjs");
 verifyMovementTrails(log,reply.resolved_turn,before,after,scout,destination);
+const {verifyCanonicalHeading}=await import("./verify-canonical-heading.mjs");
+verifyCanonicalHeading(log,reply.resolved_turn);

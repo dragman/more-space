@@ -83,6 +83,7 @@ fn make_test_state() -> SimState {
         team_id: 0,
         archetype: AiArchetype::Scout,
         pos: center,
+        heading: HexHeading::NorthWest,
         hp: 16,
         spawn_turn: 0,
         inventory_used: 0,
@@ -96,6 +97,7 @@ fn make_test_state() -> SimState {
         team_id: 1,
         archetype: AiArchetype::Scout,
         pos: enemy,
+        heading: HexHeading::West,
         hp: 16,
         spawn_turn: 0,
         inventory_used: 0,
@@ -326,6 +328,15 @@ fn submit_team_move_intent_moves_unit() {
     let log = ok.resolved_turn.expect("turn should resolve");
     let moved = log.units.iter().find(|u| u.id == 1).expect("unit in log");
     assert_eq!(moved.pos.id, to_cell_id.to_string());
+    assert_eq!(moved.heading, HexHeading::East);
+    let movement = log.events.iter().find(|e| matches!(e, SimEvent::UnitMoved { unit_id: 1, .. })).expect("move event");
+    assert!(matches!(movement, SimEvent::UnitMoved {
+        from_heading: HexHeading::NorthWest, to_heading: HexHeading::East, ..
+    }));
+    let held = log.units.iter().find(|u| u.id == 2);
+    if !log.events.iter().any(|e| matches!(e, SimEvent::UnitMoved { unit_id: 2, .. })) {
+        if let Some(held) = held { assert_eq!(held.heading, HexHeading::West); }
+    }
 }
 
 #[test]
@@ -374,4 +385,49 @@ fn joint_turn_rejects_partial_or_foreign_orders_without_advancing() {
     assert_eq!(log.turn, 1);
     assert_eq!(log.events.iter().filter(|e| matches!(e, SimEvent::UnitDecision { reason, .. } if reason == "intent hold")).count(), 2);
     assert!(!sim.joint_turn);
+}
+
+#[test]
+fn heading_maps_each_axial_step_and_rejects_non_neighbours() {
+    let zero = CubeCoord::new(0, 0, 0);
+    for ((q, r), expected) in [
+        ((0, 1), HexHeading::NorthEast), ((1, 0), HexHeading::East),
+        ((1, -1), HexHeading::SouthEast), ((0, -1), HexHeading::SouthWest),
+        ((-1, 0), HexHeading::West), ((-1, 1), HexHeading::NorthWest),
+    ] {
+        let to = CubeCoord::new(q, -q-r, r);
+        assert_eq!(HexHeading::from_step(&zero, &to), Some(expected));
+    }
+    assert_eq!(HexHeading::from_step(&zero, &zero), None);
+    assert_eq!(HexHeading::from_step(&zero, &CubeCoord::new(2,-2,0)), None);
+}
+
+#[test]
+fn heading_is_deterministic_without_using_rng() {
+    let zero = CubeCoord::new(0, 0, 0);
+    let first: Vec<_> = (1..=24).map(|id| HexHeading::at_spawn(id, &zero)).collect();
+    let second: Vec<_> = (1..=24).map(|id| HexHeading::at_spawn(id, &zero)).collect();
+    assert_eq!(first, second);
+    assert!(first.iter().copied().collect::<HashSet<_>>().len() > 1);
+}
+
+#[test]
+fn hold_preserves_heading_and_attack_event_carries_authoritative_pose() {
+    let mut sim = make_test_state();
+    let mut rng = ChaCha8Rng::seed_from_u64(42);
+    sim.units[1].pos = CubeCoord::new(1, -1, 0);
+    let initial = sim.units[0].heading;
+    let mut events = Vec::new();
+    sim.move_units(&mut rng, &mut events);
+    assert_eq!(sim.units[0].heading, initial);
+    sim.resolve_combat(&mut rng, &mut events);
+    let attack = events.iter().find(|e| matches!(e, SimEvent::Attack { attacker_id: 1, .. })).expect("attack in range");
+    match attack {
+        SimEvent::Attack { attacker_heading, attacker_pos, target_pos, .. } => {
+            assert_eq!(*attacker_heading, initial);
+            assert_eq!(attacker_pos.id, pack_id(0,0).to_string());
+            assert_eq!(target_pos.id, pack_id(1,0).to_string());
+        }
+        _ => unreachable!(),
+    }
 }

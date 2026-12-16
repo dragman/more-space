@@ -4,10 +4,12 @@ import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_s
 import { createPreviewEnvironment } from "./preview-environment";
 import { describeEnvironment, EnvironmentKind, Universe } from "./environment-descriptor";
 import { MovementOverlay } from "./movement-overlay";
-import { collectMovementTrails, MovementEvent, spawnHeading, rememberMovementHeadings } from "./movement-trails";
+import { collectMovementTrails, MovementEvent } from "./movement-trails";
+import type { HexHeading } from "./bindings/HexHeading";
+import { headingYaw } from "./ship-heading";
 
 type Cell = { id:string; q:number; r:number };
-type Unit = {id:number; team_id:number; archetype:string; hp:number; movement_range:number; visible_radius:number; pos:Cell};
+type Unit = {id:number; team_id:number; archetype:string; hp:number; movement_range:number; visible_radius:number; heading:HexHeading; pos:Cell};
 type Log = {events:({type:string}|MovementEvent)[];turn:number; grid_radius:number; units:Unit[]; loot:{pos:Cell;claimed:boolean}[]; exits:{pos:Cell}[]};
 const HEX_SIZE=2.3;
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -53,7 +55,6 @@ const hullMat=material("hull",new Color3(.57,.66,.76));const panelMat=material("
 const ownedMat=material("friendly",new Color3(.12,.8,.54));ownedMat.emissiveColor=new Color3(.02,.28,.15);
 const enemyMat=material("hostile",new Color3(.8,.2,.2));enemyMat.emissiveColor=new Color3(.25,.02,.02);
 let selected=1;let visible=new Set<string>();let orders=new Map<number,string>();let units=new Map<number,TransformNode>();
-const headings=new Map<number,number>();
 let sensorGrid:Mesh|null=null,planningGrid:Mesh|null=null,highlight:Mesh|null=null;let extras:Mesh[]=[];let lastHover="";
 const friendly=()=>log.units.filter(u=>u.hp>0&&u.team_id===0);
 const movementOverlay=new MovementOverlay(scene,world,HEX_SIZE);
@@ -88,7 +89,6 @@ const recalc=()=>{
  for(const u of log.units.filter(u=>u.hp>0&&(u.team_id===0||visible.has(u.pos.id)))){
   let root=units.get(u.id);if(!root){
    root=new TransformNode("unit-"+u.id,scene);units.set(u.id,root);
-   if(!headings.has(u.id))headings.set(u.id,spawnHeading(deploymentSeed,u.id));
    const length=u.archetype==="scout"?1.48:3.78;const width=length*.43;
    const body=MeshBuilder.CreateCylinder("placeholder-keel",{height:length,diameterTop:width*.3,diameterBottom:width,tessellation:4},scene);
    body.rotation.x=Math.PI/2;body.scaling.z=.4;body.parent=root;body.material=hullMat;body.isPickable=false;
@@ -96,7 +96,7 @@ const recalc=()=>{
    const bridge=MeshBuilder.CreateBox("bridge",{width:width*.5,height:width*.3,depth:length*.2},scene);bridge.position.set(0,width*.2,length*.18);bridge.parent=root;bridge.material=u.team_id===0?ownedMat:enemyMat;bridge.isPickable=false;
   }
   root.position.copyFrom(world(u.pos,.35));
-  root.rotation.y=headings.get(u.id)??0;
+  root.rotation.y=headingYaw(u.heading);
  }
  canvas.dataset.visibleCells=String(visible.size);canvas.dataset.shipCount=String(units.size);canvas.dataset.turn=String(log.turn);
 
@@ -160,8 +160,6 @@ button("endTurn").onclick=()=>{
   orders.clear();updateOrders();recalc();
   const trails=collectMovementTrails(log.events??[],previousUnits,beforeVisible,visible);
   movementOverlay.setTrails(trails);
-  rememberMovementHeadings(headings,trails,log.units);
-  for(const [id,root] of units)root.rotation.y=headings.get(id)??0;
   canvas.dataset.trailCount=String(trails.length);
   canvas.dataset.friendlyTrailCount=String(trails.filter(t=>t.friendly).length);
   canvas.dataset.friendlyTrailSteps=String(trails.filter(t=>t.friendly).reduce((n,t)=>n+t.cells.length-1,0));

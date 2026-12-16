@@ -82,6 +82,53 @@ pub enum AiArchetype {
     Dreadnaught,
 }
 
+// Clockwise six-direction facing on the pointy-top axial grid. North is
+// positive r's Z projection; East is positive q's X projection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../www/bindings/")]
+pub enum HexHeading {
+    NorthEast,
+    East,
+    SouthEast,
+    SouthWest,
+    West,
+    NorthWest,
+}
+
+impl HexHeading {
+    pub const ALL: [Self; 6] = [
+        Self::NorthEast, Self::East, Self::SouthEast,
+        Self::SouthWest, Self::West, Self::NorthWest,
+    ];
+
+    pub fn from_step(from: &CubeCoord, to: &CubeCoord) -> Option<Self> {
+        let (q0, r0) = from.axial();
+        let (q1, r1) = to.axial();
+        match (q1 - q0, r1 - r0) {
+            (0, 1) => Some(Self::NorthEast),
+            (1, 0) => Some(Self::East),
+            (1, -1) => Some(Self::SouthEast),
+            (0, -1) => Some(Self::SouthWest),
+            (-1, 0) => Some(Self::West),
+            (-1, 1) => Some(Self::NorthWest),
+            _ => None,
+        }
+    }
+
+    // Spawn cells already depend on the seeded RNG. Hash them with the unit ID
+    // to vary facing without drawing from (and perturbing) that RNG stream.
+    pub(crate) fn at_spawn(id: u32, pos: &CubeCoord) -> Self {
+        let (q, r) = pos.axial();
+        let packed = pack_id(q, r);
+        let mut h = id.wrapping_mul(0x9e3779b1) ^ packed as u32 ^ (packed >> 32) as u32;
+        h = (h ^ (h >> 16)).wrapping_mul(0x21f0aaad);
+        h = (h ^ (h >> 15)).wrapping_mul(0x735a2d97);
+        h ^= h >> 15;
+        Self::ALL[(h % 6) as usize]
+    }
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export, export_to = "../www/bindings/")]
 pub struct UnitView {
@@ -90,6 +137,7 @@ pub struct UnitView {
     pub archetype: AiArchetype,
     pub hp: i32,
     pub pos: CellRef,
+    pub heading: HexHeading,
     pub attack_range: u32,
     pub attack_damage: i32,
     pub movement_range: u32,
@@ -188,11 +236,16 @@ pub enum SimEvent {
         unit_id: u32,
         from: CellRef,
         to: CellRef,
+        from_heading: HexHeading,
+        to_heading: HexHeading,
         movement_range: u32,
     },
     Attack {
         attacker_id: u32,
         target_id: u32,
+        attacker_pos: CellRef,
+        attacker_heading: HexHeading,
+        target_pos: CellRef,
         weapon_type: WeaponType,
         weapon_range: u32,
         base_damage: i32,
