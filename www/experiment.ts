@@ -3,10 +3,12 @@ import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBu
 import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe } from "../pkg/more_space.js";
 import { createPreviewEnvironment } from "./preview-environment";
 import { describeEnvironment, EnvironmentKind, Universe } from "./environment-descriptor";
+import { MovementOverlay } from "./movement-overlay";
+import { collectMovementTrails, MovementEvent, spawnHeading, rememberMovementHeadings } from "./movement-trails";
 
 type Cell = { id:string; q:number; r:number };
-type Unit = {id:number; team_id:number; archetype:string; hp:number; visible_radius:number; pos:Cell};
-type Log = {turn:number; grid_radius:number; units:Unit[]; loot:{pos:Cell;claimed:boolean}[]; exits:{pos:Cell}[]};
+type Unit = {id:number; team_id:number; archetype:string; hp:number; movement_range:number; visible_radius:number; pos:Cell};
+type Log = {events:({type:string}|MovementEvent)[];turn:number; grid_radius:number; units:Unit[]; loot:{pos:Cell;claimed:boolean}[]; exits:{pos:Cell}[]};
 const HEX_SIZE=2.3;
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
 const status=document.querySelector<HTMLElement>("#status")!;
@@ -20,9 +22,11 @@ const key=(q:number,r:number)=>q+","+r;
 async function boot():Promise<void> {
 await initWasm();
 unwrap(init_campaign());
-let log=unwrap<Log>(campaign_deploy(42n,"[1,2]"));
+const deploymentSeed=42n;
+let log=unwrap<Log>(campaign_deploy(deploymentSeed,"[1,2]"));
 const cells=(JSON.parse(hex_window(0,0,log.grid_radius)).cells as Cell[]);
 const byCoord=new Map(cells.map(c=>[key(c.q,c.r),c]));
+const byId=new Map(cells.map(c=>[c.id,c]));
 
 const params=new URLSearchParams(location.search);
 const lite=params.has("lite");
@@ -49,8 +53,26 @@ const hullMat=material("hull",new Color3(.57,.66,.76));const panelMat=material("
 const ownedMat=material("friendly",new Color3(.12,.8,.54));ownedMat.emissiveColor=new Color3(.02,.28,.15);
 const enemyMat=material("hostile",new Color3(.8,.2,.2));enemyMat.emissiveColor=new Color3(.25,.02,.02);
 let selected=1;let visible=new Set<string>();let orders=new Map<number,string>();let units=new Map<number,TransformNode>();
+const headings=new Map<number,number>();
 let sensorGrid:Mesh|null=null,planningGrid:Mesh|null=null,highlight:Mesh|null=null;let extras:Mesh[]=[];let lastHover="";
 const friendly=()=>log.units.filter(u=>u.hp>0&&u.team_id===0);
+const movementOverlay=new MovementOverlay(scene,world,HEX_SIZE);
+function updateOrders(){
+ const queued=friendly().flatMap(u=>{
+   const id=orders.get(u.id), to=id===undefined?undefined:byId.get(id);
+   return to?[{unitId:u.id,from:u.pos,to}]:[];
+ });
+ movementOverlay.setOrders(queued);
+ canvas.dataset.orderCount=String(queued.length);
+ const chosen=orders.get(selected);
+ if(chosen!==undefined)canvas.dataset.order=chosen;else delete canvas.dataset.order;
+ button("endTurn").disabled=queued.length===0;
+}
+function selectionStatus(){
+ const u=friendly().find(s=>s.id===selected);if(!u)return;
+ const id=orders.get(selected), target=id===undefined?undefined:byId.get(id);
+ status.textContent=target?"Move target: "+target.q+", "+target.r+" · "+distance(u.pos,target)+" hexes · "+u.movement_range+" per turn · tap target again to clear":"Selected "+u.archetype+" · click a destination";
+}
 const loops=(locations:Cell[])=>locations.map(c=>{const center=world(c,.02);return Array.from({length:7},(_,i)=>{const a=Math.PI/6+i*Math.PI/3;return center.add(new Vector3(Math.cos(a)*HEX_SIZE,0,Math.sin(a)*HEX_SIZE));});});
 const makeGrid=(name:string,locations:Cell[],color:Color3,width:number)=>{if(!locations.length)return null;const m=CreateGreasedLine(name,{points:loops(locations)},{color,width},scene);m.isPickable=false;m.applyFog=true;return m;};
 const recalc=()=>{
@@ -66,6 +88,7 @@ const recalc=()=>{
  for(const u of log.units.filter(u=>u.hp>0&&(u.team_id===0||visible.has(u.pos.id)))){
   let root=units.get(u.id);if(!root){
    root=new TransformNode("unit-"+u.id,scene);units.set(u.id,root);
+   if(!headings.has(u.id))headings.set(u.id,spawnHeading(deploymentSeed,u.id));
    const length=u.archetype==="scout"?1.48:3.78;const width=length*.43;
    const body=MeshBuilder.CreateCylinder("placeholder-keel",{height:length,diameterTop:width*.3,diameterBottom:width,tessellation:4},scene);
    body.rotation.x=Math.PI/2;body.scaling.z=.4;body.parent=root;body.material=hullMat;body.isPickable=false;
@@ -73,6 +96,7 @@ const recalc=()=>{
    const bridge=MeshBuilder.CreateBox("bridge",{width:width*.5,height:width*.3,depth:length*.2},scene);bridge.position.set(0,width*.2,length*.18);bridge.parent=root;bridge.material=u.team_id===0?ownedMat:enemyMat;bridge.isPickable=false;
   }
   root.position.copyFrom(world(u.pos,.35));
+  root.rotation.y=headings.get(u.id)??0;
  }
  canvas.dataset.visibleCells=String(visible.size);canvas.dataset.shipCount=String(units.size);canvas.dataset.turn=String(log.turn);
 
@@ -96,7 +120,7 @@ function mark(c:Cell|undefined){
 function focus(id:number){
  const u=friendly().find(s=>s.id===id);if(!u)return;selected=id;cam.target.copyFrom(world(u.pos));cam.radius=20;
  button("scout").setAttribute("aria-pressed",String(id===1));button("dread").setAttribute("aria-pressed",String(id===2));
- status.textContent="Selected "+u.archetype+" · click a destination";canvas.dataset.selected=String(id);
+ updateOrders();selectionStatus();canvas.dataset.selected=String(id);
 }
 let down:{x:number;y:number;id:number}|undefined;
 const pointers=new Set<number>();
@@ -116,13 +140,34 @@ canvas.addEventListener("pointerup",e=>{
  down=undefined;const c=pick(e.clientX,e.clientY);if(!c)return;
  const u=friendly().find(u=>u.pos.id===c.id);if(u){focus(u.id);return;}
  if(!friendly().some(u=>u.id===selected))return;
- orders.set(selected,c.id);canvas.dataset.order=c.id;status.textContent="Order set: q "+c.q+" · r "+c.r;button("endTurn").disabled=false;
+ if(orders.get(selected)===c.id)orders.delete(selected);else orders.set(selected,c.id);updateOrders();selectionStatus();
+});
+window.addEventListener("keydown",e=>{
+ if(e.key==="Escape"&&orders.delete(selected)){updateOrders();selectionStatus();}
 });
 canvas.addEventListener("wheel",e=>{e.preventDefault();if(e.ctrlKey||e.metaKey){cam.radius=Math.max(7,Math.min(120,cam.radius*Math.exp(e.deltaY*.003)));return;}const dx=cam.getDirection(Axis.X);dx.y=0;dx.normalize();const dz=cam.getDirection(Axis.Z);dz.y=0;dz.normalize();cam.target.addInPlace(dx.scale(e.deltaX*cam.radius*.001)).addInPlace(dz.scale(-e.deltaY*cam.radius*.001));},{passive:false});
 button("scout").onclick=()=>focus(1);button("dread").onclick=()=>focus(2);button("overview").onclick=()=>{cam.target.set(0,0,0);cam.radius=100;};
 button("zoomIn").onclick=()=>{cam.radius=Math.max(7,cam.radius/1.6);};button("zoomOut").onclick=()=>{cam.radius=Math.min(120,cam.radius*1.6);};
 let command=1n;
-button("endTurn").onclick=()=>{const rev=BigInt(unwrap<string>(campaign_revision()));const intent={unit_intents:friendly().map(u=>orders.has(u.id)?{type:"move",unit_id:u.id,to_cell_id:Number(orders.get(u.id))}:{type:"hold",unit_id:u.id})};const reply=unwrap<any>(campaign_submit(command++,rev,JSON.stringify(intent)));if(reply.resolved_turn)log=reply.resolved_turn;else {status.textContent="Turn did not resolve";return;}orders.clear();delete canvas.dataset.order;button("endTurn").disabled=true;recalc();};
+button("endTurn").onclick=()=>{
+ try{
+  const previousUnits=log.units, beforeVisible=new Set(visible);
+  const rev=BigInt(unwrap<string>(campaign_revision()));
+  const intent={unit_intents:friendly().map(u=>orders.has(u.id)?{type:"move",unit_id:u.id,to_cell_id:Number(orders.get(u.id))}:{type:"hold",unit_id:u.id})};
+  const reply=unwrap<{resolved_turn?:Log}>(campaign_submit(command++,rev,JSON.stringify(intent)));
+  if(!reply.resolved_turn){status.textContent="Turn did not resolve";return;}
+  log=reply.resolved_turn;
+  orders.clear();updateOrders();recalc();
+  const trails=collectMovementTrails(log.events??[],previousUnits,beforeVisible,visible);
+  movementOverlay.setTrails(trails);
+  rememberMovementHeadings(headings,trails,log.units);
+  for(const [id,root] of units)root.rotation.y=headings.get(id)??0;
+  canvas.dataset.trailCount=String(trails.length);
+  canvas.dataset.friendlyTrailCount=String(trails.filter(t=>t.friendly).length);
+  canvas.dataset.friendlyTrailSteps=String(trails.filter(t=>t.friendly).reduce((n,t)=>n+t.cells.length-1,0));
+ }catch(error){status.textContent="Unable to resolve turn: "+String(error);}
+};
+canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
 recalc();focus(2);
 let ready=false;
 engine.runRenderLoop(()=>{
@@ -131,12 +176,13 @@ engine.runRenderLoop(()=>{
  if(!ready&&scene.isReady()){ready=true;canvas.dataset.ready="true";}
  // Expose a projected, adjacent destination only in the test harness.
  if(params.has("test")){
+   canvas.dataset.testHeadings=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,root.rotation.y])));
    const u=friendly().find(s=>s.id===selected);
    const target=u&&cells.find(c=>distance(c,u.pos)===1&&!log.units.some(s=>s.hp>0&&s.pos.id===c.id));
    if(target){
      const pos=Vector3.Project(world(target),Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(engine.getRenderWidth(),engine.getRenderHeight()));
      const rect=canvas.getBoundingClientRect();
-     canvas.dataset.testTarget=JSON.stringify({id:target.id,x:rect.left+pos.x*rect.width/engine.getRenderWidth(),y:rect.top+pos.y*rect.height/engine.getRenderHeight()});
+     canvas.dataset.testTarget=JSON.stringify({id:target.id,from:u.pos,to:target,x:rect.left+pos.x*rect.width/engine.getRenderWidth(),y:rect.top+pos.y*rect.height/engine.getRenderHeight()});
    }
  }
 });

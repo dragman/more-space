@@ -24,3 +24,5 @@ assert.notDeepEqual(before,after);
 console.log(JSON.stringify({seed:42,boardCells:board.length,visibleBefore:before.size,visibleAfter:after.size,turn:reply.resolved_turn.turn,destination:destination.id},null,2));
 
 await import("./verify-environment.mjs");
+const {verifyMovementTrails}=await import("./verify-movement-trails.mjs");
+verifyMovementTrails(log,reply.resolved_turn,before,after,scout,destination);
