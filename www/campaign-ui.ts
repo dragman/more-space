@@ -43,7 +43,7 @@ export class CampaignUI {
         return BigInt(Date.now());
     }
     deployment:Deployment|null=null;
-    constructor(private onDeploy:(log:TurnLog)=>void, private onEnd:()=>void) {}
+    constructor(private onDeploy:(log:TurnLog, seed:bigint)=>void, private onEnd:()=>void) {}
     start():void {
         this.seed=this.initialSeed();
         const s=unwrap<State>(init_campaign());
@@ -80,8 +80,9 @@ export class CampaignUI {
         this.content.append(element("p",`${this.selected.size} ships selected · ${atRisk} CR at risk`));
         const deploy=button("Deploy selected ships",()=>this.safely(()=>{
             this.before=this.state();
-            const log=unwrap<TurnLog>(campaign_deploy(this.seed++,JSON.stringify([...this.selected].sort((a,b)=>a-b))));
-            this.panel.hidden=true;this.app.hidden=false;this.refresh();this.onDeploy(log);
+            const seed=this.seed++;
+            const log=unwrap<TurnLog>(campaign_deploy(seed,JSON.stringify([...this.selected].sort((a,b)=>a-b))));
+            this.panel.hidden=true;this.app.hidden=false;this.refresh();this.onDeploy(log,seed);
         }),!this.selected.size);deploy.id="deployBtn";this.content.append(deploy);
         if(!s.fleet.length&&s.credits<Math.min(...this.hulls.hulls.map(h=>h.price))){
             this.content.append(element("p","No deployable ships or affordable replacements. Campaign ended."));

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Campaign · More Space</title>
+<link rel="stylesheet" href="./campaign.css"><link rel="stylesheet" href="./campaign-3d.css"></head>
+<body data-native-campaign="true">
+<main id="app" hidden>
+<header class="expedition-header">
+<div class="expedition-heading"><h1 id="expeditionTitle">Expedition</h1><span id="turn">Turn 0</span></div>
+<div id="campaignTacticalStatus" class="expedition-account"></div>
+<div class="expedition-actions"><button id="fleetToggleBtn" aria-controls="fleetPanel" aria-expanded="true">Fleet</button><button id="abandonBtn" class="danger">Abandon</button><button id="settleBtn" hidden>Settle expedition</button></div>
+</header>
+<section class="battlefield">
+<div class="grid-wrap"><canvas id="scene" tabindex="0" aria-label="3D tactical sector"></canvas>
+<div id="combatNotice" class="combat-notice" role="status" hidden></div>
+<div class="map-legend"><span class="legend-loot">◆ Salvage</span><span class="legend-exit">▲ Extraction</span><span class="move-order-key">╌ Order</span><span class="last-move-key">━ Last move</span></div>
+<div class="map-zoom"><button id="overview">Overview</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button></div></div>
+<aside class="fleet-panel" id="fleetPanel"><div class="fleet-heading"><h2>Fleet</h2><span id="fleetSummary"></span></div><div id="unitList" class="fleet-list"></div><div id="fleetOutcomes" class="fleet-outcomes"></div></aside>
+</section>
+<footer class="command-deck"><div class="command-status" id="status" role="status"></div><div class="command-bar"><button id="holdBtn">Hold</button><button id="queueBtn" aria-pressed="false">Queue waypoint</button><label><input type="checkbox" id="hoverGrid" checked> Planning grid</label><span id="hover"></span><button id="endTurn" class="turn-btn" disabled>End turn</button></div></footer>
+</main>
+<section id="campaignPanel" aria-live="polite"><div class="campaign-header"><h1>Fleet hangar</h1><a href="./index.html">Systems</a></div><p id="campaignMessage">Loading campaign…</p><div id="campaignContent"></div></section>
+<script type="module" src="./experiment.ts"></script></body></html>

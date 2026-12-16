@@ -114,6 +114,12 @@ when affordable and tries to restore the two-ship roster. Unextracted ships
 and cargo are forfeited on explicit abandonment or headless turn-cap expiry.
 These are provisional balance constants. Ship identity and damage persist
 between encounters; encounter unit IDs are local. Opponents remain legacy AI.
-The separate WASM campaign API supports deployment, commands, settlement,
-repair and purchase; the existing tactical UI has not yet been migrated.
-Campaign state is in memory only, not a durable save file.
+The WASM campaign API supports deployment, commands, settlement, repair and
+purchase. Open `campaign-3d.html` for the native Babylon campaign: select
+ships in the hangar, deploy, issue move/hold or queued waypoint orders, and
+settle an expedition before returning to the same hangar. The original 2D
+campaign (`campaign.html`) and deterministic renderer preview
+(`experiment.html`) remain available. The campaign seed selects a deterministic
+visual location; celestial scenery has no mechanical effect or persisted
+galactic location yet. Campaign state is in memory only, not a durable save
+file.
