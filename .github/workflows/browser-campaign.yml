@@ -70,6 +70,8 @@ jobs:
         run: npx tsc --noEmit
       - name: Build frontend
         run: npm run build
+      - name: Verify native 3D preview data
+        run: node scripts/verify-3d-data.mjs
       - name: Restore Chromium binaries
         uses: actions/cache@v4
         with:
@@ -96,7 +98,9 @@ jobs:
           printf 'Desktop status: %s\nMobile status: %s\n' "$desktop_status" "$mobile_status"
           babylon_status=0
           node scripts/campaign-babylon-smoke.cjs || babylon_status=$?
-          test "$desktop_status" -eq 0 && test "$mobile_status" -eq 0 && test "$babylon_status" -eq 0
+          preview_status=0
+          node scripts/campaign-3d-preview-smoke.cjs || preview_status=$?
+          test "$desktop_status" -eq 0 && test "$mobile_status" -eq 0 && test "$babylon_status" -eq 0 && test "$preview_status" -eq 0
       - name: Upload verified production build
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
