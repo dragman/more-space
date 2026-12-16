@@ -9,6 +9,7 @@ import { buildMovementTracks, coverageChanges, MOVE_STEP_MS, COVERAGE_FADE_MS, m
 import type { HexHeading } from "./bindings/HexHeading";
 import { headingYaw } from "./ship-heading";
 import { CampaignUI } from "./campaign-ui";
+import { ShipModels } from "./ship-models";
 import { campaignMessages, deploymentEnvironment, orderSegments, reconcileOrders } from "./campaign-presentation";
 import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
 import type { CommandReply } from "./bindings/CommandReply";
@@ -49,6 +50,8 @@ const lite=params.has("lite");
 const engine=new Engine(canvas,!lite,{preserveDrawingBuffer:true,stencil:true});
 if(lite)engine.setHardwareScalingLevel(2);
 const scene=new Scene(engine);
+const shipModels=new ShipModels(scene);
+let modelsSettled=false;
 scene.clearColor=new Color4(.02,.04,.08,1);
 scene.fogMode=Scene.FOGMODE_EXP2;scene.fogDensity=.0005;scene.fogColor=new Color3(.02,.04,.08);scene.fogStart=2000;
 const cam=new ArcRotateCamera("hex-cam",Math.PI/2,Math.PI/3.2,28,Vector3.Zero(),scene);
@@ -133,11 +136,13 @@ const recalc=(rebuildGrid=true)=>{
  for(const u of log.units.filter(u=>u.hp>0&&(u.team_id===0||visible.has(u.pos.id)))){
   let root=units.get(u.id);if(!root){
    root=new TransformNode("unit-"+u.id,scene);units.set(u.id,root);
+   if(!shipModels.attach(root,u.archetype,u.team_id===0)){
    const length=u.archetype==="scout"?1.48:3.78;const width=length*.43;
    const body=MeshBuilder.CreateCylinder("placeholder-keel",{height:length,diameterTop:width*.3,diameterBottom:width,tessellation:4},scene);
    body.rotation.x=Math.PI/2;body.scaling.z=.4;body.parent=root;body.material=hullMat;body.isPickable=false;
    for(const side of [-1,1]){const nacelle=MeshBuilder.CreateBox("nacelle",{width:width*.32,height:width*.33,depth:length*.56},scene);nacelle.position.set(side*width*.46,0,-length*.19);nacelle.parent=root;nacelle.material=panelMat;nacelle.isPickable=false;}
    const bridge=MeshBuilder.CreateBox("bridge",{width:width*.5,height:width*.3,depth:length*.2},scene);bridge.position.set(0,width*.2,length*.18);bridge.parent=root;bridge.material=u.team_id===0?ownedMat:enemyMat;bridge.isPickable=false;
+   }
   }
   root.position.copyFrom(world(u.pos,.35));
   root.rotation.y=headingYaw(u.heading);
@@ -279,6 +284,16 @@ canvas.dataset.playing="false";canvas.dataset.playbackPhase="idle";
 canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
 const notice=element("combatNotice");if(notice){notice.hidden=true;notice.textContent="";}
 recalc();updateOrders();focus(campaign?(friendly()[0]?.id??0):2);
+canvas.dataset.modelsLoaded="0";
+void shipModels.load().then(count=>{
+ if(signal.aborted)return;
+ for(const [id,root] of units){
+  const unit=log.units.find(u=>u.id===id);
+  if(unit&&!root.metadata?.shipModel)shipModels.attach(root,unit.archetype,unit.team_id===0);
+ }
+ canvas.dataset.modelsLoaded=String(count);
+ modelsSettled=true;
+});
 let ready=false;
 engine.runRenderLoop(()=>{
  try{tickPlayback(performance.now());}
@@ -292,9 +307,17 @@ engine.runRenderLoop(()=>{
  }
  scene.render();
  canvas.dataset.camera=[cam.alpha,cam.beta,cam.radius,cam.target.x,cam.target.z].join(":");
- if(!ready&&scene.isReady()){ready=true;canvas.dataset.ready="true";}
+ if(!ready&&modelsSettled&&scene.isReady()){ready=true;canvas.dataset.ready="true";}
  // Expose a projected, adjacent destination only in the test harness.
  if(params.has("test")){
+   canvas.dataset.testModels=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,root.metadata?.shipModel??"placeholder"])));
+   canvas.dataset.testModelForward=JSON.stringify(Object.fromEntries([...units].flatMap(([id,root])=>{
+    const nose=root.getDescendants(false,n=>n.name.endsWith("NoseReference"))[0];
+    if(!(nose instanceof TransformNode))return [];
+    nose.computeWorldMatrix(true);root.computeWorldMatrix(true);
+    const delta=nose.getAbsolutePosition().subtract(root.getAbsolutePosition()).normalize();
+    return [[id,{x:delta.x,z:delta.z}]];
+   })));
    canvas.dataset.testHeadings=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,root.rotation.y])));
    const u=friendly().find(s=>s.id===selected);
    const target=u&&cells.find(c=>distance(c,u.pos)===1&&!log.units.some(s=>s.hp>0&&s.pos.id===c.id));
@@ -307,7 +330,7 @@ engine.runRenderLoop(()=>{
 });
 window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
- listeners.abort();engine.stopRenderLoop();cam.detachControl();scene.dispose();engine.dispose();
+ listeners.abort();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
  for(const id of ["endTurn","holdBtn","queueBtn","fleetToggleBtn","overview","zoomIn","zoomOut","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }

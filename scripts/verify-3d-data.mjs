@@ -30,3 +30,5 @@ const {verifyCanonicalHeading}=await import("./verify-canonical-heading.mjs");
 verifyCanonicalHeading(log,reply.resolved_turn);
 const {verifyMovementPlayback}=await import("./verify-movement-playback.mjs");
 verifyMovementPlayback(log,reply.resolved_turn,before,after,scout);
+
+await import("./verify-ship-models.mjs");
