@@ -1557,7 +1557,7 @@ async function boot(): Promise<void> {
             const {BabylonFleetRenderer}=await import("./babylon-fleet");
             fleetRenderer=new BabylonFleetRenderer(canvas,gridSvg);
             gridWrap.dataset.renderer="babylon";
-        } catch(error) {canvas.remove();document.getElementById("parallaxCanvas")?.remove();console.warn("Babylon unavailable; using SVG",error);gridWrap.dataset.renderer="svg-fallback";}
+        } catch(error) {canvas.remove();console.warn("Babylon unavailable; using SVG",error);gridWrap.dataset.renderer="svg-fallback";}
     }
     setupGridInteractions();
     updateViewOptions();

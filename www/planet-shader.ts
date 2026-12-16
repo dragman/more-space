@@ -42,6 +42,7 @@ uniform vec3 u_accent;
 uniform float u_seed;
 uniform float u_kind;
 uniform vec3 u_lightDir;
+uniform vec3 cameraPosition;
 uniform float u_rimStrength;
 
 float hash(vec2 p) {
@@ -88,7 +89,7 @@ void main(void) {
   float light = clamp(dot(normal, lightDir) * 0.7 + 0.4, 0.0, 1.0);
   vec3 lit = col * (0.35 + 0.65 * light);
 
-  vec3 viewDir = normalize(-vPositionW);
+  vec3 viewDir = normalize(cameraPosition - vPositionW);
   float rim = pow(max(1.0 - max(dot(normal, viewDir), 0.0), 0.0), 2.4) * u_rimStrength;
   vec3 rimCol = mix(u_accent, vec3(1.0), 0.4);
   lit += rimCol * rim;
@@ -111,7 +112,7 @@ export function createPlanetMaterial(
     { vertex: "planet", fragment: "planet" },
     {
       attributes: ["position", "normal", "uv"],
-      uniforms: ["world", "worldViewProjection", "u_time", "u_base", "u_accent", "u_seed", "u_kind", "u_lightDir", "u_rimStrength"],
+      uniforms: ["world", "worldViewProjection", "cameraPosition", "u_time", "u_base", "u_accent", "u_seed", "u_kind", "u_lightDir", "u_rimStrength"],
     }
   );
 

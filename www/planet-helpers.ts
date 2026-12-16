@@ -30,6 +30,7 @@ export type StarfieldOptions = {
     emissive?: Color3;
     scaleRange?: [number, number];
     tintVariance?: boolean;
+    seed?: number;
 };
 
 export type NebulaOptions = {
@@ -193,20 +194,21 @@ export function createStarfield(scene: Scene, opts: StarfieldOptions = {}): void
     base.applyFog = false;
     base.alwaysSelectAsActiveMesh = true;
 
+    const random = opts.seed === undefined ? Math.random : mulberry32(opts.seed);
     const matrices = new Float32Array(count * 16);
     const colors = opts.tintVariance ? new Float32Array(count * 4) : null;
     const [minScale, maxScale] = scaleRange;
     const tmp = Matrix.Identity();
     const rot = Quaternion.Identity();
     for (let i = 0; i < count; i++) {
-        const dir = randomUnitVector();
-        const len = radius * (0.6 + Math.random() * 0.4);
-        const s = minScale + Math.random() * (maxScale - minScale);
+        const dir = randomUnitVector(random);
+        const len = radius * (0.6 + random() * 0.4);
+        const s = minScale + random() * (maxScale - minScale);
         Matrix.ComposeToRef(new Vector3(s, s, s), rot, dir.scale(len), tmp);
         tmp.copyToArray(matrices, i * 16);
         if (colors) {
-            const sparkle = 0.65 + Math.random() * 0.9;
-            const tint = 0.95 + Math.random() * 0.1;
+            const sparkle = 0.65 + random() * 0.9;
+            const tint = 0.95 + random() * 0.1;
             colors[i * 4] = sparkle;
             colors[i * 4 + 1] = tint;
             colors[i * 4 + 2] = 1;
@@ -224,9 +226,9 @@ export function createStarfield(scene: Scene, opts: StarfieldOptions = {}): void
     base.alwaysSelectAsActiveMesh = false;
 }
 
-export function randomUnitVector(): Vector3 {
-    const theta = Math.random() * Math.PI * 2;
-    const phi = Math.acos(2 * Math.random() - 1);
+export function randomUnitVector(random = Math.random): Vector3 {
+    const theta = random() * Math.PI * 2;
+    const phi = Math.acos(2 * random() - 1);
     const x = Math.sin(phi) * Math.cos(theta);
     const y = Math.sin(phi) * Math.sin(theta);
     const z = Math.cos(phi);

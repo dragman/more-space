@@ -1,5 +1,5 @@
 import { Engine, Scene, FreeCamera, Camera, Vector3, Color3, Color4, HemisphericLight, MeshBuilder, StandardMaterial, TransformNode, Mesh, DynamicTexture, ParticleSystem } from "@babylonjs/core";
-import { ParallaxBackground } from "./parallax-background";
+import { CelestialBackground } from "./celestial-background";
 
 export type ShipPresentation = {
     id: number; x: number; y: number; scout: boolean; color: [number, number, number];
@@ -19,12 +19,15 @@ export class BabylonFleetRenderer {
     private engineMaterial: StandardMaterial;
     private view: View | null = null;
     private observer: ResizeObserver;
-    private background:ParallaxBackground;
+    private background:CelestialBackground;
 
     constructor(private canvas: HTMLCanvasElement, private svg: SVGSVGElement) {
         this.engine = new Engine(canvas, true, { stencil: true, preserveDrawingBuffer: false, alpha: true });
         this.scene = new Scene(this.engine);
         this.scene.clearColor = new Color4(0,0,0,0);
+        // Preserve the celestial scene colour, but clear its depth before the tactical pass.
+        this.scene.autoClear = false;
+        this.scene.autoClearDepthAndStencil = true;
         // Looking down the Z axis: SVG x maps to world x; SVG y maps to -world y.
         this.camera = new FreeCamera("tactical-camera",new Vector3(0,0,-1000),this.scene);
         this.camera.setTarget(Vector3.Zero());
@@ -40,11 +43,12 @@ export class BabylonFleetRenderer {
         const gradient=ctx.createRadialGradient(16,16,0,16,16,16);
         gradient.addColorStop(0,"rgba(255,255,255,1)"); gradient.addColorStop(1,"rgba(255,255,255,0)");
         ctx.fillStyle=gradient; ctx.fillRect(0,0,32,32); this.texture.hasAlpha=true; this.texture.update();
-        this.background=new ParallaxBackground(canvas);
+        this.background=new CelestialBackground(this.engine,canvas);
         this.observer=new ResizeObserver(()=>{this.engine.resize();this.applyCamera();});
         this.observer.observe(canvas);
         this.engine.runRenderLoop(()=>{
             if(!canvas.clientWidth||!canvas.clientHeight)return;
+            this.background.render();
             this.scene.render();
         });
     }
@@ -66,7 +70,7 @@ export class BabylonFleetRenderer {
         this.camera.setTarget(new Vector3(x+width/2,-y-height/2,0));
         this.camera.orthoLeft=-halfW;this.camera.orthoRight=halfW;
         this.camera.orthoTop=halfH;this.camera.orthoBottom=-halfH;
-        this.background.update(x+width/2,y+height/2,scale,w,h);
+        this.background.update(x+width/2,y+height/2,scale);
         this.scaleHulls();
     }
     private scaleHulls():void {
