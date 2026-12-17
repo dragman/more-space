@@ -284,6 +284,8 @@ pub enum SimEvent {
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export, export_to = "../www/bindings/")]
 pub struct TurnLog {
+    pub environment: Option<crate::game::environment::DeploymentEnvironment>,
+    pub extraction_zones: Vec<crate::game::environment::ExtractionZone>,
     pub turn: u32,
     pub events: Vec<SimEvent>,
     pub units: Vec<UnitView>,

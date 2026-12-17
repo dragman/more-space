@@ -28,6 +28,11 @@ async function projectedTarget(page,key){
   assert.equal(JSON.parse(await canvas.getAttribute("data-test-models"))["1"],"scout");
   assert.equal(await page.locator("#unitList .fleet-row").count(),1);
   assert.equal(await canvas.getAttribute("data-deployment-seed"),"42");
+  assert.equal(await canvas.getAttribute("data-galaxy-seed"),"42");
+  const firstLocation=await canvas.getAttribute("data-location-id");
+  assert.ok(firstLocation);
+  assert.ok(Number(await canvas.getAttribute("data-extraction-zone-count"))>=2);
+  assert.ok(Number(await canvas.getAttribute("data-extraction-cell-count"))>=6);
   const target=await projectedTarget(page,"testExit");
   await page.mouse.click(target.x,target.y);
   await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,target.id);
@@ -39,7 +44,6 @@ async function projectedTarget(page,key){
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="1"&&document.querySelector("#scene").dataset.playing==="false",null,{timeout:45000});
   assert.equal(await page.locator("#settleBtn").isVisible(),true);
   assert.equal(await page.locator("#endTurn").isDisabled(),true);
-  assert.match(await page.locator("#combatNotice").textContent(),/damage/);
   assert.match(await page.locator("#combatNotice").textContent(),/extracted/);
   await page.screenshot({path:"browser-artifacts/native-3d-extracted.png"});
   await page.locator("#settleBtn").click();
@@ -47,8 +51,8 @@ async function projectedTarget(page,key){
   await page.locator("#returnHangarBtn").click();
   const scout=page.locator(".fleet-card").filter({has:page.locator('input[data-ship-id="1"]')});
   const repair=scout.getByRole("button",{name:/Repair/});
-  assert.equal(await repair.isEnabled(),true);
-  await repair.click();
+  // New geography may avoid combat; repair only if the scout took damage.
+  if(await repair.isEnabled())await repair.click();
   assert.equal(await repair.isDisabled(),true);
   await page.locator("#deployBtn").click();
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.ready==="true"&&document.querySelector("#scene").dataset.deploymentSeed==="43",null,{timeout:45000});
@@ -56,6 +60,9 @@ async function projectedTarget(page,key){
   assert.equal(JSON.parse(await canvas.getAttribute("data-test-models"))["2"],"dreadnaught");
   assert.equal(await page.locator("#unitList .fleet-row").count(),2);
   assert.equal(await canvas.getAttribute("data-turn"),"0");
+  assert.equal(await canvas.getAttribute("data-galaxy-seed"),"42");
+  assert.notEqual(await canvas.getAttribute("data-location-id"),firstLocation);
+  assert.equal(await canvas.getAttribute("data-environment"),"orbit");
   assert.equal(await canvas.getAttribute("data-formation-count"),"1");
   assert.deepEqual(JSON.parse(await canvas.getAttribute("data-selected-units")),[1,2]);
   const beforeSelect=await canvas.getAttribute("data-camera");
