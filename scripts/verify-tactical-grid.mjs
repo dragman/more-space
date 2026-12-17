@@ -2,7 +2,7 @@ import fs from "node:fs";
 import assert from "node:assert/strict";
 import ts from "typescript";
 const source=fs.readFileSync(new URL("../www/tactical-grid-data.ts",import.meta.url),"utf8");
-const {tacticalGridData,edgeIndicator}=await import("data:text/javascript;base64,"+Buffer.from(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString("base64"));
+const {withinSensorRange,tacticalGridData,edgeIndicator}=await import("data:text/javascript;base64,"+Buffer.from(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString("base64"));
 const cell=(id,q)=>({id,q,r:0});
 const a=cell("a",0),b=cell("b",1),c=cell("c",2),d=cell("d",3);
 const snapshot={
@@ -29,3 +29,6 @@ assert.equal(spatial.spatialSignals[0].center.q,2.5);
 assert.equal(spatial.spatialSignals[0].kind,"enemy");
 assert.equal(spatial.lastContacts[0].seen_turn,2);
 console.log("Spatial sensors: direct observations excluded, neighbouring signals clustered, last contact separate");
+
+assert.equal(withinSensorRange({q:0,r:0},{q:4,r:4},7),true);
+assert.equal(withinSensorRange({q:0,r:0},{q:8,r:0},7),false);

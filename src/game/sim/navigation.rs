@@ -80,8 +80,7 @@ impl SimState {
         let positions: Vec<_> = members.iter().map(|u| u.pos).collect();
         let origin = formation::anchor(&positions);
         let movement_range = members.iter().map(|u| u.stats.movement_range).min().unwrap_or(0);
-        let own: Vec<_> = self.units.iter().filter(|u| u.team_id == 0 && u.hp > 0).collect();
-        let visible = |p: CubeCoord| own.iter().any(|u| cube_distance(&u.pos, &p) <= u.stats.scan_range);
+        let visible = |p: CubeCoord| self.is_directly_visible(0, p);
         let occupied: HashSet<_> = self.units.iter().filter(|u| u.hp > 0 && !ids.contains(&u.id) && (u.team_id == 0 || visible(u.pos))).map(|u| u.pos).collect();
         let fits = |anchor| positions.iter().all(|&p| {
             let next = translate(p, origin, anchor);

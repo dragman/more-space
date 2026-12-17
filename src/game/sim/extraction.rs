@@ -131,10 +131,10 @@ impl SimState {
             let cells=&self.extraction_zones.iter().find(|z|z.id==zone).expect("known zone").cells;
             for team in self.teams.iter().map(|t|t.view.id).filter(|&t|t!=source) {
                 let distance=self.units.iter().filter(|u|u.team_id==team).flat_map(|u|
-                    cells.iter().map(move |c|cube_distance(&u.pos,&CubeCoord::new(c.q,-c.q-c.r,c.r)))).min();
+                    cells.iter().map(move |c|spatial_distance(&u.pos,&CubeCoord::new(c.q,-c.q-c.r,c.r)))).min_by(f64::total_cmp);
                 let Some(distance)=distance else {continue;};
-                if distance>22 {continue;}
-                let probability=(0.85*(-(distance as f64)/10.0).exp()).clamp(0.03,0.85);
+                if distance>22.0 {continue;}
+                let probability=(0.85*(-distance/10.0).exp()).clamp(0.03,0.85);
                 if rng.gen_bool(probability) {
                     events.push(SimEvent::ExtractionSignature{team_id:team,zone_id:zone});
                     for cell in cells {
