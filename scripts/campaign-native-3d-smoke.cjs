@@ -9,15 +9,47 @@ async function projectedTarget(page,key){
  },key,{timeout:45000});
  try{return await handle.jsonValue();}finally{await handle.dispose();}
 }
+// Find a deterministic short extraction fixture using the *actual* WASM
+// build. The browser still exercises real clicks, movement, charging and
+// settlement; a larger map must not require dozens of travel turns in CI.
+async function shortExtractionSeed(){
+ const fs=require("node:fs"),path=require("node:path");
+ const wasm=await import("../pkg/more_space.js");
+ wasm.initSync({module:fs.readFileSync(path.join(__dirname,"../pkg/more_space_bg.wasm"))});
+ const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
+ const distance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
+ for(let seed=42;seed<1200;seed+=6){
+  unwrap(wasm.init_campaign());
+  const log=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1]"));
+  if(log.environment.kind!=="deep")continue;
+  const scout=log.units.find(u=>u.team_id===0);
+  const target=log.exits.map(x=>x.pos).filter(c=>!log.units.some(u=>u.pos.id===c.id))
+   .sort((a,b)=>distance(a,scout.pos)-distance(b,scout.pos))[0];
+  if(!target||distance(target,scout.pos)>scout.movement_range)continue;
+  const preview=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[scout.id],targets:[Number(target.id)]})));
+  if(!preview.legs[0].steps?.length||preview.legs[0].steps.length>scout.movement_range)continue;
+  const move=unwrap(wasm.campaign_submit_formed(1n,0n,JSON.stringify({moves:[{unit_ids:[scout.id],to_cell_id:Number(target.id)}]})));
+  if(!move.resolved_turn?.units.some(u=>u.id===scout.id&&u.pos.id===target.id))continue;
+  const charged=JSON.parse(wasm.campaign_submit_formed(2n,1n,JSON.stringify({moves:[],extraction:[{unit_ids:[scout.id],start:true}]})));
+  if(!charged.ok||!charged.value.resolved_turn?.events.some(e=>e.type==="unit_exited"&&e.unit_id===scout.id))continue;
+  unwrap(wasm.campaign_settle(false));
+  const second=unwrap(wasm.campaign_deploy_formed(BigInt(seed+1),"[1,2]"));
+  if(second.environment.kind!=="orbit")continue;
+  console.log("Campaign smoke fixture seed:",seed);
+  return String(seed);
+ }
+ throw Error("No short deterministic extraction fixture found");
+}
 (async()=>{
+ const seed=await shortExtractionSeed(),nextSeed=String(Number(seed)+1);
  const launch=()=>chromium.launch({headless:true,args:["--enable-webgl","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
  let browser=await launch();
  let page=await browser.newPage({viewport:{width:1280,height:900}});
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
  try{
   // Existing campaign bookmarks must land on the native renderer with the same seed.
-  await page.goto("http://127.0.0.1:4173/more-space/campaign.html?seed=42&test=1&renderer=babylon");
-  await page.waitForURL("**/campaign-3d.html?seed=42&test=1&renderer=babylon");
+  await page.goto("http://127.0.0.1:4173/more-space/campaign.html?seed="+seed+"&test=1&renderer=babylon");
+  await page.waitForURL("**/campaign-3d.html?seed="+seed+"&test=1&renderer=babylon");
   await page.locator("#deployBtn").waitFor();
   assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
   const canvas=page.locator("#scene");
@@ -27,8 +59,8 @@ async function projectedTarget(page,key){
   assert.equal(await canvas.getAttribute("data-models-loaded"),"2");
   assert.equal(JSON.parse(await canvas.getAttribute("data-test-models"))["1"],"scout");
   assert.equal(await page.locator("#unitList .fleet-row").count(),1);
-  assert.equal(await canvas.getAttribute("data-deployment-seed"),"42");
-  assert.equal(await canvas.getAttribute("data-galaxy-seed"),"42");
+  assert.equal(await canvas.getAttribute("data-deployment-seed"),seed);
+  assert.equal(await canvas.getAttribute("data-galaxy-seed"),seed);
   const firstLocation=await canvas.getAttribute("data-location-id");
   assert.ok(firstLocation);
   assert.ok(Number(await canvas.getAttribute("data-extraction-zone-count"))>=2);
@@ -51,7 +83,7 @@ async function projectedTarget(page,key){
   // geography can change the scout's distance; other contacts may animate too.
   const dq=target.to.q-target.from.q,dr=target.to.r-target.from.r;
   const distance=Math.max(Math.abs(dq),Math.abs(dr),Math.abs(dq+dr));
-  assert.ok(distance>0&&distance<=2,"seed 42 extraction is within scout movement range");
+  assert.ok(distance>0&&distance<=2,"fixture extraction is within scout movement range");
   const duration=Number(started.playbackDuration);
   assert.ok(duration>=distance*250&&duration%250===0,"playback duration matches movement steps");
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="1"&&document.querySelector("#scene").dataset.playing==="false",null,{timeout:45000});
@@ -74,12 +106,12 @@ async function projectedTarget(page,key){
   if(await repair.isEnabled())await repair.click();
   assert.equal(await repair.isDisabled(),true);
   await page.locator("#deployBtn").click();
-  await page.waitForFunction(()=>document.querySelector("#scene").dataset.ready==="true"&&document.querySelector("#scene").dataset.deploymentSeed==="43",null,{timeout:45000});
+  await page.waitForFunction(next=>document.querySelector("#scene").dataset.ready==="true"&&document.querySelector("#scene").dataset.deploymentSeed===next,nextSeed,{timeout:45000});
   assert.equal(await canvas.getAttribute("data-models-loaded"),"2");
   assert.equal(JSON.parse(await canvas.getAttribute("data-test-models"))["2"],"dreadnaught");
   assert.equal(await page.locator("#unitList .fleet-row").count(),2);
   assert.equal(await canvas.getAttribute("data-turn"),"0");
-  assert.equal(await canvas.getAttribute("data-galaxy-seed"),"42");
+  assert.equal(await canvas.getAttribute("data-galaxy-seed"),seed);
   assert.notEqual(await canvas.getAttribute("data-location-id"),firstLocation);
   assert.equal(await canvas.getAttribute("data-environment"),"orbit");
   assert.equal(await canvas.getAttribute("data-formation-count"),"1");
@@ -88,7 +120,7 @@ async function projectedTarget(page,key){
   await page.locator('#unitList .fleet-row[data-unit-id="2"]').click();
   assert.equal(await canvas.getAttribute("data-selected"),"2");
   assert.equal(await canvas.getAttribute("data-camera"),beforeSelect);
-  // Pan deliberately away; seed 43 can put both ships in the initial frustum.
+  // Pan deliberately away; the deployment can put both ships in the initial frustum.
   await canvas.dispatchEvent("wheel",{deltaX:4000,deltaY:0,deltaMode:0});
   await page.waitForFunction(()=>!document.querySelector(".selection-edge").hidden);
   await page.screenshot({path:"browser-artifacts/tactical-offscreen.png"});
@@ -125,7 +157,7 @@ async function projectedTarget(page,key){
   await page.locator("#abandonBtn").click();
   await page.locator("#returnHangarBtn").click();
   assert.match(await page.locator("#campaignContent").innerText(),/Expeditions: 2/);
-  await page.goto("http://127.0.0.1:4173/more-space/campaign-3d.html?seed=42");
+  await page.goto("http://127.0.0.1:4173/more-space/campaign-3d.html?seed="+seed);
   await page.locator("#deployBtn").waitFor();
   const purchase=page.getByRole("button",{name:"Buy scout (100 CR)",exact:true});
   const ownedBefore=await page.locator(".fleet-card").count();
@@ -143,7 +175,7 @@ async function projectedTarget(page,key){
   page=mobile; // Capture the mobile screen if this phase fails.
   mobile.setDefaultTimeout(60000);
   mobile.on("pageerror",e=>errors.push(e.message));
-  await mobile.goto("http://127.0.0.1:4173/more-space/campaign-3d.html?seed=43&test=1&lite=1");
+  await mobile.goto("http://127.0.0.1:4173/more-space/campaign-3d.html?seed="+nextSeed+"&test=1&lite=1");
   await mobile.locator('select[data-formation-ship="2"]').selectOption("2");
   assert.equal(await mobile.locator('select[data-formation-ship="2"]').inputValue(),"2");
   await mobile.locator("#deployBtn").tap();

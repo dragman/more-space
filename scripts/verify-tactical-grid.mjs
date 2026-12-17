@@ -19,3 +19,13 @@ assert.deepEqual(edgeIndicator(1000,300,800,600,false),{x:762,y:300,angle:0});
 assert.ok(Math.abs(edgeIndicator(1000,300,800,600,true).x-38)<1e-8);
 assert.ok(Math.abs(edgeIndicator(400,0,800,600,false).y-66)<1e-8);
 console.log("Tactical grid: visible occupancy, own beliefs, faction colours and edge indicator verified");
+const spatial=tacticalGridData({
+ ...snapshot,turn:4,last_contacts:[{unit_id:4,team_id:1,pos:d,heading:"east",seen_turn:2}],
+ beliefs:[{team_id:0,cells:[{cell_id:"b",enemy:1,loot:1},{cell_id:"c",enemy:.6,loot:0},{cell_id:"d",enemy:.7,loot:0}]}]
+},new Set(["a","b"]),new Map([a,b,c,d].map(c=>[c.id,c])),true);
+assert.deepEqual(spatial.signals.map(s=>s.cell.id),["c","d"]);
+assert.equal(spatial.spatialSignals.length,1);
+assert.equal(spatial.spatialSignals[0].center.q,2.5);
+assert.equal(spatial.spatialSignals[0].kind,"enemy");
+assert.equal(spatial.lastContacts[0].seen_turn,2);
+console.log("Spatial sensors: direct observations excluded, neighbouring signals clustered, last contact separate");

@@ -515,3 +515,58 @@ fn hidden_contact_does_not_leak_into_route_preview() {
     assert_eq!(serde_json::to_value(preview).unwrap(),serde_json::to_value(sim.preview_route(&request).unwrap()).unwrap());
     assert!(sim.preview_route(&RouteRequest{unit_ids:vec![2],targets:vec![pack_id(0,0)]}).is_err());
 }
+
+#[test]
+fn campaign_sensor_range_is_bounded_and_active_scan_is_local() {
+    let mut sim=make_test_state();
+    sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
+    sim.grid=Grid::new(22);
+    for team in &mut sim.knowledge {
+        team.beliefs=vec![CellBelief{enemy:BASE_ENEMY_PRIOR,loot:BASE_LOOT_PRIOR};sim.grid.cells.len()];
+    }
+    sim.units[1].pos=CubeCoord::new(22,-22,0);
+    let mut second=sim.units[0].clone();
+    second.id=3;
+    second.pos=CubeCoord::new(17,-17,0);
+    sim.units.push(second);
+    let mut rng=ChaCha8Rng::seed_from_u64(71);
+    let active=sim.scan_team_with_rng(0,ScanMode::Active,Some(1),&mut rng);
+    assert!(!active.is_empty());
+    assert!(active.iter().all(|u|{
+        let coord=sim.grid.cells[sim.grid.cell_index(u.cell_id.parse().unwrap()).unwrap()].coord;
+        cube_distance(&coord,&sim.units[0].pos)<=13
+    }));
+    let passive=sim.scan_team_with_rng(0,ScanMode::Passive,None,&mut rng);
+    assert!(passive.iter().all(|u|{
+        let coord=sim.grid.cells[sim.grid.cell_index(u.cell_id.parse().unwrap()).unwrap()].coord;
+        sim.units.iter().any(|ship|ship.team_id==0&&cube_distance(&coord,&ship.pos)<=ship.stats.scan_range+5)
+    }));
+    let far=sim.grid.cell_index(pack_id(-22,0)).unwrap();
+    assert_eq!(sim.knowledge[0].beliefs[far].enemy,BASE_ENEMY_PRIOR);
+    assert_eq!(sim.knowledge[0].beliefs[far].loot,BASE_LOOT_PRIOR);
+}
+
+#[test]
+fn campaign_contact_memory_retains_only_last_observation_then_expires() {
+    let mut sim=make_test_state();
+    sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
+    sim.units[1].pos=CubeCoord::new(3,-3,0);
+    sim.scan_team_visual(0);
+    sim.update_contact_memory();
+    assert!(sim.snapshot().last_contacts.is_empty());
+    let old=sim.units[1].pos;
+    sim.turn=1;
+    sim.units[0].pos=CubeCoord::new(-2,2,0);
+    sim.units[1].pos=CubeCoord::new(5,-5,0);
+    sim.scan_team_visual(0);
+    sim.update_contact_memory();
+    let last=sim.snapshot().last_contacts;
+    assert_eq!(last.len(),1);
+    assert_eq!(last[0].seen_turn,0);
+    assert_eq!(last[0].pos.id,pack_id(old.x,old.z).to_string());
+    let i=sim.grid.cell_index(pack_id(old.x,old.z)).unwrap();
+    assert_eq!(sim.knowledge[0].beliefs[i].enemy,BASE_ENEMY_PRIOR);
+    sim.turn=5;
+    sim.update_contact_memory();
+    assert!(sim.snapshot().last_contacts.is_empty());
+}

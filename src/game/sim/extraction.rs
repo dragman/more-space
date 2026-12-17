@@ -133,6 +133,7 @@ impl SimState {
                 let distance=self.units.iter().filter(|u|u.team_id==team).flat_map(|u|
                     cells.iter().map(move |c|cube_distance(&u.pos,&CubeCoord::new(c.q,-c.q-c.r,c.r)))).min();
                 let Some(distance)=distance else {continue;};
+                if distance>22 {continue;}
                 let probability=(0.85*(-(distance as f64)/10.0).exp()).clamp(0.03,0.85);
                 if rng.gen_bool(probability) {
                     events.push(SimEvent::ExtractionSignature{team_id:team,zone_id:zone});

@@ -1,5 +1,6 @@
 import { Color3, Mesh, Scene, StandardMaterial, Vector3, VertexData } from "@babylonjs/core";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder.js";
+import { headingYaw } from "./ship-heading";
 import type { MovementCell } from "./movement-trails";
 import { tacticalGridData, type TacticalSnapshot } from "./tactical-grid-data";
 
@@ -56,14 +57,41 @@ export class TacticalGridOverlay {
             mesh.isPickable=false;mesh.applyFog=false;this.extraction.push(mesh);
         }
     }
-    update(snapshot:TacticalSnapshot,visible:ReadonlySet<string>,byId:ReadonlyMap<string,MovementCell>){
+    update(snapshot:TacticalSnapshot,visible:ReadonlySet<string>,byId:ReadonlyMap<string,MovementCell>,spatial=false){
         this.clear(this.layers);this.clear(this.occupancy);
-        const data=tacticalGridData(snapshot,visible,byId);
+        const data=tacticalGridData(snapshot,visible,byId,spatial);
         // Probability has its own inset channels. Occupancy is a perimeter
         // and a subtle outer fill, leaving both signal markers readable.
-        for(const [i,lo,hi] of [[0,.1,.3],[1,.3,.7],[2,.7,1.01]]){
+        if(!spatial)for(const [i,lo,hi] of [[0,.1,.3],[1,.3,.7],[2,.7,1.01]]){
             this.fill("enemy-belief-"+i,data.signals.filter(b=>b.enemy>=lo&&b.enemy<hi).map(b=>b.cell),this.size*.54,.072,enemySignal,.15+i*.17);
             this.fill("loot-belief-"+i,data.signals.filter(b=>b.loot>=Math.max(lo,.15)&&b.loot<hi).map(b=>b.cell),this.size*.19,.09,lootSignal,.35+i*.24,this.size*.48);
+        }
+        if(spatial){
+            const circle=(c:MovementCell,r:number)=>Array.from({length:49},(_,i)=>{
+                const a=i*Math.PI/24;return this.world(c,.12).add(new Vector3(Math.cos(a)*r,0,Math.sin(a)*r));
+            });
+            for(const kind of ["enemy","loot"] as const){
+                const blobs=data.spatialSignals.filter(s=>s.kind===kind);
+                if(blobs.length){
+                    const color=kind==="enemy"?enemySignal:lootSignal;
+                    const lines=blobs.flatMap(s=>[circle(s.center,s.radius*this.size*Math.sqrt(3)),circle(s.center,s.radius*this.size*.65)]);
+                    const m=CreateGreasedLine("sensor-contacts-"+kind,{points:lines},{color,width:.085,useDash:true,dashCount:18,dashRatio:.48},this.scene);
+                    m.isPickable=false;m.applyFog=false;this.layers.push(m);
+                }
+            }
+            const ghosts=data.lastContacts;
+            if(ghosts.length){
+                const lines=ghosts.flatMap(c=>{
+                    const age=Math.max(1,(snapshot.turn??0)-c.seen_turn);
+                    const center=this.world(c.pos,.13),s=this.size*.45,yaw=headingYaw(c.heading);
+                    const tip=center.add(new Vector3(Math.sin(yaw)*s*2,0,Math.cos(yaw)*s*2));
+                    return [circle(c.pos,this.size*Math.sqrt(3)*(1+age*2)),
+                        [center.add(new Vector3(-s,0,0)),center.add(new Vector3(s,0,0))],
+                        [center.add(new Vector3(0,0,-s)),center.add(new Vector3(0,0,s))],[center,tip]];
+                });
+                const m=CreateGreasedLine("last-known-contacts",{points:lines},{color:Color3.FromHexString("#829BB5"),width:.085,useDash:true,dashCount:22,dashRatio:.38},this.scene);
+                m.isPickable=false;m.applyFog=false;this.layers.push(m);
+            }
         }
         for(const id of new Set(data.occupancy.map(o=>o.teamId))){
             const group=data.occupancy.filter(o=>o.teamId===id),rgb=group[0].team?.color;
