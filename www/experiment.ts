@@ -11,12 +11,16 @@ import { headingYaw } from "./ship-heading";
 import { CampaignUI } from "./campaign-ui";
 import { ShipModels } from "./ship-models";
 import { campaignMessages, deploymentEnvironment, orderSegments, reconcileOrders } from "./campaign-presentation";
+import { TacticalGridOverlay } from "./tactical-grid-overlay";
+import { edgeIndicator } from "./tactical-grid-data";
+import type { TeamBeliefView } from "./bindings/TeamBeliefView";
+import type { TeamView } from "./bindings/TeamView";
 import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
 import type { CommandReply } from "./bindings/CommandReply";
 
 type Cell = { id:string; q:number; r:number };
 type Unit = {id:number; team_id:number; archetype:string; hp:number; movement_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; pos:Cell};
-type Log = {events:({type:string}|MovementStep)[];turn:number; grid_radius:number; units:Unit[]; loot:{pos:Cell;claimed:boolean}[]; exits:{pos:Cell}[]};
+type Log = {teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|MovementStep)[];turn:number; grid_radius:number; units:Unit[]; loot:{pos:Cell;claimed:boolean}[]; exits:{pos:Cell}[]};
 const HEX_SIZE=2.3;
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
 const status=document.querySelector<HTMLElement>("#status")!;
@@ -80,6 +84,53 @@ type GridFade={common:Mesh|null;leaving:Mesh|null;entering:Mesh|null;start:numbe
 type Playback={resolved:Log;previousUnits:Unit[];beforeVisible:Set<string>;afterVisible:Set<string>;tracks:MovementTrack[];start:number;duration:number;fade?:GridFade};
 let playback:Playback|null=null;
 const movementOverlay=new MovementOverlay(scene,world,HEX_SIZE);
+const tacticalOverlay=new TacticalGridOverlay(scene,world,HEX_SIZE);
+const edgeButton=document.createElement("button");
+edgeButton.className="selection-edge";edgeButton.hidden=true;
+edgeButton.setAttribute("aria-label","Focus off-screen selected ship");
+edgeButton.innerHTML='<span class="selection-edge-arrow" aria-hidden="true">➤</span>';
+document.body.append(edgeButton);
+edgeButton.onclick=()=>focus(selected);
+const legend=element("tacticalLegend");
+function updateSelectionHighlight(){
+ const u=friendly().find(u=>u.id===selected);
+ tacticalOverlay.select(u?[u.pos]:[]);
+ canvas.dataset.selected=String(u?.id??0);
+ canvas.dataset.selectedCell=u?.pos.id??"";
+ disable("focusSelection",!u||!!playback);
+}
+function updateTacticalGrid(){
+ const data=tacticalOverlay.update(log,visible,byId);
+ updateSelectionHighlight();
+ canvas.dataset.occupancyCount=String(data.occupancy.length);
+ canvas.dataset.signalCount=String(data.signals.length);
+ if(params.has("test"))canvas.dataset.testOccupancy=JSON.stringify(data.occupancy.map(o=>({id:o.unitId,team:o.teamId,cell:o.cell.id})));
+ if(legend){
+  legend.replaceChildren();
+  for(const id of new Set(data.occupancy.map(o=>o.teamId))){
+   const team=log.teams?.find(t=>t.id===id);
+   const label=document.createElement("span");label.textContent=(id===0?"● ":"◇ ")+(team?.name??(id===0?"Friendly":"Hostile"))+(id===0?" (own)":"");
+   if(team)label.style.color="rgb("+team.color.r+","+team.color.g+","+team.color.b+")";
+   legend.append(label);
+  }
+ }
+}
+function updateEdgeIndicator(){
+ const root=units.get(selected);
+ if(!root||playback){edgeButton.hidden=true;return;}
+ const rect=canvas.getBoundingClientRect();
+ if(!rect.width||!rect.height){edgeButton.hidden=true;return;}
+ const point=root.position;
+ const behind=Vector3.Dot(point.subtract(cam.position),cam.getForwardRay().direction)<=0;
+ const projected=Vector3.Project(point,Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(engine.getRenderWidth(),engine.getRenderHeight()));
+ const edge=edgeIndicator(projected.x*rect.width/engine.getRenderWidth(),projected.y*rect.height/engine.getRenderHeight(),rect.width,rect.height,behind);
+ edgeButton.hidden=!edge;
+ if(edge){
+  edgeButton.style.left=(rect.left+edge.x)+"px";edgeButton.style.top=(rect.top+edge.y)+"px";
+  (edgeButton.firstElementChild as HTMLElement).style.transform="rotate("+edge.angle+"rad)";
+ }
+}
+
 function updateOrders(){
  const queued=orderSegments(orders,friendly(),byId);
  movementOverlay.setOrders(playback?[]:queued);
@@ -93,7 +144,7 @@ function updateOrders(){
  renderFleet();
 }
 function selectionStatus(){
- const u=friendly().find(s=>s.id===selected);if(!u)return;
+ const u=friendly().find(s=>s.id===selected);if(!u){status.textContent="Select a friendly ship";return;}
  const id=orders.get(selected)?.[0], target=id===undefined?undefined:byId.get(id);
  status.textContent=target?"Move target: "+target.q+", "+target.r+" · "+distance(u.pos,target)+" hexes · "+u.movement_range+" per turn · tap target again to clear":"Selected "+u.archetype+" · click a destination";
 }
@@ -112,7 +163,7 @@ function renderFleet(){
   const bar=document.createElement("span");bar.className="hull-track";const fill=document.createElement("span");fill.className="hull-fill";const ratio=Math.max(0,Math.min(1,u.hp/ship.max_hp));fill.style.width=ratio*100+"%";fill.style.background=ratio<.33?"#f26363":ratio<.66?"#f4c97a":"#81eca2";bar.append(fill);
   const detail=document.createElement("span");detail.className="fleet-row-detail";detail.textContent="Hull "+u.hp+"/"+ship.max_hp+" · Cargo "+u.inventory_used+"/"+u.inventory_slots;
   const cargo=document.createElement("span");cargo.className="fleet-row-detail";cargo.textContent=ship.cash_cargo+" CR · "+ship.modules.length+" modules unsecured";
-  row.append(head,bar,detail,cargo);row.onclick=()=>{focus(u.id);if(matchMedia("(pointer:coarse)").matches)setFleetOpen(false);};fleetList.append(row);
+  row.append(head,bar,detail,cargo);row.onclick=()=>{activateShip(u.id);if(matchMedia("(pointer:coarse)").matches)setFleetOpen(false);};fleetList.append(row);
  }
 }
 function setFleetOpen(open:boolean){if(fleetPanel)fleetPanel.hidden=!open;element("fleetToggleBtn")?.setAttribute("aria-expanded",String(open));engine.resize();}
@@ -147,6 +198,7 @@ const recalc=(rebuildGrid=true)=>{
   root.position.copyFrom(world(u.pos,.35));
   root.rotation.y=headingYaw(u.heading);
  }
+ updateTacticalGrid();
  canvas.dataset.visibleCells=String(visible.size);canvas.dataset.shipCount=String(units.size);canvas.dataset.turn=String(log.turn);
 
  document.querySelector("#turn")!.textContent="Turn "+log.turn;
@@ -163,15 +215,27 @@ function mark(c:Cell|undefined){
  const id=c?.id??"";if(id===lastHover)return;lastHover=id;
  planningGrid?.dispose(false,true);planningGrid=null;highlight?.dispose(false,true);highlight=null;
  if(!c){hover.textContent="";return;}
- hover.textContent="q "+c.q+" · r "+c.r+(visible.has(c.id)?" · sensor contact":" · unexplored");
+ const belief=log.beliefs?.find(b=>b.team_id===0)?.cells.find(b=>b.cell_id===c.id);
+ hover.textContent="q "+c.q+" · r "+c.r+(visible.has(c.id)?" · in sensor range":" · outside visual range")+
+  (belief?" · enemy "+Math.round(belief.enemy*100)+"% · salvage "+Math.round(belief.loot*100)+"%":"");
  highlight=makeGrid("hover",[c],new Color3(.85,.98,1),.14);
  if(document.querySelector<HTMLInputElement>("#hoverGrid")!.checked&&!visible.has(c.id))planningGrid=makeGrid("planning",cells.filter(p=>distance(c,p)<=2&&!visible.has(p.id)),new Color3(.14,.25,.34),.045);
 }
-function focus(id:number){
- if(playback)return;
- const u=friendly().find(s=>s.id===id);if(!u)return;selected=id;cam.target.copyFrom(world(u.pos));cam.radius=20;
+function selectShip(id:number){
+ if(playback||!friendly().some(s=>s.id===id))return;
+ selected=id;
  element("scout")?.setAttribute("aria-pressed",String(id===1));element("dread")?.setAttribute("aria-pressed",String(id===2));
- updateOrders();selectionStatus();canvas.dataset.selected=String(id);
+ updateSelectionHighlight();updateOrders();selectionStatus();
+}
+function focus(id:number){
+ const u=friendly().find(s=>s.id===id);if(playback||!u)return;
+ selectShip(id);cam.target.copyFrom(world(u.pos));cam.radius=20;
+}
+let lastActivation:{id:number;time:number}|undefined;
+function activateShip(id:number){
+ const now=performance.now();
+ if(lastActivation?.id===id&&now-lastActivation.time<=325){lastActivation=undefined;focus(id);}
+ else{lastActivation={id,time:now};selectShip(id);}
 }
 let down:{x:number;y:number;id:number}|undefined;
 const pointers=new Set<number>();
@@ -189,7 +253,8 @@ canvas.addEventListener("pointerup",e=>{
  if(multiTouch){if(!pointers.size)multiTouch=false;down=undefined;return;}
  if(!down||down.id!==e.pointerId||Math.hypot(e.clientX-down.x,e.clientY-down.y)>6){down=undefined;return;}
  down=undefined;if(playback)return;const c=pick(e.clientX,e.clientY);if(!c)return;
- const u=friendly().find(u=>u.pos.id===c.id);if(u){focus(u.id);return;}
+ const u=friendly().find(u=>u.pos.id===c.id);if(u){activateShip(u.id);return;}
+ lastActivation=undefined;
  if(!friendly().some(u=>u.id===selected))return;
  const queue=orders.get(selected)??[];
  if(campaign&&(queueMode||e.shiftKey)){if(queue.at(-1)!==c.id)orders.set(selected,[...queue,c.id]);}
@@ -198,9 +263,12 @@ canvas.addEventListener("pointerup",e=>{
  updateOrders();selectionStatus();
 },{signal});
 window.addEventListener("keydown",e=>{
- if(!playback&&(e.key==="Escape"||e.key.toLowerCase()==="h")&&orders.delete(selected)){updateOrders();selectionStatus();}
+ if(playback)return;
+ if(e.key.toLowerCase()==="h"||(e.key==="Escape"&&orders.has(selected))){orders.delete(selected);updateOrders();selectionStatus();}
+ else if(e.key==="Escape"){selected=0;updateSelectionHighlight();updateOrders();selectionStatus();}
 },{signal});
 canvas.addEventListener("wheel",e=>{e.preventDefault();if(e.ctrlKey||e.metaKey){cam.radius=Math.max(7,Math.min(120,cam.radius*Math.exp(e.deltaY*.003)));return;}const dx=cam.getDirection(Axis.X);dx.y=0;dx.normalize();const dz=cam.getDirection(Axis.Z);dz.y=0;dz.normalize();cam.target.addInPlace(dx.scale(e.deltaX*cam.radius*.001)).addInPlace(dz.scale(-e.deltaY*cam.radius*.001));},{passive:false,signal});
+if(element("focusSelection"))button("focusSelection").onclick=()=>focus(selected);
 if(element("scout"))button("scout").onclick=()=>focus(1);
 if(element("dread"))button("dread").onclick=()=>focus(2);
 if(element("holdBtn"))button("holdBtn").onclick=()=>{if(!playback){orders.delete(selected);updateOrders();selectionStatus();}};
@@ -229,7 +297,7 @@ function finishPlayback(p:Playback){
   if(!friendly().some(u=>u.id===selected)){selected=friendly()[0]?.id??0;canvas.dataset.selected=String(selected);}
   showCombat(p.resolved.events);
  }
- updateOrders();
+ updateSelectionHighlight();updateOrders();
  status.textContent=campaign?.deployment?.ready?"All deployed ships resolved. Settle expedition.":visible.size+" visible hexes · "+friendly().length+" friendly ships";
 }
 function tickPlayback(now:number){
@@ -273,6 +341,7 @@ button("endTurn").onclick=()=>{
   mark(undefined);
   playback={resolved,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS)};
   if(!campaign)orders.clear();updateOrders();movementOverlay.setTrails([]);
+  tacticalOverlay.beginMovement();disable("focusSelection",true);
   canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
   canvas.dataset.playing="true";canvas.dataset.playbackPhase="movement";
   canvas.dataset.playbackDuration=String(playback.duration);
@@ -306,6 +375,7 @@ engine.runRenderLoop(()=>{
   canvas.dataset.error=String(error);
  }
  scene.render();
+ updateEdgeIndicator();
  canvas.dataset.camera=[cam.alpha,cam.beta,cam.radius,cam.target.x,cam.target.z].join(":");
  if(!ready&&modelsSettled&&scene.isReady()){ready=true;canvas.dataset.ready="true";}
  // Expose a projected, adjacent destination only in the test harness.
@@ -322,6 +392,7 @@ engine.runRenderLoop(()=>{
    const u=friendly().find(s=>s.id===selected);
    const target=u&&cells.find(c=>distance(c,u.pos)===1&&!log.units.some(s=>s.hp>0&&s.pos.id===c.id));
    const project=(target:Cell)=>{const pos=Vector3.Project(world(target),Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(engine.getRenderWidth(),engine.getRenderHeight()));const rect=canvas.getBoundingClientRect();return {id:target.id,from:u?.pos,to:target,x:rect.left+pos.x*rect.width/engine.getRenderWidth(),y:rect.top+pos.y*rect.height/engine.getRenderHeight()};};
+   canvas.dataset.testShipPositions=JSON.stringify(Object.fromEntries(friendly().map(ship=>[ship.id,project(ship.pos)])));
    if(target)canvas.dataset.testTarget=JSON.stringify(project(target));
    else delete canvas.dataset.testTarget;
    const exit=u&&log.exits.map(e=>e.pos).sort((a,b)=>distance(u.pos,a)-distance(u.pos,b))[0];
@@ -330,8 +401,8 @@ engine.runRenderLoop(()=>{
 });
 window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
- listeners.abort();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
- for(const id of ["endTurn","holdBtn","queueBtn","fleetToggleBtn","overview","zoomIn","zoomOut","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
+ listeners.abort();edgeButton.remove();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
+ for(const id of ["endTurn","focusSelection","holdBtn","queueBtn","fleetToggleBtn","overview","zoomIn","zoomOut","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
 async function boot(){
