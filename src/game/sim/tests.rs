@@ -441,7 +441,9 @@ fn formation_translation_is_atomic_and_uses_slowest_members_speed() {
     second.stats=unit_stats_for(AiArchetype::Dreadnaught,3);
     sim.units.push(second);
     sim.units[1].pos=CubeCoord::new(4,-4,0);
-    sim.formation_moves=vec![FormationMove{unit_ids:vec![1,3],to_cell_id:pack_id(3,0)}];
+    // The anchor is at q=0 (centroid tie); aiming it at q=2 puts the
+    // front ship at q=3, clear of the contact at q=4.
+    sim.formation_moves=vec![FormationMove{unit_ids:vec![1,3],to_cell_id:pack_id(2,0)}];
     let mut events=Vec::new();
     let moved=sim.move_formations(&mut events);
     assert_eq!(moved,std::collections::BTreeSet::from([1,3]));
@@ -450,8 +452,66 @@ fn formation_translation_is_atomic_and_uses_slowest_members_speed() {
     assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::UnitMoved{..})).count(),2);
     // The front ship's destination is occupied; neither member may move.
     sim.units[1].pos=CubeCoord::new(3,-3,0);
+    let blocked=sim.preview_route(&RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(2,0)]}).unwrap();
+    assert!(blocked.legs[0].steps.is_none());
     events.clear();sim.move_formations(&mut events);
     assert_eq!(sim.units[0].pos,CubeCoord::new(1,-1,0));
     assert_eq!(sim.units[2].pos,CubeCoord::new(2,-2,0));
     assert!(!events.iter().any(|e|matches!(e,SimEvent::UnitMoved{..})));
+}
+
+#[test]
+fn formation_detours_around_intermediate_contact_without_splitting() {
+    let mut sim=make_test_state();
+    let mut second=sim.units[0].clone();
+    second.id=3;
+    second.pos=CubeCoord::new(1,-1,0);
+    second.stats=unit_stats_for(AiArchetype::Dreadnaught,3);
+    sim.units.push(second);
+    let contact=CubeCoord::new(2,-2,0);
+    sim.units[1].pos=contact;
+    let request=RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(3,0)]};
+    let preview=sim.preview_route(&request).unwrap();
+    let steps=preview.legs[0].steps.as_ref().unwrap();
+    assert!(steps.len()>3);
+    for step in steps {
+        assert_ne!((step.cell.q,step.cell.r),(contact.x,contact.z));
+        assert_ne!((step.cell.q+1,step.cell.r),(contact.x,contact.z));
+    }
+    let expected=steps[0].cell.clone();
+    sim.formation_moves=vec![FormationMove{unit_ids:vec![1,3],to_cell_id:request.targets[0]}];
+    let mut events=Vec::new();
+    sim.move_formations(&mut events);
+    assert_eq!((sim.units[0].pos.x,sim.units[0].pos.z),(expected.q,expected.r));
+    assert_eq!((sim.units[2].pos.x,sim.units[2].pos.z),(expected.q+1,expected.r));
+    assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::UnitMoved{..})).count(),2);
+}
+
+#[test]
+fn campaign_singleton_follows_preview_around_contact() {
+    let mut sim=make_test_state();
+    sim.units[1].pos=CubeCoord::new(1,-1,0);
+    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(2,0),pack_id(3,0)]};
+    let preview=sim.preview_route(&request).unwrap();
+    let steps=preview.legs[0].steps.as_ref().unwrap();
+    assert_eq!(steps.len(),3);
+    assert_eq!(preview.legs[1].steps.as_ref().unwrap().len(),1);
+    let expected:Vec<_>=steps.iter().take(preview.movement_range as usize).map(|s|s.cell.id.clone()).collect();
+    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
+    let mut events=Vec::new();
+    sim.move_formations(&mut events);
+    let actual:Vec<_>=events.iter().filter_map(|e|match e {SimEvent::UnitMoved{unit_id:1,to,..}=>Some(to.id.clone()),_=>None}).collect();
+    assert_eq!(actual,expected);
+}
+#[test]
+fn hidden_contact_does_not_leak_into_route_preview() {
+    let mut sim=make_test_state();
+    let target=CubeCoord::new(5,-5,0);
+    sim.units[1].pos=target;
+    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(5,0)]};
+    let preview=sim.preview_route(&request).unwrap();
+    assert!(preview.legs[0].steps.as_ref().unwrap().last().unwrap().uncertain);
+    sim.units[1].pos=CubeCoord::new(-5,5,0);
+    assert_eq!(serde_json::to_value(preview).unwrap(),serde_json::to_value(sim.preview_route(&request).unwrap()).unwrap());
+    assert!(sim.preview_route(&RouteRequest{unit_ids:vec![2],targets:vec![pack_id(0,0)]}).is_err());
 }

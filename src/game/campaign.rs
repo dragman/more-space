@@ -325,6 +325,11 @@ impl Campaign {
     pub(crate) fn record_shared(&mut self, log: &TurnLog) {
         self.active.as_mut().expect("shared expedition active").record(log);
     }
+    pub fn preview_route(&self, request:&super::sim::RouteRequest)->Result<super::sim::RoutePreview, &'static str>{
+        let active=self.active.as_ref().ok_or("no active expedition")?;
+        if active.formations.is_none(){return Err("no formations in this expedition");}
+        active.game.as_ref().ok_or("shared expedition")?.preview_route(request)
+    }
     pub fn snapshot(&self) -> Option<TurnLog> {
         self.active.as_ref()?.game.as_ref().map(Game::snapshot)
     }

@@ -15,6 +15,8 @@ const EPSILON: f64 = 1e-4;
 
 mod types;
 mod extraction;
+mod navigation;
+pub use navigation::{RouteRequest, RoutePreview};
 pub use extraction::ExtractionStatus;
 pub use types::*;
 mod ai;
@@ -1203,14 +1205,16 @@ impl SimState {
         (enemy_present, loot_present)
     }
 
-    // Conservative rigid translation for phase two. No search or deformation
-    // yet: if no distance-reducing whole-group step fits, the formation waits.
+    // Route all explicit campaign orders (including singletons) through the
+    // same knowledge-limited planner used by the client preview.
     fn move_formations(&mut self,events:&mut Vec<SimEvent>)->std::collections::BTreeSet<u32> {
         let mut moved=std::collections::BTreeSet::new();
         let mut orders=self.formation_moves.clone();
         orders.sort_by_key(|m|m.unit_ids.iter().copied().min().unwrap_or(0));
-        for order in orders {
-            if order.unit_ids.len()<2 {continue;}
+        // Plan against the common pre-movement state, so earlier formations
+        // cannot silently alter the route shown for later ones.
+        let plans:Vec<_>=orders.iter().map(|order|self.preview_route(&RouteRequest{unit_ids:order.unit_ids.clone(),targets:vec![order.to_cell_id]}).ok()).collect();
+        for (order,plan) in orders.into_iter().zip(plans) {
             let Some(target_idx)=self.grid.cell_index(order.to_cell_id) else {continue;};
             let target=self.grid.cells[target_idx].coord;
             let members:Vec<_>=self.units.iter().enumerate().filter(|(_,u)|order.unit_ids.contains(&u.id)&&u.hp>0).map(|(i,_)|i).collect();
@@ -1220,21 +1224,13 @@ impl SimState {
                 events.push(SimEvent::UnitDecision{unit_id:self.units[i].id,intent:DecisionIntent::Advance,reason:"formation move".to_string(),target:Some(CellRef::from_coord(&target))});
             }
             let steps=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
-            for _ in 0..steps {
+            let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {continue;};
+            for step in route.into_iter().take(steps as usize) {
                 let positions:Vec<_>=members.iter().map(|&i|self.units[i].pos).collect();
                 let anchor=formation::anchor(&positions);
-                let distance=cube_distance(&anchor,&target);
-                if distance==0{break;}
-                let mut candidates=self.grid.neighbors(&anchor);
-                candidates.sort_by_key(|p|(cube_distance(p,&target),p.x,p.z));
-                let translation=candidates.into_iter().filter(|p|cube_distance(p,&target)<distance).find_map(|p|{
-                    let delta=(p.x-anchor.x,p.y-anchor.y,p.z-anchor.z);
-                    let destinations:Vec<_>=positions.iter().map(|c|CubeCoord::new(c.x+delta.0,c.y+delta.1,c.z+delta.2)).collect();
-                    if destinations.iter().all(|pos|self.grid.in_bounds(pos)&&!self.units.iter().any(|u|u.hp>0&&!order.unit_ids.contains(&u.id)&&u.pos==*pos)){
-                        Some(destinations)
-                    }else{None}
-                });
-                let Some(destinations)=translation else {break;};
+                let delta=(step.cell.q-anchor.x,-step.cell.q-step.cell.r-anchor.y,step.cell.r-anchor.z);
+                let destinations:Vec<_>=positions.iter().map(|c|CubeCoord::new(c.x+delta.0,c.y+delta.1,c.z+delta.2)).collect();
+                if !destinations.iter().all(|pos|self.grid.in_bounds(pos)&&!self.units.iter().any(|u|u.hp>0&&!order.unit_ids.contains(&u.id)&&u.pos==*pos)){break;}
                 // Validate every destination before changing any position.
                 for (&i,next) in members.iter().zip(destinations) {
                     let unit=&mut self.units[i];

@@ -134,3 +134,16 @@ cargo run --release --bin playtest -- campaign --formed --seed 42 --expeditions 
 ```
 
 Without `--formed`, the existing point-extraction benchmark and preview retain their legacy rules.
+
+### Campaign navigation
+
+Move orders retain their destination across turns. The route overlay uses the
+Rust planner's adjacent hex steps, not a straight-line approximation. Solid
+amber indicates this turn's planned movement; dashed amber indicates later
+turns and muted lines mark steps outside current visual coverage. Small rings
+mark turn boundaries, larger rings mark waypoints, and a red ring indicates
+a destination that cannot be reached with the current formation footprint.
+The estimate assumes unchanged contacts and formation membership; each turn
+replans from the latest state. Hidden contacts are not used for previews and
+an unexpected collision stops movement safely. Formations still preserve
+their shape; flexible navigation and automatic regrouping are future work.

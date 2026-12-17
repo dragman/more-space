@@ -13,7 +13,7 @@ import { ShipModels } from "./ship-models";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
 import { TacticalGridOverlay } from "./tactical-grid-overlay";
 import { edgeIndicator } from "./tactical-grid-data";
-import { FormationOrders, findFormation, groupAnchor, groupKey, type ExtractionOrder } from "./formation-orders";
+import { FormationOrders, findFormation, groupAnchor, groupKey, routeSummary, type PlannedRoute, type ExtractionOrder } from "./formation-orders";
 import type { TeamBeliefView } from "./bindings/TeamBeliefView";
 import type { TeamView } from "./bindings/TeamView";
 import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
@@ -153,9 +153,14 @@ function updateEdgeIndicator(){
  }
 }
 
+let plannedRoutes:PlannedRoute[]=[];
 function updateOrders(){
  const queued=campaign?groupOrders.segments(friendly(),formations(),byId):orderSegments(orders,friendly(),byId);
- movementOverlay.setOrders(playback?[]:queued);
+ if(campaign){
+  plannedRoutes=playback?[]:groupOrders.values().map(g=>({unitIds:g.unitIds,route:campaign.previewRoute(g)}));
+  movementOverlay.setRoutes(plannedRoutes);
+  if(params.has("test"))canvas.dataset.testRoutes=JSON.stringify(plannedRoutes);
+ }else movementOverlay.setOrders(playback?[]:queued);
  canvas.dataset.orderCount=String(queued.length);
  const chosen=currentQueue()?.[0];
  if(chosen!==undefined)canvas.dataset.order=chosen;else delete canvas.dataset.order;
@@ -178,6 +183,12 @@ function selectionStatus(){
  const anchor=selectedAnchor(),members=selectedUnits();if(!anchor||!members.length){status.textContent="Select a friendly ship or formation";return;}
  const id=currentQueue()?.[0], target=id===undefined?undefined:byId.get(id);
  const speed=Math.min(...members.map(u=>u.movement_range));
+ const route=plannedRoutes.find(p=>groupKey(p.unitIds)===groupKey(selectedIds))?.route;
+ if(route){
+  const info=routeSummary(route);
+  status.textContent=selectedLabel()+" · "+(info.blocked?"Route blocked — change destination or split formation":info.steps+" hexes · "+info.turns+" turns"+(info.uncertain?" (unscanned route)":""));
+  return;
+ }
  status.textContent=target?selectedLabel()+" · Move "+distance(anchor,target)+" hexes · "+speed+" per turn":selectedLabel()+" · "+speed+" per turn · click a destination";
 }
 function renderFleet(){
@@ -429,7 +440,7 @@ function finishPlayback(p:Playback){
   showCombat(p.resolved.events);
  }
  updateSelectionHighlight();updateOrders();
- status.textContent=campaign?.deployment?.ready?"All deployed ships resolved. Settle expedition.":visible.size+" visible hexes · "+friendly().length+" friendly ships";
+ if(campaign?.deployment?.ready)status.textContent="All deployed ships resolved. Settle expedition.";else selectionStatus();
 }
 function tickPlayback(now:number){
  const p=playback;if(!p)return;
