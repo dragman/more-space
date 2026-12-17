@@ -40,7 +40,13 @@ async function projectedTarget(page,key){
   assert.equal(started.playing,"true");
   assert.equal(started.locked,true);
   assert.equal(started.turn,"0");
-  assert.equal(started.playbackDuration,"500");
+  // Playback is 250 ms per hex on the longest visible track. Extraction
+  // geography can change the scout's distance; other contacts may animate too.
+  const dq=target.to.q-target.from.q,dr=target.to.r-target.from.r;
+  const distance=Math.max(Math.abs(dq),Math.abs(dr),Math.abs(dq+dr));
+  assert.ok(distance>0&&distance<=2,"seed 42 extraction is within scout movement range");
+  const duration=Number(started.playbackDuration);
+  assert.ok(duration>=distance*250&&duration%250===0,"playback duration matches movement steps");
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="1"&&document.querySelector("#scene").dataset.playing==="false",null,{timeout:45000});
   assert.equal(await page.locator("#settleBtn").isVisible(),true);
   assert.equal(await page.locator("#endTurn").isDisabled(),true);
