@@ -406,7 +406,7 @@ button("endTurn").onclick=()=>{
  try{
   const previousUnits=log.units,beforeVisible=new Set(visible);
   const intent:TeamTurnIntent={unit_intents:friendly().map(u=>orders.has(u.id)?{type:"move",unit_id:u.id,to_cell_id:Number(orders.get(u.id)![0])}:{type:"hold",unit_id:u.id})};
-  const reply=campaign?campaign.submit(command++,groupOrders.commands()):unwrap<CommandReply>(campaign_submit(command++,BigInt(unwrap<string>(campaign_revision())),JSON.stringify(intent)));
+  const reply=campaign?campaign.submitFormations(command++,groupOrders.commands()):unwrap<CommandReply>(campaign_submit(command++,BigInt(unwrap<string>(campaign_revision())),JSON.stringify(intent)));
   if(reply.status==="rejected"){status.textContent="Command rejected: "+reply.reason;return;}
   if(!reply.resolved_turn){status.textContent="Turn did not resolve";return;}
   const resolved=reply.resolved_turn as unknown as Log,afterVisible=coverage(resolved);
@@ -492,7 +492,7 @@ async function boot(){
     const env=deploymentEnvironment(JSON.parse(generate_universe(seed)) as Universe,seed);
     dispose=startScene(log as unknown as Log,seed,env,campaign);
    }catch(e){status.textContent="Unable to initialise tactical view: "+String(e);canvas.dataset.playing="false";canvas.dataset.error=String(e);button("abandonBtn").disabled=false;}
-  },()=>{dispose?.();dispose=undefined;});
+  },()=>{dispose?.();dispose=undefined;},true);
   const settle=(abandon:boolean)=>{if(canvas.dataset.playing==="true")return;try{campaign.settle(abandon);}catch(e){status.textContent=String(e);}};
   button("settleBtn").onclick=()=>settle(false);button("abandonBtn").onclick=()=>settle(true);
   campaign.start();

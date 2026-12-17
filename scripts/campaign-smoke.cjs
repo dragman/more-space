@@ -10,6 +10,7 @@ const assert = require("node:assert/strict");
         await page.goto("http://127.0.0.1:4173/more-space/campaign.html?seed=42");
         await page.locator("#deployBtn").waitFor();
         assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
+        assert.equal(await page.locator("select[data-formation-ship]").count(),0,"Legacy campaign does not use formation deployment");
         for(let expedition=1;expedition<=2;expedition++){
             const choices=page.locator("#campaignContent input[type=checkbox]");
             // Deploy only one hull; keep the other safely in reserve.
