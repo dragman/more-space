@@ -1,0 +1,101 @@
+import fs from "node:fs";
+import assert from "node:assert/strict";
+import ts from "typescript";
+const source=fs.readFileSync(new URL("../www/combat-playback.ts",import.meta.url),"utf8");
+const compile=s=>ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const url=s=>"data:text/javascript;base64,"+Buffer.from(s).toString("base64");
+const playbackUrl=url(compile(source));
+const {combatPositions,buildCombatPlan,combatTargetState,SHOT_TRAVEL_MS,COMBAT_TAIL_MS}=await import(playbackUrl);
+const cell=(q,r)=>({id:q+","+r,q,r});
+const own=cell(0,0),moved=cell(1,0),enemy=cell(2,0),unknown=cell(8,0),unknown2=cell(9,0);
+const units=[
+ {id:1,team_id:0,hp:16,hp_max:24,pos:own,heading:"east"},
+ {id:2,team_id:1,hp:9,hp_max:32,pos:enemy,heading:"west"},
+ {id:3,team_id:1,hp:24,hp_max:24,pos:unknown,heading:"west"},
+ {id:4,team_id:2,hp:24,hp_max:24,pos:unknown2,heading:"west"}
+];
+const fire=(attacker_id,target_id,attacker_pos,target_pos,weapon_type,hit,damage)=>({type:"attack",attacker_id,target_id,attacker_pos,target_pos,weapon_type,hit,damage});
+const events=[
+ {type:"unit_moved",unit_id:1,from:own,to:moved,from_heading:"east",to_heading:"north_east"},
+ fire(1,2,moved,enemy,"pulse_laser",true,4),
+ fire(2,1,enemy,moved,"railgun",false,0),
+ fire(3,1,unknown,moved,"railgun",true,5), // hidden shooter: victim only
+ fire(1,3,moved,unknown,"pulse_laser",true,4), // hidden target: muzzle only
+ fire(3,4,unknown,unknown2,"railgun",true,5), // no visual evidence
+ fire(1,2,moved,enemy,"pulse_laser",true,5),
+ {type:"unit_destroyed",unit_id:2},
+];
+const atCombat=combatPositions(units,events);
+assert.equal(atCombat[0].pos,moved);
+assert.equal(atCombat[0].heading,"north_east");
+assert.equal(atCombat[1].hp,9,"destroyed ships exist until their impact");
+assert.equal(units[0].pos,own,"playback must not mutate canonical snapshot");
+const p=buildCombatPlan(events,atCombat,new Set([moved.id,enemy.id]));
+assert.equal(p.shots.length,5);
+assert.equal(p.shots[0].from,moved);
+assert.equal(p.shots[0].to,enemy);
+assert.equal(p.shots[1].hit,false);
+assert.equal(p.shots[2].from,undefined);
+assert.equal(p.shots[2].to,moved);
+assert.equal(p.shots[3].to,undefined);
+assert.equal(p.shots[3].targetId,undefined);
+assert.equal(p.shots[3].damage,0);
+assert.equal(p.shots[3].hit,false);
+assert.equal(p.shots[4].destroyed,true);
+assert.ok(!JSON.stringify(p).includes(unknown.id)&&!JSON.stringify(p).includes(unknown2.id));
+const target=p.targets.find(t=>t.id===2),friendly=p.targets.find(t=>t.id===1);
+assert.equal(target.maxHp,32);
+assert.equal(combatTargetState(p,target,SHOT_TRAVEL_MS-1).hp,9);
+assert.equal(combatTargetState(p,target,SHOT_TRAVEL_MS).hp,5);
+assert.equal(combatTargetState(p,target,p.duration).hp,0);
+assert.equal(combatTargetState(p,target,p.duration).destroyed,true);
+assert.equal(combatTargetState(p,friendly,p.duration).hp,11);
+assert.equal(combatTargetState(p,friendly,p.duration).misses,1);
+assert.equal(p.duration,p.shots.at(-1).impact+COMBAT_TAIL_MS);
+assert.ok(p.duration<=1000);
+assert.equal(buildCombatPlan([],atCombat,new Set()).duration,0);
+assert.equal(buildCombatPlan([events[5]],atCombat,new Set()).shots.length,0);
+const volleys=Array.from({length:90},()=>events[1]);
+assert.ok(buildCombatPlan(volleys,atCombat,new Set([enemy.id])).duration<=1000,"busy combat has a bounded duration");
+export function verifyCombatReplay(previous,resolved,visible){
+ const positions=combatPositions(previous.units,resolved.events);
+ const plan=buildCombatPlan(resolved.events,positions,visible);
+ assert.ok(plan.shots.some(s=>s.hit),"real WASM combat fixture");
+ for(const target of plan.targets){
+   const state=combatTargetState(plan,target,plan.duration);
+   const final=resolved.units.find(u=>u.id===target.id);
+   if(final)assert.equal(state.hp,final.hp);
+   else if(resolved.events.some(e=>e.type==="unit_destroyed"&&e.unit_id===target.id))assert.equal(state.hp,0);
+ }
+ console.log("Canonical WASM shot playback and final hull health reconciled");
+}
+// Exercise the real Canvas2D renderer without another browser boot.
+const renderSource=fs.readFileSync(new URL("../www/combat-effects.ts",import.meta.url),"utf8");
+const {CombatEffects}=await import(url(compile(renderSource).replace('"./combat-playback"',JSON.stringify(playbackUrl))));
+const calls=[];
+const ctx=new Proxy({}, {get:(o,k)=>o[k]??((...args)=>calls.push([k,...args]))});
+const canvas={clientWidth:400,clientHeight:300,width:0,height:0,hidden:true,setAttribute(){},getContext:()=>ctx,remove(){this.removed=true;}};
+const previousDocument=globalThis.document,previousWindow=globalThis.window;
+globalThis.document={createElement:()=>canvas};
+globalThis.window={devicePixelRatio:1};
+try {
+ const effects=new CombatEffects({append(){}});
+ const project=cell=>{assert.ok(![unknown.id,unknown2.id].includes(cell.id));return {x:100+cell.q*60,y:100+cell.r*60};};
+ effects.draw(p,100,false,project);
+ assert.equal(canvas.hidden,false);
+ assert.ok(calls.some(c=>c[0]==="lineTo"),"visible weapon streak");
+ calls.length=0;
+ effects.draw(p,p.shots[4].impact+25,false,project);
+ assert.ok(calls.some(c=>c[0]==="arc"),"impact and destruction particles");
+ assert.ok(calls.some(c=>c[0]==="fillText"&&c[1]==="DESTROYED"));
+ calls.length=0;
+ effects.draw(p,0,true,project);
+ assert.ok(!calls.some(c=>c[0]==="arc"||c[0]==="lineTo"),"reduced motion uses static damage only");
+ assert.ok(calls.some(c=>c[0]==="fillText"&&c[1]==="0 HP"));
+ effects.clear();assert.equal(canvas.hidden,true);
+ effects.dispose();assert.equal(canvas.removed,true);
+} finally {
+ if(previousDocument===undefined)delete globalThis.document;else globalThis.document=previousDocument;
+ if(previousWindow===undefined)delete globalThis.window;else globalThis.window=previousWindow;
+}
+console.log("Combat playback: movement endpoints, hits, misses, destruction, hidden contacts, health, effects and duration verified");

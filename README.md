@@ -206,3 +206,18 @@ are surrounded by a clockwise progress ring with the completed/required turn
 count. Dashed rings indicate queued actions, and completed opening markers
 remain until the container is emptied or the next turn resolves. The markers
 do not intercept camera or map input.
+
+
+### Combat playback
+
+After movement, observable fire resolves as a short concurrent volley: cyan
+pulse-laser beams, amber railgun trails, miss paths, impact sparks, and
+destruction bursts. Floating damage numbers and temporary hull bars use
+canonical attack events and actual fitted hull maximums. Destroyed ships remain
+until their impact, then the resolved snapshot displays the resulting wreck.
+Combat effects project into the current camera and never intercept map input.
+Only endpoints visible at combat time are drawn; hidden attackers produce
+impact feedback without a trajectory to their location. Visible combat adds
+at most 940 ms to the turn, none when there are no observable shots. Reduced
+motion displays a brief static outcome instead of weapon/particle animation.
+No combat calculations or AI decisions are modified.

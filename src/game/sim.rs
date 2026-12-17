@@ -982,6 +982,7 @@ impl SimState {
                     team_id: unit.team_id,
                     archetype: unit.archetype,
                     hp: unit.hp,
+                    hp_max: unit.stats.hp_max,
                     pos: CellRef::from_coord(&unit.pos),
                     heading: unit.heading,
                     attack_range: weapon.range,

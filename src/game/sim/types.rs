@@ -136,6 +136,7 @@ pub struct UnitView {
     pub team_id: TeamId,
     pub archetype: AiArchetype,
     pub hp: i32,
+    pub hp_max: i32,
     pub pos: CellRef,
     pub heading: HexHeading,
     pub attack_range: u32,
