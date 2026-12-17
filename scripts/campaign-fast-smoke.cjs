@@ -45,7 +45,7 @@ async function extractionSeed() {
  throw Error("No short deterministic extraction fixture found");
 }
 
-// One opening turn and instant drag operations, with both ships adjacent.
+// Two opening turns show a partial progress mask without another browser boot.
 async function cargoFixture(){
  const wasm=await import("../pkg/more_space.js");
  const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
@@ -53,9 +53,9 @@ async function cargoFixture(){
   unwrap(wasm.init_campaign());
   const log=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
   const own=log.units.filter(u=>u.team_id===0);
-  const item=log.loot.find(l=>l.required===1&&own.every(u=>distance(l.pos,u.pos)<=1)&&
+  const item=log.loot.find(l=>l.required===2&&own.every(u=>distance(l.pos,u.pos)<=1)&&
    log.units.filter(u=>u.team_id!==0).every(u=>distance(u.pos,own[0].pos)>10));
-  if(item)return {seed,id:item.id};
+  if(item)return {seed,id:item.id,required:item.required};
  }
  throw Error("No adjacent cargo fixture");
 }
@@ -149,9 +149,18 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator("#settleBtn").isVisible(),false);
    assert.equal(await page.locator("#chargeBtn").isEnabled(),true);
    await page.locator("#chargeBtn").click();
+   const charging=page.locator('.unit-activity[data-unit-id="1"][data-kind="charge"]');
+   await charging.waitFor({state:"visible"});
+   assert.equal(await charging.getAttribute("data-phase"),"queued");
+   assert.match(await charging.innerText(),/Queued/);
+   await page.locator("#cancelChargeBtn").click();
+   assert.equal(await charging.count(),0);
+   await page.locator("#chargeBtn").click();
+   await charging.waitFor({state:"visible"});
    await page.locator("#endTurn").click();
    await waitTurn(page,2);
    assert.equal(await page.locator("#settleBtn").isVisible(),true);
+   assert.equal(await charging.count(),0);
    assert.match(await page.locator("#combatNotice").textContent(),/extracted/);
    await page.locator("#settleBtn").click();
    assert.match(await page.locator("#campaignPanel h1").textContent(),/Expedition 1 settled/);
@@ -198,7 +207,7 @@ async function waitTurn(page,turn) {
    await page.close();
   });
   await phase("instant cargo mouse and touch drag",async()=>{
-   const {seed,id}=await cargoFixture();
+   const {seed,id,required}=await cargoFixture();
    page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
    const errors=watchErrors(page);
    await page.goto(base+`/campaign-3d.html?seed=${seed}&test=1&lite=1`);
@@ -207,8 +216,30 @@ async function waitTurn(page,turn) {
    await page.locator("#lootBtn").tap();
    const container=page.locator(`.loot-container[data-container-id="${id}"]`);
    await container.getByRole("button",{name:/Open with scout/}).tap();
+   const unlocking=page.locator('.unit-activity[data-unit-id="1"][data-kind="unlock"]');
+   await unlocking.waitFor({state:"visible"});
+   assert.equal(await unlocking.getAttribute("data-phase"),"queued");
+   assert.equal(await unlocking.getAttribute("data-progress"),"0");
    await page.locator("#endTurn").tap();
    await waitTurn(page,1);
+   assert.equal(await unlocking.getAttribute("data-phase"),"active");
+   assert.equal(await unlocking.getAttribute("data-progress"),"1");
+   assert.equal(await unlocking.getAttribute("data-required"),String(required));
+   assert.equal(await unlocking.evaluate(el=>el.style.getPropertyValue("--activity-progress")),"50%");
+   // HUD must be above its actual projected ship, and not part of the command bar.
+   const checkAnchor=async()=>{
+     const state=await page.evaluate(()=>{
+       const c=document.querySelector("#scene"),el=document.querySelector('.unit-activity[data-unit-id="1"]');
+       const p=JSON.parse(c.dataset.testShipPositions)["1"],r=el.getBoundingClientRect();
+       return {dx:Math.abs(r.x+r.width/2-p.x),dy:p.y-r.bottom};
+     });
+     assert.ok(state.dx<8&&state.dy>=0&&state.dy<35,JSON.stringify(state));
+   };
+   await checkAnchor();
+   await page.locator("#endTurn").tap();
+   await waitTurn(page,required);
+   assert.equal(await unlocking.getAttribute("data-phase"),"ready");
+   assert.equal(await unlocking.evaluate(el=>el.style.getPropertyValue("--activity-progress")),"100%");
    assert.ok(Number(await canvas.getAttribute("data-open-loot-count"))>0);
    assert.match(await page.locator("#lootBtn").innerText(),/Loot ready/);
    await page.locator("#lootBtn").tap();
@@ -219,7 +250,7 @@ async function waitTurn(page,turn) {
    await source.dragTo(dread,{force:true});
    assert.match(await dread.innerText(),/CR/);
    assert.equal(await source.count(),0);
-   assert.equal(await canvas.getAttribute("data-turn"),"1");
+   assert.equal(await canvas.getAttribute("data-turn"),String(required));
    // Touch drag between ships using the same pointer implementation.
    await dread.scrollIntoViewIfNeeded();await scout.scrollIntoViewIfNeeded();
    const a=await dread.boundingBox(),b=await scout.boundingBox();
@@ -231,7 +262,7 @@ async function waitTurn(page,turn) {
    await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
    assert.match(await scout.innerText(),/CR/);
    assert.equal(await dread.innerText(),"Empty");
-   assert.equal(await canvas.getAttribute("data-turn"),"1");
+   assert.equal(await canvas.getAttribute("data-turn"),String(required));
    await page.locator("#closeLoot").tap();
    assert.deepEqual(errors,[]);
    await page.close();

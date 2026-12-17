@@ -340,14 +340,20 @@ pub struct CargoItem {
     pub module:Option<super::super::equipment::ModuleCargo>,
 }
 
-/// Validate a move without counting the moving item's own old cells.
-pub(crate) fn repack_cargo(capacity:u32,cargo:&mut Vec<CargoItem>,loot_id:u32,cell:u32)->bool {
-    let Some(index)=cargo.iter().position(|i|i.loot_id==loot_id)else{return false;};
-    let mut item=cargo.remove(index);
-    let fits=cargo_fits(capacity,cargo,cell,item.size);
-    if fits{item.cell=cell;}
-    cargo.insert(index,item);
-    fits
+/// Validate a placement, returning the destination stack ID if credits merge.
+/// The moving item's old cells are ignored for rearrangement within its hold.
+pub(crate) fn cargo_destination(capacity:u32,cargo:&[CargoItem],item:&CargoItem,cell:u32)->Result<Option<u32>,&'static str> {
+    if item.size==0 || item.size>2 || cell>=capacity || cell%2+item.size>2 || item.size>capacity-cell {
+        return Err("cargo does not fit");
+    }
+    if let Some(target)=cargo.iter().find(|i|i.loot_id!=item.loot_id&&cell+item.size>i.cell&&i.cell+i.size>cell) {
+        if item.module.is_none()&&target.module.is_none()&&item.size==1&&target.size==1&&cell==target.cell {
+            target.value.checked_add(item.value).ok_or("credit stack overflow")?;
+            return Ok(Some(target.loot_id));
+        }
+        return Err("cargo does not fit");
+    }
+    Ok(None)
 }
 
 #[derive(Debug, Clone, Copy, Serialize, TS)]

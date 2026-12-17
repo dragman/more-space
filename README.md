@@ -185,6 +185,9 @@ Opening reveals seeded contents, potentially including equipment. Drag an item
 into the cargo hold of any friendly ship currently within one hex of the
 container, not just the opener. Credits occupy one cell and modules two
 contiguous cells; a scout has four cells and a dreadnaught eight before upgrades.
+Drop credits onto an existing credit pile to merge their value into one cell,
+whether from salvage, the same hold or an adjacent ship. Stacks move and
+jettison as a whole, with no gameplay stack limit or splitting.
 The same container may hold several items, and uncollected items remain available.
 Drag cargo to rearrange it, transfer it to an adjacent friendly ship or jettison
 it into space, where it remains as opened salvage. Tap an item then a destination
@@ -196,3 +199,10 @@ The dreadnaught has a reinforced rear row: modules stored there are more likely
 to survive destruction with less damage, but must still be recovered from the
 wreck and extracted. Credits receive no special protection.
 The legacy standalone simulation retains its automatic pickup rules.
+
+An activity marker follows each friendly ship on the tactical map while it is
+opening salvage or charging its gravity drive. The lock and lightning icons
+are surrounded by a clockwise progress ring with the completed/required turn
+count. Dashed rings indicate queued actions, and completed opening markers
+remain until the container is emptied or the next turn resolves. The markers
+do not intercept camera or map input.

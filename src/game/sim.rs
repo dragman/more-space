@@ -1573,16 +1573,28 @@ impl SimState {
         Some(item)
     }
 
+    // Placement has already been validated, so inserting or merging cannot fail.
+    fn place_cargo(unit:&mut Unit,mut item:CargoItem,cell:u32,stack:Option<u32>) {
+        if let Some(id)=stack {
+            let target=unit.cargo.iter_mut().find(|i|i.loot_id==id).expect("validated credit stack");
+            target.value=target.value.checked_add(item.value).expect("validated credit total");
+        }else{
+            item.cell=cell;
+            unit.inventory_used+=item.size;
+            if let Some(module)=item.module{unit.module_cargo.push(module);}
+            unit.cargo.push(item);
+        }
+    }
+
     fn take_cargo(unit:&mut Unit,node:&mut LootNode,cell:u32,events:&mut Vec<SimEvent>)->Result<(),&'static str>{
         if node.claimed||node.progress<node.required{return Err("salvage is not open or already taken");}
         if cube_distance(&unit.pos,&node.pos)>1{return Err("salvage out of reach");}
         let size=if node.module.is_some(){2}else{1};
-        if !cargo_fits(unit.stats.inventory_slots,&unit.cargo,cell,size){return Err("cargo does not fit");}
+        let item=CargoItem{loot_id:node.id,cell,size,value:node.value,module:node.module};
+        let stack=cargo_destination(unit.stats.inventory_slots,&unit.cargo,&item,cell)?;
         node.claimed=true;
-        unit.inventory_used+=size;
-        unit.cargo.push(CargoItem{loot_id:node.id,cell,size,value:node.value,module:node.module});
+        Self::place_cargo(unit,item,cell,stack);
         if let Some(module)=node.module{
-            unit.module_cargo.push(module);
             events.push(SimEvent::ModuleRecovered{unit_id:unit.id,loot_id:node.id,module});
         }else{
             events.push(SimEvent::LootRecovered{unit_id:unit.id,loot_id:node.id,value:node.value});
@@ -1607,7 +1619,14 @@ impl SimState {
             CargoAction::Move{unit_id,loot_id,cell}=>{
                 let unit=self.units.iter_mut().find(|u|owned(u,unit_id)).ok_or("invalid cargo ship")?;
                 if let Some(cell)=cell{
-                    if !repack_cargo(unit.stats.inventory_slots,&mut unit.cargo,loot_id,cell){return Err("invalid cargo placement");}
+                    let item=unit.cargo.iter().find(|i|i.loot_id==loot_id).ok_or("cargo unavailable")?;
+                    let stack=cargo_destination(unit.stats.inventory_slots,&unit.cargo,item,cell)?;
+                    if stack.is_some(){
+                        let item=Self::remove_cargo(unit,loot_id).expect("validated cargo");
+                        Self::place_cargo(unit,item,cell,stack);
+                    }else{
+                        unit.cargo.iter_mut().find(|i|i.loot_id==loot_id).unwrap().cell=cell;
+                    }
                 }else{
                     let item=Self::remove_cargo(unit,loot_id).ok_or("cargo unavailable")?;
                     let pos=unit.pos;
@@ -1623,13 +1642,10 @@ impl SimState {
                 let to=self.units.iter().position(|u|owned(u,to_unit)).ok_or("invalid destination ship")?;
                 let item=self.units[from].cargo.iter().find(|i|i.loot_id==loot_id).ok_or("cargo unavailable")?;
                 if cube_distance(&self.units[from].pos,&self.units[to].pos)>1{return Err("ships not adjacent");}
-                if !cargo_fits(self.units[to].stats.inventory_slots,&self.units[to].cargo,cell,item.size){return Err("cargo does not fit");}
-                let mut item=Self::remove_cargo(&mut self.units[from],loot_id).unwrap();
-                item.cell=cell;
-                let unit=&mut self.units[to];unit.inventory_used+=item.size;
-                if let Some(module)=item.module{unit.module_cargo.push(module);}
+                let stack=cargo_destination(self.units[to].stats.inventory_slots,&self.units[to].cargo,item,cell)?;
+                let item=Self::remove_cargo(&mut self.units[from],loot_id).unwrap();
                 events.push(SimEvent::CargoRelocated{unit_id:from_unit,destination:Some(to_unit),loot_id,value:item.value,module:item.module});
-                unit.cargo.push(item);
+                Self::place_cargo(&mut self.units[to],item,cell,stack);
             }
         }
         self.revision+=1;
@@ -1646,7 +1662,9 @@ impl SimState {
                 !orders.iter().any(|o|self.loot.iter().any(|n|n.id==o.loot_id&&n.container_id==l.container_id))) {
                 let size=if node.module.is_some(){2}else{1};
                 let cargo_cell=if node.progress>=node.required {
-                    let Some(cell)=(0..unit.stats.inventory_slots).find(|&c|cargo_fits(unit.stats.inventory_slots,&unit.cargo,c,size))else{continue;};
+                    let item=CargoItem{loot_id:node.id,cell:0,size,value:node.value,module:node.module};
+                    let Some(cell)=unit.cargo.iter().find(|target|cargo_destination(unit.stats.inventory_slots,&unit.cargo,&item,target.cell).is_ok_and(|stack|stack.is_some())).map(|target|target.cell)
+                        .or_else(||(0..unit.stats.inventory_slots).find(|&c|cargo_fits(unit.stats.inventory_slots,&unit.cargo,c,size)))else{continue;};
                     Some(cell)
                 }else{None};
                 orders.push(formation::LootOrder{unit_id:unit.id,loot_id:node.id,cargo_cell});

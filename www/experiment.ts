@@ -12,6 +12,8 @@ import { CampaignUI } from "./campaign-ui";
 import { ShipModels } from "./ship-models";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
 import { TacticalGridOverlay } from "./tactical-grid-overlay";
+import { ActivityHud } from "./activity-hud";
+import { unitActivities, type UnitActivity } from "./unit-activities";
 import { edgeIndicator, withinSensorRange, type LastContact } from "./tactical-grid-data";
 import { FormationOrders, findFormation, groupAnchor, groupKey, routeSummary, type PlannedRoute, type ExtractionOrder } from "./formation-orders";
 import type { CargoItem } from "./bindings/CargoItem";
@@ -97,10 +99,33 @@ const selectedLabel=()=>selectedIds.length>1?(selectedFormation()?"Formation "+s
 const coverage=(snapshot:Log)=>new Set(cells.filter(c=>snapshot.units.some(u=>u.hp>0&&u.team_id===0&&(snapshot.environment?withinSensorRange(c,u.pos,u.visible_radius):distance(c,u.pos)<=u.visible_radius))).map(c=>c.id));
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
 type GridFade={common:Mesh|null;leaving:Mesh|null;entering:Mesh|null;start:number};
-type Playback={resolved:Log;previousUnits:Unit[];beforeVisible:Set<string>;afterVisible:Set<string>;tracks:MovementTrack[];start:number;duration:number;fade?:GridFade};
+type Playback={resolved:Log;activities:UnitActivity[];previousUnits:Unit[];beforeVisible:Set<string>;afterVisible:Set<string>;tracks:MovementTrack[];start:number;duration:number;fade?:GridFade};
 let playback:Playback|null=null;
 const movementOverlay=new MovementOverlay(scene,world,HEX_SIZE);
 const tacticalOverlay=new TacticalGridOverlay(scene,world,HEX_SIZE);
+const activityHud=campaign?new ActivityHud(canvas.parentElement!):undefined;
+const plannedActivities=()=>campaign?unitActivities(log,lootOrders,extractionOrders):[];
+function updateActivityHud(){
+ if(!activityHud)return;
+ activityHud.sync(playback?.activities??plannedActivities(),id=>"Ship #"+(deploymentNames.get(id)??id));
+}
+function projectActivities(){
+ if(!activityHud?.size)return;
+ const width=canvas.clientWidth,height=canvas.clientHeight;
+ if(!width||!height){activityHud.project(()=>undefined);return;}
+ const rw=engine.getRenderWidth(),rh=engine.getRenderHeight();
+ const viewport=cam.viewport.toGlobal(rw,rh),matrix=Matrix.Identity(),forward=cam.getForwardRay().direction;
+ const transform=scene.getTransformMatrix();
+ activityHud.project(id=>{
+  const root=units.get(id);if(!root)return;
+  const point=root.getAbsolutePosition();
+  if(Vector3.Dot(point.subtract(cam.position),forward)<=0)return;
+  const p=Vector3.Project(point,matrix,transform,viewport);
+  const x=p.x*width/rw,y=p.y*height/rh;
+  if(p.z<0||p.z>1||x<0||x>width||y<0||y>height)return;
+  return {unitId:id,x,y};
+ });
+}
 const zones=log.extraction_zones??[];
 const zoneByCell=new Map(zones.flatMap(zone=>zone.cells.map(cell=>[cell.id,zone.id] as const)));
 tacticalOverlay.setExtractionZones(zones);
@@ -195,6 +220,7 @@ function updateOrders(){
   canvas.dataset.extractionOrders=JSON.stringify(extractionOrders);
  }
  renderFleet();
+ updateActivityHud();
 }
 function selectionStatus(){
  const anchor=selectedAnchor(),members=selectedUnits();if(!anchor||!members.length){status.textContent="Select a friendly ship or formation";return;}
@@ -415,7 +441,12 @@ function openLootPanel(focusCell?:string){
    const to=friendly().find(u=>u.id===Number(target.dataset.cargoUnit)),cell=Number(target.dataset.cell);
    if(!to||!Number.isInteger(cell)||cell<0||cell%2+source.item.size>2||cell+source.item.size>to.inventory_slots)return;
    const own=source.kind==="cargo"&&source.unitId===to.id;
-   if(to.cargo.some(i=>!(own&&i.loot_id===id)&&cell+source.item.size>i.cell&&i.cell+i.size>cell))return;
+   if(source.kind==="cargo"&&own&&source.item.cell===cell)return;
+   const overlaps=to.cargo.filter(i=>!(own&&i.loot_id===id)&&cell+source.item.size>i.cell&&i.cell+i.size>cell);
+   if(overlaps.length){
+     const stack=overlaps[0];
+     if(overlaps.length!==1||source.item.module||stack.module||source.item.size!==1||stack.size!==1||stack.cell!==cell||stack.value+source.item.value>0xffffffff)return;
+   }
    if(source.kind==="loot"){
      if(distance(to.pos,source.item.pos)>1)return;
      return {type:"take",unit_id:to.id,loot_id:id,cell};
@@ -433,9 +464,9 @@ function openLootPanel(focusCell?:string){
  const cleanDrag=()=>{ghost?.remove();ghost=undefined;lootDialog.querySelectorAll(".drop-hover").forEach(t=>t.classList.remove("drop-hover"));};
  const choose=(source:CargoSource|undefined)=>{
    chosen=source;
-   info.textContent=source?"Move "+name(source.item)+" to a highlighted cargo cell"+(source.kind==="cargo"?", or jettison it.":"."):"Drag revealed loot or cargo into a ship's hold. Transfers are instant.";
+   info.textContent=source?"Move "+name(source.item)+" to a highlighted cargo cell"+(source.kind==="cargo"?", or jettison it.":"."):"Drag loot into a hold or onto a credit stack. Transfers are instant.";
    highlightTargets();
-   if(source&&!lootDialog.querySelector(".drop-valid"))info.textContent="No adjacent ship has contiguous space for this item.";
+   if(source&&!lootDialog.querySelector(".drop-valid"))info.textContent="No valid space or compatible stack on an adjacent ship.";
  };
  const apply=(action:CargoAction)=>{
    try{
@@ -685,7 +716,7 @@ let command=1n;
 button("endTurn").onclick=()=>{
  if(playback)return;
  try{
-  const previousUnits=log.units,beforeVisible=new Set(visible);
+  const previousUnits=log.units,beforeVisible=new Set(visible),activities=plannedActivities();
   const intent:TeamTurnIntent={unit_intents:friendly().map(u=>orders.has(u.id)?{type:"move",unit_id:u.id,to_cell_id:Number(orders.get(u.id)![0])}:{type:"hold",unit_id:u.id})};
   const reply=campaign?campaign.submitFormations(command++,groupOrders.commands(),extractionOrders,lootOrders):unwrap<CommandReply>(campaign_submit(command++,BigInt(unwrap<string>(campaign_revision())),JSON.stringify(intent)));
   if(reply.status==="rejected"){status.textContent="Command rejected: "+reply.reason;return;}
@@ -696,7 +727,7 @@ button("endTurn").onclick=()=>{
   lootOrders=lootOrders.filter(o=>o.cargo_cell===null&&resolved.units.some(u=>u.id===o.unit_id&&u.hp>0)&&resolved.loot.some(l=>l.id===o.loot_id&&!l.claimed&&l.progress<l.required));
   const tracks=buildMovementTracks(resolved.events??[],previousUnits,beforeVisible,afterVisible);
   mark(undefined);
-  playback={resolved,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS)};
+  playback={resolved,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS)};
   if(!campaign)orders.clear();updateOrders();movementOverlay.setTrails([]);
   tacticalOverlay.beginMovement();disable("focusSelection",true);
   canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
@@ -732,7 +763,7 @@ engine.runRenderLoop(()=>{
   canvas.dataset.error=String(error);
  }
  scene.render();
- updateEdgeIndicator();
+ updateEdgeIndicator();projectActivities();
  canvas.dataset.camera=[cam.alpha,cam.beta,cam.radius,cam.target.x,cam.target.z].join(":");
  if(!ready&&modelsSettled&&scene.isReady()){ready=true;canvas.dataset.ready="true";}
  // Expose a projected, adjacent destination only in the test harness.
@@ -766,7 +797,7 @@ engine.runRenderLoop(()=>{
 });
 window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
- clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
+ clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();activityHud?.dispose();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
  for(const id of ["endTurn","focusSelection","multiSelect","holdBtn","queueBtn","chargeBtn","cancelChargeBtn","fleetToggleBtn","overview","zoomIn","zoomOut","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
