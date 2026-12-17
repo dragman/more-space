@@ -134,6 +134,7 @@ struct Unit {
     hp: i32,
     spawn_turn: u32,
     inventory_used: u32,
+    cargo:Vec<CargoItem>,
     fitted_modules: Vec<ModuleCargo>,
     module_cargo: Vec<ModuleCargo>,
     stats: UnitStats,
@@ -222,6 +223,10 @@ struct LootNode {
     value: u32,
     claimed: bool,
     module: Option<ModuleCargo>,
+    kind:LootKind,
+    container_id:u32,
+    progress:u32,
+    required:u32,
 }
 
 #[derive(Debug, Clone)]
@@ -266,6 +271,9 @@ pub struct SimState {
     formation_moves: Vec<FormationMove>,
     charges: HashMap<u32, extraction::Charge>,
     extraction_groups: Vec<Vec<u32>>,
+    loot_orders:Vec<formation::LootOrder>,
+    cargo_moves:Vec<formation::CargoMove>,
+    cargo_transfers:Vec<formation::CargoTransfer>,
     pending_extraction: Option<(Vec<Vec<u32>>,Vec<formation::ExtractionOrder>)>,
 }
 
@@ -331,6 +339,9 @@ impl SimState {
             charges: HashMap::new(),
             extraction_groups: Vec::new(),
             pending_extraction: None,
+            loot_orders:Vec::new(),
+            cargo_moves:Vec::new(),
+            cargo_transfers:Vec::new(),
         };
         state.spawn_defaults(rng, rosters, groups);
         if let Some(groups)=groups {
@@ -380,12 +391,18 @@ impl SimState {
 
     // The campaign validates disjoint owned membership before supplying these
     // moves. The existing command protocol still validates every unit/target.
-    pub(crate) fn submit_formed<R:Rng>(&mut self,rng:&mut R,envelope:CommandEnvelope,moves:Vec<FormationMove>,groups:Vec<Vec<u32>>,extraction:Vec<formation::ExtractionOrder>)->CommandReply {
+    pub(crate) fn submit_formed<R:Rng>(&mut self,rng:&mut R,envelope:CommandEnvelope,moves:Vec<FormationMove>,groups:Vec<Vec<u32>>,extraction:Vec<formation::ExtractionOrder>,loot:Vec<formation::LootOrder>,cargo_moves:Vec<formation::CargoMove>,cargo_transfers:Vec<formation::CargoTransfer>)->CommandReply {
         self.formation_moves=moves;
+        self.loot_orders=loot;
+        self.cargo_moves=cargo_moves;
+        self.cargo_transfers=cargo_transfers;
         self.pending_extraction=Some((groups,extraction));
         let reply=self.submit_command(rng,envelope);
         self.formation_moves.clear();
         self.pending_extraction=None;
+        self.loot_orders.clear();
+        self.cargo_moves.clear();
+        self.cargo_transfers.clear();
         reply
     }
 
@@ -542,7 +559,11 @@ impl SimState {
                 continue;
             }
             let decision = self.ai.choose_movement_decision(rng, unit, self);
-            let intent = self.intent_from_ai_decision(unit, decision.clone());
+            let intent = if self.environment.is_some() && team_id!=0 && unit.inventory_used<unit.stats.inventory_slots &&
+                decision.intent_kind==DecisionIntent::SeekLoot &&
+                self.loot.iter().any(|l|!l.claimed&&cube_distance(&l.pos,&unit.pos)<=1) {
+                UnitIntent::Hold{unit_id:unit.id}
+            }else{self.intent_from_ai_decision(unit,decision.clone())};
             meta.insert(
                 unit.id,
                 IntentMeta {
@@ -705,7 +726,7 @@ impl SimState {
 
         for _ in 0..self.config.max_loot {
             let pos = self.random_cell(rng);
-            self.spawn_loot(rng, pos);
+            self.spawn_loot(rng, pos, groups.is_some());
         }
     }
 
@@ -723,6 +744,7 @@ impl SimState {
             id: (i+1) as u32, cells: zone.iter().map(CellRef::from_coord).collect()
         }).collect();
         self.environment = Some(environment);
+        for unit in &mut self.units {unit.stats.inventory_slots*=2;}
     }
 
     fn initialize_starting_beliefs<R: Rng>(&mut self, rng: &mut R) {
@@ -750,6 +772,7 @@ impl SimState {
             hp: stats.hp_max,
             spawn_turn: self.turn,
             inventory_used: 0,
+            cargo:Vec::new(),
             fitted_modules: Vec::new(),
             module_cargo: Vec::new(),
             stats,
@@ -774,18 +797,30 @@ impl SimState {
         self.random_empty_cell_for_unit(rng)
     }
 
-    fn spawn_loot<R: Rng>(&mut self, rng: &mut R, pos: CubeCoord) {
-        let value = rng.gen_range(10..=60);
-        self.spawn_loot_with_value(pos, value);
-        if self.module_salvage && rng.gen_bool(0.20) {
-            let kind = CATALOGUE[rng.gen_range(0..CATALOGUE.len())].kind;
-            self.spawn_module(pos, ModuleCargo { kind, integrity: rng.gen_range(0..=100), owned_id: None });
+    fn spawn_loot<R: Rng>(&mut self, rng: &mut R, pos: CubeCoord, formed:bool) {
+        let mut value = rng.gen_range(10..=60);
+        let kind=if formed {
+            match rng.gen_range(0..10) {0..=4=>LootKind::FloatingCargo,5..=7=>LootKind::SealedContainer,_=>LootKind::MilitaryCache}
+        }else{LootKind::FloatingCargo};
+        if formed {value=value*(kind.required()+1)/2;}
+        let container=self.spawn_loot_with_value(pos, value);
+        let node=self.loot.last_mut().unwrap();
+        node.kind=kind;node.required=kind.required();
+        let chance=if formed {match kind{LootKind::FloatingCargo=>0.10,LootKind::SealedContainer=>0.25,_=>0.50}}else{0.20};
+        if self.module_salvage && rng.gen_bool(chance) {
+            let module_kind = CATALOGUE[rng.gen_range(0..CATALOGUE.len())].kind;
+            self.spawn_module(pos, ModuleCargo { kind:module_kind, integrity: rng.gen_range(0..=100), owned_id: None });
+            let item=self.loot.last_mut().unwrap();
+            item.container_id=container;
+            item.kind=kind;item.required=kind.required();
         }
     }
 
     fn spawn_module(&mut self, pos: CubeCoord, module: ModuleCargo) {
         self.spawn_loot_with_value(pos, 0);
-        self.loot.last_mut().expect("spawned loot").module = Some(module);
+        let item=self.loot.last_mut().expect("spawned loot");
+        item.module=Some(module);
+        item.kind=LootKind::Wreck;item.required=LootKind::Wreck.required();
     }
 
     fn spawn_loot_with_value(&mut self, pos: CubeCoord, value: u32) -> u32 {
@@ -797,6 +832,10 @@ impl SimState {
             value,
             claimed: false,
             module: None,
+            kind:LootKind::SealedContainer,
+            container_id:id,
+            progress:0,
+            required:LootKind::SealedContainer.required(),
         });
         id
     }
@@ -922,12 +961,28 @@ impl SimState {
             self.extraction_groups=groups;
             orders
         } else {Vec::new()};
+        for movement in std::mem::take(&mut self.cargo_moves) {
+            if let Some(unit)=self.units.iter_mut().find(|u|u.id==movement.unit_id){
+                if let Some(cell)=movement.cell {
+                    let applied=repack_cargo(unit.stats.inventory_slots,&mut unit.cargo,movement.loot_id,cell);
+                    debug_assert!(applied);
+                }else if let Some(item)=Self::remove_cargo(unit,movement.loot_id){
+                    let pos=unit.pos;
+                    events.push(SimEvent::CargoRelocated{unit_id:movement.unit_id,destination:None,loot_id:item.loot_id,value:item.value,module:item.module});
+                    // Jettisoned items remain in space and can be recovered.
+                    let id=self.spawn_loot_with_value(pos,item.value);
+                    let node=self.loot.last_mut().unwrap();
+                    node.kind=LootKind::FloatingCargo;node.required=1;node.progress=1;node.module=item.module;
+                    debug_assert_eq!(node.id,id);
+                }
+            }
+        }
         self.begin_extraction_turn(extraction);
         self.move_units(rng, &mut events);
         self.resolve_combat(rng, &mut events);
         if self.module_salvage { self.drop_destroyed_modules(rng); }
         self.remove_destroyed_units();
-        self.resolve_loot(&mut events);
+        if self.environment.is_some(){self.resolve_cargo_transfers(&mut events);self.resolve_deliberate_loot(&mut events);}else{self.resolve_loot(&mut events);}
         if self.environment.is_some() {self.resolve_charging(rng,&mut events);}
         else {self.resolve_exits(&mut events);}
 
@@ -958,6 +1013,7 @@ impl SimState {
                     movement_range: unit.stats.movement_range,
                     weapon_type: unit.stats.weapon,
                     inventory_slots: unit.stats.inventory_slots,
+                    cargo:if self.environment.is_none()||unit.team_id==0 {unit.cargo.clone()}else{Vec::new()},
                     inventory_used: unit.inventory_used,
                     visible_radius: unit.stats.scan_range,
                     has_active_scan: unit.stats.has_active_scan,
@@ -967,12 +1023,22 @@ impl SimState {
         let loot = self
             .loot
             .iter()
-            .map(|node| LootView {
+            .filter(|node| self.environment.is_none() || (self.is_directly_visible(0,node.pos) &&
+                (node.progress>=node.required || node.id==node.container_id)))
+            .map(|node| {
+                let revealed=self.environment.is_none()||node.progress>=node.required;
+                LootView {
                 id: node.id,
                 pos: CellRef::from_coord(&node.pos),
-                value: node.value,
+                value: if revealed{node.value}else{0},
                 claimed: node.claimed,
-            })
+                kind:node.kind,
+                container_id:node.container_id,
+                progress:node.progress,
+                required:node.required,
+                size:if revealed {if node.module.is_some(){2}else{1}}else{0},
+                module:if revealed{node.module}else{None},
+            }})
             .collect();
         let beliefs = self.belief_views();
         let exits = self
@@ -1406,15 +1472,15 @@ impl SimState {
                 if let Some(real_unit) = self.units.iter_mut().find(|u| u.id == unit.id) {
                     real_unit.pos = current;
                     real_unit.heading = heading;
+                    events.push(SimEvent::UnitMoved {
+                        unit_id: unit.id,
+                        from,
+                        to,
+                        from_heading,
+                        to_heading: heading,
+                        movement_range: unit.stats.movement_range,
+                    });
                 }
-                events.push(SimEvent::UnitMoved {
-                    unit_id: unit.id,
-                    from,
-                    to,
-                    from_heading,
-                    to_heading: heading,
-                    movement_range: unit.stats.movement_range,
-                });
                 steps = steps.saturating_sub(1);
             }
         }
@@ -1461,10 +1527,11 @@ impl SimState {
                                 (real_target.stats.hp_max.max(4) as u32) + rng.gen_range(4..=14);
                             let drop_pos = real_target.pos;
                             let loot_id = self.spawn_loot_with_value(drop_pos, drop_value);
+                            let node=self.loot.last_mut().unwrap();node.kind=LootKind::Wreck;node.required=LootKind::Wreck.required();
                             events.push(SimEvent::LootDropped {
                                 unit_id: target_id,
                                 loot_id,
-                                value: drop_value,
+                                value: if self.environment.is_some(){0}else{drop_value},
                                 pos: CellRef::from_coord(&drop_pos),
                             });
                         }
@@ -1477,42 +1544,123 @@ impl SimState {
     fn drop_destroyed_modules<R: Rng>(&mut self, rng: &mut R) {
         let mut drops = Vec::new();
         for unit in self.units.iter().filter(|u| u.hp <= 0) {
-            for module in unit.fitted_modules.iter().chain(&unit.module_cargo) {
-                if rng.gen_bool(0.65) {
-                    let mut module = *module;
-                    module.integrity = module.integrity.saturating_sub(rng.gen_range(20..=80));
-                    drops.push((unit.pos, module));
+            let mut modules:Vec<_>=unit.fitted_modules.iter().map(|m|(*m,false)).collect();
+            if self.environment.is_some() {
+                let protected=unit.archetype==AiArchetype::Dreadnaught;
+                let protected_start=unit.stats.inventory_slots.saturating_sub(2);
+                modules.extend(unit.cargo.iter().filter_map(|i|i.module.map(|m|(m,protected&&i.cell>=protected_start))));
+            }else{
+                modules.extend(unit.module_cargo.iter().map(|m|(*m,false)));
+            }
+            for (mut module,protected) in modules {
+                // A reinforced bay improves recoverability, never guarantees
+                // survival or banks equipment before its carrier extracts.
+                if rng.gen_bool(if protected{0.90}else{0.65}) {
+                    module.integrity=module.integrity.saturating_sub(if protected{rng.gen_range(0..=20)}else{rng.gen_range(20..=80)});
+                    drops.push((unit.pos,module));
                 }
             }
         }
         for (pos, module) in drops { self.spawn_module(pos, module); }
     }
 
-    fn resolve_loot(&mut self, events: &mut Vec<SimEvent>) {
-        for unit in self.units.iter_mut() {
-            if unit.hp <= 0 {
-                continue;
-            }
-            for loot in self.loot.iter_mut() {
-                if loot.claimed || loot.pos != unit.pos {
-                    continue;
-                }
-                if unit.inventory_used >= unit.stats.inventory_slots {
-                    continue;
-                }
-                loot.claimed = true;
-                unit.inventory_used += 1;
-                if let Some(module) = loot.module {
-                    unit.module_cargo.push(module);
-                    events.push(SimEvent::ModuleRecovered { unit_id: unit.id, loot_id: loot.id, module });
-                } else {
+    // Legacy simulation retains automatic collection.
+    fn recover_loot_at_position(unit: &mut Unit, loot_nodes: &mut [LootNode], events: &mut Vec<SimEvent>) {
+        if unit.hp <= 0 { return; }
+        for loot in loot_nodes {
+            if unit.inventory_used >= unit.stats.inventory_slots { break; }
+            if loot.claimed || loot.pos != unit.pos { continue; }
+
+            loot.claimed = true;
+            unit.inventory_used += 1;
+            if let Some(module) = loot.module {
+                unit.module_cargo.push(module);
+                events.push(SimEvent::ModuleRecovered { unit_id: unit.id, loot_id: loot.id, module });
+            } else {
                 events.push(SimEvent::LootRecovered {
                     unit_id: unit.id,
                     loot_id: loot.id,
                     value: loot.value,
                 });
-                }
             }
+        }
+    }
+
+    fn remove_cargo(unit:&mut Unit,id:u32)->Option<CargoItem> {
+        let index=unit.cargo.iter().position(|i|i.loot_id==id)?;
+        let item=unit.cargo.remove(index);
+        unit.inventory_used-=item.size;
+        if let Some(module)=item.module {
+            let index=unit.module_cargo.iter().position(|m|*m==module).expect("carried module");
+            unit.module_cargo.remove(index);
+        }
+        Some(item)
+    }
+
+    fn resolve_cargo_transfers(&mut self,events:&mut Vec<SimEvent>) {
+        for order in std::mem::take(&mut self.cargo_transfers) {
+            if order.from_unit==order.to_unit||events.iter().any(|e|matches!(e,SimEvent::UnitMoved{unit_id,..} if *unit_id==order.from_unit||*unit_id==order.to_unit)){continue;}
+            let Some(from)=self.units.iter().position(|u|u.id==order.from_unit&&u.hp>0)else{continue;};
+            let Some(to)=self.units.iter().position(|u|u.id==order.to_unit&&u.hp>0)else{continue;};
+            let Some(item)=self.units[from].cargo.iter().find(|i|i.loot_id==order.loot_id)else{continue;};
+            if cube_distance(&self.units[from].pos,&self.units[to].pos)>1||
+                !cargo_fits(self.units[to].stats.inventory_slots,&self.units[to].cargo,order.cell,item.size){continue;}
+            let mut item=Self::remove_cargo(&mut self.units[from],order.loot_id).unwrap();
+            item.cell=order.cell;
+            let unit=&mut self.units[to];unit.inventory_used+=item.size;
+            if let Some(module)=item.module{unit.module_cargo.push(module);}
+            events.push(SimEvent::CargoRelocated{unit_id:order.from_unit,destination:Some(order.to_unit),loot_id:item.loot_id,value:item.value,module:item.module});
+            unit.cargo.push(item);
+        }
+    }
+
+    fn resolve_deliberate_loot(&mut self, events:&mut Vec<SimEvent>) {
+        let mut orders=std::mem::take(&mut self.loot_orders);
+        // AI can loot only while deliberately holding, never while moving.
+        for unit in self.units.iter().filter(|u|u.team_id!=0) {
+            if !matches!(self.action_for_unit(unit.team_id,unit.id),Some(UnitIntent::Hold{..})) ||
+                self.zone_at(unit.pos).is_some(){continue;}
+            if let Some(node)=self.loot.iter().find(|l|!l.claimed&&cube_distance(&l.pos,&unit.pos)<=1 &&
+                !orders.iter().any(|o|self.loot.iter().any(|n|n.id==o.loot_id&&n.container_id==l.container_id))) {
+                let size=if node.module.is_some(){2}else{1};
+                let cargo_cell=if node.progress>=node.required {
+                    let Some(cell)=(0..unit.stats.inventory_slots).find(|&c|cargo_fits(unit.stats.inventory_slots,&unit.cargo,c,size))else{continue;};
+                    Some(cell)
+                }else{None};
+                orders.push(formation::LootOrder{unit_id:unit.id,loot_id:node.id,cargo_cell});
+            }
+        }
+        let mut used=std::collections::HashSet::new();
+        for order in orders {
+            if events.iter().any(|e|matches!(e,SimEvent::UnitMoved{unit_id,..} if *unit_id==order.unit_id)){continue;}
+            let Some(unit)=self.units.iter_mut().find(|u|u.id==order.unit_id&&u.hp>0)else{continue;};
+            let Some(index)=self.loot.iter().position(|l|l.id==order.loot_id&&!l.claimed&&cube_distance(&l.pos,&unit.pos)<=1)else{continue;};
+            let node=&mut self.loot[index];
+            if !used.insert(node.container_id){continue;}
+            if let Some(cell)=order.cargo_cell {
+                let size=if node.module.is_some(){2}else{1};
+                if node.progress<node.required||!cargo_fits(unit.stats.inventory_slots,&unit.cargo,cell,size){continue;}
+                node.claimed=true;
+                unit.inventory_used+=size;
+                unit.cargo.push(CargoItem{loot_id:node.id,cell,size,value:node.value,module:node.module});
+                if let Some(module)=node.module{
+                    unit.module_cargo.push(module);
+                    events.push(SimEvent::ModuleRecovered{unit_id:unit.id,loot_id:node.id,module});
+                }else{
+                    events.push(SimEvent::LootRecovered{unit_id:unit.id,loot_id:node.id,value:node.value});
+                }
+            }else if node.progress<node.required {
+                let (container,progress,required)=(node.container_id,node.progress+1,node.required);
+                for item in self.loot.iter_mut().filter(|l|l.container_id==container){item.progress=progress;}
+                events.push(SimEvent::LootProgress{unit_id:unit.id,loot_id:container,progress,required});
+            }
+        }
+    }
+
+    fn resolve_loot(&mut self, events: &mut Vec<SimEvent>) {
+        debug_assert!(self.environment.is_none());
+        for unit in &mut self.units {
+            Self::recover_loot_at_position(unit, &mut self.loot, events);
         }
     }
 

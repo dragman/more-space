@@ -71,3 +71,7 @@ export class FormationOrders {
   });
  }
 }
+
+export type LootOrder={unit_id:number;loot_id:number;cargo_cell:number|null};
+export type CargoMove={unit_id:number;loot_id:number;cell:number|null};
+export type CargoTransfer={from_unit:number;to_unit:number;loot_id:number;cell:number};

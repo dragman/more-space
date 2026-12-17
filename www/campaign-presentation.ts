@@ -29,7 +29,7 @@ export function orderSegments(orders:ReadonlyMap<number,string[]>,units:readonly
     });
 }
 type Attack={type:"attack";attacker_id:number;target_id:number;hit:boolean;damage:number;weapon_type:string};
-type Outcome={type:"unit_destroyed"|"unit_exited"|"loot_recovered"|"module_recovered";unit_id:number;value?:number};
+type Outcome={type:"unit_destroyed"|"unit_exited"|"loot_recovered"|"module_recovered"|"loot_progress"|"cargo_relocated";unit_id:number;destination?:number|null;value?:number;progress?:number;required?:number};
 export function campaignMessages(events:readonly ({type:string}|Attack|Outcome)[], own:ReadonlyMap<number,number>):string[]{
     const label=(id:number)=>"Ship #"+own.get(id);
     const messages:string[]=[];
@@ -43,6 +43,8 @@ export function campaignMessages(events:readonly ({type:string}|Attack|Outcome)[
             if(e.type==="unit_destroyed")messages.push(ship+" destroyed");
             if(e.type==="unit_exited")messages.push(ship+" extracted");
             if(e.type==="loot_recovered")messages.push(ship+" recovered "+e.value+" CR");
+            if(e.type==="cargo_relocated")messages.push(ship+(e.destination==null?" jettisoned cargo":" transferred cargo to "+label(e.destination)));
+            if(e.type==="loot_progress")messages.push(ship+(e.progress===e.required?" opened salvage":" opening salvage · "+e.progress+"/"+e.required));
             if(e.type==="module_recovered")messages.push(ship+" recovered equipment");
         }
     }

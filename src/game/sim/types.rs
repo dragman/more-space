@@ -144,6 +144,7 @@ pub struct UnitView {
     pub weapon_type: WeaponType,
     pub inventory_slots: u32,
     pub inventory_used: u32,
+    pub cargo:Vec<CargoItem>,
     pub visible_radius: u32,
     pub has_active_scan: bool,
 }
@@ -159,7 +160,13 @@ pub enum WeaponType {
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export, export_to = "../www/bindings/")]
 pub struct LootView {
-    pub id: u32,
+    pub kind:LootKind,
+    pub id:u32,
+    pub container_id:u32,
+    pub progress:u32,
+    pub required:u32,
+    pub size:u32,
+    pub module:Option<super::super::equipment::ModuleCargo>,
     pub pos: CellRef,
     pub value: u32,
     pub claimed: bool,
@@ -255,6 +262,8 @@ pub enum SimEvent {
     UnitDestroyed {
         unit_id: u32,
     },
+    CargoRelocated { unit_id:u32, destination:Option<u32>, loot_id:u32, value:u32, module:Option<super::super::equipment::ModuleCargo> },
+    LootProgress { unit_id:u32, loot_id:u32, progress:u32, required:u32 },
     LootRecovered {
         unit_id: u32,
         loot_id: u32,
@@ -307,4 +316,47 @@ pub struct TurnLog {
     pub teams: Vec<TeamView>,
     pub exits: Vec<ExitPointView>,
     pub grid_radius: u32,
+}
+
+impl UnitView {
+    pub fn cargo_fits(&self, cell:u32, size:u32)->bool {
+        cargo_fits(self.inventory_slots,&self.cargo,cell,size)
+    }
+}
+
+// Two columns; items cannot wrap around the end of a row.
+pub(crate) fn cargo_fits(capacity:u32, cargo:&[CargoItem], cell:u32, size:u32)->bool {
+    size>0 && size<=2 && cell<capacity && cell%2+size<=2 &&
+        size<=capacity-cell && cargo.iter().all(|item|cell+size<=item.cell || item.cell+item.size<=cell)
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct CargoItem {
+    pub loot_id:u32,
+    pub cell:u32,
+    pub size:u32,
+    pub value:u32,
+    pub module:Option<super::super::equipment::ModuleCargo>,
+}
+
+/// Validate a move without counting the moving item's own old cells.
+pub(crate) fn repack_cargo(capacity:u32,cargo:&mut Vec<CargoItem>,loot_id:u32,cell:u32)->bool {
+    let Some(index)=cargo.iter().position(|i|i.loot_id==loot_id)else{return false;};
+    let mut item=cargo.remove(index);
+    let fits=cargo_fits(capacity,cargo,cell,item.size);
+    if fits{item.cell=cell;}
+    cargo.insert(index,item);
+    fits
+}
+
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(rename_all="snake_case")]
+#[ts(export, export_to="../www/bindings/")]
+pub enum LootKind { FloatingCargo, SealedContainer, MilitaryCache, Wreck }
+
+impl LootKind {
+    pub(crate) fn required(self)->u32 {
+        match self { Self::FloatingCargo=>1,Self::SealedContainer=>2,Self::MilitaryCache|Self::Wreck=>3 }
+    }
 }

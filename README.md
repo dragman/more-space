@@ -167,3 +167,31 @@ Sensors still use cell-based Bayesian beliefs underneath the presentation;
 the rendered uncertainty areas are illustrative, not a continuous-space
 probability distribution. Legacy campaign opponents now use shared visual contacts rather than hidden enemy positions and patrol when no reliable signals exist. Enemy formation AI and manual sensor orders remain
 follow-up work.
+
+
+### Deliberate salvage
+
+Gold diamonds identify visually confirmed containers; purple signals are uncertain.
+Select an individual ship within one hex of a container, then open **Cargo / loot**.
+Floating cargo, sealed containers, caches and wrecks take one, two, three and
+three turns to open respectively. Slower seeded containers tend to hold more
+credits and have a higher chance of containing equipment.
+Opening continues on End turn until complete, or can be cancelled using Hold or
+a new movement order. Progress stays with the container, even if the ship leaves.
+Combat continues normally; a destroyed ship cannot finish a loot action.
+
+Opening reveals seeded contents, potentially including equipment. Select a revealed
+item and a free position in that ship's two-column cargo hold to queue a one-turn
+transfer. Credits occupy one cell and modules two contiguous cells; a scout has
+four cells and a dreadnaught eight before cargo upgrades. The same container may
+hold several items, and uncollected items remain available. Opening and taking
+cannot be combined with movement or drive charging on the same ship. Carried
+cargo affects extraction charge; nothing is banked until extraction and settlement.
+Rearrange items by selecting them and choosing a free position; these changes
+commit with your next normal turn and cost no dedicated looting action. Jettison
+unwanted items to make room; they remain in space as opened salvage. Transfer
+an item to an adjacent friendly ship at the cost of one turn for both ships.
+The dreadnaught has a reinforced rear row: modules stored there are more likely
+to survive destruction with less damage, but must still be recovered from the
+wreck and extracted. Credits receive no special protection.
+The legacy standalone simulation retains its automatic pickup rules.

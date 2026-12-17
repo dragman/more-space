@@ -315,7 +315,7 @@ mod selective_tests {
         let unit = UnitView { id: 1, team_id: 0, archetype: AiArchetype::Dreadnaught, hp: 32,
             pos: cell(crate::hex::pack_id(0,0)), heading: super::super::sim::HexHeading::East, attack_range: 3, attack_damage: 5, movement_range: 1,
             weapon_type: super::super::sim::WeaponType::Railgun, inventory_slots: 4,
-            inventory_used: 0, visible_radius: 4, has_active_scan: true };
+            inventory_used: 0, cargo:Vec::new(), visible_radius: 4, has_active_scan: true };
         let weak = VisibleContact { id: 2, team_id: 1, pos: cell(crate::hex::pack_id(2,0)),
             archetype: AiArchetype::Scout, health_band: 25, attack_range: 2, attack_damage: 4 };
         let strong = VisibleContact { id: 3, team_id: 1, pos: cell(crate::hex::pack_id(2,1)),

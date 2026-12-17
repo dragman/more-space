@@ -48,8 +48,8 @@ impl Game {
         Self { rng, sim }
     }
 
-    pub(crate) fn submit_formed(&mut self,command_id:u64,expected_revision:u64,intent:TeamTurnIntent,moves:Vec<formation::FormationMove>,groups:Vec<Vec<u32>>,extraction:Vec<formation::ExtractionOrder>)->CommandReply {
-        self.sim.submit_formed(&mut self.rng,CommandEnvelope { command_id,expected_revision,command:SimCommand::SubmitTeamIntent {team_id:0,intent} },moves,groups,extraction)
+    pub(crate) fn submit_formed(&mut self,command_id:u64,expected_revision:u64,intent:TeamTurnIntent,moves:Vec<formation::FormationMove>,groups:Vec<Vec<u32>>,extraction:Vec<formation::ExtractionOrder>,loot:Vec<formation::LootOrder>,cargo_moves:Vec<formation::CargoMove>,cargo_transfers:Vec<formation::CargoTransfer>)->CommandReply {
+        self.sim.submit_formed(&mut self.rng,CommandEnvelope { command_id,expected_revision,command:SimCommand::SubmitTeamIntent {team_id:0,intent} },moves,groups,extraction,loot,cargo_moves,cargo_transfers)
     }
 
     pub(crate) fn new_shared(seed: u64, rosters: &std::collections::BTreeMap<u8, Vec<equipment::DeploymentShip>>, team_count: usize) -> Self {

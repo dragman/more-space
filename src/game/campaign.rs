@@ -106,6 +106,20 @@ impl Active {
                     self.module_cargo.entry(unit_id).or_default().push(module);
                     self.module_pickups += 1;
                 }
+                SimEvent::CargoRelocated { unit_id, destination, value, module, .. } if self.ships.contains_key(&unit_id) => {
+                    if let Some(module)=module {
+                        let items=self.module_cargo.entry(unit_id).or_default();
+                        let index=items.iter().position(|m|*m==module).expect("carried module");
+                        items.remove(index);
+                        if let Some(to)=destination {self.module_cargo.entry(to).or_default().push(module);}
+                        else {self.module_cargo_lost+=1;}
+                    }else{
+                        let cash=self.cargo.entry(unit_id).or_default();
+                        *cash-=u64::from(value);
+                        if let Some(to)=destination {*self.cargo.entry(to).or_default()+=u64::from(value);}
+                        else {self.lost_value+=u64::from(value);}
+                    }
+                }
                 SimEvent::UnitDestroyed { unit_id } => {
                     if let Some(ship) = self.ships.remove(&unit_id) {
                         self.destroyed.push(ship.id);
@@ -350,7 +364,7 @@ impl Campaign {
     /// from its previous formation, and moving multiple selected ships groups
     /// them. The proposed partition commits only with an accepted turn.
     pub fn submit_formed(&mut self,command_id:u64,expected_revision:u64,orders:Vec<FormationMove>)->Result<CommandReply,&'static str>{
-        self.submit_formation_turn(command_id,expected_revision,super::formation::FormationTurn{moves:orders,extraction:Vec::new()})
+        self.submit_formation_turn(command_id,expected_revision,super::formation::FormationTurn{moves:orders,extraction:Vec::new(),loot:Vec::new(),cargo_moves:Vec::new(),cargo_transfers:Vec::new()})
     }
     pub fn submit_formation_turn(&mut self,command_id:u64,expected_revision:u64,turn:super::formation::FormationTurn)->Result<CommandReply,&'static str>{
         let orders=turn.moves;
@@ -366,7 +380,7 @@ impl Campaign {
                 if !active.ships.contains_key(&id)||targets.insert(id,order.to_cell_id).is_some(){return Err("overlapping formation orders");}
             }
         }
-        let snapshot=active.game.as_ref().ok_or("shared expedition")?.snapshot();
+        let mut snapshot=active.game.as_ref().ok_or("shared expedition")?.snapshot();
         let mut extraction_ids=BTreeSet::new();
         for order in &turn.extraction {
             if order.unit_ids.is_empty() || order.unit_ids.iter().any(|id|!active.ships.contains_key(id)||!extraction_ids.insert(*id)) {
@@ -384,11 +398,52 @@ impl Campaign {
                 proposed.regroup(&order.unit_ids)?;
             }
         }
+        for movement in &turn.cargo_moves {
+            let unit=snapshot.units.iter_mut().find(|u|u.id==movement.unit_id&&active.ships.contains_key(&u.id)).ok_or("invalid cargo ship")?;
+            if let Some(cell)=movement.cell {
+                if !super::sim::repack_cargo(unit.inventory_slots,&mut unit.cargo,movement.loot_id,cell){return Err("invalid cargo rearrangement");}
+            }else{
+                let index=unit.cargo.iter().position(|i|i.loot_id==movement.loot_id).ok_or("invalid discard")?;
+                unit.cargo.remove(index);
+            }
+        }
+        let mut looters=BTreeSet::new();
+        let mut containers=BTreeSet::new();
+        for order in &turn.loot {
+            let unit=snapshot.units.iter().find(|u|u.id==order.unit_id&&active.ships.contains_key(&u.id)).ok_or("invalid looting ship")?;
+            let node=snapshot.loot.iter().find(|l|l.id==order.loot_id&&!l.claimed).ok_or("salvage unavailable")?;
+            if !looters.insert(unit.id)||!containers.insert(node.container_id)||targets.contains_key(&unit.id)||
+                turn.extraction.iter().any(|e|e.start&&e.unit_ids.contains(&unit.id))||
+                snapshot.extraction_status.iter().any(|e|e.unit_id==unit.id&&e.zone_id.is_some()&&!turn.extraction.iter().any(|o|!o.start&&o.unit_ids.contains(&unit.id))) {
+                return Err("looting conflicts with another order");
+            }
+            if (unit.pos.q-node.pos.q).abs().max((unit.pos.r-node.pos.r).abs()).max((unit.pos.q+unit.pos.r-node.pos.q-node.pos.r).abs())>1 {return Err("salvage out of reach");}
+            match order.cargo_cell {
+                Some(cell) if node.progress==node.required && unit.cargo_fits(cell,node.size) => {},
+                None if node.progress<node.required => {},
+                _ => return Err("invalid loot action or cargo placement"),
+            }
+            proposed.regroup(&[unit.id])?;
+        }
+        for transfer in &turn.cargo_transfers {
+            let from=snapshot.units.iter().find(|u|u.id==transfer.from_unit&&active.ships.contains_key(&u.id)).ok_or("invalid source ship")?;
+            let to=snapshot.units.iter().find(|u|u.id==transfer.to_unit&&active.ships.contains_key(&u.id)).ok_or("invalid destination ship")?;
+            let item=from.cargo.iter().find(|i|i.loot_id==transfer.loot_id).ok_or("cargo unavailable")?;
+            if (from.pos.q-to.pos.q).abs().max((from.pos.r-to.pos.r).abs()).max((from.pos.q+from.pos.r-to.pos.q-to.pos.r).abs())>1 ||
+                !to.cargo_fits(transfer.cell,item.size){return Err("cargo transfer out of range or no space");}
+            for id in [from.id,to.id] {
+                if !looters.insert(id)||targets.contains_key(&id)||turn.extraction.iter().any(|e|e.start&&e.unit_ids.contains(&id))||
+                    snapshot.extraction_status.iter().any(|e|e.unit_id==id&&e.zone_id.is_some()&&!turn.extraction.iter().any(|o|!o.start&&o.unit_ids.contains(&id))) {
+                    return Err("cargo transfer conflicts with another order");
+                }
+                proposed.regroup(&[id])?;
+            }
+        }
         let intent=TeamTurnIntent{unit_intents:active.ships.keys().map(|&id|match targets.get(&id){
             Some(&to_cell_id)=>UnitIntent::Move{unit_id:id,to_cell_id},
             None=>UnitIntent::Hold{unit_id:id},
         }).collect()};
-        let reply=active.game.as_mut().ok_or("shared expedition")?.submit_formed(command_id,expected_revision,intent,orders,proposed.partitions(),turn.extraction);
+        let reply=active.game.as_mut().ok_or("shared expedition")?.submit_formed(command_id,expected_revision,intent,orders,proposed.partitions(),turn.extraction,turn.loot,turn.cargo_moves,turn.cargo_transfers);
         if let CommandReply::Accepted(ref accepted)=reply{
             active.formations=Some(proposed);
             if let Some(ref log)=accepted.resolved_turn{active.record(log);}
@@ -404,7 +459,7 @@ impl Campaign {
         if self.active.as_ref().is_some_and(|a|a.formations.is_some()) {
             let snapshot=self.snapshot().ok_or("no active expedition")?;
             let revision=self.revision()?;
-            let mut orders=super::formation::FormationTurn{moves:Vec::new(),extraction:Vec::new()};
+            let mut orders=super::formation::FormationTurn{moves:Vec::new(),extraction:Vec::new(),loot:Vec::new(),cargo_moves:Vec::new(),cargo_transfers:Vec::new()};
             for action in intent.unit_intents {
                 let (id,target)=match action {
                     UnitIntent::Hold{unit_id}=>(unit_id,None),
