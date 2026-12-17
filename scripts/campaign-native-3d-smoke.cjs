@@ -44,6 +44,18 @@ const assert=require("node:assert/strict");
   assert.equal(JSON.parse(await canvas.getAttribute("data-test-models"))["2"],"dreadnaught");
   assert.equal(await page.locator("#unitList .fleet-row").count(),2);
   assert.equal(await canvas.getAttribute("data-turn"),"0");
+  const beforeSelect=await canvas.getAttribute("data-camera");
+  await page.locator('#unitList .fleet-row[data-unit-id="2"]').click();
+  assert.equal(await canvas.getAttribute("data-selected"),"2");
+  assert.equal(await canvas.getAttribute("data-camera"),beforeSelect);
+  // Pan deliberately away; seed 43 can put both ships in the initial frustum.
+  await canvas.dispatchEvent("wheel",{deltaX:4000,deltaY:0,deltaMode:0});
+  await page.waitForFunction(()=>!document.querySelector(".selection-edge").hidden);
+  await page.screenshot({path:"browser-artifacts/tactical-offscreen.png"});
+  await page.locator(".selection-edge").click();
+  await page.waitForFunction(()=>document.querySelector(".selection-edge").hidden);
+  assert.equal(await canvas.getAttribute("data-selected"),"2");
+
   assert.equal(await page.locator("#endTurn").isDisabled(),false);
   await page.locator("#endTurn").click();
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="1"&&document.querySelector("#scene").dataset.playing==="false",null,{timeout:45000});

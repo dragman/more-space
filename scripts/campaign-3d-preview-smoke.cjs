@@ -26,6 +26,18 @@ const assert = require("node:assert/strict");
   await page.locator("#zoomIn").click();await page.locator("#zoomIn").click();
   await page.waitForTimeout(300);
   await page.screenshot({path:"browser-artifacts/majadroid-dreadnought.png"});
+  assert.ok(Number(await canvas.getAttribute("data-occupancy-count"))>=2);
+  assert.ok(Number(await canvas.getAttribute("data-signal-count"))>0);
+  assert.ok(await canvas.getAttribute("data-selected-cell"));
+  const selectedPoint=JSON.parse(await canvas.getAttribute("data-test-ship-positions"))["2"];
+  const cameraBeforeSelect=await canvas.getAttribute("data-camera");
+  await page.mouse.click(selectedPoint.x,selectedPoint.y);
+  assert.equal(await canvas.getAttribute("data-camera"),cameraBeforeSelect);
+  await page.waitForTimeout(400);
+  await page.mouse.dblclick(selectedPoint.x,selectedPoint.y);
+  await page.waitForFunction(()=>Math.abs(Number(document.querySelector("#scene").dataset.camera.split(":")[2])-20)<.01);
+  await page.screenshot({path:"browser-artifacts/tactical-selection.png"});
+
   await page.locator("#scout").click();
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.selected==="1");
   await page.waitForTimeout(300);
