@@ -26,6 +26,7 @@ pub struct TeamObservation {
     pub visible_contacts: Vec<VisibleContact>,
     pub carried_modules: BTreeMap<u32, Vec<super::equipment::ModuleCargo>>,
     pub known_exits: Vec<ExitPointView>,
+    pub extraction_status: Vec<super::sim::ExtractionStatus>,
     pub beliefs: Vec<TeamBeliefCell>,
 }
 
@@ -48,9 +49,17 @@ impl Agent for ExtractionFirst {
     fn decide(&mut self, observation: &TeamObservation) -> TeamTurnIntent {
         self.destinations.retain(|id, _| observation.own_units.iter().any(|u| u.id == *id));
         let unit_intents = observation.own_units.iter().map(|unit| {
+            let charge=observation.extraction_status.iter().find(|c|c.unit_id==unit.id);
+            if charge.is_some_and(|c|c.zone_id.is_some()) {return UnitIntent::Hold{unit_id:unit.id};}
             let existing = self.destinations.get(&unit.id).copied();
             let exit = existing.and_then(|id| observation.known_exits.iter().find(|e| e.id == id))
-                .or_else(|| observation.known_exits.iter().min_by_key(|e| (distance(&unit.pos, &e.pos), e.id)));
+                .or_else(|| observation.known_exits.iter().min_by_key(|e| {
+                    let risk=charge.map_or(0,|c|{
+                        let enemy=observation.beliefs.iter().find(|b|b.cell_id==e.pos.id).map_or(0.0,|b|b.enemy);
+                        (enemy * f64::from(c.required) * 4.0).round() as u32
+                    });
+                    (distance(&unit.pos,&e.pos)+risk,e.id)
+                }));
             if let Some(exit) = exit {
                 self.destinations.insert(unit.id, exit.id);
                 UnitIntent::Move { unit_id: unit.id, to_cell_id: crate::hex::pack_id(exit.pos.q, exit.pos.r) }
@@ -128,6 +137,11 @@ impl Agent for ExpeditionAgent {
             let plan = self.plans.entry(unit.id).or_insert_with(|| UnitPlan {
                 initial_hp: unit.hp, ..Default::default()
             });
+            if obs.extraction_status.iter().any(|c|c.unit_id==unit.id&&c.zone_id.is_some()) {
+                plan.extracting=true;
+                orders.push(UnitIntent::Hold{unit_id:unit.id});
+                continue;
+            }
             let here = crate::hex::pack_id(unit.pos.q, unit.pos.r);
             plan.visited.insert(here);
             if obs.turn >= profile.search_turns || i64::from(unit.hp) * 100 <= i64::from(plan.initial_hp) * i64::from(profile.extract_health_percent)
@@ -238,6 +252,11 @@ impl Agent for SelectiveHunter {
         let mut reserved = std::collections::BTreeSet::new();
         let mut orders = Vec::new();
         for unit in &obs.own_units {
+            if obs.extraction_status.iter().any(|c|c.unit_id==unit.id&&c.zone_id.is_some()) {
+                self.extracting.insert(unit.id);
+                orders.push(UnitIntent::Hold{unit_id:unit.id});
+                continue;
+            }
             let initial = *self.initial_hp.entry(unit.id).or_insert(unit.hp);
             let here = crate::hex::pack_id(unit.pos.q, unit.pos.r);
             let visited = self.visited.entry(unit.id).or_default();

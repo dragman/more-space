@@ -4,7 +4,7 @@ import {
     campaign_deployment_status, campaign_revision
 } from "../pkg/more_space.js";
 import type { TurnLog } from "./bindings/TurnLog";
-import type { FormationMove, FormationView } from "./formation-orders";
+import type { ExtractionOrder, FormationMove, FormationView } from "./formation-orders";
 import type { CommandReply } from "./bindings/CommandReply";
 
 type Module = { id: number; kind: string; integrity: number };
@@ -96,8 +96,8 @@ export class CampaignUI {
         }
     }
     revision():bigint { return BigInt(unwrap<string>(campaign_revision())); }
-    submitFormations(id:bigint,orders:FormationMove[]):CommandReply {
-        return unwrap<CommandReply>(campaign_submit_formed(id,this.revision(),JSON.stringify(orders)));
+    submitFormations(id:bigint,orders:FormationMove[],extraction:ExtractionOrder[]):CommandReply {
+        return unwrap<CommandReply>(campaign_submit_formed(id,this.revision(),JSON.stringify({moves:orders,extraction})));
     }
     refresh():void {
         this.deployment=unwrap<Deployment>(campaign_deployment_status());

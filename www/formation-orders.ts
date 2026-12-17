@@ -1,6 +1,7 @@
 import type { MovementCell, MovementUnit } from "./movement-trails";
 export type FormationView={id:number;unit_ids:number[];anchor:MovementCell;movement_range:number};
 export type FormationMove={unit_ids:number[];to_cell_id:number};
+export type ExtractionOrder={unit_ids:number[];start:boolean};
 export type GroupQueue={unitIds:number[];targets:string[]};
 const same=(a:readonly number[],b:readonly number[])=>a.length===b.length&&a.every(id=>b.includes(id));
 export const groupKey=(ids:readonly number[])=>[...ids].sort((a,b)=>a-b).join(",");

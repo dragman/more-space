@@ -48,6 +48,12 @@ async function projectedTarget(page,key){
   const duration=Number(started.playbackDuration);
   assert.ok(duration>=distance*250&&duration%250===0,"playback duration matches movement steps");
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="1"&&document.querySelector("#scene").dataset.playing==="false",null,{timeout:45000});
+  assert.equal(await page.locator("#settleBtn").isVisible(),false);
+  assert.equal(await page.locator("#chargeBtn").isEnabled(),true);
+  await page.locator("#chargeBtn").click();
+  assert.match(await canvas.getAttribute("data-extraction-orders"),/"start":true/);
+  await page.locator("#endTurn").click();
+  await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="2"&&document.querySelector("#scene").dataset.playing==="false",null,{timeout:45000});
   assert.equal(await page.locator("#settleBtn").isVisible(),true);
   assert.equal(await page.locator("#endTurn").isDisabled(),true);
   assert.match(await page.locator("#combatNotice").textContent(),/extracted/);

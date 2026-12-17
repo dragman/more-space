@@ -345,6 +345,10 @@ impl Campaign {
     /// from its previous formation, and moving multiple selected ships groups
     /// them. The proposed partition commits only with an accepted turn.
     pub fn submit_formed(&mut self,command_id:u64,expected_revision:u64,orders:Vec<FormationMove>)->Result<CommandReply,&'static str>{
+        self.submit_formation_turn(command_id,expected_revision,super::formation::FormationTurn{moves:orders,extraction:Vec::new()})
+    }
+    pub fn submit_formation_turn(&mut self,command_id:u64,expected_revision:u64,turn:super::formation::FormationTurn)->Result<CommandReply,&'static str>{
+        let orders=turn.moves;
         let active=self.active.as_mut().ok_or("no active expedition")?;
         if let Some(reply)=active.formation_replies.get(&command_id){return Ok(reply.clone());}
         if active.ships.is_empty(){return Err("expedition resolved; settle first");}
@@ -357,11 +361,29 @@ impl Campaign {
                 if !active.ships.contains_key(&id)||targets.insert(id,order.to_cell_id).is_some(){return Err("overlapping formation orders");}
             }
         }
+        let snapshot=active.game.as_ref().ok_or("shared expedition")?.snapshot();
+        let mut extraction_ids=BTreeSet::new();
+        for order in &turn.extraction {
+            if order.unit_ids.is_empty() || order.unit_ids.iter().any(|id|!active.ships.contains_key(id)||!extraction_ids.insert(*id)) {
+                return Err("invalid extraction membership");
+            }
+            if order.start {
+                let touched:BTreeSet<_>=snapshot.extraction_zones.iter().filter(|z|z.cells.iter().any(|c|
+                    snapshot.units.iter().any(|u|order.unit_ids.contains(&u.id)&&u.pos.id==c.id))).map(|z|z.id).collect();
+                if touched.len()!=1 {return Err("formation must overlap exactly one extraction zone");}
+                let selected:BTreeSet<_>=order.unit_ids.iter().copied().collect();
+                if orders.iter().any(|m|m.unit_ids.iter().any(|id|selected.contains(id))
+                    &&m.unit_ids.iter().copied().collect::<BTreeSet<_>>()!=selected) {
+                    return Err("movement and extraction must use the same members");
+                }
+                proposed.regroup(&order.unit_ids)?;
+            }
+        }
         let intent=TeamTurnIntent{unit_intents:active.ships.keys().map(|&id|match targets.get(&id){
             Some(&to_cell_id)=>UnitIntent::Move{unit_id:id,to_cell_id},
             None=>UnitIntent::Hold{unit_id:id},
         }).collect()};
-        let reply=active.game.as_mut().ok_or("shared expedition")?.submit_formed(command_id,expected_revision,intent,orders);
+        let reply=active.game.as_mut().ok_or("shared expedition")?.submit_formed(command_id,expected_revision,intent,orders,proposed.partitions(),turn.extraction);
         if let CommandReply::Accepted(ref accepted)=reply{
             active.formations=Some(proposed);
             if let Some(ref log)=accepted.resolved_turn{active.record(log);}
@@ -371,6 +393,27 @@ impl Campaign {
     }
 
     pub(crate) fn step_agent(&mut self, intent: TeamTurnIntent) -> Result<CommandReply, &'static str> {
+        // The optional formed headless mode uses the same transaction and
+        // explicit extraction orders as the browser. Each agent controls
+        // individual ships, rather than trying to preserve rigid formations.
+        if self.active.as_ref().is_some_and(|a|a.formations.is_some()) {
+            let snapshot=self.snapshot().ok_or("no active expedition")?;
+            let revision=self.revision()?;
+            let mut orders=super::formation::FormationTurn{moves:Vec::new(),extraction:Vec::new()};
+            for action in intent.unit_intents {
+                let (id,target)=match action {
+                    UnitIntent::Hold{unit_id}=>(unit_id,None),
+                    UnitIntent::Move{unit_id,to_cell_id}=>(unit_id,Some(to_cell_id)),
+                };
+                let unit=snapshot.units.iter().find(|u|u.id==id&&u.team_id==0).ok_or("unknown agent unit")?;
+                if target.is_some_and(|cell|cell.to_string()!=unit.pos.id) {
+                    orders.moves.push(FormationMove{unit_ids:vec![id],to_cell_id:target.unwrap()});
+                } else if snapshot.extraction_zones.iter().any(|z|z.cells.iter().any(|c|c.id==unit.pos.id)) {
+                    orders.extraction.push(super::formation::ExtractionOrder{unit_ids:vec![id],start:true});
+                }
+            }
+            return self.submit_formation_turn(revision+1,revision,orders);
+        }
         let active = self.active.as_mut().ok_or("no active expedition")?;
         if active.ships.is_empty() { return Err("expedition resolved; settle first"); }
         let reply = active.game.as_mut().ok_or("shared expedition")?.step_agent(0, intent);

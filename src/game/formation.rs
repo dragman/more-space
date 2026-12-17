@@ -11,6 +11,19 @@ pub struct FormationMove {
     pub to_cell_id: u64,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct ExtractionOrder {
+    pub unit_ids: Vec<u32>,
+    pub start: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FormationTurn {
+    pub moves: Vec<FormationMove>,
+    #[serde(default)]
+    pub extraction: Vec<ExtractionOrder>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct FormationView {
     pub id: u32,
@@ -48,6 +61,8 @@ impl FormationBook {
         self.groups.insert(id,selected);
         Ok(())
     }
+
+    pub(crate) fn partitions(&self) -> Vec<Vec<u32>> { self.groups.values().map(|g|g.iter().copied().collect()).collect() }
 
     pub(crate) fn retain_live(&mut self, live:&BTreeSet<u32>) {
         for group in self.groups.values_mut() { group.retain(|u|live.contains(u)); }

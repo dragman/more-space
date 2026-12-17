@@ -103,9 +103,14 @@ pub(crate) fn generate_zones(
         if !separated(anchor) { continue; }
         let mut zone = vec![anchor];
         // Only grow through adjacent eligible cells, with a bounded footprint.
-        while zone.len() < 4 {
+        let target_size = if Some(anchor)==preferred {4} else {
+            match kind { EnvironmentKind::Orbit => 3 + (seed.wrapping_add(zones.len() as u64)%3) as usize,
+                _ => 4 + (seed.wrapping_add(zones.len() as u64)%4) as usize }
+        };
+        while zone.len() < target_size {
             let next = candidates.iter().copied().filter(|&c| {
                 !zone.contains(&c) && separated(c)
+                    && (kind == EnvironmentKind::Orbit || Some(anchor)==preferred || c.distance_from_origin()<radius)
                     && distance(c,anchor) <= 2
                     && zone.iter().any(|&p| distance(c,p) == 1)
             }).min_by_key(|&c| distance(c,anchor));
@@ -134,7 +139,7 @@ mod tests {
             assert_eq!(zones, generate_zones(environment.kind, seed, radius, 4, &cells, &blocked, None));
             assert!(zones.len() >= 3);
             for (index, zone) in zones.iter().enumerate() {
-                assert!((3..=4).contains(&zone.len()));
+                assert!((3..=7).contains(&zone.len()));
                 for (i,&cell) in zone.iter().enumerate() {
                     assert!(eligible(environment.kind,radius,cell));
                     assert!(!blocked.contains(&cell));

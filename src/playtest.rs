@@ -500,6 +500,8 @@ pub struct CampaignReport {
     pub fitting: &'static str,
     pub strategy: &'static str,
     pub module_salvage: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extraction_mode: Option<&'static str>,
     pub requested_expeditions: u32,
     pub max_turns: u32,
     pub rounds: Vec<CampaignRound>,
@@ -522,6 +524,17 @@ pub fn run_salvage_campaign(seed: u64, expeditions: u32, max_turns: u32, policy:
 }
 
 pub fn run_strategic_campaign(seed: u64, expeditions: u32, max_turns: u32, policy: Policy, fitting: Fitting, module_salvage: bool, strategy: Strategy) -> Result<CampaignReport, &'static str> {
+    run_campaign_mode(seed, expeditions, max_turns, policy, fitting, module_salvage, strategy, false)
+}
+
+/// Opt into canonical zones and charging; preserve the legacy benchmark.
+pub fn run_formed_campaign(seed: u64, expeditions:u32, max_turns:u32, policy:Policy, fitting:Fitting,
+    module_salvage:bool, strategy:Strategy) -> Result<CampaignReport, &'static str> {
+    run_campaign_mode(seed, expeditions, max_turns, policy, fitting, module_salvage, strategy, true)
+}
+
+fn run_campaign_mode(seed:u64, expeditions:u32, max_turns:u32, policy:Policy, fitting:Fitting,
+    module_salvage:bool, strategy:Strategy, formed:bool) -> Result<CampaignReport, &'static str> {
     use crate::game::campaign::Campaign;
     if policy == Policy::Legacy { return Err("campaign requires an observation-based policy"); }
     if expeditions == 0 || max_turns == 0 { return Err("positive expedition and turn limits required"); }
@@ -533,7 +546,7 @@ pub fn run_strategic_campaign(seed: u64, expeditions: u32, max_turns: u32, polic
         if ids.is_empty() { break; }
         let (equipment_cost, module_repair_cost, fitting_repair_cost) = prepare_fleet(&mut campaign, &ids, fitting, strategy)?;
         let before = campaign.view();
-        campaign.deploy(seed + u64::from(offset), &ids)?;
+        if formed {campaign.deploy_formed(seed + u64::from(offset), &ids)?;} else {campaign.deploy(seed + u64::from(offset), &ids)?;}
         let mut agent = make_agent(policy);
         for _ in 0..max_turns {
             if campaign.ready_to_settle() { break; }
@@ -549,12 +562,20 @@ pub fn run_strategic_campaign(seed: u64, expeditions: u32, max_turns: u32, polic
     let final_state = campaign.view();
     let terminal = if final_state.fleet.is_empty() { "bankrupt" } else { "completed" };
     Ok(CampaignReport { schema_version: 4, seed: seed.to_string(), agent: policy.name(), fitting: fitting.name(), strategy: strategy.name(), module_salvage,
-        requested_expeditions: expeditions, max_turns, rounds, final_state, terminal })
+        extraction_mode: formed.then_some("gravity_charge"), requested_expeditions: expeditions, max_turns, rounds, final_state, terminal })
 }
 
 #[cfg(test)]
 mod strategic_tests {
     use super::*;
+    #[test]
+    fn formed_campaign_exercises_charging() {
+        let a=run_formed_campaign(42,1,12,Policy::ExtractionFirst,Fitting::Budget,false,Strategy::Fixed).unwrap();
+        let b=run_formed_campaign(42,1,12,Policy::ExtractionFirst,Fitting::Budget,false,Strategy::Fixed).unwrap();
+        assert_eq!(serde_json::to_string(&a).unwrap(),serde_json::to_string(&b).unwrap());
+        assert_eq!(a.rounds.len(),1);
+    }
+
     #[test]
     fn strategic_campaign_is_repeatable_and_reserves_survive() {
         let a = run_strategic_campaign(42, 3, 10, Policy::Opportunist, Fitting::Salvage, true, Strategy::Balanced).unwrap();

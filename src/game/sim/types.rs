@@ -271,6 +271,7 @@ pub enum SimEvent {
         loot_id: u32,
         module: super::super::equipment::ModuleCargo,
     },
+    ExtractionSignature { team_id: TeamId, zone_id: u32 },
     UnitExited {
         unit_id: u32,
         exit_id: u32,
@@ -286,6 +287,7 @@ pub enum SimEvent {
 pub struct TurnLog {
     pub environment: Option<crate::game::environment::DeploymentEnvironment>,
     pub extraction_zones: Vec<crate::game::environment::ExtractionZone>,
+    pub extraction_status: Vec<super::ExtractionStatus>,
     pub turn: u32,
     pub events: Vec<SimEvent>,
     pub units: Vec<UnitView>,
