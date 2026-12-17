@@ -1,53 +1,10 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Campaign · More Space</title>
-  <link rel="stylesheet" href="./campaign.css">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>More Space</title>
+  <script>location.replace("./campaign-3d.html" + location.search + location.hash);</script>
 </head>
-<body data-campaign="true">
-  <main id="app" hidden>
-    <header class="expedition-header">
-      <div class="expedition-heading"><h1 id="expeditionTitle">Expedition</h1><span id="turnLabel">Turn 0</span></div>
-      <div id="campaignTacticalStatus" class="expedition-account"></div>
-      <div class="expedition-actions">
-        <button id="fleetToggleBtn" class="secondary" aria-controls="fleetPanel" aria-expanded="true">Fleet</button>
-        <button id="abandonBtn" class="secondary danger">Abandon</button>
-        <button id="settleBtn" hidden>Settle expedition</button>
-      </div>
-    </header>
-    <section class="battlefield">
-      <div class="grid-wrap">
-        <svg id="gridSvg" aria-label="Tactical sector map"></svg>
-        <div id="combatNotice" class="combat-notice" role="status" hidden></div>
-        <div class="map-legend"><span class="legend-loot">◆ Salvage</span><span class="legend-exit">▲ Extraction</span></div>
-        <div class="map-zoom"><button id="zoomOutBtn" class="secondary" aria-label="Zoom out">−</button><button id="zoomInBtn" class="secondary" aria-label="Zoom in">+</button></div>
-      </div>
-      <aside id="fleetPanel" class="fleet-panel" aria-label="Fleet status">
-        <div class="fleet-heading"><h2>Fleet</h2><span id="fleetSummary"></span></div>
-        <div id="unitList" class="fleet-list"></div>
-        <div id="fleetOutcomes" class="fleet-outcomes"></div>
-      </aside>
-    </section>
-    <footer class="command-deck">
-      <div id="status" class="command-status" role="status">Loading campaign…</div>
-      <div class="command-bar">
-        <button id="selectAllBtn" class="secondary" title="Select all ships (A)">Select all <kbd>A</kbd></button>
-        <button id="touchSelectBtn" class="secondary touch-only" aria-pressed="false">Box select</button>
-        <button id="touchQueueBtn" class="secondary" aria-pressed="false" title="Append waypoint (Shift-click)">Queue</button>
-        <button id="touchClearBtn" class="secondary" title="Clear selection (Esc)">Deselect</button>
-        <button id="cycleIdleBtn" class="secondary" title="Cycle idle ships (Tab)">Idle ships</button>
-        <button id="holdBtn" class="secondary" title="Cancel orders (H)">Hold <kbd>H</kbd></button>
-        <button id="stepBtn" class="turn-btn">End turn <kbd>↵</kbd></button>
-      </div>
-    </footer>
-  </main>
-    <section id="campaignPanel" aria-live="polite">
-      <div class="campaign-header"><h1>Fleet hangar</h1><a href="./index.html">Systems</a></div>
-      <p id="campaignMessage">Loading campaign…</p>
-      <div id="campaignContent"></div>
-    </section>
-    <script type="module" src="./sim.ts"></script>
-  </body>
+<body><a href="./campaign-3d.html">Play the 3D campaign</a></body>
 </html>

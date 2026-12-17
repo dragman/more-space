@@ -6,7 +6,11 @@ const assert=require("node:assert/strict");
  let page=await browser.newPage({viewport:{width:1280,height:900}});
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
  try{
-  await page.goto("http://127.0.0.1:4173/more-space/campaign-3d.html?seed=42&test=1");
+  // Existing campaign bookmarks must land on the native renderer with the same seed.
+  await page.goto("http://127.0.0.1:4173/more-space/campaign.html?seed=42&test=1&renderer=babylon");
+  await page.waitForURL("**/campaign-3d.html?seed=42&test=1&renderer=babylon");
+  await page.locator("#deployBtn").waitFor();
+  assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
   const canvas=page.locator("#scene");
   await page.locator('#campaignContent input[data-ship-id="2"]').uncheck();
   await page.locator("#deployBtn").click();
@@ -85,6 +89,18 @@ const assert=require("node:assert/strict");
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="2"&&document.querySelector("#scene").dataset.playing==="false",null,{timeout:45000});
   assert.equal(await canvas.getAttribute("data-formation-count"),"2");
   await page.screenshot({path:"browser-artifacts/native-3d-detached.png"});
+  page.on("dialog",d=>d.accept());
+  await page.locator("#abandonBtn").click();
+  await page.locator("#returnHangarBtn").click();
+  assert.match(await page.locator("#campaignContent").innerText(),/Expeditions: 2/);
+  await page.goto("http://127.0.0.1:4173/more-space/campaign-3d.html?seed=42");
+  await page.locator("#deployBtn").waitFor();
+  const purchase=page.getByRole("button",{name:"Buy scout (100 CR)",exact:true});
+  const ownedBefore=await page.locator(".fleet-card").count();
+  assert.equal(await purchase.isEnabled(),true);
+  await purchase.click();
+  assert.equal(await page.locator(".fleet-card").count(),ownedBefore+1);
+  assert.match(await page.locator("#campaignContent").innerText(),/Credits: 100 CR/);
   assert.deepEqual(errors,[]);
   console.log("Native 3D desktop campaign lifecycle passed");
   // Do not leave a full-resolution SwiftShader scene rendering alongside

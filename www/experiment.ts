@@ -492,7 +492,7 @@ async function boot(){
     const env=deploymentEnvironment(JSON.parse(generate_universe(seed)) as Universe,seed);
     dispose=startScene(log as unknown as Log,seed,env,campaign);
    }catch(e){status.textContent="Unable to initialise tactical view: "+String(e);canvas.dataset.playing="false";canvas.dataset.error=String(e);button("abandonBtn").disabled=false;}
-  },()=>{dispose?.();dispose=undefined;},true);
+  },()=>{dispose?.();dispose=undefined;});
   const settle=(abandon:boolean)=>{if(canvas.dataset.playing==="true")return;try{campaign.settle(abandon);}catch(e){status.textContent=String(e);}};
   button("settleBtn").onclick=()=>settle(false);button("abandonBtn").onclick=()=>settle(true);
   campaign.start();

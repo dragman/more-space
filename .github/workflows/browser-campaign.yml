@@ -90,21 +90,14 @@ jobs:
           server_pid=$!
           trap 'kill "$server_pid" || true' EXIT
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4173/more-space/campaign.html >/dev/null; then break; fi
+            if curl -fsS http://127.0.0.1:4173/more-space/campaign-3d.html >/dev/null; then break; fi
             sleep 1
           done
-          desktop_status=0
-          mobile_status=0
-          node scripts/campaign-smoke.cjs || desktop_status=$?
-          node scripts/campaign-mobile-smoke.cjs || mobile_status=$?
-          printf 'Desktop status: %s\nMobile status: %s\n' "$desktop_status" "$mobile_status"
-          babylon_status=0
-          node scripts/campaign-babylon-smoke.cjs || babylon_status=$?
           preview_status=0
           node scripts/campaign-3d-preview-smoke.cjs || preview_status=$?
           native_status=0
           node scripts/campaign-native-3d-smoke.cjs || native_status=$?
-          test "$native_status" -eq 0 && test "$desktop_status" -eq 0 && test "$mobile_status" -eq 0 && test "$babylon_status" -eq 0 && test "$preview_status" -eq 0
+          test "$native_status" -eq 0 && test "$preview_status" -eq 0
       - name: Upload verified production build
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4

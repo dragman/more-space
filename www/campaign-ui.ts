@@ -1,9 +1,8 @@
 import {
-    init_campaign, campaign_state, campaign_deploy, campaign_submit, campaign_deploy_formed, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
+    init_campaign, campaign_state, campaign_deploy_formed, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
     campaign_repair, campaign_buy, campaign_hull_catalogue, equipment_catalogue,
     campaign_deployment_status, campaign_revision
 } from "../pkg/more_space.js";
-import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
 import type { TurnLog } from "./bindings/TurnLog";
 import type { FormationMove, FormationView } from "./formation-orders";
 import type { CommandReply } from "./bindings/CommandReply";
@@ -44,7 +43,7 @@ export class CampaignUI {
         return BigInt(Date.now());
     }
     deployment:Deployment|null=null;
-    constructor(private onDeploy:(log:TurnLog, seed:bigint)=>void, private onEnd:()=>void, private readonly formed=false) {}
+    constructor(private onDeploy:(log:TurnLog, seed:bigint)=>void, private onEnd:()=>void) {}
     start():void {
         this.seed=this.initialSeed();
         const s=unwrap<State>(init_campaign());
@@ -71,13 +70,11 @@ export class CampaignUI {
             label.append(check,document.createTextNode(` ${ship.archetype} #${ship.id} · Hull ${ship.hp}/${this.maxHp(ship)} · ${this.value(ship)} CR`));
             const cost=(this.maxHp(ship)-ship.hp)*this.hulls.repair_per_hp;
             card.append(label);
-            if(this.formed){
-                const group=element("select");group.dataset.formationShip=String(ship.id);group.setAttribute("aria-label","Formation for "+ship.archetype+" #"+ship.id);
-                for(let i=1;i<=this.hulls.max_fleet;i++){const option=element("option","Formation "+i);option.value=String(i);group.append(option);}
-                group.value=String(s.formation_groups[ship.id]??1);
-                group.onchange=()=>this.safely(()=>{unwrap(campaign_set_loadout_group(ship.id,Number(group.value)));this.hangar();});
-                card.append(group);
-            }
+            const group=element("select");group.dataset.formationShip=String(ship.id);group.setAttribute("aria-label","Formation for "+ship.archetype+" #"+ship.id);
+            for(let i=1;i<=this.hulls.max_fleet;i++){const option=element("option","Formation "+i);option.value=String(i);group.append(option);}
+            group.value=String(s.formation_groups[ship.id]??1);
+            group.onchange=()=>this.safely(()=>{unwrap(campaign_set_loadout_group(ship.id,Number(group.value)));this.hangar();});
+            card.append(group);
             card.append(button(`Repair (${cost} CR)`,()=>this.safely(()=>{unwrap(campaign_repair(ship.id));this.hangar();}),cost===0||cost>s.credits));
             this.content.append(card);
         }
@@ -90,8 +87,7 @@ export class CampaignUI {
         const deploy=button("Deploy selected ships",()=>this.safely(()=>{
             this.before=this.state();
             const seed=this.seed++;
-            const deploy=this.formed?campaign_deploy_formed:campaign_deploy;
-            const log=unwrap<TurnLog>(deploy(seed,JSON.stringify([...this.selected].sort((a,b)=>a-b))));
+            const log=unwrap<TurnLog>(campaign_deploy_formed(seed,JSON.stringify([...this.selected].sort((a,b)=>a-b))));
             this.panel.hidden=true;this.app.hidden=false;this.refresh();this.onDeploy(log,seed);
         }),!this.selected.size);deploy.id="deployBtn";this.content.append(deploy);
         if(!s.fleet.length&&s.credits<Math.min(...this.hulls.hulls.map(h=>h.price))){
@@ -100,12 +96,7 @@ export class CampaignUI {
         }
     }
     revision():bigint { return BigInt(unwrap<string>(campaign_revision())); }
-    submit(id:bigint,intent:TeamTurnIntent):CommandReply {
-        if(this.formed)throw Error("Use formation orders for this campaign");
-        return unwrap<CommandReply>(campaign_submit(id,this.revision(),JSON.stringify(intent)));
-    }
     submitFormations(id:bigint,orders:FormationMove[]):CommandReply {
-        if(!this.formed)throw Error("Formation orders require a formation campaign");
         return unwrap<CommandReply>(campaign_submit_formed(id,this.revision(),JSON.stringify(orders)));
     }
     refresh():void {
