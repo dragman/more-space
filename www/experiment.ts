@@ -13,6 +13,7 @@ import { ShipModels } from "./ship-models";
 import { campaignMessages, deploymentEnvironment, orderSegments, reconcileOrders } from "./campaign-presentation";
 import { TacticalGridOverlay } from "./tactical-grid-overlay";
 import { edgeIndicator } from "./tactical-grid-data";
+import { FormationOrders, findFormation, groupAnchor } from "./formation-orders";
 import type { TeamBeliefView } from "./bindings/TeamBeliefView";
 import type { TeamView } from "./bindings/TeamView";
 import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
@@ -75,9 +76,16 @@ const hullMat=material("hull",new Color3(.57,.66,.76));const panelMat=material("
 const ownedMat=material("friendly",new Color3(.12,.8,.54));ownedMat.emissiveColor=new Color3(.02,.28,.15);
 const salvageMat=material("salvage",new Color3(.85,.63,.25));salvageMat.emissiveColor=new Color3(.25,.13,.01);
 const enemyMat=material("hostile",new Color3(.8,.2,.2));enemyMat.emissiveColor=new Color3(.25,.02,.02);
-let selected=0;let visible=new Set<string>();let orders=new Map<number,string[]>();let units=new Map<number,TransformNode>();
+let selected=0;let selectedIds:number[]=[];let multiSelect=false;const groupOrders=new FormationOrders();let visible=new Set<string>();let orders=new Map<number,string[]>();let units=new Map<number,TransformNode>();
 let sensorGrid:Mesh|null=null,planningGrid:Mesh|null=null,highlight:Mesh|null=null;let extras:Mesh[]=[];let lastHover="";
 const friendly=()=>log.units.filter(u=>u.hp>0&&u.team_id===0);
+const formations=()=>campaign?.deployment?.formations??[];
+const selectedUnits=()=>friendly().filter(u=>selectedIds.includes(u.id));
+const selectedAnchor=()=>groupAnchor(selectedIds,friendly(),formations());
+const currentQueue=()=>campaign?groupOrders.get(selectedIds)?.targets:orders.get(selected);
+const selectedFormation=()=>findFormation(selectedIds,formations());
+const selectedLabel=()=>selectedIds.length>1?(selectedFormation()?"Formation "+selectedFormation()!.id:"Selected group")+" · "+selectedIds.length+" ships":(selectedUnits()[0]?.archetype??"No ship");
+
 const coverage=(snapshot:Log)=>new Set(cells.filter(c=>snapshot.units.some(u=>u.hp>0&&u.team_id===0&&distance(c,u.pos)<=u.visible_radius)).map(c=>c.id));
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
 type GridFade={common:Mesh|null;leaving:Mesh|null;entering:Mesh|null;start:number};
@@ -90,14 +98,16 @@ edgeButton.className="selection-edge";edgeButton.hidden=true;
 edgeButton.setAttribute("aria-label","Focus off-screen selected ship");
 edgeButton.innerHTML='<span class="selection-edge-arrow" aria-hidden="true">➤</span>';
 document.body.append(edgeButton);
-edgeButton.onclick=()=>focus(selected);
+edgeButton.onclick=()=>focusSelection();
 const legend=element("tacticalLegend");
 function updateSelectionHighlight(){
- const u=friendly().find(u=>u.id===selected);
- tacticalOverlay.select(u?[u.pos]:[]);
- canvas.dataset.selected=String(u?.id??0);
- canvas.dataset.selectedCell=u?.pos.id??"";
- disable("focusSelection",!u||!!playback);
+ const members=selectedUnits();
+ tacticalOverlay.select(members.map(u=>u.pos));
+ canvas.dataset.selected=String(members.some(u=>u.id===selected)?selected:(members[0]?.id??0));
+ canvas.dataset.selectedCell=selectedAnchor()?.id??"";
+ canvas.dataset.selectedUnits=JSON.stringify(members.map(u=>u.id));
+ canvas.dataset.formationCount=String(formations().length);
+ disable("focusSelection",!members.length||!!playback);
 }
 function updateTacticalGrid(){
  const data=tacticalOverlay.update(log,visible,byId);
@@ -116,11 +126,11 @@ function updateTacticalGrid(){
  }
 }
 function updateEdgeIndicator(){
- const root=units.get(selected);
- if(!root||playback){edgeButton.hidden=true;return;}
+ const anchor=selectedAnchor();
+ if(!anchor||playback){edgeButton.hidden=true;return;}
  const rect=canvas.getBoundingClientRect();
  if(!rect.width||!rect.height){edgeButton.hidden=true;return;}
- const point=root.position;
+ const point=world(anchor,.35);
  const behind=Vector3.Dot(point.subtract(cam.position),cam.getForwardRay().direction)<=0;
  const projected=Vector3.Project(point,Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(engine.getRenderWidth(),engine.getRenderHeight()));
  const edge=edgeIndicator(projected.x*rect.width/engine.getRenderWidth(),projected.y*rect.height/engine.getRenderHeight(),rect.width,rect.height,behind);
@@ -132,21 +142,22 @@ function updateEdgeIndicator(){
 }
 
 function updateOrders(){
- const queued=orderSegments(orders,friendly(),byId);
+ const queued=campaign?groupOrders.segments(friendly(),formations(),byId):orderSegments(orders,friendly(),byId);
  movementOverlay.setOrders(playback?[]:queued);
  canvas.dataset.orderCount=String(queued.length);
- const chosen=orders.get(selected)?.[0];
+ const chosen=currentQueue()?.[0];
  if(chosen!==undefined)canvas.dataset.order=chosen;else delete canvas.dataset.order;
  button("endTurn").disabled=playback!==null||!friendly().length||(!campaign&&queued.length===0)||Boolean(campaign?.deployment?.ready);
- disable("holdBtn",!!playback||!orders.has(selected));
- disable("queueBtn",!!playback||!friendly().length);
+ disable("holdBtn",!!playback||!(campaign?selectedIds.some(id=>!!groupOrders.forUnit(id)):orders.has(selected)));
+ disable("queueBtn",!!playback||!friendly().length);disable("multiSelect",!!playback);
  disable("settleBtn",!!playback);disable("abandonBtn",!!playback);
  renderFleet();
 }
 function selectionStatus(){
- const u=friendly().find(s=>s.id===selected);if(!u){status.textContent="Select a friendly ship";return;}
- const id=orders.get(selected)?.[0], target=id===undefined?undefined:byId.get(id);
- status.textContent=target?"Move target: "+target.q+", "+target.r+" · "+distance(u.pos,target)+" hexes · "+u.movement_range+" per turn · tap target again to clear":"Selected "+u.archetype+" · click a destination";
+ const anchor=selectedAnchor(),members=selectedUnits();if(!anchor||!members.length){status.textContent="Select a friendly ship or formation";return;}
+ const id=currentQueue()?.[0], target=id===undefined?undefined:byId.get(id);
+ const speed=Math.min(...members.map(u=>u.movement_range));
+ status.textContent=target?selectedLabel()+" · Move "+distance(anchor,target)+" hexes · "+speed+" per turn":selectedLabel()+" · "+speed+" per turn · click a destination";
 }
 function renderFleet(){
  if(!fleetList||!campaign)return;
@@ -155,16 +166,22 @@ function renderFleet(){
  const own=friendly().filter(u=>d?.ships.some(ship=>ship.unit_id===u.id));
  setText("fleetSummary",own.length+" active");
  setText("fleetOutcomes",[d?.returned.length?"Extracted: "+d.returned.map(id=>"#"+id).join(", "):"",d?.destroyed.length?"Lost: "+d.destroyed.map(id=>"#"+id).join(", "):""].filter(Boolean).join(" · "));
- for(const u of own){
+ for(const formation of formations()){
+  const heading=document.createElement("button");heading.className="formation-heading";heading.dataset.formationId=String(formation.id);
+  heading.textContent="Formation "+formation.id+" · "+formation.unit_ids.length+" ships · "+formation.movement_range+"/turn";
+  heading.setAttribute("aria-pressed",String(selectedFormation()?.id===formation.id));heading.disabled=!!playback;
+  heading.onclick=()=>{clearDrill();selectMembers(formation.unit_ids);if(matchMedia("(pointer:coarse)").matches)setFleetOpen(false);};
+  fleetList.append(heading);
+  for(const u of own.filter(u=>formation.unit_ids.includes(u.id))){
   const ship=d!.ships.find(x=>x.unit_id===u.id)!;
   const row=document.createElement("button");row.className="fleet-row";row.dataset.shipId=String(ship.ship_id);row.dataset.unitId=String(u.id);row.disabled=!!playback;
-  row.setAttribute("aria-pressed",String(u.id===selected));
-  const head=document.createElement("span");head.className="fleet-row-head";head.textContent=u.archetype+" #"+ship.ship_id+" · "+(orders.get(u.id)?.length?"Moving ("+orders.get(u.id)!.length+")":"Idle");
+  row.setAttribute("aria-pressed",String(selectedIds.includes(u.id)));
+  const head=document.createElement("span");head.className="fleet-row-head";head.textContent=u.archetype+" #"+ship.ship_id+" · "+(groupOrders.forUnit(u.id)?.targets.length?"Moving ("+groupOrders.forUnit(u.id)!.targets.length+")":"Idle");
   const bar=document.createElement("span");bar.className="hull-track";const fill=document.createElement("span");fill.className="hull-fill";const ratio=Math.max(0,Math.min(1,u.hp/ship.max_hp));fill.style.width=ratio*100+"%";fill.style.background=ratio<.33?"#f26363":ratio<.66?"#f4c97a":"#81eca2";bar.append(fill);
   const detail=document.createElement("span");detail.className="fleet-row-detail";detail.textContent="Hull "+u.hp+"/"+ship.max_hp+" · Cargo "+u.inventory_used+"/"+u.inventory_slots;
   const cargo=document.createElement("span");cargo.className="fleet-row-detail";cargo.textContent=ship.cash_cargo+" CR · "+ship.modules.length+" modules unsecured";
-  row.append(head,bar,detail,cargo);row.onclick=()=>{activateShip(u.id);if(matchMedia("(pointer:coarse)").matches)setFleetOpen(false);};fleetList.append(row);
- }
+  row.append(head,bar,detail,cargo);row.onclick=()=>{if(multiSelect)toggleMember(u.id);else {activateShip(u.id,true);if(matchMedia("(pointer:coarse)").matches)setFleetOpen(false);}};fleetList.append(row);
+ }}
 }
 function setFleetOpen(open:boolean){if(fleetPanel)fleetPanel.hidden=!open;element("fleetToggleBtn")?.setAttribute("aria-expanded",String(open));engine.resize();}
 function showCombat(events:Log["events"]){
@@ -221,25 +238,84 @@ function mark(c:Cell|undefined){
  highlight=makeGrid("hover",[c],new Color3(.85,.98,1),.14);
  if(document.querySelector<HTMLInputElement>("#hoverGrid")!.checked&&!visible.has(c.id))planningGrid=makeGrid("planning",cells.filter(p=>distance(c,p)<=2&&!visible.has(p.id)),new Color3(.14,.25,.34),.045);
 }
-function selectShip(id:number){
- if(playback||!friendly().some(s=>s.id===id))return;
- selected=id;
- element("scout")?.setAttribute("aria-pressed",String(id===1));element("dread")?.setAttribute("aria-pressed",String(id===2));
+function selectMembers(ids:readonly number[],primary?:number){
+ if(playback)return;
+ selectedIds=[...new Set(ids)].filter(id=>friendly().some(u=>u.id===id));
+ selected=primary!==undefined&&selectedIds.includes(primary)?primary:selectedIds[0]??0;
+ delete canvas.dataset.testGroupTarget;delete canvas.dataset.testTarget;
+ element("scout")?.setAttribute("aria-pressed",String(selected===1));element("dread")?.setAttribute("aria-pressed",String(selected===2));
  updateSelectionHighlight();updateOrders();selectionStatus();
 }
-function focus(id:number){
- const u=friendly().find(s=>s.id===id);if(playback||!u)return;
- selectShip(id);cam.target.copyFrom(world(u.pos));cam.radius=20;
+function toggleMember(id:number){selectMembers(selectedIds.includes(id)?selectedIds.filter(x=>x!==id):[...selectedIds,id],id);}
+function selectShip(id:number){selectMembers([id],id);}
+function focusSelection(){
+ const anchor=selectedAnchor();if(playback||!anchor)return;
+ clearDrill();cam.target.copyFrom(world(anchor));cam.radius=20;
 }
+function focus(id:number){if(playback||!friendly().some(u=>u.id===id))return;selectShip(id);focusSelection();}
 let lastActivation:{id:number;time:number}|undefined;
-function activateShip(id:number){
+let drillTimer:number|undefined,drillId:number|undefined;
+function clearDrill(apply=false){
+ if(drillTimer!==undefined)window.clearTimeout(drillTimer);
+ const id=drillId;drillTimer=undefined;drillId=undefined;
+ if(apply&&id!==undefined)selectShip(id);
+}
+function activateShip(id:number,individual=false){
  const now=performance.now();
- if(lastActivation?.id===id&&now-lastActivation.time<=325){lastActivation=undefined;focus(id);}
- else{lastActivation={id,time:now};selectShip(id);}
+ if(lastActivation?.id===id&&now-lastActivation.time<=325){clearDrill();lastActivation=undefined;focusSelection();return;}
+ clearDrill();lastActivation={id,time:now};
+ if(!campaign||individual||selectedIds.length===1&&selectedIds[0]===id){selectShip(id);return;}
+ const formation=formations().find(f=>f.unit_ids.includes(id));
+ if(formation&&selectedFormation()?.id===formation.id&&formation.unit_ids.length>1){
+  // A deliberate second click drills down; a fast double-click focuses the
+  // existing formation rather than changing selection halfway through.
+  drillId=id;drillTimer=window.setTimeout(()=>clearDrill(true),325);
+ }else if(formation)selectMembers(formation.unit_ids,id);
+ else selectShip(id);
+}
+function issueDestination(c:Cell,append:boolean){
+ clearDrill(true);lastActivation=undefined;
+ if(!selectedIds.length)return;
+ if(campaign){groupOrders.issue(selectedIds,c.id,append);multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
+ else {const queue=orders.get(selected)??[];if(queue.length===1&&queue[0]===c.id)orders.delete(selected);else orders.set(selected,[c.id]);}
+ updateOrders();selectionStatus();
+}
+function cancelSelectionOrders(){
+ if(campaign)groupOrders.cancel(selectedIds);else orders.delete(selected);
+ updateOrders();selectionStatus();
 }
 let down:{x:number;y:number;id:number}|undefined;
 const pointers=new Set<number>();
 let multiTouch=false;
+const selectionBox=document.createElement("div");selectionBox.className="formation-selection-box";selectionBox.hidden=true;document.body.append(selectionBox);
+let boxStart:{x:number;y:number;id:number}|undefined;
+canvas.addEventListener("pointerdown",e=>{
+ if(!campaign||playback||!e.shiftKey||e.button!==0||e.pointerType!=="mouse")return;
+ e.preventDefault();e.stopImmediatePropagation();clearDrill();boxStart={x:e.clientX,y:e.clientY,id:e.pointerId};canvas.setPointerCapture(e.pointerId);
+},{capture:true,signal});
+canvas.addEventListener("pointermove",e=>{
+ if(!boxStart||boxStart.id!==e.pointerId)return;
+ e.stopImmediatePropagation();selectionBox.hidden=false;
+ Object.assign(selectionBox.style,{left:Math.min(boxStart.x,e.clientX)+"px",top:Math.min(boxStart.y,e.clientY)+"px",width:Math.abs(e.clientX-boxStart.x)+"px",height:Math.abs(e.clientY-boxStart.y)+"px"});
+},{capture:true,signal});
+canvas.addEventListener("pointerup",e=>{
+ if(!boxStart||boxStart.id!==e.pointerId)return;
+ e.stopImmediatePropagation();const start=boxStart;boxStart=undefined;selectionBox.hidden=true;
+ if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
+ if(Math.hypot(start.x-e.clientX,start.y-e.clientY)<6){
+  const cell=pick(e.clientX,e.clientY),u=friendly().find(u=>u.pos.id===cell?.id);
+  if(u)toggleMember(u.id);else if(cell)issueDestination(cell,true);return;
+ }
+ const rect=canvas.getBoundingClientRect(),left=Math.min(start.x,e.clientX),right=Math.max(start.x,e.clientX),top=Math.min(start.y,e.clientY),bottom=Math.max(start.y,e.clientY);
+ const ids=friendly().filter(u=>{
+  const point=world(u.pos,.35);if(Vector3.Dot(point.subtract(cam.position),cam.getForwardRay().direction)<=0)return false;
+  const p=Vector3.Project(point,Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(engine.getRenderWidth(),engine.getRenderHeight()));
+  const x=rect.left+p.x*rect.width/engine.getRenderWidth(),y=rect.top+p.y*rect.height/engine.getRenderHeight();
+  return x>=left&&x<=right&&y>=top&&y<=bottom;
+ }).map(u=>u.id);
+ selectMembers(ids);
+},{capture:true,signal});
+canvas.addEventListener("pointercancel",()=>{boxStart=undefined;selectionBox.hidden=true;},{signal});
 canvas.addEventListener("pointerdown",e=>{
  pointers.add(e.pointerId);if(playback){down=undefined;return;}if(pointers.size>1){multiTouch=true;down=undefined;return;}
  down={x:e.clientX,y:e.clientY,id:e.pointerId};
@@ -253,25 +329,20 @@ canvas.addEventListener("pointerup",e=>{
  if(multiTouch){if(!pointers.size)multiTouch=false;down=undefined;return;}
  if(!down||down.id!==e.pointerId||Math.hypot(e.clientX-down.x,e.clientY-down.y)>6){down=undefined;return;}
  down=undefined;if(playback)return;const c=pick(e.clientX,e.clientY);if(!c)return;
- const u=friendly().find(u=>u.pos.id===c.id);if(u){activateShip(u.id);return;}
- lastActivation=undefined;
- if(!friendly().some(u=>u.id===selected))return;
- const queue=orders.get(selected)??[];
- if(campaign&&(queueMode||e.shiftKey)){if(queue.at(-1)!==c.id)orders.set(selected,[...queue,c.id]);}
- else if(queue.length===1&&queue[0]===c.id)orders.delete(selected);
- else orders.set(selected,[c.id]);
- updateOrders();selectionStatus();
+ const u=friendly().find(u=>u.pos.id===c.id);if(u){if(multiSelect)toggleMember(u.id);else activateShip(u.id);return;}
+ issueDestination(c,queueMode||e.shiftKey);
 },{signal});
 window.addEventListener("keydown",e=>{
  if(playback)return;
- if(e.key.toLowerCase()==="h"||(e.key==="Escape"&&orders.has(selected))){orders.delete(selected);updateOrders();selectionStatus();}
- else if(e.key==="Escape"){selected=0;updateSelectionHighlight();updateOrders();selectionStatus();}
+ if(e.key.toLowerCase()==="h"||(e.key==="Escape"&&(campaign?selectedIds.some(id=>groupOrders.forUnit(id)):orders.has(selected)))){cancelSelectionOrders();}
+ else if(e.key==="Escape"){clearDrill();selectMembers([]);}
 },{signal});
 canvas.addEventListener("wheel",e=>{e.preventDefault();if(e.ctrlKey||e.metaKey){cam.radius=Math.max(7,Math.min(120,cam.radius*Math.exp(e.deltaY*.003)));return;}const dx=cam.getDirection(Axis.X);dx.y=0;dx.normalize();const dz=cam.getDirection(Axis.Z);dz.y=0;dz.normalize();cam.target.addInPlace(dx.scale(e.deltaX*cam.radius*.001)).addInPlace(dz.scale(-e.deltaY*cam.radius*.001));},{passive:false,signal});
-if(element("focusSelection"))button("focusSelection").onclick=()=>focus(selected);
+if(element("focusSelection"))button("focusSelection").onclick=()=>focusSelection();
+if(element("multiSelect"))button("multiSelect").onclick=()=>{clearDrill();multiSelect=!multiSelect;button("multiSelect").setAttribute("aria-pressed",String(multiSelect));if(multiSelect)selectMembers([]);};
 if(element("scout"))button("scout").onclick=()=>focus(1);
 if(element("dread"))button("dread").onclick=()=>focus(2);
-if(element("holdBtn"))button("holdBtn").onclick=()=>{if(!playback){orders.delete(selected);updateOrders();selectionStatus();}};
+if(element("holdBtn"))button("holdBtn").onclick=()=>{if(!playback)cancelSelectionOrders();};
 if(element("queueBtn"))button("queueBtn").onclick=()=>{if(!playback){queueMode=!queueMode;button("queueBtn").setAttribute("aria-pressed",String(queueMode));}};
 if(element("fleetToggleBtn"))button("fleetToggleBtn").onclick=()=>setFleetOpen(!!fleetPanel?.hidden);
 if(campaign)setFleetOpen(!matchMedia("(pointer:coarse)").matches);
@@ -293,8 +364,10 @@ function finishPlayback(p:Playback){
  canvas.dataset.playbackPhase="idle";
  disable("scout",false);disable("dread",false);
  if(campaign){
-  campaign.refresh();reconcileOrders(orders,friendly());
-  if(!friendly().some(u=>u.id===selected)){selected=friendly()[0]?.id??0;canvas.dataset.selected=String(selected);}
+  campaign.refresh();groupOrders.reconcile(friendly(),formations());
+  selectedIds=selectedIds.filter(id=>friendly().some(u=>u.id===id));
+  if(!selectedIds.length&&friendly().length)selectedIds=formations()[0]?.unit_ids??[friendly()[0].id];
+  if(!selectedIds.includes(selected))selected=selectedIds[0]??0;
   showCombat(p.resolved.events);
  }
  updateSelectionHighlight();updateOrders();
@@ -333,7 +406,7 @@ button("endTurn").onclick=()=>{
  try{
   const previousUnits=log.units,beforeVisible=new Set(visible);
   const intent:TeamTurnIntent={unit_intents:friendly().map(u=>orders.has(u.id)?{type:"move",unit_id:u.id,to_cell_id:Number(orders.get(u.id)![0])}:{type:"hold",unit_id:u.id})};
-  const reply=campaign?campaign.submit(command++,intent):unwrap<CommandReply>(campaign_submit(command++,BigInt(unwrap<string>(campaign_revision())),JSON.stringify(intent)));
+  const reply=campaign?campaign.submit(command++,groupOrders.commands()):unwrap<CommandReply>(campaign_submit(command++,BigInt(unwrap<string>(campaign_revision())),JSON.stringify(intent)));
   if(reply.status==="rejected"){status.textContent="Command rejected: "+reply.reason;return;}
   if(!reply.resolved_turn){status.textContent="Turn did not resolve";return;}
   const resolved=reply.resolved_turn as unknown as Log,afterVisible=coverage(resolved);
@@ -352,7 +425,7 @@ button("endTurn").onclick=()=>{
 canvas.dataset.playing="false";canvas.dataset.playbackPhase="idle";
 canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
 const notice=element("combatNotice");if(notice){notice.hidden=true;notice.textContent="";}
-recalc();updateOrders();focus(campaign?(friendly()[0]?.id??0):2);
+recalc();updateOrders();if(campaign){selectMembers(formations()[0]?.unit_ids??friendly().map(u=>u.id));focusSelection();}else focus(2);
 canvas.dataset.modelsLoaded="0";
 void shipModels.load().then(count=>{
  if(signal.aborted)return;
@@ -390,9 +463,13 @@ engine.runRenderLoop(()=>{
    })));
    canvas.dataset.testHeadings=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,root.rotation.y])));
    const u=friendly().find(s=>s.id===selected);
-   const target=u&&cells.find(c=>distance(c,u.pos)===1&&!log.units.some(s=>s.hp>0&&s.pos.id===c.id));
+   const target=u&&cells.find(c=>distance(c,u.pos)===1&&!log.units.some(s=>s.hp>0&&s.pos.id===c.id)&&(!campaign||!log.exits.some(e=>e.pos.id===c.id)));
    const project=(target:Cell)=>{const pos=Vector3.Project(world(target),Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(engine.getRenderWidth(),engine.getRenderHeight()));const rect=canvas.getBoundingClientRect();return {id:target.id,from:u?.pos,to:target,x:rect.left+pos.x*rect.width/engine.getRenderWidth(),y:rect.top+pos.y*rect.height/engine.getRenderHeight()};};
    canvas.dataset.testShipPositions=JSON.stringify(Object.fromEntries(friendly().map(ship=>[ship.id,project(ship.pos)])));
+   canvas.dataset.testFormations=JSON.stringify(formations());
+   const anchor=selectedAnchor();
+   const groupTarget=anchor&&cells.find(c=>distance(c,anchor)===1&&!log.units.some(s=>s.pos.id===c.id)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)));
+   if(groupTarget)canvas.dataset.testGroupTarget=JSON.stringify(project(groupTarget));else delete canvas.dataset.testGroupTarget;
    if(target)canvas.dataset.testTarget=JSON.stringify(project(target));
    else delete canvas.dataset.testTarget;
    const exit=u&&log.exits.map(e=>e.pos).sort((a,b)=>distance(u.pos,a)-distance(u.pos,b))[0];
@@ -401,8 +478,8 @@ engine.runRenderLoop(()=>{
 });
 window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
- listeners.abort();edgeButton.remove();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
- for(const id of ["endTurn","focusSelection","holdBtn","queueBtn","fleetToggleBtn","overview","zoomIn","zoomOut","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
+ clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
+ for(const id of ["endTurn","focusSelection","multiSelect","holdBtn","queueBtn","fleetToggleBtn","overview","zoomIn","zoomOut","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
 async function boot(){

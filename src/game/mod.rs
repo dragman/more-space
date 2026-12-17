@@ -1,6 +1,7 @@
 pub mod body;
 pub mod campaign;
 pub mod equipment;
+pub mod formation;
 pub mod strategy;
 pub mod agent;
 pub mod hazard;
@@ -32,6 +33,17 @@ impl Game {
         let config = Self::randomized_config(&mut rng);
         let sim = SimState::new_with_roster(&mut rng, config, Some(roster), module_salvage);
         Self { rng, sim }
+    }
+
+    pub(crate) fn new_formed(seed:u64, roster:&[equipment::DeploymentShip], groups:&[u32], module_salvage:bool)->Self {
+        let mut rng=ChaCha8Rng::seed_from_u64(seed);
+        let config=Self::randomized_config(&mut rng);
+        let sim=SimState::new_formed(&mut rng,config,roster,groups,module_salvage);
+        Self { rng, sim }
+    }
+
+    pub(crate) fn submit_formed(&mut self,command_id:u64,expected_revision:u64,intent:TeamTurnIntent,moves:Vec<formation::FormationMove>)->CommandReply {
+        self.sim.submit_formed(&mut self.rng,CommandEnvelope { command_id,expected_revision,command:SimCommand::SubmitTeamIntent {team_id:0,intent} },moves)
     }
 
     pub(crate) fn new_shared(seed: u64, rosters: &std::collections::BTreeMap<u8, Vec<equipment::DeploymentShip>>, team_count: usize) -> Self {

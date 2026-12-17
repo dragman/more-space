@@ -1,6 +1,7 @@
 //! Persistent fleet ownership across fresh tactical encounters.
 //! Economy values are deliberately provisional; only extracted cargo is banked.
-use super::{Game, protocol::{CommandReply, TeamTurnIntent}, sim::{AiArchetype, SimEvent, TurnLog}};
+use super::{Game, protocol::{CommandReply, TeamTurnIntent, UnitIntent}, sim::{AiArchetype, SimEvent, TurnLog}};
+use super::formation::{FormationBook,FormationMove};
 use serde::Serialize;
 use super::equipment::{self, ModuleKind, OwnedModule, Slot, ModuleCargo, DeploymentShip};
 use std::collections::{BTreeMap, BTreeSet};
@@ -55,6 +56,7 @@ pub struct Settlement {
 pub struct CampaignView {
     pub credits: u64,
     pub fleet: Vec<Ship>,
+    pub formation_groups: BTreeMap<u32,u32>,
     pub stash: Vec<OwnedModule>,
     pub asset_value: u64,
     pub expeditions: u32,
@@ -64,6 +66,8 @@ pub struct CampaignView {
 
 struct Active {
     game: Option<Game>,
+    formations: Option<FormationBook>,
+    formation_replies: BTreeMap<u64,CommandReply>,
     team_id: u8,
     seed: u64,
     ships: BTreeMap<u32, Ship>,
@@ -124,6 +128,7 @@ impl Active {
             let ship = self.ships.get(&unit.id).expect("owned live unit");
             assert_eq!(ship.hp, unit.hp);
         }
+        if let Some(book)=self.formations.as_mut(){book.retain_live(&self.ships.keys().copied().collect());}
         self.processed_turn = log.turn;
     }
 }
@@ -131,6 +136,7 @@ impl Active {
 pub struct Campaign {
     credits: u64,
     fleet: BTreeMap<u32, Ship>,
+    loadout_groups: BTreeMap<u32,u32>,
     next_ship_id: u32,
     next_module_id: u32,
     module_salvage: bool,
@@ -144,7 +150,7 @@ impl Default for Campaign {
     fn default() -> Self {
         let fleet = [(1, AiArchetype::Scout), (2, AiArchetype::Dreadnaught)]
             .into_iter().map(|(id, archetype)| (id, Ship { id, archetype, hp: max_hp(archetype), modules: BTreeMap::new() })).collect();
-        Self { credits: STARTING_CREDITS, fleet, next_ship_id: 3, next_module_id: 1, module_salvage: true, stash: BTreeMap::new(), expeditions: 0, active: None, last_settlement: None }
+        Self { credits: STARTING_CREDITS, fleet, loadout_groups:BTreeMap::new(), next_ship_id: 3, next_module_id: 1, module_salvage: true, stash: BTreeMap::new(), expeditions: 0, active: None, last_settlement: None }
     }
 }
 
@@ -159,7 +165,9 @@ impl Campaign {
     }
     pub fn deployment_status(&self) -> Result<serde_json::Value, &'static str> {
         let a = self.active.as_ref().ok_or("no active expedition")?;
+        let formations=a.formations.as_ref().and_then(|book|a.game.as_ref().map(|game|book.views(&game.snapshot().units))).unwrap_or_default();
         Ok(serde_json::json!({
+            "formations":formations,
             "ships": a.ships.iter().map(|(unit_id, ship)| serde_json::json!({
                 "unit_id": unit_id, "ship_id": ship.id, "max_hp": ship.max_hp(),
                 "cash_cargo": a.cargo.get(unit_id).copied().unwrap_or_default(),
@@ -177,12 +185,18 @@ impl Campaign {
     }
     pub fn view(&self) -> CampaignView {
         CampaignView { credits: self.credits, fleet: self.fleet.values().cloned().collect(),
+            formation_groups:self.fleet.keys().map(|&id|(id,self.loadout_groups.get(&id).copied().unwrap_or(1))).collect(),
             stash: self.stash.values().cloned().collect(),
             asset_value: self.credits + self.fleet.values().map(Ship::value).sum::<u64>() + self.stash.values().map(OwnedModule::value).sum::<u64>() + self.active.as_ref().map_or(0, |a| a.ships.values().chain(a.returned.iter()).map(Ship::value).sum::<u64>() + a.extracted_value + a.extracted_modules.iter().map(|m| m.value()).sum::<u64>()),
             expeditions: self.expeditions, active: self.active.is_some(), last_settlement: self.last_settlement.clone() }
     }
     fn require_hangar(&self) -> Result<(), &'static str> {
         if self.active.is_some() { Err("expedition active") } else { Ok(()) }
+    }
+    pub fn set_loadout_group(&mut self,ship_id:u32,group:u32)->Result<(), &'static str> {
+        self.require_hangar()?;
+        if !self.fleet.contains_key(&ship_id) || !(1..=MAX_FLEET as u32).contains(&group){return Err("invalid loadout group");}
+        self.loadout_groups.insert(ship_id,group);Ok(())
     }
     pub fn buy(&mut self, archetype: AiArchetype) -> Result<u32, &'static str> {
         self.require_hangar()?;
@@ -245,25 +259,37 @@ impl Campaign {
         Ok(cost)
     }
     pub fn deploy(&mut self, seed: u64, ids: &[u32]) -> Result<TurnLog, &'static str> {
+        self.deploy_internal(seed,ids,false)
+    }
+    pub fn deploy_formed(&mut self,seed:u64,ids:&[u32])->Result<TurnLog,&'static str>{
+        self.deploy_internal(seed,ids,true)
+    }
+    fn deploy_internal(&mut self,seed:u64,ids:&[u32],formed:bool)->Result<TurnLog,&'static str>{
         self.require_hangar()?;
         if ids.is_empty() || ids.len() > MAX_FLEET { return Err("invalid deployment size"); }
         let unique: BTreeSet<_> = ids.iter().copied().collect();
         if unique.len() != ids.len() { return Err("duplicate ship"); }
+        let mut ordered=ids.to_vec();
+        if formed {ordered.sort_by_key(|id|self.loadout_groups.get(id).copied().unwrap_or(1));}
+        let ids=ordered.as_slice();
         let ships: Vec<Ship> = ids.iter().map(|id| self.fleet.get(id).cloned().ok_or("unknown ship"))
             .collect::<Result<_, _>>()?;
         let deployed_value = ships.iter().map(Ship::value).sum();
         let roster: Vec<_> = ships.iter().map(|s| DeploymentShip { archetype: s.archetype, hp: s.hp, modules: s.modules.values().cloned().collect() }).collect();
-        let game = Game::new_with_roster(seed, &roster, self.module_salvage);
+        let groups:Vec<_>=ids.iter().map(|id|self.loadout_groups.get(id).copied().unwrap_or(1)).collect();
+        let game=if formed { Game::new_formed(seed,&roster,&groups,self.module_salvage) } else {Game::new_with_roster(seed,&roster,self.module_salvage)};
+
         let snapshot = game.snapshot();
         let units: Vec<_> = snapshot.units.iter().filter(|u| u.team_id == 0).collect();
         assert_eq!(units.len(), ships.len());
+        let formations=formed.then(||FormationBook::new(units.iter().zip(&groups).map(|(u,&g)|(u.id,g))));
         let mapped = units.into_iter().zip(ships).map(|(u, ship)| {
             assert_eq!(u.archetype, ship.archetype);
             assert_eq!(u.hp, ship.hp);
             (u.id, ship)
         }).collect();
         for id in ids { self.fleet.remove(id); }
-        self.active = Some(Active { game: Some(game), team_id: 0, seed, ships: mapped, deployed: ids.to_vec(),
+        self.active = Some(Active { game: Some(game), formations, formation_replies:BTreeMap::new(), team_id: 0, seed, ships: mapped, deployed: ids.to_vec(),
             cargo: BTreeMap::new(), module_cargo: BTreeMap::new(), extracted_modules: Vec::new(), module_pickups: 0, module_cargo_lost: 0, returned: Vec::new(), destroyed: Vec::new(),
             extracted_value: 0, lost_value: 0, processed_turn: 0, equipment_lost_value: 0, deployed_value });
         Ok(snapshot)
@@ -284,7 +310,7 @@ impl Campaign {
         let deployed_value = ships.iter().map(Ship::value).sum();
         let mapped = units.into_iter().zip(ships).map(|(u,s)| (u.id,s)).collect();
         for id in ids { self.fleet.remove(id); }
-        self.active = Some(Active { game: None, team_id, seed, ships: mapped, deployed: ids.to_vec(),
+        self.active = Some(Active { game: None, formations:None, formation_replies:BTreeMap::new(), team_id, seed, ships: mapped, deployed: ids.to_vec(),
             cargo: BTreeMap::new(), module_cargo: BTreeMap::new(), extracted_modules: Vec::new(), module_pickups: 0, module_cargo_lost: 0, returned: Vec::new(), destroyed: Vec::new(),
             extracted_value: 0, lost_value: 0, processed_turn: 0, equipment_lost_value: 0, deployed_value });
         Ok(())
@@ -300,6 +326,7 @@ impl Campaign {
     }
     pub fn submit(&mut self, command_id: u64, expected_revision: u64, intent: TeamTurnIntent) -> Result<CommandReply, &'static str> {
         let active = self.active.as_mut().ok_or("no active expedition")?;
+        if active.formations.is_some(){return Err("use formation orders for this expedition");}
         if active.ships.is_empty() { return Err("expedition resolved; settle first"); }
         let reply = active.game.as_mut().ok_or("shared expedition")?.submit_team_intent(command_id, expected_revision, 0, intent);
         if let CommandReply::Accepted(ref accepted) = reply {
@@ -307,6 +334,35 @@ impl Campaign {
         }
         Ok(reply)
     }
+    /// An order targets exactly the chosen unit IDs. Moving a subset splits it
+    /// from its previous formation, and moving multiple selected ships groups
+    /// them. The proposed partition commits only with an accepted turn.
+    pub fn submit_formed(&mut self,command_id:u64,expected_revision:u64,orders:Vec<FormationMove>)->Result<CommandReply,&'static str>{
+        let active=self.active.as_mut().ok_or("no active expedition")?;
+        if let Some(reply)=active.formation_replies.get(&command_id){return Ok(reply.clone());}
+        if active.ships.is_empty(){return Err("expedition resolved; settle first");}
+        let mut proposed=active.formations.clone().ok_or("no formations in this expedition")?;
+        let mut targets=BTreeMap::new();
+        // Reject overlapping orders before mutating the sim or membership.
+        for order in &orders{
+            proposed.regroup(&order.unit_ids)?;
+            for &id in &order.unit_ids{
+                if !active.ships.contains_key(&id)||targets.insert(id,order.to_cell_id).is_some(){return Err("overlapping formation orders");}
+            }
+        }
+        let intent=TeamTurnIntent{unit_intents:active.ships.keys().map(|&id|match targets.get(&id){
+            Some(&to_cell_id)=>UnitIntent::Move{unit_id:id,to_cell_id},
+            None=>UnitIntent::Hold{unit_id:id},
+        }).collect()};
+        let reply=active.game.as_mut().ok_or("shared expedition")?.submit_formed(command_id,expected_revision,intent,orders);
+        if let CommandReply::Accepted(ref accepted)=reply{
+            active.formations=Some(proposed);
+            if let Some(ref log)=accepted.resolved_turn{active.record(log);}
+        }
+        active.formation_replies.insert(command_id,reply.clone());
+        Ok(reply)
+    }
+
     pub(crate) fn step_agent(&mut self, intent: TeamTurnIntent) -> Result<CommandReply, &'static str> {
         let active = self.active.as_mut().ok_or("no active expedition")?;
         if active.ships.is_empty() { return Err("expedition resolved; settle first"); }
@@ -348,6 +404,7 @@ impl Campaign {
             extracted_value: active.extracted_value, lost_value: active.lost_value,
             stranded_value: active.cargo.values().sum(), equipment_lost_value: active.equipment_lost_value + active.ships.values().flat_map(|s| s.modules.values()).map(OwnedModule::value).sum::<u64>(), deployed_value: active.deployed_value, recovered_modules, module_pickups: active.module_pickups, module_cargo_lost: active.module_cargo_lost, module_cargo_stranded: active.module_cargo.values().map(|v| v.len() as u32).sum(), credits_before: self.credits, credits_after };
         for ship in &settlement.returned { self.fleet.insert(ship.id, ship.clone()); }
+        self.loadout_groups.retain(|id,_|self.fleet.contains_key(id));
         self.credits = credits_after;
         self.expeditions = expedition;
         self.last_settlement = Some(settlement.clone());
@@ -359,6 +416,54 @@ impl Campaign {
 mod tests {
     use super::*;
     use crate::game::agent::{Agent, ExtractionFirst};
+
+    #[test]
+    fn compact_default_and_formation_turns_are_transactional() {
+        let mut c=Campaign::default();
+        assert_eq!(c.view().formation_groups,BTreeMap::from([(1,1),(2,1)]));
+        let snapshot=c.deploy_formed(42,&[1,2]).unwrap();
+        let own:Vec<_>=snapshot.units.iter().filter(|u|u.team_id==0).collect();
+        let dq=(own[0].pos.q-own[1].pos.q).abs();
+        let dr=(own[0].pos.r-own[1].pos.r).abs();
+        let ds=(own[0].pos.q+own[0].pos.r-own[1].pos.q-own[1].pos.r).abs();
+        assert_eq!(dq.max(dr).max(ds),1);
+        let status=c.deployment_status().unwrap();
+        assert_eq!(status["formations"].as_array().unwrap().len(),1);
+        assert_eq!(status["formations"][0]["movement_range"],1);
+        assert!(c.set_loadout_group(1,2).is_err());
+        let unit=own[0].id;
+        let rev=c.revision().unwrap();
+        let order=FormationMove{unit_ids:vec![unit],to_cell_id:own[0].pos.id.parse().unwrap()};
+        assert!(c.submit_formed(1,rev,vec![order.clone(),order.clone()]).is_err());
+        assert_eq!(c.revision().unwrap(),rev);
+        assert!(matches!(c.submit_formed(2,rev,vec![FormationMove{unit_ids:vec![unit],to_cell_id:u64::MAX}]).unwrap(),CommandReply::Rejected(_)));
+        assert_eq!(c.deployment_status().unwrap()["formations"],status["formations"]);
+        assert!(matches!(c.submit_formed(3,rev,vec![order.clone()]).unwrap(),CommandReply::Accepted(_)));
+        let after=c.deployment_status().unwrap();
+        assert_eq!(after["formations"].as_array().unwrap().len(),2);
+        assert!(matches!(c.submit_formed(3,rev,vec![order]).unwrap(),CommandReply::Accepted(_)));
+        assert_eq!(c.deployment_status().unwrap(),after);
+    }
+
+    #[test]
+    fn loadout_groups_instantiate_separately_without_rewriting_owned_configuration() {
+        let mut c=Campaign::default();
+        assert!(c.set_loadout_group(999,1).is_err());
+        assert!(c.set_loadout_group(1,0).is_err());
+        c.set_loadout_group(2,2).unwrap();
+        c.deploy_formed(42,&[1,2]).unwrap();
+        assert_eq!(c.deployment_status().unwrap()["formations"].as_array().unwrap().len(),2);
+        assert_eq!(c.loadout_groups[&2],2);
+        // Simulate successful extraction for both; the loadout survives.
+        let a=c.active.as_mut().unwrap();
+        let mut log=a.game.as_ref().unwrap().snapshot();
+        log.turn=1;log.units.retain(|u|u.team_id!=0);
+        log.events=a.ships.keys().map(|&unit_id|SimEvent::UnitExited{unit_id,exit_id:1}).collect();
+        a.record(&log);
+        assert!(c.deployment_status().unwrap()["formations"].as_array().unwrap().is_empty());
+        c.settle(false).unwrap();
+        assert_eq!(c.view().formation_groups,BTreeMap::from([(1,1),(2,2)]));
+    }
 
     #[test]
     fn deployment_validation_and_abandonment_are_transactional() {

@@ -431,3 +431,27 @@ fn hold_preserves_heading_and_attack_event_carries_authoritative_pose() {
         _ => unreachable!(),
     }
 }
+
+#[test]
+fn formation_translation_is_atomic_and_uses_slowest_members_speed() {
+    let mut sim=make_test_state();
+    let mut second=sim.units[0].clone();
+    second.id=3;second.archetype=AiArchetype::Dreadnaught;
+    second.pos=CubeCoord::new(1,-1,0);
+    second.stats=unit_stats_for(AiArchetype::Dreadnaught,3);
+    sim.units.push(second);
+    sim.units[1].pos=CubeCoord::new(4,-4,0);
+    sim.formation_moves=vec![FormationMove{unit_ids:vec![1,3],to_cell_id:pack_id(3,0)}];
+    let mut events=Vec::new();
+    let moved=sim.move_formations(&mut events);
+    assert_eq!(moved,std::collections::BTreeSet::from([1,3]));
+    assert_eq!(sim.units[0].pos,CubeCoord::new(1,-1,0));
+    assert_eq!(sim.units[2].pos,CubeCoord::new(2,-2,0));
+    assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::UnitMoved{..})).count(),2);
+    // The front ship's destination is occupied; neither member may move.
+    sim.units[1].pos=CubeCoord::new(3,-3,0);
+    events.clear();sim.move_formations(&mut events);
+    assert_eq!(sim.units[0].pos,CubeCoord::new(1,-1,0));
+    assert_eq!(sim.units[2].pos,CubeCoord::new(2,-2,0));
+    assert!(!events.iter().any(|e|matches!(e,SimEvent::UnitMoved{..})));
+}

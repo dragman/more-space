@@ -1,3 +1,4 @@
+use super::formation::{self, FormationMove};
 use super::protocol::{
     AcceptedReply, CommandEnvelope, CommandReply, RejectReason, RejectedReply, SimCommand, TeamId,
     TeamTurnIntent, UnitIntent,
@@ -253,6 +254,7 @@ pub struct SimState {
     executing_intents: Option<HashMap<TeamId, TeamTurnIntent>>,
     executing_intent_meta: Option<HashMap<u32, IntentMeta>>,
     command_history: HashMap<u64, CommandReply>,
+    formation_moves: Vec<FormationMove>,
 }
 
 impl SimState {
@@ -266,6 +268,13 @@ impl SimState {
     }
 
     pub(crate) fn new_with_rosters<R: Rng>(rng: &mut R, config: SimConfig, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>, module_salvage: bool) -> Self {
+        Self::new_with_rosters_and_groups(rng,config,rosters,module_salvage,None)
+    }
+    pub(crate) fn new_formed<R:Rng>(rng:&mut R,config:SimConfig,roster:&[DeploymentShip],groups:&[u32],module_salvage:bool)->Self {
+        assert_eq!(roster.len(),groups.len());
+        Self::new_with_rosters_and_groups(rng,config,&std::collections::BTreeMap::from([(0,roster)]),module_salvage,Some(groups))
+    }
+    fn new_with_rosters_and_groups<R:Rng>(rng:&mut R,config:SimConfig,rosters:&std::collections::BTreeMap<TeamId,&[DeploymentShip]>,module_salvage:bool,groups:Option<&[u32]>)->Self {
         let grid = Grid::new(config.grid_radius);
         let mut teams = build_team_states(rng, &config);
         for team in &mut teams {
@@ -302,8 +311,9 @@ impl SimState {
             executing_intents: None,
             executing_intent_meta: None,
             command_history: HashMap::new(),
+            formation_moves: Vec::new(),
         };
-        state.spawn_defaults(rng, rosters);
+        state.spawn_defaults(rng, rosters, groups);
         state.initialize_starting_beliefs(rng);
         state
     }
@@ -335,6 +345,15 @@ impl SimState {
             }
         };
         self.command_history.insert(envelope.command_id, reply.clone());
+        reply
+    }
+
+    // The campaign validates disjoint owned membership before supplying these
+    // moves. The existing command protocol still validates every unit/target.
+    pub(crate) fn submit_formed<R:Rng>(&mut self,rng:&mut R,envelope:CommandEnvelope,moves:Vec<FormationMove>)->CommandReply {
+        self.formation_moves=moves;
+        let reply=self.submit_command(rng,envelope);
+        self.formation_moves.clear();
         reply
     }
 
@@ -581,7 +600,7 @@ impl SimState {
         meta
     }
 
-    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>) {
+    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>, groups:Option<&[u32]>) {
         self.spawn_exit_points(rng);
         let mut anchors: Vec<CubeCoord> = Vec::new();
         let team_spawns: Vec<(TeamId, usize)> = self
@@ -593,6 +612,7 @@ impl SimState {
             let anchor = self.pick_team_anchor(rng, &anchors);
             anchors.push(anchor);
             let mut has_dread = false;
+            let mut group_positions:std::collections::BTreeMap<u32,Vec<CubeCoord>>=std::collections::BTreeMap::new();
             for idx in 0..*unit_count {
                 let mut archetype = random_archetype_for_team(*team_id, rng);
                 if idx == *unit_count - 1 && !has_dread {
@@ -625,10 +645,20 @@ impl SimState {
                 let pos = if idx == 0 {
                     anchor
                 } else if team_idx == 0 {
-                    self.random_empty_cell_for_unit(rng)
+                    if let Some(groups)=groups {
+                        let members=group_positions.get(&groups[idx]);
+                        let origin=members.and_then(|m|m.first()).unwrap_or(&anchor);
+                        self.grid.cells.iter().map(|c|c.coord)
+                            .filter(|c| !self.is_occupied_by_unit(c,None))
+                            .min_by_key(|c| (members.map_or(cube_distance(c,origin),|m|m.iter().map(|p|cube_distance(c,p)).min().unwrap_or(0)),cube_distance(c,origin),c.x,c.z))
+                            .expect("deployment grid has room")
+                    } else { self.random_empty_cell_for_unit(rng) }
                 } else {
                     self.random_far_empty_cell(rng, &anchor, 2)
                 };
+                if team_idx==0 {
+                    if let Some(groups)=groups {group_positions.entry(groups[idx]).or_default().push(pos);}
+                }
                 self.spawn_unit(*team_id, archetype, pos, stats);
                 let unit = self.units.last_mut().expect("spawned unit");
                 unit.fitted_modules = fitted;
@@ -1118,10 +1148,56 @@ impl SimState {
         (enemy_present, loot_present)
     }
 
+    // Conservative rigid translation for phase two. No search or deformation
+    // yet: if no distance-reducing whole-group step fits, the formation waits.
+    fn move_formations(&mut self,events:&mut Vec<SimEvent>)->std::collections::BTreeSet<u32> {
+        let mut moved=std::collections::BTreeSet::new();
+        let mut orders=self.formation_moves.clone();
+        orders.sort_by_key(|m|m.unit_ids.iter().copied().min().unwrap_or(0));
+        for order in orders {
+            if order.unit_ids.len()<2 {continue;}
+            let Some(target_idx)=self.grid.cell_index(order.to_cell_id) else {continue;};
+            let target=self.grid.cells[target_idx].coord;
+            let members:Vec<_>=self.units.iter().enumerate().filter(|(_,u)|order.unit_ids.contains(&u.id)&&u.hp>0).map(|(i,_)|i).collect();
+            if members.len()!=order.unit_ids.len(){continue;}
+            moved.extend(order.unit_ids.iter().copied());
+            for &i in &members {
+                events.push(SimEvent::UnitDecision{unit_id:self.units[i].id,intent:DecisionIntent::Advance,reason:"formation move".to_string(),target:Some(CellRef::from_coord(&target))});
+            }
+            let steps=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
+            for _ in 0..steps {
+                let positions:Vec<_>=members.iter().map(|&i|self.units[i].pos).collect();
+                let anchor=formation::anchor(&positions);
+                let distance=cube_distance(&anchor,&target);
+                if distance==0{break;}
+                let mut candidates=self.grid.neighbors(&anchor);
+                candidates.sort_by_key(|p|(cube_distance(p,&target),p.x,p.z));
+                let translation=candidates.into_iter().filter(|p|cube_distance(p,&target)<distance).find_map(|p|{
+                    let delta=(p.x-anchor.x,p.y-anchor.y,p.z-anchor.z);
+                    let destinations:Vec<_>=positions.iter().map(|c|CubeCoord::new(c.x+delta.0,c.y+delta.1,c.z+delta.2)).collect();
+                    if destinations.iter().all(|pos|self.grid.in_bounds(pos)&&!self.units.iter().any(|u|u.hp>0&&!order.unit_ids.contains(&u.id)&&u.pos==*pos)){
+                        Some(destinations)
+                    }else{None}
+                });
+                let Some(destinations)=translation else {break;};
+                // Validate every destination before changing any position.
+                for (&i,next) in members.iter().zip(destinations) {
+                    let unit=&mut self.units[i];
+                    let from=unit.pos;let from_heading=unit.heading;
+                    unit.heading=HexHeading::from_step(&from,&next).expect("adjacent formation step");
+                    unit.pos=next;
+                    events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range});
+                }
+            }
+        }
+        moved
+    }
+
     fn move_units<R: Rng>(&mut self, _rng: &mut R, events: &mut Vec<SimEvent>) {
+        let formation_members=self.move_formations(events);
         let units_snapshot = self.units.clone();
         for unit in units_snapshot {
-            if unit.hp <= 0 {
+            if unit.hp <= 0 || formation_members.contains(&unit.id) {
                 continue;
             }
             let meta = self.intent_meta_for_unit(unit.id);
