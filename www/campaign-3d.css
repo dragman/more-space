@@ -39,3 +39,23 @@
 @media(max-width:480px){.loot-layout{grid-template-columns:1fr 1fr;gap:9px}.cargo-cell{padding:5px;font-size:11px;min-height:48px}.loot-container{padding:6px}.loot-item{font-size:11px;padding:6px}}
 
 .loot-layout>section{min-width:0;max-height:calc(85dvh - 135px);overflow:auto;overscroll-behavior:contain;padding:2px}
+
+/* World-projected activity markers. They're screen-sized and never intercept
+   map input, even on touch devices. */
+.unit-activity-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1}
+.unit-activity{--activity-accent:#f4c97a;--activity-progress:0%;--activity-stem:10px;position:absolute;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;gap:2px;min-width:44px;color:var(--activity-accent);isolation:isolate}
+.unit-activity[hidden]{display:none}
+.unit-activity[data-kind="charge"]{--activity-accent:#6cecff}
+.unit-activity[data-phase="ready"]{--activity-accent:#7af4bd}
+.unit-activity::after{content:"";position:absolute;top:100%;left:50%;height:var(--activity-stem);width:1px;background:var(--activity-accent);opacity:.7}
+@property --activity-progress{syntax:"<percentage>";inherits:true;initial-value:0%}
+.activity-dial{position:relative;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:conic-gradient(from 0deg,var(--activity-accent) 0% var(--activity-progress),#405267 var(--activity-progress) 100%);box-shadow:0 0 0 2px #101927,0 2px 8px #050a10aa;transition:--activity-progress .22s ease-out}
+.activity-dial::before{content:"";position:absolute;inset:3px;border-radius:50%;background:#101d2c}
+.unit-activity[data-phase="queued"] .activity-dial{outline:1px dashed var(--activity-accent);outline-offset:2px}
+.activity-count{z-index:1;padding:1px 4px;min-width:24px;border-radius:4px;background:#0b1623ee;font-size:11px;line-height:13px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.activity-icon{position:relative;display:block;width:16px;height:16px}
+.unit-activity[data-kind="unlock"] .activity-icon::before{content:"";position:absolute;left:3px;top:0;width:9px;height:9px;border:2px solid currentColor;border-bottom:0;border-radius:6px 6px 0 0}
+.unit-activity[data-kind="unlock"] .activity-icon::after{content:"";position:absolute;left:1px;bottom:0;width:14px;height:9px;border:2px solid currentColor;border-radius:2px;background:#101d2c}
+.unit-activity[data-kind="unlock"][data-phase="ready"] .activity-icon::before{transform:translate(3px,-2px) rotate(22deg);transform-origin:bottom right}
+.unit-activity[data-kind="charge"] .activity-icon{background:currentColor;clip-path:polygon(57% 0,11% 58%,43% 58%,32% 100%,89% 37%,57% 37%)}
+@media(prefers-reduced-motion:reduce){.activity-dial{transition:none}}

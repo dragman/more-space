@@ -196,3 +196,10 @@ The dreadnaught has a reinforced rear row: modules stored there are more likely
 to survive destruction with less damage, but must still be recovered from the
 wreck and extracted. Credits receive no special protection.
 The legacy standalone simulation retains its automatic pickup rules.
+
+An activity marker follows each friendly ship on the tactical map while it is
+opening salvage or charging its gravity drive. The lock and lightning icons
+are surrounded by a clockwise progress ring with the completed/required turn
+count. Dashed rings indicate queued actions, and completed opening markers
+remain until the container is emptied or the next turn resolves. The markers
+do not intercept camera or map input.
