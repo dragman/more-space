@@ -1,0 +1,185 @@
+// The per-commit browser gate. Domain and rendering-data assertions live in
+// verify-3d-data.mjs / verify-campaign-3d.mjs; exhaustive browser interactions
+// and visual evidence are still available in the full, on-demand suite.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { performance } = require("node:perf_hooks");
+
+const base = "http://127.0.0.1:4173/more-space";
+const timeout = 45000;
+const distance = (a, b) => Math.max(Math.abs(a.q-b.q), Math.abs(a.r-b.r), Math.abs(a.q+a.r-b.q-b.r));
+
+async function phase(name, run) {
+ const start = performance.now();
+ try { return await run(); }
+ finally { console.log(`[smoke] ${name}: ${((performance.now()-start)/1000).toFixed(1)}s`); }
+}
+
+// Select an extraction within one scout move using the actual build. This
+// keeps the smoke independent of campaign map size and procedural balance.
+async function extractionSeed() {
+ const wasm = await import("../pkg/more_space.js");
+ wasm.initSync({module:fs.readFileSync(path.join(__dirname,"../pkg/more_space_bg.wasm"))});
+ const unwrap = s => { const r = JSON.parse(s); assert.equal(r.ok,true,s); return r.value; };
+ for (let seed = 42; seed < 1200; seed += 6) {
+  unwrap(wasm.init_campaign());
+  const log = unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1]"));
+  if (log.environment.kind !== "deep") continue;
+  const scout = log.units.find(u=>u.team_id===0);
+  const occupied = new Set(log.units.map(u=>u.pos.id));
+  const target = log.exits.map(e=>e.pos).filter(c=>!occupied.has(c.id))
+   .sort((a,b)=>distance(a,scout.pos)-distance(b,scout.pos))[0];
+  if (!target || distance(target,scout.pos)>scout.movement_range) continue;
+  const preview = unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[scout.id],targets:[Number(target.id)]})));
+  if (!preview.legs[0].steps?.length || preview.legs[0].steps.length>scout.movement_range) continue;
+  const move = unwrap(wasm.campaign_submit_formed(1n,0n,JSON.stringify({moves:[{unit_ids:[scout.id],to_cell_id:Number(target.id)}]})));
+  if (!move.resolved_turn?.units.some(u=>u.id===scout.id&&u.pos.id===target.id)) continue;
+  const charge = JSON.parse(wasm.campaign_submit_formed(2n,1n,JSON.stringify({moves:[],extraction:[{unit_ids:[scout.id],start:true}]})));
+  if (charge.ok&&charge.value.resolved_turn?.events.some(e=>e.type==="unit_exited"&&e.unit_id===scout.id)) {
+   console.log(`[smoke] extraction fixture seed ${seed}`);
+   return seed;
+  }
+ }
+ throw Error("No short deterministic extraction fixture found");
+}
+
+function watchErrors(page) {
+ const errors=[];
+ page.on("pageerror", e=>errors.push(e.message));
+ page.on("console", m=>{if(m.type()==="error"&&/shader|webgl|effect/i.test(m.text())) errors.push(m.text());});
+ return errors;
+}
+async function ready(page) {
+ await page.waitForFunction(()=>document.querySelector("#scene")?.dataset.ready==="true",null,{timeout,polling:100});
+ const canvas=page.locator("#scene");
+ assert.equal(await canvas.getAttribute("data-models-loaded"),"2");
+ assert.equal(await canvas.getAttribute("data-error"),null);
+ return canvas;
+}
+async function projectedTarget(page,key) {
+ const handle=await page.waitForFunction(key=>{
+  const canvas=document.querySelector("#scene"), raw=canvas.dataset[key];
+  if(!raw)return null;
+  const p=JSON.parse(raw);
+  return document.elementFromPoint(p.x,p.y)===canvas?p:null;
+ },key,{timeout,polling:100});
+ try { return await handle.jsonValue(); } finally { await handle.dispose(); }
+}
+async function waitOrder(page,id) {
+ await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,id,{timeout,polling:100});
+}
+async function waitTurn(page,turn) {
+ await page.waitForFunction(turn=>{
+  const d=document.querySelector("#scene").dataset;
+  return d.turn===String(turn)&&d.playing==="false";
+ },turn,{timeout,polling:100});
+ assert.equal(await page.locator("#scene").getAttribute("data-error"),null);
+}
+
+(async()=>{
+ fs.mkdirSync("browser-artifacts",{recursive:true});
+ let browser,page;
+ try {
+  const seed=await phase("WASM fixture",extractionSeed);
+  browser=await chromium.launch({headless:true,args:["--enable-webgl","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+  await phase("standalone preview boot",async()=>{
+   // Still verify the old bookmark and real model loading. The complete
+   // standalone replay, environments, and screenshots are the full suite.
+   page=await browser.newPage({viewport:{width:960,height:720},deviceScaleFactor:1});
+   const errors=watchErrors(page);
+   await page.goto(base+"/sim.html?test=1&lite=1");
+   await page.waitForURL("**/experiment.html?test=1&lite=1");
+   const canvas=await ready(page);
+   const models=JSON.parse(await canvas.getAttribute("data-test-models"));
+   assert.equal(models["1"],"scout");
+   assert.equal(models["2"],"dreadnaught");
+   assert.equal(await canvas.getAttribute("data-visible-cells"),"161");
+   assert.deepEqual(errors,[]);
+   await page.close();
+  });
+  await phase("desktop campaign move and extract",async()=>{
+   // Normal desktop renderer, including visual effects and one animated
+   // movement. A smaller viewport reduces software-rendering work.
+   page=await browser.newPage({viewport:{width:1024,height:768},deviceScaleFactor:1});
+   const errors=watchErrors(page);
+   await page.goto(base+`/campaign.html?seed=${seed}&test=1&renderer=babylon`);
+   await page.waitForURL(`**/campaign-3d.html?seed=${seed}&test=1&renderer=babylon`);
+   await page.locator("#deployBtn").waitFor();
+   assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
+   await page.locator('input[data-ship-id="2"]').uncheck();
+   await page.locator("#deployBtn").click();
+   const canvas=await ready(page);
+   assert.equal(await canvas.getAttribute("data-deployment-seed"),String(seed));
+   assert.equal(JSON.parse(await canvas.getAttribute("data-test-models"))["1"],"scout");
+   assert.equal(await page.locator("#unitList .fleet-row").count(),1);
+   const target=await projectedTarget(page,"testExit");
+   await page.mouse.click(target.x,target.y);
+   await waitOrder(page,target.id);
+   const route=JSON.parse(await canvas.getAttribute("data-test-routes"))[0].route;
+   assert.equal(route.legs[0].steps.at(-1).cell.id,target.id);
+   assert.ok(route.legs[0].steps.length<=2);
+   const started=await page.locator("#endTurn").evaluate(el=>{
+    el.click(); return {...document.querySelector("#scene").dataset,locked:el.disabled};
+   });
+   assert.equal(started.playing,"true");
+   assert.equal(started.locked,true);
+   assert.equal(started.turn,"0");
+   await waitTurn(page,1);
+   assert.ok(Number(await canvas.getAttribute("data-friendly-trail-steps"))>0);
+   assert.equal(await page.locator("#settleBtn").isVisible(),false);
+   assert.equal(await page.locator("#chargeBtn").isEnabled(),true);
+   await page.locator("#chargeBtn").click();
+   await page.locator("#endTurn").click();
+   await waitTurn(page,2);
+   assert.equal(await page.locator("#settleBtn").isVisible(),true);
+   assert.match(await page.locator("#combatNotice").textContent(),/extracted/);
+   await page.locator("#settleBtn").click();
+   assert.match(await page.locator("#campaignPanel h1").textContent(),/Expedition 1 settled/);
+   await page.locator("#returnHangarBtn").click();
+   assert.match(await page.locator("#campaignContent").innerText(),/Expeditions: 1/);
+   assert.deepEqual(errors,[]);
+   await page.close();
+  });
+  await phase("mobile formation and fleet controls",async()=>{
+   page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+   const errors=watchErrors(page);
+   await page.goto(base+"/campaign-3d.html?seed=43&test=1&lite=1");
+   const group=page.locator('select[data-formation-ship="2"]');
+   await group.selectOption("2");
+   assert.equal(await group.inputValue(),"2");
+   await group.selectOption("1");
+   await page.locator("#deployBtn").tap();
+   const canvas=await ready(page);
+   assert.equal(await page.locator("#fleetPanel").isVisible(),false);
+   assert.deepEqual(JSON.parse(await canvas.getAttribute("data-selected-units")),[1,2]);
+   assert.equal(await canvas.getAttribute("data-formation-count"),"1");
+   // One real touchscreen formation order. Reduced motion exercises the
+   // alternative playback path without another desktop animation.
+   const target=await projectedTarget(page,"testGroupTarget");
+   const before=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
+   await page.touchscreen.tap(target.x,target.y);
+   await waitOrder(page,target.id);
+   await page.locator("#endTurn").tap();
+   await waitTurn(page,1);
+   const after=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
+   const delta=id=>[after[id].to.q-before[id].to.q,after[id].to.r-before[id].to.r];
+   assert.deepEqual(delta("1"),delta("2"));
+   assert.notDeepEqual(delta("1"),[0,0]);
+   await page.locator("#fleetToggleBtn").tap();
+   assert.equal(await page.locator("#unitList .fleet-row").count(),2);
+   await page.locator("#unitList .fleet-row").last().tap();
+   assert.equal(await page.locator("#fleetPanel").isVisible(),false);
+   assert.deepEqual(JSON.parse(await canvas.getAttribute("data-selected-units")),[2]);
+   assert.deepEqual(errors,[]);
+   await page.close();
+  });
+  console.log("Fast desktop and mobile campaign smoke passed");
+ } catch(e) {
+  // No success screenshots or arbitrary sleeps: only collect visual evidence
+  // when a test fails, and bound how long capture can delay a failure.
+  if(page&&!page.isClosed()) await page.screenshot({path:"browser-artifacts/fast-smoke-failure.png",timeout:5000}).catch(()=>{});
+  throw e;
+ } finally { if(browser) await browser.close(); }
+})().catch(e=>{console.error(e);process.exitCode=1;});

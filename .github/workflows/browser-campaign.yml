@@ -32,6 +32,11 @@ on:
       - '.github/workflows/browser-campaign.yml'
       - '.github/workflows/deploy-pages.yml'
   workflow_dispatch:
+    inputs:
+      full_browser_suite:
+        description: "Run exhaustive browser interactions and visual screenshots (slower)"
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -102,6 +107,9 @@ jobs:
           path: ~/.cache/ms-playwright
           key: chromium-ubuntu-24.04-playwright-1.51.1
       - name: Desktop and mobile campaign smoke tests
+        timeout-minutes: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_browser_suite) && 15 || 5 }}
+        env:
+          FULL_BROWSER_SUITE: ${{ github.event_name == 'workflow_dispatch' && inputs.full_browser_suite }}
         run: |
           mkdir -p browser-artifacts
           npm run preview -- --host 127.0.0.1 --port 4173 > browser-artifacts/server.log 2>&1 &
@@ -111,11 +119,16 @@ jobs:
             if curl -fsS http://127.0.0.1:4173/more-space/campaign-3d.html >/dev/null; then break; fi
             sleep 1
           done
-          preview_status=0
-          node scripts/campaign-3d-preview-smoke.cjs || preview_status=$?
-          native_status=0
-          node scripts/campaign-native-3d-smoke.cjs || native_status=$?
-          test "$native_status" -eq 0 && test "$preview_status" -eq 0
+          curl -fsS http://127.0.0.1:4173/more-space/campaign-3d.html >/dev/null
+          if [[ "$FULL_BROWSER_SUITE" == "true" ]]; then
+            preview_status=0
+            node scripts/campaign-3d-preview-smoke.cjs || preview_status=$?
+            native_status=0
+            node scripts/campaign-native-3d-smoke.cjs || native_status=$?
+            test "$native_status" -eq 0 && test "$preview_status" -eq 0
+          else
+            node scripts/campaign-fast-smoke.cjs
+          fi
       - name: Upload verified production build
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
