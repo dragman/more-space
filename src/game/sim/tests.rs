@@ -829,3 +829,22 @@ fn credit_stacking_rejects_modules_and_overflow_without_mutation() {
     assert_eq!(sim.units[0].module_cargo,vec![module]);
     assert!(!sim.loot.iter().find(|l|l.id==second).unwrap().claimed);
 }
+
+#[test]
+fn generated_rival_fittings_respect_hull_hardpoints() {
+    let mut scout_modules=0;
+    for seed in 0..64 {
+        let mut rng=ChaCha8Rng::seed_from_u64(seed);
+        let mut config=test_config();
+        config.min_units_per_team=4;
+        config.max_units_per_team=4;
+        let sim=SimState::new_with_roster(&mut rng,config,None,true);
+        for ship in sim.units.iter().filter(|u|u.team_id!=0) {
+            for module in &ship.fitted_modules {
+                assert!(equipment::supports_slot(ship.archetype,module.kind.definition().slot));
+                if ship.archetype==AiArchetype::Scout{scout_modules+=1;}
+            }
+        }
+    }
+    assert!(scout_modules>0);
+}

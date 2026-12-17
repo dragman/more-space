@@ -8,7 +8,7 @@ import type { TurnLog } from "./bindings/TurnLog";
 import type { ExtractionOrder, LootOrder, CargoAction, FormationMove, FormationView, GroupQueue, RoutePreview } from "./formation-orders";
 import type { CommandReply } from "./bindings/CommandReply";
 
-import { equipmentName, definition, fittingBudget, fittingProblem, moduleRepairCost, moduleBonuses,
+import { equipmentName, definition, fittingBudget, fittingProblem, hullHardpoints, moduleRepairCost, moduleBonuses,
     type OwnedModule as Module, type FittingShip as Ship, type EquipmentCatalogue } from "./equipment-fitting";
 type State = { formation_groups:Record<number,number>; credits: number; fleet: Ship[]; stash: Module[]; asset_value: number; expeditions: number; active: boolean };
 type Settlement = { expedition:number; returned:Ship[]; destroyed:number[]; stranded:number[]; extracted_value:number; lost_value:number; stranded_value:number; recovered_modules:Module[]; equipment_lost_value:number };
@@ -134,7 +134,7 @@ export class CampaignUI {
             capacity.append(capacityText,meter);header.append(capacity);
             section.append(header);
             const slots=element("div");slots.className="fitting-slots";
-            for(const point of this.catalogue.hardpoints){
+            for(const point of hullHardpoints(ship,this.catalogue)){
                 const slot=element("div");slot.className="fitting-slot";slot.dataset.fittingSlot=point.slot;
                 slot.append(element("h3",equipmentName(point.slot)));
                 const fitted=ship.modules[point.slot];

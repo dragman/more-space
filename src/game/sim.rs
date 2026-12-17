@@ -685,12 +685,15 @@ impl SimState {
                     stats.movement_range += b.movement;
                 }
                 if self.module_salvage && supplied.is_none() && *team_id != 0 && rng.gen_bool(0.35) {
-                    let kind = CATALOGUE[rng.gen_range(0..CATALOGUE.len())].kind;
-                    let module = OwnedModule { id: 0, kind, integrity: 100 };
-                    let b = equipment::bonuses(std::iter::once(&module));
-                    stats.hp_max += b.hp; stats.bonus_damage += b.damage;
-                    stats.scan_range += b.scan; stats.inventory_slots += b.cargo; stats.movement_range += b.movement;
-                    fitted.push(ModuleCargo { kind, integrity: 100, owned_id: None });
+                    let def = CATALOGUE[rng.gen_range(0..CATALOGUE.len())];
+                    if equipment::supports_slot(archetype,def.slot) {
+                        let kind=def.kind;
+                        let module = OwnedModule { id: 0, kind, integrity: 100 };
+                        let b = equipment::bonuses(std::iter::once(&module));
+                        stats.hp_max += b.hp; stats.bonus_damage += b.damage;
+                        stats.scan_range += b.scan; stats.inventory_slots += b.cargo; stats.movement_range += b.movement;
+                        fitted.push(ModuleCargo { kind, integrity: 100, owned_id: None });
+                    }
                 }
                 let pos = if idx == 0 {
                     anchor
