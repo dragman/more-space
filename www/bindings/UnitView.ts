@@ -5,4 +5,4 @@ import type { CellRef } from "./CellRef";
 import type { HexHeading } from "./HexHeading";
 import type { WeaponType } from "./WeaponType";
 
-export type UnitView = { id: number, team_id: number, archetype: AiArchetype, hp: number, pos: CellRef, heading: HexHeading, attack_range: number, attack_damage: number, movement_range: number, weapon_type: WeaponType, inventory_slots: number, inventory_used: number, cargo: Array<CargoItem>, visible_radius: number, has_active_scan: boolean, };
+export type UnitView = { id: number, team_id: number, archetype: AiArchetype, hp: number, hp_max: number, pos: CellRef, heading: HexHeading, attack_range: number, attack_damage: number, movement_range: number, weapon_type: WeaponType, inventory_slots: number, inventory_used: number, cargo: Array<CargoItem>, visible_radius: number, has_active_scan: boolean, };

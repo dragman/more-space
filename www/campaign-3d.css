@@ -59,3 +59,8 @@
 .unit-activity[data-kind="unlock"][data-phase="ready"] .activity-icon::before{transform:translate(3px,-2px) rotate(22deg);transform-origin:bottom right}
 .unit-activity[data-kind="charge"] .activity-icon{background:currentColor;clip-path:polygon(57% 0,11% 58%,43% 58%,32% 100%,89% 37%,57% 37%)}
 @media(prefers-reduced-motion:reduce){.activity-dial{transition:none}}
+
+/* Screen-projected weapon effects and temporary combat health labels. */
+.combat-effects{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
+.combat-effects[hidden]{display:none}
+body:not([data-native-campaign])>header,body:not([data-native-campaign])>footer{z-index:2}

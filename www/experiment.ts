@@ -13,6 +13,9 @@ import { ShipModels } from "./ship-models";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
 import { TacticalGridOverlay } from "./tactical-grid-overlay";
 import { ActivityHud } from "./activity-hud";
+import { CombatEffects } from "./combat-effects";
+import { buildCombatPlan, combatPositions, combatTargetState, REDUCED_COMBAT_MS, type CombatPlan } from "./combat-playback";
+import type { SimEvent } from "./bindings/SimEvent";
 import { unitActivities, type UnitActivity } from "./unit-activities";
 import { edgeIndicator, withinSensorRange, type LastContact } from "./tactical-grid-data";
 import { FormationOrders, findFormation, groupAnchor, groupKey, routeSummary, type PlannedRoute, type ExtractionOrder } from "./formation-orders";
@@ -25,8 +28,8 @@ import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
 import type { CommandReply } from "./bindings/CommandReply";
 
 type Cell = { id:string; q:number; r:number };
-type Unit = {id:number; team_id:number; archetype:string; hp:number; movement_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell};
-type Log = {last_contacts?:LastContact[];extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|MovementStep|{type:"extraction_signature";team_id:number;zone_id:number})[];turn:number; grid_radius:number; units:Unit[]; loot:LootView[]; exits:{pos:Cell}[]};
+type Unit = {id:number; team_id:number; archetype:string; hp:number; hp_max:number; movement_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell};
+type Log = {last_contacts?:LastContact[];extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|SimEvent)[];turn:number; grid_radius:number; units:Unit[]; loot:LootView[]; exits:{pos:Cell}[]};
 const HEX_SIZE=2.3;
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
 const status=document.querySelector<HTMLElement>("#status")!;
@@ -99,11 +102,12 @@ const selectedLabel=()=>selectedIds.length>1?(selectedFormation()?"Formation "+s
 const coverage=(snapshot:Log)=>new Set(cells.filter(c=>snapshot.units.some(u=>u.hp>0&&u.team_id===0&&(snapshot.environment?withinSensorRange(c,u.pos,u.visible_radius):distance(c,u.pos)<=u.visible_radius))).map(c=>c.id));
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
 type GridFade={common:Mesh|null;leaving:Mesh|null;entering:Mesh|null;start:number};
-type Playback={resolved:Log;activities:UnitActivity[];previousUnits:Unit[];beforeVisible:Set<string>;afterVisible:Set<string>;tracks:MovementTrack[];start:number;duration:number;fade?:GridFade};
+type Playback={resolved:Log;activities:UnitActivity[];previousUnits:Unit[];beforeVisible:Set<string>;afterVisible:Set<string>;tracks:MovementTrack[];start:number;duration:number;combat:CombatPlan;combatUnits:Unit[];combatVisible:Set<string>;combatStart?:number;reconciled?:boolean;fade?:GridFade};
 let playback:Playback|null=null;
 const movementOverlay=new MovementOverlay(scene,world,HEX_SIZE);
 const tacticalOverlay=new TacticalGridOverlay(scene,world,HEX_SIZE);
 const activityHud=campaign?new ActivityHud(canvas.parentElement!):undefined;
+const combatEffects=new CombatEffects(canvas.parentElement!);
 const plannedActivities=()=>campaign?unitActivities(log,lootOrders,extractionOrders):[];
 function updateActivityHud(){
  if(!activityHud)return;
@@ -117,7 +121,7 @@ function projectActivities(){
  const viewport=cam.viewport.toGlobal(rw,rh),matrix=Matrix.Identity(),forward=cam.getForwardRay().direction;
  const transform=scene.getTransformMatrix();
  activityHud.project(id=>{
-  const root=units.get(id);if(!root)return;
+  const root=units.get(id);if(!root||!root.isEnabled())return;
   const point=root.getAbsolutePosition();
   if(Vector3.Dot(point.subtract(cam.position),forward)<=0)return;
   const p=Vector3.Project(point,matrix,transform,viewport);
@@ -280,6 +284,24 @@ function showCombat(events:Log["events"]){
 const loops=(locations:Cell[])=>locations.map(c=>{const center=world(c,.02);return Array.from({length:7},(_,i)=>{const a=Math.PI/6+i*Math.PI/3;return center.add(new Vector3(Math.cos(a)*HEX_SIZE,0,Math.sin(a)*HEX_SIZE));});});
 const makeGrid=(name:string,locations:Cell[],color:Color3,width:number)=>{if(!locations.length)return null;const m=CreateGreasedLine(name,{points:loops(locations)},{color,width},scene);m.isPickable=false;m.applyFog=true;return m;};
 const coverageMesh=(name:string,ids:ReadonlySet<string>)=>makeGrid(name,cells.filter(c=>ids.has(c.id)),new Color3(.17,.40,.58),.038);
+function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
+ for(const [id,u] of units){if(!ships.some(s=>s.id===id&&s.hp>0&&(s.team_id===0||observed.has(s.pos.id)))){u.dispose();units.delete(id);}}
+ for(const u of ships.filter(u=>u.hp>0&&(u.team_id===0||observed.has(u.pos.id)))){
+  let root=units.get(u.id);if(!root){
+   root=new TransformNode("unit-"+u.id,scene);units.set(u.id,root);
+   if(!shipModels.attach(root,u.archetype,u.team_id===0)){
+   const length=u.archetype==="scout"?1.48:3.78;const width=length*.43;
+   const body=MeshBuilder.CreateCylinder("placeholder-keel",{height:length,diameterTop:width*.3,diameterBottom:width,tessellation:4},scene);
+   body.rotation.x=Math.PI/2;body.scaling.z=.4;body.parent=root;body.material=hullMat;body.isPickable=false;
+   for(const side of [-1,1]){const nacelle=MeshBuilder.CreateBox("nacelle",{width:width*.32,height:width*.33,depth:length*.56},scene);nacelle.position.set(side*width*.46,0,-length*.19);nacelle.parent=root;nacelle.material=panelMat;nacelle.isPickable=false;}
+   const bridge=MeshBuilder.CreateBox("bridge",{width:width*.5,height:width*.3,depth:length*.2},scene);bridge.position.set(0,width*.2,length*.18);bridge.parent=root;bridge.material=u.team_id===0?ownedMat:enemyMat;bridge.isPickable=false;
+   }
+  }
+  root.setEnabled(true);
+  root.position.copyFrom(world(u.pos,.35));
+  root.rotation.y=headingYaw(u.heading);
+ }
+}
 const recalc=(rebuildGrid=true)=>{
  visible=coverage(log);
  signatureGrid?.dispose(false,true);chargingGrid?.dispose(false,true);
@@ -311,21 +333,7 @@ const recalc=(rebuildGrid=true)=>{
   }
  }
  for(const x of log.exits.filter(x=>!zoneByCell.has(x.pos.id))){const m=MeshBuilder.CreateCylinder("extraction",{height:.06,diameter:.8,tessellation:3},scene);m.position=world(x.pos,.05);m.material=ownedMat;m.isPickable=false;extras.push(m);}
- for(const [id,u] of units){if(!log.units.some(s=>s.id===id&&s.hp>0&&(s.team_id===0||visible.has(s.pos.id)))){u.dispose();units.delete(id);}}
- for(const u of log.units.filter(u=>u.hp>0&&(u.team_id===0||visible.has(u.pos.id)))){
-  let root=units.get(u.id);if(!root){
-   root=new TransformNode("unit-"+u.id,scene);units.set(u.id,root);
-   if(!shipModels.attach(root,u.archetype,u.team_id===0)){
-   const length=u.archetype==="scout"?1.48:3.78;const width=length*.43;
-   const body=MeshBuilder.CreateCylinder("placeholder-keel",{height:length,diameterTop:width*.3,diameterBottom:width,tessellation:4},scene);
-   body.rotation.x=Math.PI/2;body.scaling.z=.4;body.parent=root;body.material=hullMat;body.isPickable=false;
-   for(const side of [-1,1]){const nacelle=MeshBuilder.CreateBox("nacelle",{width:width*.32,height:width*.33,depth:length*.56},scene);nacelle.position.set(side*width*.46,0,-length*.19);nacelle.parent=root;nacelle.material=panelMat;nacelle.isPickable=false;}
-   const bridge=MeshBuilder.CreateBox("bridge",{width:width*.5,height:width*.3,depth:length*.2},scene);bridge.position.set(0,width*.2,length*.18);bridge.parent=root;bridge.material=u.team_id===0?ownedMat:enemyMat;bridge.isPickable=false;
-   }
-  }
-  root.position.copyFrom(world(u.pos,.35));
-  root.rotation.y=headingYaw(u.heading);
- }
+ syncShips(log.units,visible);
  updateTacticalGrid();
  canvas.dataset.visibleCells=String(visible.size);canvas.dataset.shipCount=String(units.size);canvas.dataset.turn=String(log.turn);
 
@@ -668,6 +676,7 @@ function setResolvedTrails(p:Playback){
  canvas.dataset.friendlyTrailSteps=String(trails.filter(t=>t.friendly).reduce((n,t)=>n+t.cells.length-1,0));
 }
 function finishPlayback(p:Playback){
+ combatEffects.clear();
  if(p.fade)for(const mesh of [p.fade.common,p.fade.leaving,p.fade.entering])mesh?.dispose(false,true);
  sensorGrid?.dispose(false,true);
  sensorGrid=coverageMesh("sensor-coverage",visible);
@@ -687,17 +696,35 @@ function finishPlayback(p:Playback){
 }
 function tickPlayback(now:number){
  const p=playback;if(!p)return;
- if(!p.fade){
-  const elapsed=now-p.start;
-  const stepMs=reducedMotion?0:MOVE_STEP_MS;
-  for(const track of p.tracks){
-   const root=units.get(track.unitId);if(!root)continue;
-   const pose=sampleMovement(track,elapsed,stepMs);
-   root.position.copyFrom(world(pose,.35));root.rotation.y=pose.yaw;
+ if(!p.reconciled){
+  if(p.combatStart===undefined){
+   const elapsed=now-p.start;
+   const stepMs=reducedMotion?0:MOVE_STEP_MS;
+   for(const track of p.tracks){
+    const root=units.get(track.unitId);if(!root)continue;
+    const pose=sampleMovement(track,elapsed,stepMs);
+    root.position.copyFrom(world(pose,.35));root.rotation.y=pose.yaw;
+   }
+   if(elapsed<p.duration)return;
+   if(p.combat.shots.length){
+    // The movement events include the final positions of ships subsequently
+    // destroyed or extracted. Render the observable pre-combat state first.
+    syncShips(p.combatUnits,p.combatVisible);
+    p.combatStart=now;
+    canvas.dataset.playbackPhase="combat";
+    status.textContent="Resolving combat…";
+   }
   }
-  if(elapsed<p.duration)return;
-  // Reconcile to the canonical snapshot once motion finishes. Keep the old
-  // grid until its world-aligned coverage subsets are ready to fade.
+  if(p.combatStart!==undefined){
+   const elapsed=now-p.combatStart;
+   const duration=reducedMotion?REDUCED_COMBAT_MS:p.combat.duration;
+   const time=reducedMotion?p.combat.duration:elapsed;
+   for(const target of p.combat.targets)if(combatTargetState(p.combat,target,time).destroyed)units.get(target.id)?.setEnabled(false);
+   if(elapsed<duration)return;
+   combatEffects.clear();
+  }
+  // Reconcile the complete canonical snapshot only after combat playback.
+  p.reconciled=true;
   log=p.resolved;recalc(false);setResolvedTrails(p);
   const diff=coverageChanges(p.beforeVisible,p.afterVisible);
   if(reducedMotion||(!diff.entering.size&&!diff.leaving.size)){finishPlayback(p);return;}
@@ -707,6 +734,7 @@ function tickPlayback(now:number){
   canvas.dataset.playbackPhase="coverage";
   status.textContent="Updating sensor coverage…";
  }
+ if(!p.fade)return;
  const t=Math.min(1,Math.max(0,(now-p.fade.start)/COVERAGE_FADE_MS));
  if(p.fade.leaving)p.fade.leaving.visibility=1-t;
  if(p.fade.entering)p.fade.entering.visibility=t;
@@ -726,8 +754,15 @@ button("endTurn").onclick=()=>{
   // Continue an opening order on subsequent end turns until opened or cancelled.
   lootOrders=lootOrders.filter(o=>o.cargo_cell===null&&resolved.units.some(u=>u.id===o.unit_id&&u.hp>0)&&resolved.loot.some(l=>l.id===o.loot_id&&!l.claimed&&l.progress<l.required));
   const tracks=buildMovementTracks(resolved.events??[],previousUnits,beforeVisible,afterVisible);
+  const combatUnits=combatPositions(previousUnits,resolved.events);
+  const combatVisible=coverage({...log,units:combatUnits});
+  const combat=buildCombatPlan(resolved.events,combatUnits,combatVisible);
+  canvas.dataset.combatRendered="false";
+  canvas.dataset.combatShotCount=String(combat.shots.length);
+  canvas.dataset.combatHitCount=String(combat.shots.filter(s=>s.hit).length);
+  canvas.dataset.combatDestroyedCount=String(combat.shots.filter(s=>s.destroyed).length);
   mark(undefined);
-  playback={resolved,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS)};
+  playback={resolved,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS),combat,combatUnits,combatVisible};
   if(!campaign)orders.clear();updateOrders();movementOverlay.setTrails([]);
   tacticalOverlay.beginMovement();disable("focusSelection",true);
   canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
@@ -738,6 +773,7 @@ button("endTurn").onclick=()=>{
  }catch(error){status.textContent="Unable to resolve turn: "+String(error);}
 };
 canvas.dataset.playing="false";canvas.dataset.playbackPhase="idle";
+canvas.dataset.combatShotCount="0";canvas.dataset.combatHitCount="0";canvas.dataset.combatDestroyedCount="0";
 canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
 const notice=element("combatNotice");if(notice){notice.hidden=true;notice.textContent="";}
 recalc();updateOrders();if(campaign){selectMembers(formations()[0]?.unit_ids??friendly().map(u=>u.id));focusSelection();}else focus(2);
@@ -755,7 +791,7 @@ let ready=false;
 engine.runRenderLoop(()=>{
  try{tickPlayback(performance.now());}
  catch(error){
-  console.error("Movement playback failed",error);
+  console.error("Turn playback failed",error);
   const failed=playback;
   if(failed){
    log=failed.resolved;recalc(false);setResolvedTrails(failed);finishPlayback(failed);
@@ -764,6 +800,21 @@ engine.runRenderLoop(()=>{
  }
  scene.render();
  updateEdgeIndicator();projectActivities();
+ if(playback?.combatStart!==undefined&&!playback.reconciled){
+  const p=playback,rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),viewport=cam.viewport.toGlobal(rw,rh),matrix=Matrix.Identity(),transform=scene.getTransformMatrix();
+  try{
+   combatEffects.draw(p.combat,performance.now()-p.combatStart!,reducedMotion,cell=>{
+    const v=world(cell,.55),point=Vector3.Project(v,matrix,transform,viewport);
+    if(point.z<0||point.z>1)return;
+    return {x:point.x*canvas.clientWidth/rw,y:point.y*canvas.clientHeight/rh};
+   });
+   canvas.dataset.combatRendered="true";
+  }catch(error){
+   console.error("Combat effects failed",error);
+   log=p.resolved;recalc(false);setResolvedTrails(p);finishPlayback(p);
+   canvas.dataset.error=String(error);
+  }
+ }
  canvas.dataset.camera=[cam.alpha,cam.beta,cam.radius,cam.target.x,cam.target.z].join(":");
  if(!ready&&modelsSettled&&scene.isReady()){ready=true;canvas.dataset.ready="true";}
  // Expose a projected, adjacent destination only in the test harness.
@@ -797,7 +848,7 @@ engine.runRenderLoop(()=>{
 });
 window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
- clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();activityHud?.dispose();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
+ clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();activityHud?.dispose();combatEffects.dispose();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
  for(const id of ["endTurn","focusSelection","multiSelect","holdBtn","queueBtn","chargeBtn","cancelChargeBtn","fleetToggleBtn","overview","zoomIn","zoomOut","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }

@@ -169,10 +169,10 @@ async function waitTurn(page,turn) {
    assert.deepEqual(errors,[]);
    await page.close();
   });
-  await phase("mobile formation and fleet controls",async()=>{
-   page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+  await phase("mobile formation, combat playback and fleet controls",async()=>{
+   page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
    const errors=watchErrors(page);
-   await page.goto(base+"/campaign-3d.html?seed=43&test=1&lite=1");
+   await page.goto(base+"/campaign-3d.html?seed=44&test=1&lite=1");
    const group=page.locator('select[data-formation-ship="2"]');
    await group.selectOption("2");
    assert.equal(await group.inputValue(),"2");
@@ -182,14 +182,18 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator("#fleetPanel").isVisible(),false);
    assert.deepEqual(JSON.parse(await canvas.getAttribute("data-selected-units")),[1,2]);
    assert.equal(await canvas.getAttribute("data-formation-count"),"1");
-   // One real touchscreen formation order. Reduced motion exercises the
-   // alternative playback path without another desktop animation.
+   // One real touchscreen formation order into the deterministic combat fixture.
+   // The cargo fixture below still exercises reduced motion.
    const target=await projectedTarget(page,"testGroupTarget");
    const before=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    await page.touchscreen.tap(target.x,target.y);
    await waitOrder(page,target.id);
    await page.locator("#endTurn").tap();
+   // The same browser session and turn exercise real combat drawing.
    await waitTurn(page,1);
+   assert.ok(Number(await canvas.getAttribute("data-combat-shot-count"))>0);
+   assert.equal(await canvas.getAttribute("data-combat-rendered"),"true");
+   assert.equal(await page.locator(".combat-effects").isVisible(),false);
    const after=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    const delta=id=>[after[id].to.q-before[id].to.q,after[id].to.r-before[id].to.r];
    assert.deepEqual(delta("1"),delta("2"));
