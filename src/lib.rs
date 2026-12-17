@@ -143,8 +143,13 @@ pub fn campaign_deploy_formed(seed:u64,ship_ids_json:&str)->String{
 #[wasm_bindgen]
 pub fn campaign_submit_formed(command_id:u64,expected_revision:u64,orders_json:&str)->String{
     campaign_json(|c|{
-        let orders:Vec<game::formation::FormationMove>=serde_json::from_str(orders_json).map_err(|_|"invalid formation orders")?;
-        c.submit_formed(command_id,expected_revision,orders)
+        // Accept the original movement-only array for native callers.
+        if let Ok(orders)=serde_json::from_str::<Vec<game::formation::FormationMove>>(orders_json) {
+            c.submit_formed(command_id,expected_revision,orders)
+        } else {
+            let turn=serde_json::from_str::<game::formation::FormationTurn>(orders_json).map_err(|_|"invalid formation orders")?;
+            c.submit_formation_turn(command_id,expected_revision,turn)
+        }
     })
 }
 

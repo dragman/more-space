@@ -15,7 +15,7 @@ mod native {
     use more_space::playtest;
     use std::io::{self, Write};
 
-    const USAGE: &str = "playtest run|batch|campaign|rivals [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--module-salvage] [--strategy fixed|conservative|expansionist|quality|balanced] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--population mixed|salvagers|predators|cautious] [--rival-slots 0..4] [--format json] [--timeline]";
+    const USAGE: &str = "playtest run|batch|campaign|rivals [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--module-salvage] [--formed] [--strategy fixed|conservative|expansionist|quality|balanced] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--population mixed|salvagers|predators|cautious] [--rival-slots 0..4] [--format json] [--timeline]";
 
     pub fn execute() -> Result<(), Box<dyn std::error::Error>> {
         let mut args = std::env::args().skip(1);
@@ -35,10 +35,12 @@ mod native {
         let mut expeditions: u32 = 10;
         let mut fitting = playtest::Fitting::Budget;
         let mut module_salvage = false;
+        let mut formed = false;
         let mut population = None;
         let mut rival_slots = 2;
         let mut strategy = playtest::Strategy::Fixed;
         while let Some(arg) = args.next() {
+            if arg == "--formed" && mode == "campaign" { formed=true; continue; }
             if arg == "--module-salvage" && mode == "campaign" { module_salvage = true; continue; }
             if arg == "--timeline" {
                 timeline = true;
@@ -97,7 +99,7 @@ mod native {
         }
         if mode == "campaign" {
             if timeline || expeditions == 0 || expeditions > 100 { return Err("campaign requires 1–100 expeditions and no timeline".into()); }
-            let report = playtest::run_strategic_campaign(seed, expeditions, max_turns, policy, fitting, module_salvage, strategy)?;
+            let report = if formed { playtest::run_formed_campaign(seed, expeditions, max_turns, policy, fitting, module_salvage, strategy)? } else { playtest::run_strategic_campaign(seed, expeditions, max_turns, policy, fitting, module_salvage, strategy)? };
             println!("{}", serde_json::to_string(&report)?);
             return Ok(());
         }

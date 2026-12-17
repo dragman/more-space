@@ -52,6 +52,10 @@ reconcileOrders(queue,[]);assert.equal(queue.size,0);
 // The native campaign now receives authoritative geography from Rust.
 unwrap(wasm.init_campaign());
 const formed=unwrap(wasm.campaign_deploy_formed(42n,"[1]"));
+assert.equal(formed.extraction_status.find(c=>c.unit_id===1).zone_id,null);
+const invalid=JSON.parse(wasm.campaign_submit_formed(1n,BigInt(unwrap(wasm.campaign_revision())),JSON.stringify({moves:[],extraction:[{unit_ids:[1],start:true}]})));
+assert.equal(invalid.ok,false);
+assert.equal(unwrap(wasm.campaign_revision()),"0");
 const canonical=formed.environment;
 assert.equal(canonical.galaxy_seed,"42");
 assert.equal(canonical.kind,"deep");

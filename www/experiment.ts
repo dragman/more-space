@@ -13,7 +13,7 @@ import { ShipModels } from "./ship-models";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
 import { TacticalGridOverlay } from "./tactical-grid-overlay";
 import { edgeIndicator } from "./tactical-grid-data";
-import { FormationOrders, findFormation, groupAnchor } from "./formation-orders";
+import { FormationOrders, findFormation, groupAnchor, groupKey, type ExtractionOrder } from "./formation-orders";
 import type { TeamBeliefView } from "./bindings/TeamBeliefView";
 import type { TeamView } from "./bindings/TeamView";
 import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
@@ -21,7 +21,7 @@ import type { CommandReply } from "./bindings/CommandReply";
 
 type Cell = { id:string; q:number; r:number };
 type Unit = {id:number; team_id:number; archetype:string; hp:number; movement_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; pos:Cell};
-type Log = {environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|MovementStep)[];turn:number; grid_radius:number; units:Unit[]; loot:{pos:Cell;claimed:boolean}[]; exits:{pos:Cell}[]};
+type Log = {extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|MovementStep|{type:"extraction_signature";team_id:number;zone_id:number})[];turn:number; grid_radius:number; units:Unit[]; loot:{pos:Cell;claimed:boolean}[]; exits:{pos:Cell}[]};
 const HEX_SIZE=2.3;
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
 const status=document.querySelector<HTMLElement>("#status")!;
@@ -41,6 +41,7 @@ const fleetPanel=document.getElementById("fleetPanel");
 const fleetList=document.getElementById("unitList");
 const deploymentNames=new Map(campaign?.deployment?.ships.map(s=>[s.unit_id,s.ship_id])??[]);
 let queueMode=false;
+let extractionOrders:ExtractionOrder[]=[];
 hover.textContent="";
 document.getElementById("queueBtn")?.setAttribute("aria-pressed","false");
 const element=(id:string)=>document.getElementById(id);
@@ -77,12 +78,13 @@ const ownedMat=material("friendly",new Color3(.12,.8,.54));ownedMat.emissiveColo
 const salvageMat=material("salvage",new Color3(.85,.63,.25));salvageMat.emissiveColor=new Color3(.25,.13,.01);
 const enemyMat=material("hostile",new Color3(.8,.2,.2));enemyMat.emissiveColor=new Color3(.25,.02,.02);
 let selected=0;let selectedIds:number[]=[];let multiSelect=false;const groupOrders=new FormationOrders();let visible=new Set<string>();let orders=new Map<number,string[]>();let units=new Map<number,TransformNode>();
-let sensorGrid:Mesh|null=null,planningGrid:Mesh|null=null,highlight:Mesh|null=null;let extras:Mesh[]=[];let lastHover="";
+let sensorGrid:Mesh|null=null,planningGrid:Mesh|null=null,highlight:Mesh|null=null,signatureGrid:Mesh|null=null,chargingGrid:Mesh|null=null;let extras:Mesh[]=[];let lastHover="";
 const friendly=()=>log.units.filter(u=>u.hp>0&&u.team_id===0);
 const formations=()=>campaign?.deployment?.formations??[];
 const selectedUnits=()=>friendly().filter(u=>selectedIds.includes(u.id));
 const selectedAnchor=()=>groupAnchor(selectedIds,friendly(),formations());
 const currentQueue=()=>campaign?groupOrders.get(selectedIds)?.targets:orders.get(selected);
+const chargeState=(id:number)=>log.extraction_status?.find(s=>s.unit_id===id);
 const selectedFormation=()=>findFormation(selectedIds,formations());
 const selectedLabel=()=>selectedIds.length>1?(selectedFormation()?"Formation "+selectedFormation()!.id:"Selected group")+" · "+selectedIds.length+" ships":(selectedUnits()[0]?.archetype??"No ship");
 
@@ -161,6 +163,15 @@ function updateOrders(){
  disable("holdBtn",!!playback||!(campaign?selectedIds.some(id=>!!groupOrders.forUnit(id)):orders.has(selected)));
  disable("queueBtn",!!playback||!friendly().length);disable("multiSelect",!!playback);
  disable("settleBtn",!!playback);disable("abandonBtn",!!playback);
+ if(campaign){
+  const touched=new Set(selectedUnits().map(u=>zoneByCell.get(u.pos.id)).filter(z=>z!==undefined));
+  const pending=extractionOrders.find(o=>groupKey(o.unit_ids)===groupKey(selectedIds));
+  disable("chargeBtn",!!playback||touched.size!==1);
+  disable("cancelChargeBtn",!!playback||!selectedIds.some(id=>chargeState(id)?.zone_id!=null||extractionOrders.some(o=>o.start&&o.unit_ids.includes(id))));
+  setText("chargeBtn",pending?.start?"Undo charge order":"Charge drive");
+  setText("cancelChargeBtn",pending&&!pending.start?"Undo cancel order":"Cancel charge");
+  canvas.dataset.extractionOrders=JSON.stringify(extractionOrders);
+ }
  renderFleet();
 }
 function selectionStatus(){
@@ -179,6 +190,8 @@ function renderFleet(){
  for(const formation of formations()){
   const heading=document.createElement("button");heading.className="formation-heading";heading.dataset.formationId=String(formation.id);
   heading.textContent="Formation "+formation.id+" · "+formation.unit_ids.length+" ships · "+formation.movement_range+"/turn";
+  const charging=formation.unit_ids.map(chargeState).filter(s=>s?.zone_id!=null);
+  if(charging.length)heading.textContent+=" · "+charging.length+"/"+formation.unit_ids.length+" charging"+(charging.length===formation.unit_ids.length?" · "+Math.max(...charging.map(s=>Math.max(0,s!.required-s!.progress)))+" turns":"");
   heading.setAttribute("aria-pressed",String(selectedFormation()?.id===formation.id));heading.disabled=!!playback;
   heading.onclick=()=>{clearDrill();selectMembers(formation.unit_ids);if(matchMedia("(pointer:coarse)").matches)setFleetOpen(false);};
   fleetList.append(heading);
@@ -190,13 +203,19 @@ function renderFleet(){
   const bar=document.createElement("span");bar.className="hull-track";const fill=document.createElement("span");fill.className="hull-fill";const ratio=Math.max(0,Math.min(1,u.hp/ship.max_hp));fill.style.width=ratio*100+"%";fill.style.background=ratio<.33?"#f26363":ratio<.66?"#f4c97a":"#81eca2";bar.append(fill);
   const detail=document.createElement("span");detail.className="fleet-row-detail";detail.textContent="Hull "+u.hp+"/"+ship.max_hp+" · Cargo "+u.inventory_used+"/"+u.inventory_slots;
   const cargo=document.createElement("span");cargo.className="fleet-row-detail";cargo.textContent=ship.cash_cargo+" CR · "+ship.modules.length+" modules unsecured";
-  row.append(head,bar,detail,cargo);row.onclick=()=>{if(multiSelect)toggleMember(u.id);else {activateShip(u.id,true);if(matchMedia("(pointer:coarse)").matches)setFleetOpen(false);}};fleetList.append(row);
+  const drive=document.createElement("span");drive.className="fleet-row-detail";const charge=chargeState(u.id);
+  const queuedCharge=extractionOrders.find(o=>o.unit_ids.includes(u.id));
+  drive.textContent=queuedCharge?(queuedCharge.start?"Extraction ordered":"Cancel ordered"):charge?.zone_id!=null?
+    "Drive "+charge.progress+"/"+charge.required+(charge.progress>=charge.required?" · Ready, awaiting formation":" · "+(charge.required-charge.progress)+" turns"):
+    charge?.progress?"Residual charge "+charge.progress:"Drive idle"+(charge?" · "+charge.required+" turns":"");
+  row.append(head,bar,detail,cargo,drive);row.onclick=()=>{if(multiSelect)toggleMember(u.id);else {activateShip(u.id,true);if(matchMedia("(pointer:coarse)").matches)setFleetOpen(false);}};fleetList.append(row);
  }}
 }
 function setFleetOpen(open:boolean){if(fleetPanel)fleetPanel.hidden=!open;element("fleetToggleBtn")?.setAttribute("aria-expanded",String(open));engine.resize();}
 function showCombat(events:Log["events"]){
  const notice=element("combatNotice");if(!notice)return;
  const messages=campaignMessages(events,deploymentNames);
+ for(const event of events)if(event.type==="extraction_signature"&&"team_id" in event&&event.team_id===0)messages.push("Extraction signature · Zone "+event.zone_id);
  notice.textContent=messages.join("\n");notice.hidden=!messages.length;
 }
 const loops=(locations:Cell[])=>locations.map(c=>{const center=world(c,.02);return Array.from({length:7},(_,i)=>{const a=Math.PI/6+i*Math.PI/3;return center.add(new Vector3(Math.cos(a)*HEX_SIZE,0,Math.sin(a)*HEX_SIZE));});});
@@ -204,6 +223,11 @@ const makeGrid=(name:string,locations:Cell[],color:Color3,width:number)=>{if(!lo
 const coverageMesh=(name:string,ids:ReadonlySet<string>)=>makeGrid(name,cells.filter(c=>ids.has(c.id)),new Color3(.17,.40,.58),.038);
 const recalc=(rebuildGrid=true)=>{
  visible=coverage(log);
+ signatureGrid?.dispose(false,true);chargingGrid?.dispose(false,true);
+ const detected=new Set(log.events.flatMap(e=>e.type==="extraction_signature"&&"team_id" in e&&e.team_id===0?[e.zone_id]:[]));
+ signatureGrid=makeGrid("extraction-signature",zones.filter(z=>detected.has(z.id)).flatMap(z=>z.cells),new Color3(1,.66,.25),.20);
+ chargingGrid=makeGrid("charging-drives",friendly().filter(u=>chargeState(u.id)?.zone_id!=null).map(u=>u.pos),new Color3(.3,1,.95),.20);
+ canvas.dataset.chargingCount=String(friendly().filter(u=>chargeState(u.id)?.zone_id!=null).length);
  if(rebuildGrid){sensorGrid?.dispose(false,true);sensorGrid=coverageMesh("sensor-coverage",visible);}
  for(const m of extras)m.dispose();extras=[];
  for(const node of log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id))){
@@ -292,10 +316,28 @@ function activateShip(id:number,individual=false){
 function issueDestination(c:Cell,append:boolean){
  clearDrill(true);lastActivation=undefined;
  if(!selectedIds.length)return;
- if(campaign){groupOrders.issue(selectedIds,c.id,append);multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
+ if(campaign){
+  extractionOrders=extractionOrders.filter(o=>!o.start||!o.unit_ids.some(id=>selectedIds.includes(id))||groupKey(o.unit_ids)===groupKey(selectedIds));
+  groupOrders.issue(selectedIds,c.id,append);multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
  else {const queue=orders.get(selected)??[];if(queue.length===1&&queue[0]===c.id)orders.delete(selected);else orders.set(selected,[c.id]);}
  updateOrders();selectionStatus();
 }
+function queueExtraction(start:boolean){
+ if(playback||!campaign||!selectedIds.length)return;
+ const key=groupKey(selectedIds);
+ const existing=extractionOrders.find(o=>groupKey(o.unit_ids)===key&&o.start===start);
+ extractionOrders=extractionOrders.flatMap(o=>{
+  const remaining=o.unit_ids.filter(id=>!selectedIds.includes(id));
+  return remaining.length?[{...o,unit_ids:remaining}]:[];
+ });
+ if(!existing){
+  if(start&&groupOrders.values().some(o=>o.unitIds.some(id=>selectedIds.includes(id))&&groupKey(o.unitIds)!==key))groupOrders.cancel(selectedIds);
+  extractionOrders.push({unit_ids:[...selectedIds],start});
+ }
+ updateOrders();
+}
+if(element("chargeBtn"))button("chargeBtn").onclick=()=>queueExtraction(true);
+if(element("cancelChargeBtn"))button("cancelChargeBtn").onclick=()=>queueExtraction(false);
 function cancelSelectionOrders(){
  if(campaign)groupOrders.cancel(selectedIds);else orders.delete(selected);
  updateOrders();selectionStatus();
@@ -422,9 +464,10 @@ button("endTurn").onclick=()=>{
  try{
   const previousUnits=log.units,beforeVisible=new Set(visible);
   const intent:TeamTurnIntent={unit_intents:friendly().map(u=>orders.has(u.id)?{type:"move",unit_id:u.id,to_cell_id:Number(orders.get(u.id)![0])}:{type:"hold",unit_id:u.id})};
-  const reply=campaign?campaign.submitFormations(command++,groupOrders.commands()):unwrap<CommandReply>(campaign_submit(command++,BigInt(unwrap<string>(campaign_revision())),JSON.stringify(intent)));
+  const reply=campaign?campaign.submitFormations(command++,groupOrders.commands(),extractionOrders):unwrap<CommandReply>(campaign_submit(command++,BigInt(unwrap<string>(campaign_revision())),JSON.stringify(intent)));
   if(reply.status==="rejected"){status.textContent="Command rejected: "+reply.reason;return;}
   if(!reply.resolved_turn){status.textContent="Turn did not resolve";return;}
+  extractionOrders=[];
   const resolved=reply.resolved_turn as unknown as Log,afterVisible=coverage(resolved);
   const tracks=buildMovementTracks(resolved.events??[],previousUnits,beforeVisible,afterVisible);
   mark(undefined);
@@ -499,7 +542,7 @@ engine.runRenderLoop(()=>{
 window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
  clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
- for(const id of ["endTurn","focusSelection","multiSelect","holdBtn","queueBtn","fleetToggleBtn","overview","zoomIn","zoomOut","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
+ for(const id of ["endTurn","focusSelection","multiSelect","holdBtn","queueBtn","chargeBtn","cancelChargeBtn","fleetToggleBtn","overview","zoomIn","zoomOut","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
 async function boot(){

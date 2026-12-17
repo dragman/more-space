@@ -14,6 +14,8 @@ const BASE_LOOT_PRIOR: f64 = 0.08;
 const EPSILON: f64 = 1e-4;
 
 mod types;
+mod extraction;
+pub use extraction::ExtractionStatus;
 pub use types::*;
 mod ai;
 use ai::{GameAi, IntentMeta, MovementDecision, MovementIntent};
@@ -258,6 +260,9 @@ pub struct SimState {
     executing_intent_meta: Option<HashMap<u32, IntentMeta>>,
     command_history: HashMap<u64, CommandReply>,
     formation_moves: Vec<FormationMove>,
+    charges: HashMap<u32, extraction::Charge>,
+    extraction_groups: Vec<Vec<u32>>,
+    pending_extraction: Option<(Vec<Vec<u32>>,Vec<formation::ExtractionOrder>)>,
 }
 
 impl SimState {
@@ -317,8 +322,18 @@ impl SimState {
             executing_intent_meta: None,
             command_history: HashMap::new(),
             formation_moves: Vec::new(),
+            charges: HashMap::new(),
+            extraction_groups: Vec::new(),
+            pending_extraction: None,
         };
         state.spawn_defaults(rng, rosters, groups);
+        if let Some(groups)=groups {
+            let mut partition=std::collections::BTreeMap::<u32,Vec<u32>>::new();
+            for (unit,&group) in state.units.iter().filter(|u|u.team_id==0).zip(groups) {
+                partition.entry(group).or_default().push(unit.id);
+            }
+            state.extraction_groups=partition.into_values().collect();
+        }
         if let Some((environment, seed)) = deployment {
             state.spawn_extraction_zones(environment, seed);
         }
@@ -358,10 +373,12 @@ impl SimState {
 
     // The campaign validates disjoint owned membership before supplying these
     // moves. The existing command protocol still validates every unit/target.
-    pub(crate) fn submit_formed<R:Rng>(&mut self,rng:&mut R,envelope:CommandEnvelope,moves:Vec<FormationMove>)->CommandReply {
+    pub(crate) fn submit_formed<R:Rng>(&mut self,rng:&mut R,envelope:CommandEnvelope,moves:Vec<FormationMove>,groups:Vec<Vec<u32>>,extraction:Vec<formation::ExtractionOrder>)->CommandReply {
         self.formation_moves=moves;
+        self.pending_extraction=Some((groups,extraction));
         let reply=self.submit_command(rng,envelope);
         self.formation_moves.clear();
+        self.pending_extraction=None;
         reply
     }
 
@@ -440,6 +457,7 @@ impl SimState {
             }).collect(),
             carried_modules: self.units.iter().filter(|u| u.team_id == team_id).map(|u| (u.id, u.module_cargo.clone())).collect(),
             known_exits: snapshot.exits,
+            extraction_status: snapshot.extraction_status.into_iter().filter(|c|self.units.iter().any(|u|u.id==c.unit_id&&u.team_id==team_id)).collect(),
             beliefs: snapshot.beliefs.into_iter().find(|b| b.team_id == team_id)?.cells,
         })
     }
@@ -512,6 +530,10 @@ impl SimState {
             .iter()
             .filter(|u| u.team_id == team_id && u.hp > 0)
         {
+            if self.environment.is_some() && team_id!=0 && self.zone_at(unit.pos).is_some() {
+                unit_intents.push(UnitIntent::Hold{unit_id:unit.id});
+                continue;
+            }
             let decision = self.ai.choose_movement_decision(rng, unit, self);
             let intent = self.intent_from_ai_decision(unit, decision.clone());
             meta.insert(
@@ -887,12 +909,18 @@ impl SimState {
         self.apply_passive_scans(rng, &mut events);
         self.apply_active_scans(rng, &mut events);
 
+        let extraction=if let Some((groups,orders))=self.pending_extraction.take() {
+            self.extraction_groups=groups;
+            orders
+        } else {Vec::new()};
+        self.begin_extraction_turn(extraction);
         self.move_units(rng, &mut events);
         self.resolve_combat(rng, &mut events);
         if self.module_salvage { self.drop_destroyed_modules(rng); }
         self.remove_destroyed_units();
         self.resolve_loot(&mut events);
-        self.resolve_exits(&mut events);
+        if self.environment.is_some() {self.resolve_charging(rng,&mut events);}
+        else {self.resolve_exits(&mut events);}
 
         self.build_turn_log(events)
     }
@@ -952,6 +980,7 @@ impl SimState {
             exits,
             environment: self.environment.clone(),
             extraction_zones: self.extraction_zones.clone(),
+            extraction_status: self.extraction_status(),
             grid_radius: self.config.grid_radius,
         }
     }

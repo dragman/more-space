@@ -1,0 +1,253 @@
+//! Turn-based gravity-drive charging in canonical deployment environments.
+use super::*;
+use crate::game::environment::EnvironmentKind;
+use crate::game::formation::ExtractionOrder;
+use serde::Serialize;
+use ts_rs::TS;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Charge {
+    zone: Option<u32>,
+    progress: u32,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct ExtractionStatus {
+    pub unit_id: u32,
+    pub zone_id: Option<u32>,
+    pub progress: u32,
+    pub required: u32,
+}
+
+fn required(kind: EnvironmentKind, hull: AiArchetype, cargo: u32, fitted: usize,
+    improved_drive: bool, group_size: usize, partial: bool) -> u32 {
+    let hull_mass = match hull { AiArchetype::Scout => 1, AiArchetype::Dreadnaught => 5 };
+    let gravity = match kind { EnvironmentKind::Deep => 0, EnvironmentKind::Belt => 1, EnvironmentKind::Orbit => 1 };
+    let mass = hull_mass + gravity + cargo + (fitted as u32 / 2)
+        + ((group_size.saturating_sub(1)) as u32 / 2) + if partial { 2 } else { 0 };
+    mass.saturating_sub(if improved_drive { 1 } else { 0 }).max(1)
+}
+
+impl SimState {
+    pub(super) fn extraction_groups(&self) -> Vec<Vec<u32>> {
+        let mut groups: Vec<Vec<u32>> = self.extraction_groups.iter().map(|g|
+            g.iter().copied().filter(|id| self.units.iter().any(|u| u.id==*id)).collect())
+            .filter(|g: &Vec<u32>| !g.is_empty()).collect();
+        for unit in &self.units {
+            if !groups.iter().any(|g| g.contains(&unit.id)) { groups.push(vec![unit.id]); }
+        }
+        groups
+    }
+
+    pub(super) fn zone_at(&self, pos: CubeCoord) -> Option<u32> {
+        self.extraction_zones.iter().find(|z| z.cells.iter().any(|c| c.q==pos.x && c.r==pos.z)).map(|z|z.id)
+    }
+
+    fn group_zone(&self, group: &[u32]) -> Option<u32> {
+        let mut zones = group.iter().filter_map(|id|self.units.iter().find(|u|u.id==*id))
+            .filter_map(|u|self.zone_at(u.pos));
+        let first = zones.next()?;
+        zones.all(|z|z==first).then_some(first)
+    }
+
+    fn requirement(&self, unit: &Unit, group: &[u32], zone: Option<u32>) -> u32 {
+        let partial = zone.is_some() && group.iter().any(|id|self.units.iter()
+            .find(|u|u.id==*id).is_some_and(|u|self.zone_at(u.pos)!=zone));
+        required(self.environment.as_ref().expect("canonical environment").kind,
+            unit.archetype, unit.inventory_used, unit.fitted_modules.len(),
+            unit.fitted_modules.iter().any(|m|m.kind==equipment::ModuleKind::ImprovedPropulsion && m.integrity>0),
+            group.len(), partial)
+    }
+
+    pub(super) fn extraction_status(&self) -> Vec<ExtractionStatus> {
+        if self.environment.is_none() {return Vec::new();}
+        self.extraction_groups().iter().flat_map(|g| {
+            let zone = self.group_zone(g);
+            g.iter().filter_map(move |id| {
+                let unit=self.units.iter().find(|u|u.id==*id)?;
+                let c=self.charges.get(id).copied().unwrap_or_default();
+                Some(ExtractionStatus{unit_id:*id,zone_id:c.zone,progress:c.progress,
+                    required:self.requirement(unit,g,zone)})
+            })
+        }).collect()
+    }
+
+    pub(super) fn begin_extraction_turn(&mut self, orders: Vec<ExtractionOrder>) {
+        if self.environment.is_none() {return;}
+        for order in orders {
+            let zone=if order.start {self.group_zone(&order.unit_ids)} else {None};
+            for id in order.unit_ids {
+                self.charges.entry(id).or_default().zone=zone;
+            }
+        }
+        // Legacy tactical opponents explicitly commit to a jump once they reach
+        // a zone; their movement policy holds while charging.
+        let ai:Vec<_>=self.units.iter().filter(|u|u.team_id!=0)
+            .filter_map(|u|self.zone_at(u.pos).map(|z|(u.id,z))).collect();
+        for (id,zone) in ai {self.charges.entry(id).or_default().zone=Some(zone);}
+    }
+
+    pub(super) fn resolve_charging<R:Rng>(&mut self, rng:&mut R, events:&mut Vec<SimEvent>) {
+        let groups=self.extraction_groups();
+        self.charges.retain(|id,_|self.units.iter().any(|u|u.id==*id));
+        let mut exited=Vec::new();
+        let mut signatures=std::collections::BTreeSet::new();
+        for group in groups {
+            let zone=self.group_zone(&group);
+            // Check the complete recorded route, not merely the final tile.
+            // A singleton or any ship which starts inside and crosses the
+            // boundary interrupts its own charge, even if it returns this turn.
+            let left:std::collections::BTreeSet<_>=events.iter().filter_map(|e|match e {
+                SimEvent::UnitMoved{unit_id,from,to,..} if group.contains(unit_id) => {
+                    let active=self.charges.get(unit_id).and_then(|c|c.zone)?;
+                    let from_zone=self.zone_at(CubeCoord::new(from.q,-from.q-from.r,from.r));
+                    let to_zone=self.zone_at(CubeCoord::new(to.q,-to.q-to.r,to.r));
+                    (from_zone==Some(active)&&to_zone!=Some(active)).then_some(*unit_id)
+                },_=>None
+            }).collect();
+            let mut all_ready=zone.is_some();
+            for id in &group {
+                let unit=self.units.iter().find(|u|u.id==*id).expect("live group member");
+                let need=self.requirement(unit,&group,zone);
+                let c=self.charges.entry(*id).or_default();
+                if c.zone.is_some() && (c.zone!=zone || left.contains(id)) {c.zone=None;}
+                if let Some(active)=c.zone {
+                    c.progress=c.progress.saturating_add(1).min(need);
+                    signatures.insert((unit.team_id,active));
+                    all_ready &= c.progress>=need;
+                } else {
+                    c.progress=c.progress.saturating_sub(1);
+                    all_ready=false;
+                }
+            }
+            if all_ready {
+                for id in group {exited.push((id,zone.expect("ready zone")));}
+            }
+        }
+        // One detection roll per emitting team and zone, based on nearest
+        // observer. Only a zone-level clue is emitted; no ship ID or progress.
+        for (source,zone) in signatures {
+            let cells=&self.extraction_zones.iter().find(|z|z.id==zone).expect("known zone").cells;
+            for team in self.teams.iter().map(|t|t.view.id).filter(|&t|t!=source) {
+                let distance=self.units.iter().filter(|u|u.team_id==team).flat_map(|u|
+                    cells.iter().map(move |c|cube_distance(&u.pos,&CubeCoord::new(c.q,-c.q-c.r,c.r)))).min();
+                let Some(distance)=distance else {continue;};
+                let probability=(0.85*(-(distance as f64)/10.0).exp()).clamp(0.03,0.85);
+                if rng.gen_bool(probability) {
+                    events.push(SimEvent::ExtractionSignature{team_id:team,zone_id:zone});
+                    for cell in cells {
+                        if let Ok(id)=cell.id.parse::<u64>() {
+                            if let Some(index)=self.grid.cell_index(id) {
+                                let belief=&mut self.knowledge[team as usize].beliefs[index];
+                                belief.enemy=belief.enemy.max(0.25);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for &(unit_id,exit_id) in &exited {events.push(SimEvent::UnitExited{unit_id,exit_id});self.charges.remove(&unit_id);}
+        self.units.retain(|u|!exited.iter().any(|(id,_)|*id==u.id));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture() -> (SimState,ChaCha8Rng) {
+        use rand::SeedableRng;
+        let mut rng=ChaCha8Rng::seed_from_u64(17);
+        let mut state=SimState::new(&mut rng,SimConfig::default());
+        state.units.clear();state.loot.clear();state.next_unit_id=1;
+        state.environment=Some(DeploymentEnvironment::for_encounter(42,43));
+        let positions=[CubeCoord::new(0,0,0),CubeCoord::new(1,-1,0),CubeCoord::new(2,-2,0)];
+        state.extraction_zones=vec![ExtractionZone{id:1,cells:positions.iter().map(CellRef::from_coord).collect()}];
+        state.spawn_unit(0,AiArchetype::Scout,positions[0],unit_stats_for(AiArchetype::Scout,4));
+        state.spawn_unit(0,AiArchetype::Dreadnaught,positions[1],unit_stats_for(AiArchetype::Dreadnaught,4));
+        state.extraction_groups=vec![vec![1,2]];
+        (state,rng)
+    }
+    use rand_chacha::ChaCha8Rng;
+
+    #[test]
+    fn formation_waits_for_slowest_and_can_detach_ready_scout() {
+        let (mut state,mut rng)=fixture();
+        let mut events=Vec::new();
+        // Merely entering the zone doesn't extract or charge a player ship.
+        state.resolve_charging(&mut rng,&mut events);
+        assert_eq!(state.units.len(),2);
+        assert!(state.extraction_status().iter().all(|c|c.zone_id.is_none()));
+        state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![1,2],start:true}]);
+        for _ in 0..2 {state.resolve_charging(&mut rng,&mut events);}
+        assert_eq!(state.units.len(),2);
+        assert_eq!(state.charges[&1].progress,2);
+        state.extraction_groups=vec![vec![1],vec![2]];
+        state.resolve_charging(&mut rng,&mut events);
+        assert_eq!(state.units.len(),1);
+        assert!(events.iter().any(|e|matches!(e,SimEvent::UnitExited{unit_id:1,..})));
+        for _ in 0..3 {state.resolve_charging(&mut rng,&mut events);}
+        assert!(state.units.is_empty());
+    }
+
+    #[test]
+    fn coordinated_departure_is_atomic() {
+        let (mut state,mut rng)=fixture();
+        state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![1,2],start:true}]);
+        for _ in 0..5 {
+            let mut events=Vec::new();state.resolve_charging(&mut rng,&mut events);
+            assert_eq!(state.units.len(),2);
+            assert!(!events.iter().any(|e|matches!(e,SimEvent::UnitExited{..})));
+        }
+        let mut events=Vec::new();state.resolve_charging(&mut rng,&mut events);
+        assert!(state.units.is_empty());
+        assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::UnitExited{exit_id:1,..})).count(),2);
+    }
+
+    #[test]
+    fn manoeuvring_and_boundary_interruption_preserve_residual_charge() {
+        let (mut state,mut rng)=fixture();
+        state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![1,2],start:true}]);
+        state.resolve_charging(&mut rng,&mut Vec::new());
+        state.units[1].pos=CubeCoord::new(2,-2,0);
+        state.resolve_charging(&mut rng,&mut Vec::new());
+        assert_eq!(state.charges[&2].progress,2);
+        let from=state.units[1].pos;let to=CubeCoord::new(3,-3,0);
+        state.units[1].pos=to;
+        let mut events=vec![SimEvent::UnitMoved{unit_id:2,from:CellRef::from_coord(&from),
+            to:CellRef::from_coord(&to),from_heading:HexHeading::East,to_heading:HexHeading::East,movement_range:1}];
+        state.resolve_charging(&mut rng,&mut events);
+        assert_eq!(state.charges[&2].zone,None);
+        assert_eq!(state.charges[&2].progress,1);
+        // The remaining member anchors the group, so a fresh order may
+        // charge an outside member with the partial-coverage penalty.
+        state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![1,2],start:true}]);
+        state.resolve_charging(&mut rng,&mut Vec::new());
+        let c=state.extraction_status().into_iter().find(|c|c.unit_id==2).unwrap();
+        assert_eq!(c.progress,2);assert_eq!(c.required,8);
+        state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![2],start:false}]);
+        state.resolve_charging(&mut rng,&mut Vec::new());
+        assert_eq!(state.charges[&2].progress,1);
+        assert_eq!(state.units.len(),2);
+    }
+
+    #[test]
+    fn detection_reports_only_the_observed_zone() {
+        let (mut state,mut rng)=fixture();
+        state.spawn_unit(1,AiArchetype::Scout,CubeCoord::new(0,1,-1),unit_stats_for(AiArchetype::Scout,4));
+        state.units[1].inventory_used=10; // sustain the emission for the fixture
+        state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![1,2],start:true}]);
+        let mut events=Vec::new();
+        for _ in 0..8 {state.resolve_charging(&mut rng,&mut events);}
+        assert!(events.iter().any(|e|matches!(e,SimEvent::ExtractionSignature{team_id:1,zone_id:1})));
+        assert!(!events.iter().any(|e|matches!(e,SimEvent::ExtractionSignature{team_id:0,..})));
+    }
+
+    #[test]
+    fn load_gravity_drive_and_partial_coverage_change_charge_time() {
+        assert_eq!(required(EnvironmentKind::Deep,AiArchetype::Scout,0,0,false,1,false),1);
+        assert_eq!(required(EnvironmentKind::Orbit,AiArchetype::Scout,0,0,false,1,false),2);
+        assert!(required(EnvironmentKind::Orbit,AiArchetype::Dreadnaught,3,0,false,3,true)>=10);
+        assert_eq!(required(EnvironmentKind::Orbit,AiArchetype::Scout,0,1,true,1,false),1);
+    }
+}

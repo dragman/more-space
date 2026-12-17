@@ -116,10 +116,21 @@ These are provisional balance constants. Ship identity and damage persist
 between encounters; encounter unit IDs are local. Opponents remain legacy AI.
 The WASM campaign API supports deployment, commands, settlement, repair and
 purchase. Open `campaign-3d.html` for the native Babylon campaign: select
-ships in the hangar, deploy, issue move/hold or queued waypoint orders, and
+ships in the hangar, deploy, issue move/hold or queued waypoint orders, charge gravity drives, and
 settle an expedition before returning to the same hangar. The deterministic 3D renderer preview (`experiment.html`) remains available.
 The old 2D and hybrid renderers are retired; existing campaign links redirect
-to the 3D campaign. Headless Rust playtesting remains available. The campaign seed selects a deterministic
-visual location; celestial scenery has no mechanical effect or persisted
-galactic location yet. Campaign state is in memory only, not a durable save
-file.
+to the 3D campaign. The first successful deployment fixes the in-memory galaxy seed; each encounter selects a canonical location and low-gravity extraction zones. Campaign state is in memory only, not a durable save file.
+
+### Gravity-drive extraction
+
+Moving onto an extraction zone does not initiate extraction. Select a ship or formation overlapping one zone, issue **Charge drive**, then resolve the turn. Ships may move and fight while charging. The entire formation departs when all surviving members are ready; partial zone coverage adds two charge turns. Crossing out of a zone interrupts that member's charge; a cancelled or interrupted charge loses one progress per turn. Detach a ready ship by selecting it and issuing a new charge order while it occupies the zone. Enemy sensors can detect a zone-level signature without receiving ship identity or exact charge progress.
+
+Empty scouts take one turn in deep space and two in orbit or belts. Dreadnaughts take five or six before additional cargo, equipment, formation and partial-coverage penalties. Improved propulsion reduces the requirement by one turn. These are provisional game-balance units, not a physical gravity calculation.
+
+To exercise these mechanics in an observation-based headless campaign (individual ship agent orders), use:
+
+```bash
+cargo run --release --bin playtest -- campaign --formed --seed 42 --expeditions 10 --agent opportunist
+```
+
+Without `--formed`, the existing point-extraction benchmark and preview retain their legacy rules.
