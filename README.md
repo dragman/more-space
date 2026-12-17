@@ -117,9 +117,9 @@ between encounters; encounter unit IDs are local. Opponents remain legacy AI.
 The WASM campaign API supports deployment, commands, settlement, repair and
 purchase. Open `campaign-3d.html` for the native Babylon campaign: select
 ships in the hangar, deploy, issue move/hold or queued waypoint orders, and
-settle an expedition before returning to the same hangar. The original 2D
-campaign (`campaign.html`) and deterministic renderer preview
-(`experiment.html`) remain available. The campaign seed selects a deterministic
+settle an expedition before returning to the same hangar. The deterministic 3D renderer preview (`experiment.html`) remains available.
+The old 2D and hybrid renderers are retired; existing campaign links redirect
+to the 3D campaign. Headless Rust playtesting remains available. The campaign seed selects a deterministic
 visual location; celestial scenery has no mechanical effect or persisted
 galactic location yet. Campaign state is in memory only, not a durable save
 file.

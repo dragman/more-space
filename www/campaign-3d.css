@@ -11,3 +11,8 @@
 .selection-edge{position:fixed;z-index:5;transform:translate(-50%,-50%);width:42px;height:42px;min-height:42px;padding:0;border:1px solid #d9f8ff;background:#152c40ed;color:#d9f8ff;border-radius:50%;display:grid;place-items:center;box-shadow:0 0 12px #a4dfff44}
 .selection-edge[hidden]{display:none}.selection-edge-arrow{display:block;font-size:21px;line-height:1}
 @media(max-width:550px){.map-legend{max-width:55%;gap:4px 8px}.faction-legend{gap:5px}}
+
+#multiSelect{width:100%;margin-bottom:7px;font-size:12px}
+.formation-heading{display:block;width:100%;text-align:left;font-size:12px;color:#b8d6e7;margin-top:6px}
+.formation-selection-box{position:fixed;z-index:6;pointer-events:none;border:1px solid #b5efff;background:#72d3ff22}
+.fleet-card select{background:#1c2c40;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit}

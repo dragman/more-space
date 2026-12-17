@@ -1,0 +1,105 @@
+//! Expedition formations are independent of persistent loadout groups.
+//! Formations always partition the living deployed units; a singleton is valid.
+use crate::hex::CubeCoord;
+use super::sim::{CellRef, UnitView};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FormationMove {
+    pub unit_ids: Vec<u32>,
+    pub to_cell_id: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FormationView {
+    pub id: u32,
+    pub unit_ids: Vec<u32>,
+    pub anchor: CellRef,
+    pub movement_range: u32,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct FormationBook {
+    groups: BTreeMap<u32, BTreeSet<u32>>,
+    next_id: u32,
+}
+
+impl FormationBook {
+    pub(crate) fn new(pairs: impl IntoIterator<Item=(u32,u32)>) -> Self {
+        let mut groups: BTreeMap<u32,BTreeSet<u32>>=BTreeMap::new();
+        for (unit,group) in pairs { groups.entry(group).or_default().insert(unit); }
+        let next_id=groups.keys().copied().max().unwrap_or(0)+1;
+        Self { groups, next_id }
+    }
+
+    /// Apply only to a proposed copy until the sim accepts the whole turn.
+    pub(crate) fn regroup(&mut self, ids:&[u32]) -> Result<(), &'static str> {
+        let selected: BTreeSet<_>=ids.iter().copied().collect();
+        if selected.is_empty() || selected.len()!=ids.len() ||
+            selected.iter().any(|id| !self.groups.values().any(|g|g.contains(id))) {
+            return Err("invalid formation members");
+        }
+        if self.groups.values().any(|g| *g==selected) { return Ok(()); }
+        let id=self.next_id;
+        self.next_id=id.checked_add(1).ok_or("formation IDs exhausted")?;
+        for group in self.groups.values_mut() { group.retain(|u|!selected.contains(u)); }
+        self.groups.retain(|_,g|!g.is_empty());
+        self.groups.insert(id,selected);
+        Ok(())
+    }
+
+    pub(crate) fn retain_live(&mut self, live:&BTreeSet<u32>) {
+        for group in self.groups.values_mut() { group.retain(|u|live.contains(u)); }
+        self.groups.retain(|_,g|!g.is_empty());
+    }
+
+    pub(crate) fn views(&self, units:&[UnitView]) -> Vec<FormationView> {
+        self.groups.iter().filter_map(|(&id,group)| {
+            let members:Vec<_>=units.iter().filter(|u|group.contains(&u.id)&&u.hp>0).collect();
+            if members.is_empty(){return None;}
+            let positions:Vec<_>=members.iter().map(|u|CubeCoord::new(u.pos.q,-u.pos.q-u.pos.r,u.pos.r)).collect();
+            Some(FormationView{id,unit_ids:members.iter().map(|u|u.id).collect(),anchor:CellRef::from_coord(&anchor(&positions)),
+                movement_range:members.iter().map(|u|u.movement_range).min().unwrap_or(0)})
+        }).collect()
+    }
+}
+
+/// Integer cube rounding of the centroid, using translation-invariant floor
+/// rounding at ties so translating every member also translates the anchor.
+pub(crate) fn anchor(positions:&[CubeCoord])->CubeCoord {
+    assert!(!positions.is_empty());
+    let n=positions.len() as i32;
+    let sums=[positions.iter().map(|p|p.x).sum::<i32>(),positions.iter().map(|p|p.y).sum(),positions.iter().map(|p|p.z).sum()];
+    let mut rounded=sums.map(|s|(s*2+n).div_euclid(2*n));
+    let errors=[(rounded[0]*n-sums[0]).abs(),(rounded[1]*n-sums[1]).abs(),(rounded[2]*n-sums[2]).abs()];
+    let i=if errors[0]>=errors[1]&&errors[0]>=errors[2]{0}else if errors[1]>=errors[2]{1}else{2};
+    rounded[i]=-rounded[(i+1)%3]-rounded[(i+2)%3];
+    CubeCoord::new(rounded[0],rounded[1],rounded[2])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn split_and_regroup_preserve_partition_and_ids() {
+        let mut book=FormationBook::new([(1,1),(2,1),(3,1),(4,2)]);
+        book.regroup(&[2]).unwrap();
+        assert_eq!(book.groups[&1],BTreeSet::from([1,3]));
+        let detached=book.next_id-1;
+        book.regroup(&[2]).unwrap();
+        assert!(book.groups.contains_key(&detached));
+        book.regroup(&[2,4]).unwrap();
+        assert!(!book.groups.contains_key(&2));
+        book.retain_live(&BTreeSet::from([1,4]));
+        assert_eq!(book.groups.values().flatten().copied().collect::<BTreeSet<_>>(),BTreeSet::from([1,4]));
+        assert!(book.regroup(&[99]).is_err());
+    }
+    #[test]
+    fn anchor_moves_with_formation_at_rounding_ties() {
+        let a=[CubeCoord::new(-2,1,1),CubeCoord::new(-1,0,1)];
+        let b=a.map(|p|CubeCoord::new(p.x+1,p.y-1,p.z));
+        let old=anchor(&a);let new=anchor(&b);
+        assert_eq!(new,CubeCoord::new(old.x+1,old.y-1,old.z));
+    }
+}

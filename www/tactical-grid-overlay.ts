@@ -55,7 +55,18 @@ export class TacticalGridOverlay {
     }
     select(cells:MovementCell[]){
         this.clear(this.selection);
-        this.outlines("selected-cells",cells,this.size*.98,.14,Color3.FromHexString("#D9F8FF"),.16,this.selection);
+        if(cells.length<=1){this.outlines("selected-cells",cells,this.size*.98,.14,Color3.FromHexString("#D9F8FF"),.16,this.selection);return;}
+        const edges=new Map<string,Vector3[]>();
+        const key=(v:Vector3)=>Math.round(v.x*10000)+","+Math.round(v.z*10000);
+        for(const cell of cells){
+            const ring=this.ring(cell,this.size,.14);
+            for(let i=0;i<6;i++){
+                const from=ring[i],to=ring[i+1],id=[key(from),key(to)].sort().join("|");
+                if(edges.has(id))edges.delete(id);else edges.set(id,[from,to]);
+            }
+        }
+        const mesh=CreateGreasedLine("formation-selection",{points:[...edges.values()]},{color:Color3.FromHexString("#D9F8FF"),width:.16},this.scene);
+        mesh.isPickable=false;mesh.applyFog=false;this.selection.push(mesh);
     }
     beginMovement(){this.clear(this.occupancy);this.clear(this.selection);}
     clearAll(){this.clear(this.layers);this.beginMovement();}

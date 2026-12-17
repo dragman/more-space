@@ -1,12 +1,25 @@
 const {chromium}=require("playwright");
 const assert=require("node:assert/strict");
+async function projectedTarget(page,key){
+ const handle=await page.waitForFunction(key=>{
+  const canvas=document.querySelector("#scene"),raw=canvas.dataset[key];
+  if(!raw)return null;
+  const p=JSON.parse(raw);
+  return document.elementFromPoint(p.x,p.y)===canvas?p:null;
+ },key,{timeout:45000});
+ try{return await handle.jsonValue();}finally{await handle.dispose();}
+}
 (async()=>{
  const launch=()=>chromium.launch({headless:true,args:["--enable-webgl","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
  let browser=await launch();
  let page=await browser.newPage({viewport:{width:1280,height:900}});
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
  try{
-  await page.goto("http://127.0.0.1:4173/more-space/campaign-3d.html?seed=42&test=1");
+  // Existing campaign bookmarks must land on the native renderer with the same seed.
+  await page.goto("http://127.0.0.1:4173/more-space/campaign.html?seed=42&test=1&renderer=babylon");
+  await page.waitForURL("**/campaign-3d.html?seed=42&test=1&renderer=babylon");
+  await page.locator("#deployBtn").waitFor();
+  assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
   const canvas=page.locator("#scene");
   await page.locator('#campaignContent input[data-ship-id="2"]').uncheck();
   await page.locator("#deployBtn").click();
@@ -15,8 +28,7 @@ const assert=require("node:assert/strict");
   assert.equal(JSON.parse(await canvas.getAttribute("data-test-models"))["1"],"scout");
   assert.equal(await page.locator("#unitList .fleet-row").count(),1);
   assert.equal(await canvas.getAttribute("data-deployment-seed"),"42");
-  await page.waitForFunction(()=>document.querySelector("#scene").dataset.testExit);
-  const target=JSON.parse(await canvas.getAttribute("data-test-exit"));
+  const target=await projectedTarget(page,"testExit");
   await page.mouse.click(target.x,target.y);
   await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,target.id);
   const started=await page.locator("#endTurn").evaluate(el=>{el.click();return {...document.querySelector("#scene").dataset,locked:el.disabled};});
@@ -44,6 +56,8 @@ const assert=require("node:assert/strict");
   assert.equal(JSON.parse(await canvas.getAttribute("data-test-models"))["2"],"dreadnaught");
   assert.equal(await page.locator("#unitList .fleet-row").count(),2);
   assert.equal(await canvas.getAttribute("data-turn"),"0");
+  assert.equal(await canvas.getAttribute("data-formation-count"),"1");
+  assert.deepEqual(JSON.parse(await canvas.getAttribute("data-selected-units")),[1,2]);
   const beforeSelect=await canvas.getAttribute("data-camera");
   await page.locator('#unitList .fleet-row[data-unit-id="2"]').click();
   assert.equal(await canvas.getAttribute("data-selected"),"2");
@@ -56,11 +70,43 @@ const assert=require("node:assert/strict");
   await page.waitForFunction(()=>document.querySelector(".selection-edge").hidden);
   assert.equal(await canvas.getAttribute("data-selected"),"2");
 
+  await page.locator(".formation-heading").click();
+  await page.locator("#focusSelection").click();
+  const groupTarget=await projectedTarget(page,"testGroupTarget");
+  const beforeGroup=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
+  await page.mouse.click(groupTarget.x,groupTarget.y);
+  await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,groupTarget.id);
   assert.equal(await page.locator("#endTurn").isDisabled(),false);
   await page.locator("#endTurn").click();
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="1"&&document.querySelector("#scene").dataset.playing==="false",null,{timeout:45000});
   assert.equal(await canvas.getAttribute("data-error"),null);
+  const afterGroup=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
+  const delta=id=>[afterGroup[id].to.q-beforeGroup[id].to.q,afterGroup[id].to.r-beforeGroup[id].to.r];
+  assert.deepEqual(delta("1"),delta("2"));
+  assert.notDeepEqual(delta("1"),[0,0]);
+  assert.equal(await canvas.getAttribute("data-formation-count"),"1");
   await page.screenshot({path:"browser-artifacts/native-3d-redeployed.png"});
+  await page.locator('#unitList .fleet-row[data-unit-id="1"]').click();
+  await page.locator("#focusSelection").click();
+  const splitTarget=await projectedTarget(page,"testTarget");
+  await page.mouse.click(splitTarget.x,splitTarget.y);
+  await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,splitTarget.id);
+  await page.locator("#endTurn").click();
+  await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="2"&&document.querySelector("#scene").dataset.playing==="false",null,{timeout:45000});
+  assert.equal(await canvas.getAttribute("data-formation-count"),"2");
+  await page.screenshot({path:"browser-artifacts/native-3d-detached.png"});
+  page.on("dialog",d=>d.accept());
+  await page.locator("#abandonBtn").click();
+  await page.locator("#returnHangarBtn").click();
+  assert.match(await page.locator("#campaignContent").innerText(),/Expeditions: 2/);
+  await page.goto("http://127.0.0.1:4173/more-space/campaign-3d.html?seed=42");
+  await page.locator("#deployBtn").waitFor();
+  const purchase=page.getByRole("button",{name:"Buy scout (100 CR)",exact:true});
+  const ownedBefore=await page.locator(".fleet-card").count();
+  assert.equal(await purchase.isEnabled(),true);
+  await purchase.click();
+  assert.equal(await page.locator(".fleet-card").count(),ownedBefore+1);
+  assert.match(await page.locator("#campaignContent").innerText(),/Credits: 100 CR/);
   assert.deepEqual(errors,[]);
   console.log("Native 3D desktop campaign lifecycle passed");
   // Do not leave a full-resolution SwiftShader scene rendering alongside
@@ -72,9 +118,12 @@ const assert=require("node:assert/strict");
   mobile.setDefaultTimeout(60000);
   mobile.on("pageerror",e=>errors.push(e.message));
   await mobile.goto("http://127.0.0.1:4173/more-space/campaign-3d.html?seed=43&test=1&lite=1");
+  await mobile.locator('select[data-formation-ship="2"]').selectOption("2");
+  assert.equal(await mobile.locator('select[data-formation-ship="2"]').inputValue(),"2");
   await mobile.locator("#deployBtn").tap();
   await mobile.waitForFunction(()=>document.querySelector("#scene").dataset.ready==="true",null,{timeout:90000});
   assert.equal(await mobile.locator("#fleetPanel").isVisible(),false);
+  assert.equal(await mobile.locator("#scene").getAttribute("data-formation-count"),"2");
   await mobile.locator("#fleetToggleBtn").tap();
   assert.equal(await mobile.locator("#unitList .fleet-row").count(),2);
   await mobile.locator("#unitList .fleet-row").last().tap();

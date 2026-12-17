@@ -33,3 +33,4 @@ verifyMovementPlayback(log,reply.resolved_turn,before,after,scout);
 
 await import("./verify-ship-models.mjs");
 await import("./verify-tactical-grid.mjs");
+await import("./verify-formation-orders.mjs");

@@ -1,5 +1,15 @@
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
+async function projectedTarget(page,key){
+ const handle=await page.waitForFunction(key=>{
+  const canvas=document.querySelector("#scene"),raw=canvas.dataset[key];
+  if(!raw)return null;
+  const p=JSON.parse(raw);
+  return document.elementFromPoint(p.x,p.y)===canvas?p:null;
+ },key,{timeout:45000});
+ try{return await handle.jsonValue();}finally{await handle.dispose();}
+}
+
 (async()=>{
  const browser=await chromium.launch({headless:true,args:["--enable-webgl","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
  let page;
@@ -7,7 +17,8 @@ const assert = require("node:assert/strict");
   page=await browser.newPage({viewport:{width:1280,height:900}});
   const errors=[];page.on("pageerror",e=>errors.push(e.message));
   page.on("console",m=>{if(m.type()==="error"&&/shader|webgl|effect/i.test(m.text()))errors.push(m.text());});
-  await page.goto("http://127.0.0.1:4173/more-space/experiment.html?test=1");
+  await page.goto("http://127.0.0.1:4173/more-space/sim.html?test=1");
+  await page.waitForURL("**/experiment.html?test=1");
   const canvas=page.locator("#scene");
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.ready==="true",null,{timeout:45000});
   assert.equal(await canvas.getAttribute("data-models-loaded"),"2");
@@ -51,7 +62,7 @@ const assert = require("node:assert/strict");
   await page.waitForFunction(before=>document.querySelector("#scene").dataset.camera!==before,before);
   await page.locator("#scout").click();
   await page.waitForTimeout(300);
-  const target=JSON.parse(await canvas.getAttribute("data-test-target"));
+  const target=await projectedTarget(page,"testTarget");
   await page.mouse.click(target.x,target.y);
   await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,target.id);
   assert.equal(await canvas.getAttribute("data-order-count"),"1");
@@ -65,7 +76,7 @@ const assert = require("node:assert/strict");
   assert.equal(await canvas.getAttribute("data-order-count"),"0");
   assert.equal(await page.locator("#endTurn").isDisabled(),true);
   await page.waitForTimeout(300);
-  const again=JSON.parse(await canvas.getAttribute("data-test-target"));
+  const again=await projectedTarget(page,"testTarget");
   await page.mouse.click(again.x,again.y);
   await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,again.id);
   const starting=await page.locator("#endTurn").evaluate(el=>{

@@ -1,17 +1,17 @@
 import {
-    init_campaign, campaign_state, campaign_deploy, campaign_settle,
+    init_campaign, campaign_state, campaign_deploy_formed, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
     campaign_repair, campaign_buy, campaign_hull_catalogue, equipment_catalogue,
-    campaign_deployment_status, campaign_revision, campaign_submit
+    campaign_deployment_status, campaign_revision
 } from "../pkg/more_space.js";
 import type { TurnLog } from "./bindings/TurnLog";
-import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
+import type { FormationMove, FormationView } from "./formation-orders";
 import type { CommandReply } from "./bindings/CommandReply";
 
 type Module = { id: number; kind: string; integrity: number };
 type Ship = { id: number; archetype: string; hp: number; modules: Record<string,Module> };
-type State = { credits: number; fleet: Ship[]; stash: Module[]; asset_value: number; expeditions: number; active: boolean };
+type State = { formation_groups:Record<number,number>; credits: number; fleet: Ship[]; stash: Module[]; asset_value: number; expeditions: number; active: boolean };
 type Settlement = { expedition:number; returned:Ship[]; destroyed:number[]; stranded:number[]; extracted_value:number; lost_value:number; stranded_value:number; recovered_modules:Module[]; equipment_lost_value:number };
-type Deployment = { ships:{unit_id:number;ship_id:number;max_hp:number;cash_cargo:number;modules:Module[]}[]; secured_cash:number; secured_modules:number; returned:number[]; destroyed:number[]; ready:boolean };
+type Deployment = { formations:FormationView[]; ships:{unit_id:number;ship_id:number;max_hp:number;cash_cargo:number;modules:Module[]}[]; secured_cash:number; secured_modules:number; returned:number[]; destroyed:number[]; ready:boolean };
 export function unwrap<T>(json:string):T {
     const r=JSON.parse(json);
     if (!r.ok) throw new Error(r.error || "Campaign operation failed");
@@ -69,7 +69,13 @@ export class CampaignUI {
             check.addEventListener("change",()=>{if(check.checked)this.selected.add(ship.id);else this.selected.delete(ship.id);this.hangar();});
             label.append(check,document.createTextNode(` ${ship.archetype} #${ship.id} · Hull ${ship.hp}/${this.maxHp(ship)} · ${this.value(ship)} CR`));
             const cost=(this.maxHp(ship)-ship.hp)*this.hulls.repair_per_hp;
-            card.append(label,button(`Repair (${cost} CR)`,()=>this.safely(()=>{unwrap(campaign_repair(ship.id));this.hangar();}),cost===0||cost>s.credits));
+            card.append(label);
+            const group=element("select");group.dataset.formationShip=String(ship.id);group.setAttribute("aria-label","Formation for "+ship.archetype+" #"+ship.id);
+            for(let i=1;i<=this.hulls.max_fleet;i++){const option=element("option","Formation "+i);option.value=String(i);group.append(option);}
+            group.value=String(s.formation_groups[ship.id]??1);
+            group.onchange=()=>this.safely(()=>{unwrap(campaign_set_loadout_group(ship.id,Number(group.value)));this.hangar();});
+            card.append(group);
+            card.append(button(`Repair (${cost} CR)`,()=>this.safely(()=>{unwrap(campaign_repair(ship.id));this.hangar();}),cost===0||cost>s.credits));
             this.content.append(card);
         }
         const actions=element("div");actions.className="actions";
@@ -81,7 +87,7 @@ export class CampaignUI {
         const deploy=button("Deploy selected ships",()=>this.safely(()=>{
             this.before=this.state();
             const seed=this.seed++;
-            const log=unwrap<TurnLog>(campaign_deploy(seed,JSON.stringify([...this.selected].sort((a,b)=>a-b))));
+            const log=unwrap<TurnLog>(campaign_deploy_formed(seed,JSON.stringify([...this.selected].sort((a,b)=>a-b))));
             this.panel.hidden=true;this.app.hidden=false;this.refresh();this.onDeploy(log,seed);
         }),!this.selected.size);deploy.id="deployBtn";this.content.append(deploy);
         if(!s.fleet.length&&s.credits<Math.min(...this.hulls.hulls.map(h=>h.price))){
@@ -90,7 +96,9 @@ export class CampaignUI {
         }
     }
     revision():bigint { return BigInt(unwrap<string>(campaign_revision())); }
-    submit(id:bigint,intent:TeamTurnIntent):CommandReply {return unwrap<CommandReply>(campaign_submit(id,this.revision(),JSON.stringify(intent)));}
+    submitFormations(id:bigint,orders:FormationMove[]):CommandReply {
+        return unwrap<CommandReply>(campaign_submit_formed(id,this.revision(),JSON.stringify(orders)));
+    }
     refresh():void {
         this.deployment=unwrap<Deployment>(campaign_deployment_status());
         const d=this.deployment;
