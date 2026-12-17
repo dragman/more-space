@@ -12,7 +12,7 @@ import { CampaignUI } from "./campaign-ui";
 import { ShipModels } from "./ship-models";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
 import { TacticalGridOverlay } from "./tactical-grid-overlay";
-import { edgeIndicator } from "./tactical-grid-data";
+import { edgeIndicator, withinSensorRange, type LastContact } from "./tactical-grid-data";
 import { FormationOrders, findFormation, groupAnchor, groupKey, routeSummary, type PlannedRoute, type ExtractionOrder } from "./formation-orders";
 import type { TeamBeliefView } from "./bindings/TeamBeliefView";
 import type { TeamView } from "./bindings/TeamView";
@@ -21,7 +21,7 @@ import type { CommandReply } from "./bindings/CommandReply";
 
 type Cell = { id:string; q:number; r:number };
 type Unit = {id:number; team_id:number; archetype:string; hp:number; movement_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; pos:Cell};
-type Log = {extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|MovementStep|{type:"extraction_signature";team_id:number;zone_id:number})[];turn:number; grid_radius:number; units:Unit[]; loot:{pos:Cell;claimed:boolean}[]; exits:{pos:Cell}[]};
+type Log = {last_contacts?:LastContact[];extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|MovementStep|{type:"extraction_signature";team_id:number;zone_id:number})[];turn:number; grid_radius:number; units:Unit[]; loot:{pos:Cell;claimed:boolean}[]; exits:{pos:Cell}[]};
 const HEX_SIZE=2.3;
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
 const status=document.querySelector<HTMLElement>("#status")!;
@@ -61,7 +61,8 @@ let modelsSettled=false;
 scene.clearColor=new Color4(.02,.04,.08,1);
 scene.fogMode=Scene.FOGMODE_EXP2;scene.fogDensity=.0005;scene.fogColor=new Color3(.02,.04,.08);scene.fogStart=2000;
 const cam=new ArcRotateCamera("hex-cam",Math.PI/2,Math.PI/3.2,28,Vector3.Zero(),scene);
-cam.lowerRadiusLimit=7;cam.upperRadiusLimit=120;cam.lowerBetaLimit=.65;cam.upperBetaLimit=Math.PI/2.05;
+const maxZoom=campaign?Math.max(120,log.grid_radius*9):120;
+cam.lowerRadiusLimit=7;cam.upperRadiusLimit=maxZoom;cam.lowerBetaLimit=.65;cam.upperBetaLimit=Math.PI/2.05;
 cam.allowUpsideDown=false;cam.panningAxis=new Vector3(1,0,1);cam.panningSensibility=850;cam.minZ=.1;cam.maxZ=18000;
 cam.inputs.removeByType("ArcRotateCameraMouseWheelInput");cam.inputs.removeByType("ArcRotateCameraKeyboardMoveInput");cam.attachControl(canvas,true);
 const light=new HemisphericLight("light",Vector3.Up(),scene);light.intensity=.32;light.groundColor=new Color3(.04,.07,.12);
@@ -88,7 +89,7 @@ const chargeState=(id:number)=>log.extraction_status?.find(s=>s.unit_id===id);
 const selectedFormation=()=>findFormation(selectedIds,formations());
 const selectedLabel=()=>selectedIds.length>1?(selectedFormation()?"Formation "+selectedFormation()!.id:"Selected group")+" · "+selectedIds.length+" ships":(selectedUnits()[0]?.archetype??"No ship");
 
-const coverage=(snapshot:Log)=>new Set(cells.filter(c=>snapshot.units.some(u=>u.hp>0&&u.team_id===0&&distance(c,u.pos)<=u.visible_radius)).map(c=>c.id));
+const coverage=(snapshot:Log)=>new Set(cells.filter(c=>snapshot.units.some(u=>u.hp>0&&u.team_id===0&&(snapshot.environment?withinSensorRange(c,u.pos,u.visible_radius):distance(c,u.pos)<=u.visible_radius))).map(c=>c.id));
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
 type GridFade={common:Mesh|null;leaving:Mesh|null;entering:Mesh|null;start:number};
 type Playback={resolved:Log;previousUnits:Unit[];beforeVisible:Set<string>;afterVisible:Set<string>;tracks:MovementTrack[];start:number;duration:number;fade?:GridFade};
@@ -121,14 +122,20 @@ function updateSelectionHighlight(){
  disable("focusSelection",!members.length||!!playback);
 }
 function updateTacticalGrid(){
- const data=tacticalOverlay.update(log,visible,byId);
+ const data=tacticalOverlay.update(log,visible,byId,!!campaign);
  updateSelectionHighlight();
  canvas.dataset.occupancyCount=String(data.occupancy.length);
- canvas.dataset.signalCount=String(data.signals.length);
+ canvas.dataset.signalCount=String(campaign?data.spatialSignals.length:data.signals.length);
+ canvas.dataset.lastContactCount=String(data.lastContacts.length);
  if(params.has("test"))canvas.dataset.testOccupancy=JSON.stringify(data.occupancy.map(o=>({id:o.unitId,team:o.teamId,cell:o.cell.id})));
  if(legend){
   legend.replaceChildren();
   if(zones.length){const label=document.createElement("span");label.textContent="⬡ Extraction zone";label.style.color="#68E4E9";legend.append(label);}
+  if(campaign){
+   for(const [label,color] of [["Unidentified signal","#EAB45F"],["Salvage signal","#C9A2FA"],["Last known position","#829BB5"]]){
+    const e=document.createElement("span");e.textContent="◌ "+label;e.style.color=color;legend.append(e);
+   }
+  }
   for(const id of new Set(data.occupancy.map(o=>o.teamId))){
    const team=log.teams?.find(t=>t.id===id);
    const label=document.createElement("span");label.textContent=(id===0?"● ":"◇ ")+(team?.name??(id===0?"Friendly":"Hostile"))+(id===0?" (own)":"");
@@ -278,9 +285,9 @@ function mark(c:Cell|undefined){
  planningGrid?.dispose(false,true);planningGrid=null;highlight?.dispose(false,true);highlight=null;
  if(!c){hover.textContent="";return;}
  const belief=log.beliefs?.find(b=>b.team_id===0)?.cells.find(b=>b.cell_id===c.id);
- hover.textContent="q "+c.q+" · r "+c.r+(visible.has(c.id)?" · in sensor range":" · outside visual range")+
+ hover.textContent="q "+c.q+" · r "+c.r+(visible.has(c.id)?" · directly observed":" · outside visual range")+
   (zoneByCell.has(c.id)?" · Extraction zone "+zoneByCell.get(c.id):"")+
-  (belief?" · enemy "+Math.round(belief.enemy*100)+"% · salvage "+Math.round(belief.loot*100)+"%":"");
+  (!campaign&&belief?" · enemy "+Math.round(belief.enemy*100)+"% · salvage "+Math.round(belief.loot*100)+"%":"");
  highlight=makeGrid("hover",[c],new Color3(.85,.98,1),.14);
  if(document.querySelector<HTMLInputElement>("#hoverGrid")!.checked&&!visible.has(c.id))planningGrid=makeGrid("planning",cells.filter(p=>distance(c,p)<=2&&!visible.has(p.id)),new Color3(.14,.25,.34),.045);
 }
@@ -406,7 +413,7 @@ window.addEventListener("keydown",e=>{
  if(e.key.toLowerCase()==="h"||(e.key==="Escape"&&(campaign?selectedIds.some(id=>groupOrders.forUnit(id)):orders.has(selected)))){cancelSelectionOrders();}
  else if(e.key==="Escape"){clearDrill();selectMembers([]);}
 },{signal});
-canvas.addEventListener("wheel",e=>{e.preventDefault();if(e.ctrlKey||e.metaKey){cam.radius=Math.max(7,Math.min(120,cam.radius*Math.exp(e.deltaY*.003)));return;}const dx=cam.getDirection(Axis.X);dx.y=0;dx.normalize();const dz=cam.getDirection(Axis.Z);dz.y=0;dz.normalize();cam.target.addInPlace(dx.scale(e.deltaX*cam.radius*.001)).addInPlace(dz.scale(-e.deltaY*cam.radius*.001));},{passive:false,signal});
+canvas.addEventListener("wheel",e=>{e.preventDefault();if(e.ctrlKey||e.metaKey){cam.radius=Math.max(7,Math.min(maxZoom,cam.radius*Math.exp(e.deltaY*.003)));return;}const dx=cam.getDirection(Axis.X);dx.y=0;dx.normalize();const dz=cam.getDirection(Axis.Z);dz.y=0;dz.normalize();cam.target.addInPlace(dx.scale(e.deltaX*cam.radius*.001)).addInPlace(dz.scale(-e.deltaY*cam.radius*.001));},{passive:false,signal});
 if(element("focusSelection"))button("focusSelection").onclick=()=>focusSelection();
 if(element("multiSelect"))button("multiSelect").onclick=()=>{clearDrill();multiSelect=!multiSelect;button("multiSelect").setAttribute("aria-pressed",String(multiSelect));if(multiSelect)selectMembers([]);};
 if(element("scout"))button("scout").onclick=()=>focus(1);
@@ -415,8 +422,8 @@ if(element("holdBtn"))button("holdBtn").onclick=()=>{if(!playback)cancelSelectio
 if(element("queueBtn"))button("queueBtn").onclick=()=>{if(!playback){queueMode=!queueMode;button("queueBtn").setAttribute("aria-pressed",String(queueMode));}};
 if(element("fleetToggleBtn"))button("fleetToggleBtn").onclick=()=>setFleetOpen(!!fleetPanel?.hidden);
 if(campaign)setFleetOpen(!matchMedia("(pointer:coarse)").matches);
-button("overview").onclick=()=>{cam.target.set(0,0,0);cam.radius=100;};
-button("zoomIn").onclick=()=>{cam.radius=Math.max(7,cam.radius/1.6);};button("zoomOut").onclick=()=>{cam.radius=Math.min(120,cam.radius*1.6);};
+button("overview").onclick=()=>{cam.target.set(0,0,0);cam.radius=campaign?maxZoom:100;};
+button("zoomIn").onclick=()=>{cam.radius=Math.max(7,cam.radius/1.6);};button("zoomOut").onclick=()=>{cam.radius=Math.min(maxZoom,cam.radius*1.6);};
 function setResolvedTrails(p:Playback){
  const trails=collectMovementTrails(p.resolved.events??[],p.previousUnits,p.beforeVisible,p.afterVisible);
  movementOverlay.setTrails(trails);

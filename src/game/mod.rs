@@ -38,7 +38,12 @@ impl Game {
 
     pub(crate) fn new_formed(seed:u64, roster:&[equipment::DeploymentShip], groups:&[u32], module_salvage:bool, environment:environment::DeploymentEnvironment)->Self {
         let mut rng=ChaCha8Rng::seed_from_u64(seed);
-        let config=Self::randomized_config(&mut rng);
+        let mut config=Self::randomized_config(&mut rng);
+        config.grid_radius=config.grid_radius*3/2;
+        config.visible_radius=7;
+        config.passive_decay=12.0;
+        config.belief_decay_rate=0.28;
+        config.max_loot*=2;
         let sim=SimState::new_formed(&mut rng,config,roster,groups,module_salvage,environment,seed);
         Self { rng, sim }
     }

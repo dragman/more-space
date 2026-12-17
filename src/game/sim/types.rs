@@ -284,7 +284,18 @@ pub enum SimEvent {
 
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export, export_to = "../www/bindings/")]
+pub struct LastContact {
+    pub unit_id: u32,
+    pub team_id: TeamId,
+    pub pos: CellRef,
+    pub heading: HexHeading,
+    pub seen_turn: u32,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
 pub struct TurnLog {
+    pub last_contacts: Vec<LastContact>,
     pub environment: Option<crate::game::environment::DeploymentEnvironment>,
     pub extraction_zones: Vec<crate::game::environment::ExtractionZone>,
     pub extraction_status: Vec<super::ExtractionStatus>,

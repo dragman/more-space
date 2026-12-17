@@ -253,6 +253,8 @@ pub struct SimState {
     extraction_zones: Vec<ExtractionZone>,
     teams: Vec<TeamState>,
     knowledge: Vec<TeamKnowledge>,
+    visual_cells: HashMap<TeamId, std::collections::HashSet<u64>>,
+    last_contacts: std::collections::BTreeMap<u32,LastContact>,
     turn: u32,
     revision: u64,
     next_unit_id: u32,
@@ -315,6 +317,8 @@ impl SimState {
             extraction_zones: Vec::new(),
             teams,
             knowledge,
+            visual_cells: HashMap::new(),
+            last_contacts: std::collections::BTreeMap::new(),
             turn: 0,
             revision: 0,
             next_unit_id: 1,
@@ -340,6 +344,7 @@ impl SimState {
             state.spawn_extraction_zones(environment, seed);
         }
         state.initialize_starting_beliefs(rng);
+        state.update_contact_memory();
         state
     }
 
@@ -450,7 +455,7 @@ impl SimState {
             turn: self.turn, revision: self.revision, team_id,
             grid_radius: self.config.grid_radius,
             own_units: snapshot.units.into_iter().filter(|u| u.team_id == team_id).collect(),
-            visible_contacts: self.units.iter().filter(|enemy| enemy.team_id != team_id && enemy.hp > 0 && self.units.iter().any(|own| own.team_id == team_id && own.hp > 0 && cube_distance(&own.pos, &enemy.pos) <= own.stats.scan_range)).map(|enemy| {
+            visible_contacts: self.units.iter().filter(|enemy| enemy.team_id != team_id && enemy.hp > 0 && self.is_directly_visible(team_id, enemy.pos)).map(|enemy| {
                 let weapon = enemy.weapon_profile();
                 let hp = enemy.hp.max(1) as u32;
                 let max_hp = enemy.stats.hp_max.max(1) as u32;
@@ -907,9 +912,11 @@ impl SimState {
         let mut events = vec![SimEvent::TurnStart { turn: self.turn }];
 
         self.decay_beliefs();
-        self.apply_visual_scans(&mut events);
-        self.apply_passive_scans(rng, &mut events);
-        self.apply_active_scans(rng, &mut events);
+        if self.environment.is_none() {
+            self.apply_visual_scans(&mut events);
+            self.apply_passive_scans(rng, &mut events);
+            self.apply_active_scans(rng, &mut events);
+        }
 
         let extraction=if let Some((groups,orders))=self.pending_extraction.take() {
             self.extraction_groups=groups;
@@ -924,6 +931,12 @@ impl SimState {
         if self.environment.is_some() {self.resolve_charging(rng,&mut events);}
         else {self.resolve_exits(&mut events);}
 
+        if self.environment.is_some() {
+            self.apply_visual_scans(&mut events);
+            self.apply_passive_scans(rng, &mut events);
+            self.apply_active_scans(rng, &mut events);
+            self.update_contact_memory();
+        }
         self.build_turn_log(events)
     }
 
@@ -973,6 +986,9 @@ impl SimState {
             .collect();
 
         TurnLog {
+            last_contacts: self.last_contacts.values().filter(|c| {
+                !self.units.iter().any(|u|u.id==c.unit_id && self.is_directly_visible(0,u.pos))
+            }).cloned().collect(),
             turn: self.turn,
             events,
             units,
@@ -1017,7 +1033,7 @@ impl SimState {
     fn apply_passive_scans<R: Rng>(&mut self, rng: &mut R, events: &mut Vec<SimEvent>) {
         let team_ids: Vec<TeamId> = self.teams.iter().map(|team| team.view.id).collect();
         for team_id in team_ids {
-            let updates = self.scan_team_with_rng(team_id, ScanMode::Passive, rng);
+            let updates = self.scan_team_with_rng(team_id, ScanMode::Passive, None, rng);
             if !updates.is_empty() {
                 events.push(SimEvent::ScanResult {
                     team_id,
@@ -1046,7 +1062,7 @@ impl SimState {
                 center,
             });
 
-            let updates = self.scan_team_with_rng(unit.team_id, ScanMode::Active, rng);
+            let updates = self.scan_team_with_rng(unit.team_id, ScanMode::Active, Some(unit.id), rng);
             if !updates.is_empty() {
                 events.push(SimEvent::ScanResult {
                     team_id: unit.team_id,
@@ -1068,6 +1084,29 @@ impl SimState {
         }
     }
 
+    fn sensor_distance(&self, a: &CubeCoord, b: &CubeCoord) -> f64 {
+        if self.environment.is_some() {
+            spatial_distance(a, b)
+        } else {
+            cube_distance(a, b) as f64
+        }
+    }
+
+    fn is_directly_visible(&self, team_id: TeamId, pos: CubeCoord) -> bool {
+        self.units.iter().any(|u| u.team_id == team_id && u.hp > 0
+            && self.sensor_distance(&u.pos, &pos) <= f64::from(u.stats.scan_range))
+    }
+
+    fn update_contact_memory(&mut self) {
+        if self.environment.is_none(){return;}
+        self.last_contacts.retain(|_,c|self.turn.saturating_sub(c.seen_turn)<=4);
+        for u in &self.units {
+            if u.team_id!=0&&u.hp>0&&self.is_directly_visible(0,u.pos){
+                self.last_contacts.insert(u.id,LastContact{unit_id:u.id,team_id:u.team_id,pos:CellRef::from_coord(&u.pos),heading:u.heading,seen_turn:self.turn});
+            }
+        }
+    }
+
     fn scan_team_visual(&mut self, team_id: TeamId) -> Vec<BeliefUpdate> {
         let mut updates = Vec::new();
         let team_units: Vec<&Unit> = self
@@ -1075,20 +1114,22 @@ impl SimState {
             .iter()
             .filter(|u| u.team_id == team_id && u.hp > 0)
             .collect();
-        if team_units.is_empty() {
-            return updates;
-        }
-
+        // Even an eliminated team must invalidate its former visual coverage.
+        let mut current = std::collections::HashSet::new();
         for cell in &self.grid.cells {
             let distance = team_units
                 .iter()
                 .map(|unit| cube_distance(&unit.pos, &cell.coord))
                 .min()
                 .unwrap_or(self.grid.radius);
-            if distance > self.config.visible_radius {
+            let visible = if self.environment.is_some() {
+                team_units.iter().any(|u|self.sensor_distance(&u.pos,&cell.coord)<=f64::from(u.stats.scan_range))
+            } else {!team_units.is_empty() && distance<=self.config.visible_radius};
+            if !visible {
                 continue;
             }
 
+            if self.environment.is_some(){current.insert(cell.id);}
             let (has_enemy, has_loot) = self.cell_truth(cell.coord, team_id);
             let enemy_prob = if has_enemy { 1.0 } else { 0.0 };
             let loot_prob = if has_loot { 1.0 } else { 0.0 };
@@ -1098,6 +1139,15 @@ impl SimState {
             update_belief(belief, enemy_prob, loot_prob, &mut updates, cell.id);
         }
 
+        if self.environment.is_some(){
+            if let Some(old)=self.visual_cells.insert(team_id,current.clone()){
+                for id in old.difference(&current){
+                    let idx=self.grid.cell_index(*id).unwrap();
+                    let belief=&mut self.knowledge[team_id as usize].beliefs[idx];
+                    update_belief(belief,BASE_ENEMY_PRIOR,BASE_LOOT_PRIOR,&mut updates,*id);
+                }
+            }
+        }
         updates
     }
 
@@ -1105,6 +1155,7 @@ impl SimState {
         &mut self,
         team_id: TeamId,
         mode: ScanMode,
+        scanner: Option<u32>,
         rng: &mut R,
     ) -> Vec<BeliefUpdate> {
         let mut updates = Vec::new();
@@ -1118,17 +1169,27 @@ impl SimState {
         }
 
         for cell in &self.grid.cells {
-            let distance = team_units
+            let mut distance = team_units
                 .iter()
                 .map(|unit| cube_distance(&unit.pos, &cell.coord))
                 .min()
-                .unwrap_or(self.grid.radius);
-            if distance <= self.config.visible_radius {
-                continue;
-            }
+                .unwrap_or(self.grid.radius) as f64;
+            if self.environment.is_some(){
+                if team_units.iter().any(|u|self.sensor_distance(&u.pos,&cell.coord)<=f64::from(u.stats.scan_range)){continue;}
+                let extension=if mode==ScanMode::Active{10}else{5};
+                let Some(d)=team_units.iter().filter(|u|scanner.map_or(true,|id|u.id==id))
+                    .filter_map(|u| {
+                        let d=self.sensor_distance(&u.pos,&cell.coord);
+                        (d<=f64::from(u.stats.scan_range+extension)).then_some(d)
+                    }).min_by(f64::total_cmp) else {continue;};
+                distance=d;
+            } else if distance <= f64::from(self.config.visible_radius) {continue;}
 
             let (has_enemy, has_loot) = self.cell_truth(cell.coord, team_id);
-            let (p_detect, p_false) = self.scan_params(mode, distance);
+            let (p_detect, mut p_false) = self.scan_params(mode, distance);
+            // With hundreds of cells in the bounded search, false positives
+            // must be rare rather than painting every empty hex.
+            if self.environment.is_some(){p_false=0.001;}
             let enemy_hit = sample_detection(rng, has_enemy, p_detect, p_false);
             let loot_hit = sample_detection(rng, has_loot, p_detect, p_false);
 
@@ -1136,7 +1197,8 @@ impl SimState {
             let belief = &mut self.knowledge[team_id as usize].beliefs[idx];
             let new_enemy = bayes_update(belief.enemy, enemy_hit, p_detect, p_false);
             let new_loot = bayes_update(belief.loot, loot_hit, p_detect, p_false);
-            update_belief(belief, new_enemy, new_loot, &mut updates, cell.id);
+            let cap=if self.environment.is_some(){0.95}else{1.0};
+            update_belief(belief, new_enemy.min(cap), new_loot.min(cap), &mut updates, cell.id);
         }
 
         updates
@@ -1145,13 +1207,14 @@ impl SimState {
     fn reveal_active_scan(&mut self, scanner: &Unit, events: &mut Vec<SimEvent>) {
         let center_id = pack_id(scanner.pos.x, scanner.pos.z);
         for team_id in self.teams.iter().map(|team| team.view.id) {
-            if team_id == scanner.team_id {
+            if team_id == scanner.team_id || (self.environment.is_some()
+                && self.is_directly_visible(team_id, scanner.pos)) {
                 continue;
             }
             let team_has_living_unit = self
                 .units
                 .iter()
-                .any(|unit| unit.team_id == team_id && unit.hp > 0);
+                .any(|unit| unit.team_id == team_id && unit.hp > 0 && (self.environment.is_none() || self.sensor_distance(&unit.pos,&scanner.pos)<=f64::from(unit.stats.scan_range+10)));
             if !team_has_living_unit {
                 continue;
             }
@@ -1172,8 +1235,7 @@ impl SimState {
         }
     }
 
-    fn scan_params(&self, mode: ScanMode, distance: u32) -> (f64, f64) {
-        let dist = distance as f64;
+    fn scan_params(&self, mode: ScanMode, dist: f64) -> (f64, f64) {
         let strength = match mode {
             ScanMode::Active => self.config.active_strength,
             _ => self.config.passive_strength,
@@ -1501,6 +1563,14 @@ impl SimState {
     }
 }
 
+
+// World-space distance in units of the centre-to-centre spacing of adjacent
+// cells. Movement remains hex-based; electromagnetic coverage is circular.
+fn spatial_distance(a: &CubeCoord, b: &CubeCoord) -> f64 {
+    let q = f64::from(a.x) - f64::from(b.x);
+    let r = f64::from(a.z) - f64::from(b.z);
+    (q*q + q*r + r*r).sqrt()
+}
 
 fn cube_distance(a: &CubeCoord, b: &CubeCoord) -> u32 {
     (a.x - b.x)

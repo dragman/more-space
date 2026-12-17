@@ -1,9 +1,37 @@
 import type { TeamBeliefView } from "./bindings/TeamBeliefView";
+import type { HexHeading } from "./bindings/HexHeading";
 import type { TeamView } from "./bindings/TeamView";
 import type { MovementCell, MovementUnit } from "./movement-trails";
 
-export type TacticalSnapshot={units:readonly MovementUnit[];teams?:readonly TeamView[];beliefs?:readonly TeamBeliefView[]};
-export function tacticalGridData(snapshot:TacticalSnapshot, visible:ReadonlySet<string>, byId:ReadonlyMap<string,MovementCell>){
+// Same physical metric as the Rust campaign simulator. Movement costs
+// still use hex distance; a sensor's radius is a world-space circle.
+export function withinSensorRange(a:Pick<MovementCell,"q"|"r">, b:Pick<MovementCell,"q"|"r">, radius:number){
+ const q=a.q-b.q,r=a.r-b.r;
+ return q*q+q*r+r*r<=radius*radius;
+}
+export type LastContact={unit_id:number;team_id:number;pos:MovementCell;seen_turn:number;heading:HexHeading};
+export type Signal={cell:MovementCell;enemy:number;loot:number};
+export type SpatialSignal={center:MovementCell;radius:number;strength:number;kind:"enemy"|"loot"};
+export function clusterSignals(signals:readonly Signal[]):SpatialSignal[]{
+ const result:SpatialSignal[]=[];
+ for(const kind of ["enemy","loot"] as const){
+  const pending=new Map(signals.filter(s=>s[kind]>=.25).map(s=>[s.cell.q+","+s.cell.r,s]));
+  while(pending.size){
+   const first=pending.values().next().value as Signal;const group=[first];pending.delete(first.cell.q+","+first.cell.r);
+   for(const s of group){
+    for(const [dq,dr] of [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]]){
+     const key=(s.cell.q+dq)+","+(s.cell.r+dr),next=pending.get(key);if(next){pending.delete(key);group.push(next);}
+    }
+   }
+   const q=group.reduce((n,s)=>n+s.cell.q,0)/group.length,r=group.reduce((n,s)=>n+s.cell.r,0)/group.length;
+   const radius=1.25+Math.max(...group.map(s=>Math.hypot(s.cell.q-q+(s.cell.r-r)/2,Math.sqrt(3)/2*(s.cell.r-r))));
+   result.push({center:{q,r,id:first.cell.id},radius,strength:Math.max(...group.map(s=>s[kind])),kind});
+  }
+ }
+ return result;
+}
+export type TacticalSnapshot={units:readonly MovementUnit[];teams?:readonly TeamView[];beliefs?:readonly TeamBeliefView[];last_contacts?:readonly LastContact[];turn?:number};
+export function tacticalGridData(snapshot:TacticalSnapshot, visible:ReadonlySet<string>, byId:ReadonlyMap<string,MovementCell>,spatial=false){
     const contacts=snapshot.units.filter(u=>u.hp>0&&(u.team_id===0||visible.has(u.pos.id)));
     const teams=new Map((snapshot.teams??[]).map(t=>[t.id,t]));
     const occupancy=contacts.map(u=>({unitId:u.id,teamId:u.team_id,cell:u.pos,team:teams.get(u.team_id)}));
@@ -11,10 +39,10 @@ export function tacticalGridData(snapshot:TacticalSnapshot, visible:ReadonlySet<
     // unit positions, can be displayed outside visual coverage.
     const signals=(snapshot.beliefs?.find(b=>b.team_id===0)?.cells??[]).flatMap(b=>{
         const cell=byId.get(b.cell_id);
-        if(!cell)return [];
+        if(!cell||(spatial&&visible.has(cell.id)))return [];
         return [{cell,enemy:b.enemy,loot:b.loot}];
     }).filter(b=>b.enemy>=.1||b.loot>=.15);
-    return {occupancy,signals};
+    return {occupancy,signals,spatialSignals:spatial?clusterSignals(signals):[],lastContacts:spatial?(snapshot.last_contacts??[]):[]};
 }
 
 // Clip a ray from the centre of the canvas to an inset rectangle.

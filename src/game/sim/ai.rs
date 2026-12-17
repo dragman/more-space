@@ -67,7 +67,7 @@ impl GameAi {
     pub(super) fn should_active_scan<R: Rng>(&self, rng: &mut R, unit: &Unit, sim: &SimState) -> bool {
         let profile = self.profile_for(unit.archetype);
         let hp_ratio = self.hp_ratio(unit);
-        if self.enemy_in_visual_range(unit, &sim.units) {
+        if self.enemy_in_visual_range(unit, sim) {
             let panic_scan = hp_ratio < 0.45 && profile.caution > 0.6;
             return panic_scan && rng.gen_bool((profile.scan_bias + 0.15).clamp(0.1, 0.9));
         }
@@ -83,7 +83,7 @@ impl GameAi {
 
     pub(super) fn choose_movement_decision<R: Rng>(
         &self,
-        _rng: &mut R,
+        rng: &mut R,
         unit: &Unit,
         sim: &SimState,
     ) -> MovementDecision {
@@ -270,6 +270,35 @@ impl GameAi {
             return best.decision;
         }
 
+        if sim.environment.is_some() {
+            // Search towards uncertain contacts, or patrol outside shared
+            // visual coverage when no signal is strong enough to pursue.
+            let knowledge = &sim.knowledge[unit.team_id as usize];
+            let target = knowledge.beliefs.iter().enumerate()
+                .filter(|(i, b)| b.enemy >= 0.35 && !sim.is_directly_visible(unit.team_id, sim.grid.cells[*i].coord))
+                .max_by(|(a, x), (b, y)| {
+                    let score = |i: usize, belief: &CellBelief| belief.enemy
+                        - 0.025 * f64::from(cube_distance(&unit.pos, &sim.grid.cells[i].coord));
+                    score(*a, x).total_cmp(&score(*b, y))
+                }).map(|(i, _)| sim.grid.cells[i].coord);
+            let target = target.or_else(|| {
+                let patrol: Vec<_> = sim.grid.cells.iter().filter(|c| {
+                    let d = sim.sensor_distance(&unit.pos, &c.coord);
+                    d > f64::from(unit.stats.scan_range)
+                        && d <= f64::from(unit.stats.scan_range + 4)
+                        && !sim.is_directly_visible(unit.team_id, c.coord)
+                }).collect();
+                if patrol.is_empty() { None } else { Some(patrol[rng.gen_range(0..patrol.len())].coord) }
+            });
+            if let Some(target) = target {
+                return MovementDecision {
+                    intent: MovementIntent::Toward(target),
+                    intent_kind: DecisionIntent::Wander,
+                    reason: "search: uncertain contact or uncovered space".to_string(),
+                    target: Some(target),
+                };
+            }
+        }
         MovementDecision {
             intent: MovementIntent::Hold,
             intent_kind: DecisionIntent::Wander,
@@ -281,7 +310,7 @@ impl GameAi {
     fn build_context(&self, unit: &Unit, sim: &SimState) -> AiContext {
         let hp_ratio = self.hp_ratio(unit);
         let weapon = unit.weapon_profile();
-        let closest_enemy = self.closest_enemy_from(unit.team_id, &unit.pos, &sim.units);
+        let closest_enemy = self.closest_enemy_from(unit.team_id, &unit.pos, sim);
         let enemy = closest_enemy.map(|enemy| {
             let enemy_weapon = enemy.weapon_profile();
             let enemy_hp_ratio = self.hp_ratio(enemy);
@@ -312,7 +341,7 @@ impl GameAi {
             turns_on_map: sim.turn.saturating_sub(unit.spawn_turn),
             best_loot_signal: self.best_loot_belief(unit.team_id, &sim.knowledge),
             best_hostile_signal: self.best_enemy_belief(unit.team_id, &sim.knowledge),
-            has_living_enemy: sim.units.iter().any(|u| u.team_id != unit.team_id && u.hp > 0),
+            has_living_enemy: sim.environment.is_some() || sim.units.iter().any(|u| u.team_id != unit.team_id && u.hp > 0),
             exit_pos: self.closest_exit_pos(&unit.pos, &sim.exits),
             enemy,
         }
@@ -334,7 +363,7 @@ impl GameAi {
             let cell = &sim.grid.cells[idx];
             let distance = cube_distance(&unit.pos, &cell.coord) as f64;
             let travel_cost = distance * (0.02 + (1.0 - hp_ratio) * 0.02 * profile.caution);
-            let camp_penalty = self.loot_camp_penalty(unit, &cell.coord, &sim.units);
+            let camp_penalty = self.loot_camp_penalty(unit, &cell.coord, sim);
             if camp_penalty >= 0.55 && belief.loot < 0.9 {
                 continue;
             }
@@ -388,10 +417,11 @@ impl GameAi {
         &self,
         team_id: TeamId,
         from: &CubeCoord,
-        units: &'a [Unit],
+        sim: &'a SimState,
     ) -> Option<&'a Unit> {
         let mut best: Option<(u32, &Unit)> = None;
-        for enemy in units.iter().filter(|u| u.team_id != team_id && u.hp > 0) {
+        for enemy in sim.units.iter().filter(|u| u.team_id != team_id && u.hp > 0
+            && (sim.environment.is_none() || sim.is_directly_visible(team_id, u.pos))) {
             let dist = cube_distance(from, &enemy.pos);
             if best.map(|(b, _)| dist < b).unwrap_or(true) {
                 best = Some((dist, enemy));
@@ -446,14 +476,15 @@ impl GameAi {
             .fold(0.0, f64::max)
     }
 
-    fn loot_camp_penalty(&self, unit: &Unit, loot_pos: &CubeCoord, units: &[Unit]) -> f64 {
+    fn loot_camp_penalty(&self, unit: &Unit, loot_pos: &CubeCoord, sim: &SimState) -> f64 {
         let own_weapon = unit.weapon_profile();
         let own_power =
             (own_weapon.damage as f64 * own_weapon.range as f64) * (0.4 + self.hp_ratio(unit));
         let mut worst: f64 = 0.0;
-        for enemy in units
+        for enemy in sim.units
             .iter()
-            .filter(|other| other.team_id != unit.team_id && other.hp > 0)
+            .filter(|other| other.team_id != unit.team_id && other.hp > 0
+                && (sim.environment.is_none() || sim.is_directly_visible(unit.team_id, other.pos)))
         {
             let dist = cube_distance(loot_pos, &enemy.pos);
             if dist > 1 {
@@ -473,11 +504,11 @@ impl GameAi {
         worst.clamp(0.0, 0.85)
     }
 
-    fn enemy_in_visual_range(&self, unit: &Unit, units: &[Unit]) -> bool {
-        units.iter().any(|other| {
+    fn enemy_in_visual_range(&self, unit: &Unit, sim: &SimState) -> bool {
+        sim.units.iter().any(|other| {
             other.team_id != unit.team_id
                 && other.hp > 0
-                && cube_distance(&unit.pos, &other.pos) <= unit.stats.scan_range
+                && sim.sensor_distance(&unit.pos, &other.pos) <= f64::from(unit.stats.scan_range)
         })
     }
 

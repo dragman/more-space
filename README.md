@@ -147,3 +147,23 @@ The estimate assumes unchanged contacts and formation membership; each turn
 replans from the latest state. Hidden contacts are not used for previews and
 an unexpected collision stops movement safely. Formations still preserve
 their shape; flexible navigation and automatic regrouping are future work.
+
+### Campaign sensor pacing
+
+Formed campaigns use a map radius of 21–30 cells (formerly 14–20), with
+seven-cell base identification range and unchanged movement/weapon ranges.
+Passive scans extend five cells beyond each ship's identification range;
+active scans extend ten cells beyond the emitting ship’s identification range and reveal that emission
+within the receiving ship's extended range. A gravity-drive signature has a
+maximum detection distance of 22 cells. These are provisional balance values.
+Coverage uses circular world-space distance, while movement continues to use hex steps. Confirmed observation and active scans are refreshed after movement; old direct observations
+are removed from the belief grid as coverage changes. Historical enemy
+contacts retain their last observed position and heading for four turns.
+The renderer displays grouped uncertain signal areas and expanding
+last-known markers, not a full-map probability heatmap. The legacy
+standalone simulation retains its previous sensor and map settings.
+
+Sensors still use cell-based Bayesian beliefs underneath the presentation;
+the rendered uncertainty areas are illustrative, not a continuous-space
+probability distribution. Legacy campaign opponents now use shared visual contacts rather than hidden enemy positions and patrol when no reliable signals exist. Enemy formation AI and manual sensor orders remain
+follow-up work.
