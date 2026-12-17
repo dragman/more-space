@@ -122,6 +122,11 @@ async function waitTurn(page,turn) {
    await page.waitForURL(`**/campaign-3d.html?seed=${seed}&test=1&renderer=babylon`);
    await page.locator("#deployBtn").waitFor();
    assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
+   await page.locator("#fittingShip").selectOption("2");
+   assert.equal(await page.locator("#fittingBudget").innerText(),"0 / 5 fitting points");
+   assert.equal(await page.locator("[data-fitting-slot]").count(),5);
+   assert.equal(await page.locator('input[data-ship-id="1"]').isChecked(),true);
+   assert.equal(await page.locator('input[data-ship-id="2"]').isChecked(),true);
    await page.locator('input[data-ship-id="2"]').uncheck();
    await page.locator("#deployBtn").click();
    const canvas=await ready(page);

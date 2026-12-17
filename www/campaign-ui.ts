@@ -1,14 +1,15 @@
 import {
     init_campaign, campaign_state, campaign_deploy_formed, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
     campaign_repair, campaign_buy, campaign_hull_catalogue, equipment_catalogue,
-    campaign_deployment_status, campaign_revision, campaign_preview_route, campaign_cargo_action
+    campaign_deployment_status, campaign_revision, campaign_preview_route, campaign_cargo_action,
+    campaign_fit, campaign_unfit, campaign_repair_module
 } from "../pkg/more_space.js";
 import type { TurnLog } from "./bindings/TurnLog";
 import type { ExtractionOrder, LootOrder, CargoAction, FormationMove, FormationView, GroupQueue, RoutePreview } from "./formation-orders";
 import type { CommandReply } from "./bindings/CommandReply";
 
-type Module = { id: number; kind: string; integrity: number };
-type Ship = { id: number; archetype: string; hp: number; modules: Record<string,Module> };
+import { equipmentName, definition, fittingBudget, fittingProblem, moduleRepairCost, moduleBonuses,
+    type OwnedModule as Module, type FittingShip as Ship, type EquipmentCatalogue } from "./equipment-fitting";
 type State = { formation_groups:Record<number,number>; credits: number; fleet: Ship[]; stash: Module[]; asset_value: number; expeditions: number; active: boolean };
 type Settlement = { expedition:number; returned:Ship[]; destroyed:number[]; stranded:number[]; extracted_value:number; lost_value:number; stranded_value:number; recovered_modules:Module[]; equipment_lost_value:number };
 type Deployment = { formations:FormationView[]; ships:{unit_id:number;ship_id:number;max_hp:number;cash_cargo:number;modules:Module[]}[]; secured_cash:number; secured_modules:number; returned:number[]; destroyed:number[]; ready:boolean };
@@ -30,7 +31,8 @@ export class CampaignUI {
     private app=document.getElementById("app")!;
     private title=this.panel.querySelector("h1")!;
     private hulls=JSON.parse(campaign_hull_catalogue()) as {hulls:{archetype:string;price:number;max_hp:number}[];max_fleet:number;repair_per_hp:number};
-    private catalogue=JSON.parse(equipment_catalogue()) as {modules:{kind:string;price:number;hp:number}[]};
+    private catalogue=JSON.parse(equipment_catalogue()) as EquipmentCatalogue;
+    private fittingShipId:number|undefined;
     private selected=new Set<number>();
     private before:State|null=null;
     private seed=BigInt(Date.now());
@@ -48,6 +50,7 @@ export class CampaignUI {
         this.seed=this.initialSeed();
         const s=unwrap<State>(init_campaign());
         this.selected=new Set(s.fleet.map(x=>x.id));
+        this.fittingShipId=undefined;
         this.hangar();
     }
     private state():State { return unwrap<State>(campaign_state()); }
@@ -80,8 +83,8 @@ export class CampaignUI {
         }
         const actions=element("div");actions.className="actions";
         for(const h of this.hulls.hulls)actions.append(button(`Buy ${h.archetype} (${h.price} CR)`,()=>this.safely(()=>{const id=unwrap<number>(campaign_buy(h.archetype));this.selected.add(id);this.hangar();}),s.credits<h.price||s.fleet.length>=this.hulls.max_fleet));
-        this.content.append(actions,element("h2","Recovered equipment"));
-        this.content.append(element("p",s.stash.length?s.stash.map(m=>`${m.kind} (${m.integrity}% condition)`).join(" · "):"No recovered modules."));
+        this.content.append(actions);
+        this.renderFitting(s);
         const atRisk=s.fleet.filter(x=>this.selected.has(x.id)).reduce((n,x)=>n+this.value(x),0);
         this.content.append(element("p",`${this.selected.size} ships selected · ${atRisk} CR at risk`));
         const deploy=button("Deploy selected ships",()=>this.safely(()=>{
@@ -94,6 +97,83 @@ export class CampaignUI {
             this.content.append(element("p","No deployable ships or affordable replacements. Campaign ended."));
             this.content.append(button("Start new campaign",()=>{if(confirm("Discard this campaign?"))this.start();}));
         }
+    }
+    private renderFitting(state:State):void {
+        const section=element("section");section.className="fitting-panel";
+        section.setAttribute("aria-labelledby","fittingTitle");
+        const title=element("h2","Equipment fitting");title.id="fittingTitle";section.append(title);
+        const ship=state.fleet.find(s=>s.id===this.fittingShipId)??state.fleet[0];
+        this.fittingShipId=ship?.id;
+        const update=(message:string,action:()=>void)=>this.safely(()=>{
+            action();this.hangar();
+            this.message.textContent=message+" · Campaign progress is held in memory.";
+        });
+        const moduleText=(module:Module)=>{
+            const def=definition(this.catalogue,module.kind);
+            const lines=element("div");lines.className="fitting-module-text";
+            const name=element("strong",equipmentName(module.kind));lines.append(name);
+            const detail=element("span",module.integrity+"% condition"+(def?" · "+def.fitting_cost+" fitting points":""));detail.className="fitting-muted";lines.append(detail);
+            if(def){const bonuses=element("span",moduleBonuses(def));bonuses.className="fitting-bonuses";lines.append(bonuses);}
+            return lines;
+        };
+        if(ship){
+            const header=element("div");header.className="fitting-header";
+            const label=element("label","Refit ship");label.htmlFor="fittingShip";
+            const selector=element("select");selector.id="fittingShip";
+            for(const s of state.fleet){
+                const option=element("option",equipmentName(s.archetype)+" #"+s.id);
+                option.value=String(s.id);selector.append(option);
+            }
+            selector.value=String(ship.id);
+            selector.onchange=()=>{this.fittingShipId=Number(selector.value);this.hangar();document.getElementById("fittingShip")?.focus();};
+            label.append(selector);header.append(label);
+            const budget=fittingBudget(ship,this.catalogue);
+            const capacity=element("div");capacity.className="fitting-capacity";
+            const capacityText=element("span",budget.used+" / "+budget.capacity+" fitting points");capacityText.id="fittingBudget";
+            const meter=element("progress");meter.max=Math.max(1,budget.capacity);meter.value=budget.used;meter.setAttribute("aria-labelledby","fittingBudget");
+            capacity.append(capacityText,meter);header.append(capacity);
+            section.append(header);
+            const slots=element("div");slots.className="fitting-slots";
+            for(const point of this.catalogue.hardpoints){
+                const slot=element("div");slot.className="fitting-slot";slot.dataset.fittingSlot=point.slot;
+                slot.append(element("h3",equipmentName(point.slot)));
+                const fitted=ship.modules[point.slot];
+                if(fitted){
+                    slot.dataset.moduleId=String(fitted.id);slot.classList.add("fitting-filled");
+                    slot.append(moduleText(fitted));
+                    const remove=button("Remove",()=>update(equipmentName(fitted.kind)+" returned to storage",()=>{unwrap(campaign_unfit(ship.id,point.slot));}));
+                    remove.setAttribute("aria-label","Remove "+equipmentName(fitted.kind)+" from "+equipmentName(ship.archetype)+" #"+ship.id);
+                    slot.append(remove);
+                }else slot.append(element("span","Empty"));
+                slots.append(slot);
+            }
+            section.append(slots);
+        }else section.append(element("p","No ships available for refitting."));
+        const recovered=element("h3","Recovered equipment");section.append(recovered);
+        if(!state.stash.length)section.append(element("p","No recovered modules. Extract equipment in a ship’s cargo hold to add it to storage."));
+        const stash=element("div");stash.className="fitting-stash";
+        for(const module of state.stash){
+            const card=element("div");card.className="fitting-stash-item";card.dataset.stashedModule=String(module.id);
+            card.append(moduleText(module));
+            const actions=element("div");actions.className="fitting-actions";
+            const problem=ship?fittingProblem(ship,module,this.catalogue):"No ship available";
+            const fit=button(ship?"Fit to #"+ship.id:"Fit",()=>{
+                if(ship)update(equipmentName(module.kind)+" fitted to ship #"+ship.id,()=>{unwrap(campaign_fit(ship.id,module.id));});
+            },!!problem);
+            fit.setAttribute("aria-label","Fit "+equipmentName(module.kind)+(ship?" to "+equipmentName(ship.archetype)+" #"+ship.id:""));
+            if(problem)fit.title=problem;
+            actions.append(fit);
+            const cost=moduleRepairCost(module,this.catalogue);
+            if(cost!==null&&cost>0){
+                const repair=button("Repair ("+cost+" CR)",()=>update(equipmentName(module.kind)+" repaired",()=>{unwrap(campaign_repair_module(module.id));}),cost>state.credits);
+                repair.setAttribute("aria-label","Repair "+equipmentName(module.kind)+" for "+cost+" credits");
+                actions.append(repair);
+            }
+            card.append(actions);
+            if(problem){const reason=element("span",problem);reason.className="fitting-muted";card.append(reason);}
+            stash.append(card);
+        }
+        section.append(stash);this.content.append(section);
     }
     previewRoute(group:GroupQueue):RoutePreview {
         return unwrap<RoutePreview>(campaign_preview_route(JSON.stringify({unit_ids:group.unitIds,targets:group.targets.map(Number)})));
