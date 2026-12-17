@@ -729,3 +729,33 @@ fn reinforced_cargo_survives_wrecks_more_often_and_with_less_damage() {
     }
     assert!(protected>ordinary);
 }
+
+#[test]
+fn immediate_cargo_checks_adjacency_ownership_and_revision_without_ticking() {
+    use formation::CargoAction;
+    let mut sim=make_test_state();
+    sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
+    sim.units[0].stats.inventory_slots=4;
+    sim.units[1].stats.inventory_slots=4;
+    let pos=CubeCoord::new(1,-1,0);
+    let id=sim.spawn_loot_with_value(pos,42);
+    let take=|unit_id,cell|CargoAction::Take{unit_id,loot_id:id,cell};
+    assert!(sim.cargo_action(0,take(1,0)).is_err()); // sealed
+    sim.loot[0].progress=sim.loot[0].required;
+    sim.units[1].pos=pos;
+    assert!(sim.cargo_action(0,take(2,0)).is_err()); // hostile
+    sim.units[1].team_id=0;
+    sim.units[1].pos=CubeCoord::new(4,-4,0);
+    assert!(sim.cargo_action(0,take(2,0)).is_err()); // remote
+    sim.units[1].pos=CubeCoord::new(2,-2,0);
+    assert!(sim.cargo_action(0,take(2,9)).is_err()); // no space
+    assert_eq!(sim.revision(),0);
+    let snapshot=sim.cargo_action(0,take(2,0)).unwrap();
+    assert_eq!(snapshot.turn,0);
+    assert_eq!(sim.revision(),1);
+    assert!(sim.cargo_action(0,take(2,1)).is_err()); // stale
+    assert!(sim.cargo_action(1,take(1,1)).is_err()); // already claimed
+    assert_eq!(sim.revision(),1);
+    assert_eq!(sim.units[1].inventory_used,1);
+    assert_eq!(sim.units[0].inventory_used,0);
+}

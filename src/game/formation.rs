@@ -24,21 +24,14 @@ pub struct LootOrder {
     pub cargo_cell:Option<u32>,
 }
 
+/// Inventory interactions are immediate planning-phase actions, not turn orders.
 #[derive(Debug, Clone, Deserialize)]
-pub struct CargoMove {
-    pub unit_id:u32,
-    pub loot_id:u32,
-    pub cell:Option<u32>,
+#[serde(tag="type", rename_all="snake_case")]
+pub enum CargoAction {
+    Take { unit_id:u32, loot_id:u32, cell:u32 },
+    Move { unit_id:u32, loot_id:u32, cell:Option<u32> },
+    Transfer { from_unit:u32, to_unit:u32, loot_id:u32, cell:u32 },
 }
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct CargoTransfer {
-    pub from_unit:u32,
-    pub to_unit:u32,
-    pub loot_id:u32,
-    pub cell:u32,
-}
-
 #[derive(Debug, Clone, Deserialize)]
 pub struct FormationTurn {
     pub moves: Vec<FormationMove>,
@@ -47,9 +40,9 @@ pub struct FormationTurn {
     #[serde(default)]
     pub loot:Vec<LootOrder>,
     #[serde(default)]
-    pub cargo_moves:Vec<CargoMove>,
+    pub cargo_moves:Vec<serde_json::Value>,
     #[serde(default)]
-    pub cargo_transfers:Vec<CargoTransfer>,
+    pub cargo_transfers:Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize)]

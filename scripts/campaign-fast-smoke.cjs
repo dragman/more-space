@@ -45,6 +45,20 @@ async function extractionSeed() {
  throw Error("No short deterministic extraction fixture found");
 }
 
+// One opening turn and instant drag operations, with both ships adjacent.
+async function cargoFixture(){
+ const wasm=await import("../pkg/more_space.js");
+ const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
+ for(let seed=42;seed<500;seed++){
+  unwrap(wasm.init_campaign());
+  const log=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
+  const own=log.units.filter(u=>u.team_id===0);
+  const item=log.loot.find(l=>l.required===1&&own.every(u=>distance(l.pos,u.pos)<=1)&&
+   log.units.filter(u=>u.team_id!==0).every(u=>distance(u.pos,own[0].pos)>10));
+  if(item)return {seed,id:item.id};
+ }
+ throw Error("No adjacent cargo fixture");
+}
 function watchErrors(page) {
  const errors=[];
  page.on("pageerror", e=>errors.push(e.message));
@@ -179,6 +193,45 @@ async function waitTurn(page,turn) {
    await page.locator("#lootBtn").tap();
    assert.equal(await page.locator("#lootDialog").isVisible(),true);
    assert.equal(await page.locator("#cargoGrid .cargo-cell").count(),8);
+   await page.locator("#closeLoot").tap();
+   assert.deepEqual(errors,[]);
+   await page.close();
+  });
+  await phase("instant cargo mouse and touch drag",async()=>{
+   const {seed,id}=await cargoFixture();
+   page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+   const errors=watchErrors(page);
+   await page.goto(base+`/campaign-3d.html?seed=${seed}&test=1&lite=1`);
+   await page.locator("#deployBtn").tap();
+   const canvas=await ready(page);
+   await page.locator("#lootBtn").tap();
+   const container=page.locator(`.loot-container[data-container-id="${id}"]`);
+   await container.getByRole("button",{name:/Open with scout/}).tap();
+   await page.locator("#endTurn").tap();
+   await waitTurn(page,1);
+   assert.ok(Number(await canvas.getAttribute("data-open-loot-count"))>0);
+   assert.match(await page.locator("#lootBtn").innerText(),/Loot ready/);
+   await page.locator("#lootBtn").tap();
+   const source=page.locator(`[data-source="loot:${id}"]`);
+   const dread=page.locator('[data-cargo-unit="2"][data-cell="0"]');
+   const scout=page.locator('[data-cargo-unit="1"][data-cell="0"]');
+   // This is a real pointer drag, not a simulated click or direct WASM call.
+   await source.dragTo(dread,{force:true});
+   assert.match(await dread.innerText(),/CR/);
+   assert.equal(await source.count(),0);
+   assert.equal(await canvas.getAttribute("data-turn"),"1");
+   // Touch drag between ships using the same pointer implementation.
+   await dread.scrollIntoViewIfNeeded();await scout.scrollIntoViewIfNeeded();
+   const a=await dread.boundingBox(),b=await scout.boundingBox();
+   assert.ok(a&&b);
+   const cdp=await page.context().newCDPSession(page);
+   const start={x:a.x+a.width/2,y:a.y+a.height/2},end={x:b.x+b.width/2,y:b.y+b.height/2};
+   await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[start]});
+   for(let i=1;i<=5;i++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:start.x+(end.x-start.x)*i/5,y:start.y+(end.y-start.y)*i/5}]});
+   await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+   assert.match(await scout.innerText(),/CR/);
+   assert.equal(await dread.innerText(),"Empty");
+   assert.equal(await canvas.getAttribute("data-turn"),"1");
    await page.locator("#closeLoot").tap();
    assert.deepEqual(errors,[]);
    await page.close();

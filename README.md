@@ -171,8 +171,9 @@ follow-up work.
 
 ### Deliberate salvage
 
-Gold diamonds identify visually confirmed containers; purple signals are uncertain.
-Select an individual ship within one hex of a container, then open **Cargo / loot**.
+Gold diamonds identify sealed containers; cyan open crates mark revealed loot
+that has not yet been fully collected. Purple signals are uncertain. Open
+**Cargo / loot** or click a container within one hex of a friendly ship.
 Floating cargo, sealed containers, caches and wrecks take one, two, three and
 three turns to open respectively. Slower seeded containers tend to hold more
 credits and have a higher chance of containing equipment.
@@ -180,17 +181,17 @@ Opening continues on End turn until complete, or can be cancelled using Hold or
 a new movement order. Progress stays with the container, even if the ship leaves.
 Combat continues normally; a destroyed ship cannot finish a loot action.
 
-Opening reveals seeded contents, potentially including equipment. Select a revealed
-item and a free position in that ship's two-column cargo hold to queue a one-turn
-transfer. Credits occupy one cell and modules two contiguous cells; a scout has
-four cells and a dreadnaught eight before cargo upgrades. The same container may
-hold several items, and uncollected items remain available. Opening and taking
-cannot be combined with movement or drive charging on the same ship. Carried
-cargo affects extraction charge; nothing is banked until extraction and settlement.
-Rearrange items by selecting them and choosing a free position; these changes
-commit with your next normal turn and cost no dedicated looting action. Jettison
-unwanted items to make room; they remain in space as opened salvage. Transfer
-an item to an adjacent friendly ship at the cost of one turn for both ships.
+Opening reveals seeded contents, potentially including equipment. Drag an item
+into the cargo hold of any friendly ship currently within one hex of the
+container, not just the opener. Credits occupy one cell and modules two
+contiguous cells; a scout has four cells and a dreadnaught eight before upgrades.
+The same container may hold several items, and uncollected items remain available.
+Drag cargo to rearrange it, transfer it to an adjacent friendly ship or jettison
+it into space, where it remains as opened salvage. Tap an item then a destination
+for an alternative to dragging. All inventory changes apply instantly in the
+planning phase, without advancing the turn or overriding movement orders.
+Only opening costs turns; carried cargo still affects extraction charge and
+nothing is banked until extraction and settlement.
 The dreadnaught has a reinforced rear row: modules stored there are more likely
 to survive destruction with less damage, but must still be recovered from the
 wreck and extracted. Credits receive no special protection.

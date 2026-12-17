@@ -73,5 +73,7 @@ export class FormationOrders {
 }
 
 export type LootOrder={unit_id:number;loot_id:number;cargo_cell:number|null};
-export type CargoMove={unit_id:number;loot_id:number;cell:number|null};
-export type CargoTransfer={from_unit:number;to_unit:number;loot_id:number;cell:number};
+export type CargoAction =
+ | {type:"take";unit_id:number;loot_id:number;cell:number}
+ | {type:"move";unit_id:number;loot_id:number;cell:number|null}
+ | {type:"transfer";from_unit:number;to_unit:number;loot_id:number;cell:number};

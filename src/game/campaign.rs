@@ -92,7 +92,18 @@ impl Active {
         // Cached command replies must never settle cargo twice.
         if log.turn <= self.processed_turn { return; }
         assert_eq!(log.turn, self.processed_turn + 1);
-        for event in &log.events {
+        self.record_events(&log.events);
+        // Live health is reconciled against engine state, not inferred alone.
+        for unit in log.units.iter().filter(|u| u.team_id == self.team_id) {
+            let ship = self.ships.get(&unit.id).expect("owned live unit");
+            assert_eq!(ship.hp, unit.hp);
+        }
+        if let Some(book)=self.formations.as_mut(){book.retain_live(&self.ships.keys().copied().collect());}
+        self.processed_turn = log.turn;
+    }
+
+    fn record_events(&mut self, events:&[SimEvent]) {
+        for event in events {
             match *event {
                 SimEvent::Attack { target_id, damage, .. } => {
                     if let Some(ship) = self.ships.get_mut(&target_id) {
@@ -138,13 +149,6 @@ impl Active {
                 _ => {}
             }
         }
-        // Live health is reconciled against engine state, not inferred alone.
-        for unit in log.units.iter().filter(|u| u.team_id == self.team_id) {
-            let ship = self.ships.get(&unit.id).expect("owned live unit");
-            assert_eq!(ship.hp, unit.hp);
-        }
-        if let Some(book)=self.formations.as_mut(){book.retain_live(&self.ships.keys().copied().collect());}
-        self.processed_turn = log.turn;
     }
 }
 
@@ -380,7 +384,7 @@ impl Campaign {
                 if !active.ships.contains_key(&id)||targets.insert(id,order.to_cell_id).is_some(){return Err("overlapping formation orders");}
             }
         }
-        let mut snapshot=active.game.as_ref().ok_or("shared expedition")?.snapshot();
+        let snapshot=active.game.as_ref().ok_or("shared expedition")?.snapshot();
         let mut extraction_ids=BTreeSet::new();
         for order in &turn.extraction {
             if order.unit_ids.is_empty() || order.unit_ids.iter().any(|id|!active.ships.contains_key(id)||!extraction_ids.insert(*id)) {
@@ -398,14 +402,8 @@ impl Campaign {
                 proposed.regroup(&order.unit_ids)?;
             }
         }
-        for movement in &turn.cargo_moves {
-            let unit=snapshot.units.iter_mut().find(|u|u.id==movement.unit_id&&active.ships.contains_key(&u.id)).ok_or("invalid cargo ship")?;
-            if let Some(cell)=movement.cell {
-                if !super::sim::repack_cargo(unit.inventory_slots,&mut unit.cargo,movement.loot_id,cell){return Err("invalid cargo rearrangement");}
-            }else{
-                let index=unit.cargo.iter().position(|i|i.loot_id==movement.loot_id).ok_or("invalid discard")?;
-                unit.cargo.remove(index);
-            }
+        if !turn.cargo_moves.is_empty() || !turn.cargo_transfers.is_empty() {
+            return Err("use immediate cargo actions");
         }
         let mut looters=BTreeSet::new();
         let mut containers=BTreeSet::new();
@@ -419,37 +417,33 @@ impl Campaign {
             }
             if (unit.pos.q-node.pos.q).abs().max((unit.pos.r-node.pos.r).abs()).max((unit.pos.q+unit.pos.r-node.pos.q-node.pos.r).abs())>1 {return Err("salvage out of reach");}
             match order.cargo_cell {
-                Some(cell) if node.progress==node.required && unit.cargo_fits(cell,node.size) => {},
+                Some(_) => return Err("use immediate cargo actions"),
                 None if node.progress<node.required => {},
                 _ => return Err("invalid loot action or cargo placement"),
             }
             proposed.regroup(&[unit.id])?;
         }
-        for transfer in &turn.cargo_transfers {
-            let from=snapshot.units.iter().find(|u|u.id==transfer.from_unit&&active.ships.contains_key(&u.id)).ok_or("invalid source ship")?;
-            let to=snapshot.units.iter().find(|u|u.id==transfer.to_unit&&active.ships.contains_key(&u.id)).ok_or("invalid destination ship")?;
-            let item=from.cargo.iter().find(|i|i.loot_id==transfer.loot_id).ok_or("cargo unavailable")?;
-            if (from.pos.q-to.pos.q).abs().max((from.pos.r-to.pos.r).abs()).max((from.pos.q+from.pos.r-to.pos.q-to.pos.r).abs())>1 ||
-                !to.cargo_fits(transfer.cell,item.size){return Err("cargo transfer out of range or no space");}
-            for id in [from.id,to.id] {
-                if !looters.insert(id)||targets.contains_key(&id)||turn.extraction.iter().any(|e|e.start&&e.unit_ids.contains(&id))||
-                    snapshot.extraction_status.iter().any(|e|e.unit_id==id&&e.zone_id.is_some()&&!turn.extraction.iter().any(|o|!o.start&&o.unit_ids.contains(&id))) {
-                    return Err("cargo transfer conflicts with another order");
-                }
-                proposed.regroup(&[id])?;
-            }
-        }
         let intent=TeamTurnIntent{unit_intents:active.ships.keys().map(|&id|match targets.get(&id){
             Some(&to_cell_id)=>UnitIntent::Move{unit_id:id,to_cell_id},
             None=>UnitIntent::Hold{unit_id:id},
         }).collect()};
-        let reply=active.game.as_mut().ok_or("shared expedition")?.submit_formed(command_id,expected_revision,intent,orders,proposed.partitions(),turn.extraction,turn.loot,turn.cargo_moves,turn.cargo_transfers);
+        let reply=active.game.as_mut().ok_or("shared expedition")?.submit_formed(command_id,expected_revision,intent,orders,proposed.partitions(),turn.extraction,turn.loot);
         if let CommandReply::Accepted(ref accepted)=reply{
             active.formations=Some(proposed);
             if let Some(ref log)=accepted.resolved_turn{active.record(log);}
         }
         active.formation_replies.insert(command_id,reply.clone());
         Ok(reply)
+    }
+
+    pub fn cargo_action(&mut self, expected_revision:u64, action:super::formation::CargoAction)->Result<TurnLog,&'static str> {
+        let active=self.active.as_mut().ok_or("no active expedition")?;
+        if active.formations.is_none(){return Err("no formed expedition");}
+        let log=active.game.as_mut().ok_or("shared expedition")?.cargo_action(expected_revision,action)?;
+        // No turn elapsed. Record the action's events once, separate from the
+        // turn replay guard; the revision prevents stale/repeated mutations.
+        active.record_events(&log.events);
+        Ok(log)
     }
 
     pub(crate) fn step_agent(&mut self, intent: TeamTurnIntent) -> Result<CommandReply, &'static str> {

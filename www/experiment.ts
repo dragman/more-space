@@ -16,7 +16,7 @@ import { edgeIndicator, withinSensorRange, type LastContact } from "./tactical-g
 import { FormationOrders, findFormation, groupAnchor, groupKey, routeSummary, type PlannedRoute, type ExtractionOrder } from "./formation-orders";
 import type { CargoItem } from "./bindings/CargoItem";
 import type { LootView } from "./bindings/LootView";
-import type { LootOrder, CargoMove, CargoTransfer } from "./formation-orders";
+import type { LootOrder, CargoAction } from "./formation-orders";
 import type { TeamBeliefView } from "./bindings/TeamBeliefView";
 import type { TeamView } from "./bindings/TeamView";
 import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
@@ -46,10 +46,6 @@ const deploymentNames=new Map(campaign?.deployment?.ships.map(s=>[s.unit_id,s.sh
 let queueMode=false;
 let extractionOrders:ExtractionOrder[]=[];
 let lootOrders:LootOrder[]=[];
-let cargoMoves:CargoMove[]=[];
-let cargoTransfers:CargoTransfer[]=[];
-const transferInvolves=(o:CargoTransfer,ids:readonly number[])=>ids.includes(o.from_unit)||ids.includes(o.to_unit);
-const cancelTransfers=(ids:readonly number[])=>{cargoTransfers=cargoTransfers.filter(o=>!transferInvolves(o,ids));};
 hover.textContent="";
 document.getElementById("queueBtn")?.setAttribute("aria-pressed","false");
 const element=(id:string)=>document.getElementById(id);
@@ -85,6 +81,7 @@ const material=(name:string,color:Color3)=>{const m=new StandardMaterial(name,sc
 const hullMat=material("hull",new Color3(.57,.66,.76));const panelMat=material("panel",new Color3(.14,.23,.34));
 const ownedMat=material("friendly",new Color3(.12,.8,.54));ownedMat.emissiveColor=new Color3(.02,.28,.15);
 const salvageMat=material("salvage",new Color3(.85,.63,.25));salvageMat.emissiveColor=new Color3(.25,.13,.01);
+const openSalvageMat=material("opened-salvage",new Color3(.24,.95,.85));openSalvageMat.emissiveColor=new Color3(.05,.65,.53);
 const enemyMat=material("hostile",new Color3(.8,.2,.2));enemyMat.emissiveColor=new Color3(.25,.02,.02);
 let selected=0;let selectedIds:number[]=[];let multiSelect=false;const groupOrders=new FormationOrders();let visible=new Set<string>();let orders=new Map<number,string[]>();let units=new Map<number,TransformNode>();
 let sensorGrid:Mesh|null=null,planningGrid:Mesh|null=null,highlight:Mesh|null=null,signatureGrid:Mesh|null=null,chargingGrid:Mesh|null=null;let extras:Mesh[]=[];let lastHover="";
@@ -187,10 +184,11 @@ function updateOrders(){
   const touched=new Set(selectedUnits().map(u=>zoneByCell.get(u.pos.id)).filter(z=>z!==undefined));
   const pending=extractionOrders.find(o=>groupKey(o.unit_ids)===groupKey(selectedIds));
   disable("chargeBtn",!!playback||touched.size!==1);
-  const unit=selectedUnits()[0];
-  disable("lootBtn",!!playback||selectedIds.length!==1||!unit);
-  setText("lootBtn",(lootOrders.some(o=>o.unit_id===unit?.id)||cargoTransfers.some(o=>transferInvolves(o,selectedIds)))?"Cargo order queued":"Cargo / loot");
-  disable("holdBtn",!!playback||!selectedIds.some(id=>groupOrders.forUnit(id)||lootOrders.some(o=>o.unit_id===id)||cargoTransfers.some(o=>transferInvolves(o,[id]))));
+  const ready=new Set(log.loot.filter(l=>!l.claimed&&l.progress>=l.required&&friendly().some(u=>distance(u.pos,l.pos)<=1)).map(l=>l.container_id)).size;
+  disable("lootBtn",!!playback||!friendly().length);
+  setText("lootBtn",ready?"Loot ready · "+ready:lootOrders.some(o=>selectedIds.includes(o.unit_id))?"Opening salvage":"Cargo / loot");
+  element("lootBtn")?.classList.toggle("loot-ready",ready>0);
+  disable("holdBtn",!!playback||!selectedIds.some(id=>groupOrders.forUnit(id)||lootOrders.some(o=>o.unit_id===id)));
   disable("cancelChargeBtn",!!playback||!selectedIds.some(id=>chargeState(id)?.zone_id!=null||extractionOrders.some(o=>o.start&&o.unit_ids.includes(id))));
   setText("chargeBtn",pending?.start?"Undo charge order":"Charge drive");
   setText("cancelChargeBtn",pending&&!pending.start?"Undo cancel order":"Cancel charge");
@@ -240,8 +238,9 @@ function renderFleet(){
   drive.textContent=queuedCharge?(queuedCharge.start?"Extraction ordered":"Cancel ordered"):charge?.zone_id!=null?
     "Drive "+charge.progress+"/"+charge.required+(charge.progress>=charge.required?" · Ready, awaiting formation":" · "+(charge.required-charge.progress)+" turns"):
     charge?.progress?"Residual charge "+charge.progress:"Drive idle"+(charge?" · "+charge.required+" turns":"");
-  const loot=lootOrders.find(o=>o.unit_id===u.id);if(cargoTransfers.some(o=>transferInvolves(o,[u.id])))head.textContent=u.archetype+" #"+ship.ship_id+" · Transferring cargo";
-  if(loot)head.textContent=u.archetype+" #"+ship.ship_id+" · "+(loot.cargo_cell===null?"Opening salvage":"Taking salvage");
+  const loot=lootOrders.find(o=>o.unit_id===u.id);
+  if(loot)head.textContent=u.archetype+" #"+ship.ship_id+" · Opening salvage";
+  else if(log.loot.some(l=>!l.claimed&&l.progress>=l.required&&distance(u.pos,l.pos)<=1))head.textContent=u.archetype+" #"+ship.ship_id+" · Loot ready";
   row.append(head,bar,detail,cargo,drive);row.onclick=()=>{if(multiSelect)toggleMember(u.id);else {activateShip(u.id,true);if(matchMedia("(pointer:coarse)").matches)setFleetOpen(false);}};fleetList.append(row);
  }}
 }
@@ -264,12 +263,26 @@ const recalc=(rebuildGrid=true)=>{
  canvas.dataset.chargingCount=String(friendly().filter(u=>chargeState(u.id)?.zone_id!=null).length);
  if(rebuildGrid){sensorGrid?.dispose(false,true);sensorGrid=coverageMesh("sensor-coverage",visible);}
  for(const m of extras)m.dispose();extras=[];
- // A gold diamond denotes confirmed unclaimed cargo, not a sensor signal.
- // Several pieces of salvage may share the same cell.
- const confirmed=new Map(log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id)).map(l=>[l.pos.id,l.pos]));
- for(const pos of confirmed.values()){
-  const m=MeshBuilder.CreatePolyhedron("salvage",{type:1,size:.55},scene);m.position=world(pos,.65);m.material=salvageMat;m.isPickable=false;extras.push(m);
-  const ring=MeshBuilder.CreateTorus("salvage-ring",{diameter:1.6,thickness:.09,tessellation:24},scene);ring.position=world(pos,.08);ring.material=salvageMat;ring.isPickable=false;extras.push(ring);
+ // Shape and colour distinguish open, non-empty containers from sealed ones.
+ const confirmed=new Map<string,{pos:Cell;open:boolean}>();
+ for(const l of log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id))){
+  const open=!!campaign&&l.progress>=l.required;
+  const existing=confirmed.get(l.pos.id);
+  confirmed.set(l.pos.id,{pos:l.pos,open:open||!!existing?.open});
+ }
+ canvas.dataset.openLootCount=String([...confirmed.values()].filter(l=>l.open).length);
+ for(const {pos,open} of confirmed.values()){
+  const mat=open?openSalvageMat:salvageMat;
+  const m=open?MeshBuilder.CreateBox("opened-salvage",{width:.72,depth:.72,height:.16},scene):MeshBuilder.CreatePolyhedron("salvage",{type:1,size:.55},scene);
+  m.position=world(pos,.65);m.material=mat;m.isPickable=false;extras.push(m);
+  const ring=MeshBuilder.CreateTorus(open?"opened-salvage-ring":"salvage-ring",{diameter:open?2.02:1.6,thickness:open?.17:.09,tessellation:24},scene);ring.position=world(pos,.08);ring.material=mat;ring.isPickable=false;extras.push(ring);
+  if(open){
+   // Two raised crate lids form a recognisable open silhouette.
+   for(const sign of [-1,1]){
+    const lid=MeshBuilder.CreateBox("opened-lid",{width:.35,depth:.72,height:.08},scene);
+    lid.position=world(pos,.86);lid.position.x+=sign*.32;lid.rotation.z=sign*.75;lid.material=mat;lid.isPickable=false;extras.push(lid);
+   }
+  }
  }
  for(const x of log.exits.filter(x=>!zoneByCell.has(x.pos.id))){const m=MeshBuilder.CreateCylinder("extraction",{height:.06,diameter:.8,tessellation:3},scene);m.position=world(x.pos,.05);m.material=ownedMat;m.isPickable=false;extras.push(m);}
  for(const [id,u] of units){if(!log.units.some(s=>s.id===id&&s.hp>0&&(s.team_id===0||visible.has(s.pos.id)))){u.dispose();units.delete(id);}}
@@ -306,7 +319,8 @@ function mark(c:Cell|undefined){
  if(!c){hover.textContent="";return;}
  const belief=log.beliefs?.find(b=>b.team_id===0)?.cells.find(b=>b.cell_id===c.id);
  const salvage=visible.has(c.id)?log.loot.filter(l=>!l.claimed&&l.pos.id===c.id):[];
- const salvageLabel=salvage.length?" · Confirmed salvage: "+new Set(salvage.map(l=>l.container_id)).size+" containers":"";
+ const open=salvage.filter(l=>l.progress>=l.required);
+ const salvageLabel=salvage.length?" · "+(open.length?open.length+" revealed items · Open container":"Sealed salvage"):"";
  hover.textContent="q "+c.q+" · r "+c.r+(visible.has(c.id)?" · directly observed":" · outside visual range")+
   (zoneByCell.has(c.id)?" · Extraction zone "+zoneByCell.get(c.id):"")+salvageLabel+
   (!campaign&&belief?" · enemy "+Math.round(belief.enemy*100)+"% · salvage "+Math.round(belief.loot*100)+"%":"");
@@ -357,7 +371,7 @@ function issueDestination(c:Cell,append:boolean){
  clearDrill(true);lastActivation=undefined;
  if(!selectedIds.length)return;
  if(campaign){
-  cancelTransfers(selectedIds);lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));
+  lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));
   extractionOrders=extractionOrders.filter(o=>!o.start||!o.unit_ids.some(id=>selectedIds.includes(id))||groupKey(o.unit_ids)===groupKey(selectedIds));
   groupOrders.issue(selectedIds,c.id,append);multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
  else {const queue=orders.get(selected)??[];if(queue.length===1&&queue[0]===c.id)orders.delete(selected);else orders.set(selected,[c.id]);}
@@ -372,7 +386,7 @@ function queueExtraction(start:boolean){
   return remaining.length?[{...o,unit_ids:remaining}]:[];
  });
  if(!existing){
-  if(start){cancelTransfers(selectedIds);lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));}
+  if(start){lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));}
   if(start&&groupOrders.values().some(o=>o.unitIds.some(id=>selectedIds.includes(id))&&groupKey(o.unitIds)!==key))groupOrders.cancel(selectedIds);
   extractionOrders.push({unit_ids:[...selectedIds],start});
  }
@@ -380,127 +394,174 @@ function queueExtraction(start:boolean){
 }
 if(element("chargeBtn"))button("chargeBtn").onclick=()=>queueExtraction(true);
 if(element("cancelChargeBtn"))button("cancelChargeBtn").onclick=()=>queueExtraction(false);
-// All actions are staged in the normal turn command, just like movement.
+// Opening is a tactical order. Revealed inventory is manipulated directly in
+// the planning phase, using the same authoritative action API for pointer and keyboard.
 const lootDialog=element("lootDialog") as HTMLDialogElement|null;
-function openLootPanel(){
- if(!campaign||playback||!lootDialog||selectedIds.length!==1)return;
- const unit=selectedUnits()[0];if(!unit)return;
- const grid=element("cargoGrid")!,list=element("lootList")!,info=element("lootInfo")!;
- let chosen:LootView|undefined;
- let moving:CargoItem|undefined;
- const projectedCargo=(u:Unit)=>{
-   const items=u.cargo.map(item=>({...item}));
-   for(const move of cargoMoves.filter(o=>o.unit_id===u.id)){
-     const index=items.findIndex(i=>i.loot_id===move.loot_id);
-     if(index<0)continue;
-     if(move.cell===null)items.splice(index,1);else items[index].cell=move.cell;
-   }
-   return items;
- };
- const cargo=projectedCargo(unit);
- const actions=element("cargoActions")!;
+type CargoSource={kind:"loot";item:LootView}|{kind:"cargo";item:CargoItem;unitId:number};
+function openLootPanel(focusCell?:string){
+ if(!campaign||playback||!lootDialog||!friendly().length)return;
+ const primary=focusedCargoShip(focusCell);
+ const grid=element("cargoGrid")!,nearbyGrid=element("nearbyCargo")!,list=element("lootList")!,info=element("lootInfo")!,jettison=element("cargoActions")!;
+ let chosen:CargoSource|undefined;
+ let ghost:HTMLElement|undefined;
+ const label=(u:Unit)=>u.archetype+" #"+(deploymentNames.get(u.id)??u.id);
  const name=(item:Pick<LootView,"module"|"value">)=>item.module?
-   item.module.kind.replaceAll("_"," ")+" · "+item.module.integrity+"% integrity":item.value+" CR";
- const fits=(cell:number,size:number)=>size>0&&cell%2+size<=2&&cell+size<=unit.inventory_slots&&
-    cargo.every(i=>i.loot_id===moving?.loot_id||cell+size<=i.cell||i.cell+i.size<=cell);
- const reserve=(ids:number[])=>{
-   groupOrders.cancel(ids);cancelTransfers(ids);
-   extractionOrders=extractionOrders.flatMap(o=>{const remaining=o.unit_ids.filter(id=>!ids.includes(id));return remaining.length?[{...o,unit_ids:remaining}]:[];});
-   for(const id of ids)if(chargeState(id)?.zone_id!=null)extractionOrders.push({unit_ids:[id],start:false});
-   lootOrders=lootOrders.filter(o=>!ids.includes(o.unit_id));
- };
- const queue=(item:LootView,cell:number|null)=>{
-   reserve([unit.id]);
-   lootOrders.push({unit_id:unit.id,loot_id:item.id,cargo_cell:cell});
-   lootDialog.close();updateOrders();status.textContent=cell===null?"Opening ordered · End turn to progress":"Transfer ordered · End turn to recover";
- };
- const renderGrid=()=>{
-   grid.replaceChildren();
-   for(let cell=0;cell<unit.inventory_slots;cell++){
-    const item=cargo.find(i=>i.cell===cell);
-    if(cargo.some(i=>i.cell<cell&&i.cell+i.size>cell))continue;
-    const slot=document.createElement("button");slot.className="cargo-cell";slot.style.gridColumn="span "+(item?.size??1);
-    slot.textContent=item?name(item):"Empty";
-    slot.dataset.cell=String(cell);
-    if(unit.archetype==="dreadnaught"&&cell>=unit.inventory_slots-2){
-      slot.classList.add("cargo-protected");
-      slot.title="Reinforced bay: modules are more likely to survive in the wreck.";
-    }
-    slot.disabled=chosen?!fits(cell,chosen.size):moving?!fits(cell,moving.size):!item;
-    slot.setAttribute("aria-pressed",String(!!item&&moving?.loot_id===item.loot_id));
-    if(item?.module&&item.module.integrity>=80)slot.classList.add("cargo-shiny");
-    slot.onclick=()=>{
-      if(chosen){queue(chosen,cell);return;}
-      if(moving){
-        cancelTransfers([unit.id]);cargoMoves.push({unit_id:unit.id,loot_id:moving.loot_id,cell});
-        moving.cell=cell;moving=undefined;
-        // A previously selected transfer destination may no longer fit.
-        lootOrders=lootOrders.filter(o=>o.unit_id!==unit.id||o.cargo_cell===null);
-        info.textContent="Cargo rearranged. No extra turn required; changes apply on End turn.";
-        renderGrid();updateOrders();
-      }else if(item){moving=item;info.textContent="Choose a new position for "+name(item)+".";renderGrid();}
-    };
-    grid.append(slot);
+   item.module.kind.replaceAll("_"," ")+" · "+item.module.integrity+"%":item.value+" CR";
+ const itemId=(source:CargoSource)=>source.kind==="loot"?source.item.id:source.item.loot_id;
+ const accessible=()=>log.loot.filter(l=>!l.claimed&&friendly().some(u=>distance(u.pos,l.pos)<=1));
+ const allowed=(source:CargoSource,target:HTMLElement):CargoAction|undefined=>{
+   const id=itemId(source);
+   if(target.dataset.jettison!==undefined)return source.kind==="cargo"?{type:"move",unit_id:source.unitId,loot_id:id,cell:null}:undefined;
+   const to=friendly().find(u=>u.id===Number(target.dataset.cargoUnit)),cell=Number(target.dataset.cell);
+   if(!to||!Number.isInteger(cell)||cell<0||cell%2+source.item.size>2||cell+source.item.size>to.inventory_slots)return;
+   const own=source.kind==="cargo"&&source.unitId===to.id;
+   if(to.cargo.some(i=>!(own&&i.loot_id===id)&&cell+source.item.size>i.cell&&i.cell+i.size>cell))return;
+   if(source.kind==="loot"){
+     if(distance(to.pos,source.item.pos)>1)return;
+     return {type:"take",unit_id:to.id,loot_id:id,cell};
    }
-   actions.replaceChildren();
-   if(!moving)return;
-   const drop=document.createElement("button");drop.textContent="Jettison";
-   drop.onclick=()=>{
-     if(!moving)return;
-     cancelTransfers([unit.id]);
-     cargoMoves.push({unit_id:unit.id,loot_id:moving.loot_id,cell:null});
-     cargo.splice(cargo.findIndex(i=>i.loot_id===moving!.loot_id),1);
-     moving=undefined;info.textContent="Jettison queued. Cargo will remain in space when the turn resolves.";
-     renderGrid();updateOrders();
+   const from=friendly().find(u=>u.id===source.unitId);
+   if(!from||distance(to.pos,from.pos)>1)return;
+   return own?{type:"move",unit_id:from.id,loot_id:id,cell}:{type:"transfer",from_unit:from.id,to_unit:to.id,loot_id:id,cell};
+ };
+ const targetAt=(x:number,y:number)=>document.elementFromPoint(x,y)?.closest<HTMLElement>("[data-cargo-unit],[data-jettison]");
+ const highlightTargets=()=>{
+   lootDialog.querySelectorAll<HTMLElement>("[data-cargo-unit],[data-jettison]").forEach(t=>t.classList.toggle("drop-valid",!!chosen&&!!allowed(chosen,t)));
+   lootDialog.querySelectorAll<HTMLElement>("[data-source]").forEach(t=>t.classList.toggle("cargo-selected",!!chosen&&t.dataset.source===sourceKey(chosen)));
+ };
+ const sourceKey=(source:CargoSource)=>source.kind+":"+itemId(source);
+ const cleanDrag=()=>{ghost?.remove();ghost=undefined;lootDialog.querySelectorAll(".drop-hover").forEach(t=>t.classList.remove("drop-hover"));};
+ const choose=(source:CargoSource|undefined)=>{
+   chosen=source;
+   info.textContent=source?"Move "+name(source.item)+" to a highlighted cargo cell"+(source.kind==="cargo"?", or jettison it.":"."):"Drag revealed loot or cargo into a ship's hold. Transfers are instant.";
+   highlightTargets();
+   if(source&&!lootDialog.querySelector(".drop-valid"))info.textContent="No adjacent ship has contiguous space for this item.";
+ };
+ const apply=(action:CargoAction)=>{
+   try{
+     const result=campaign.cargoAction(action) as unknown as Log;
+     // Keep the last tactical events for the map; the action returns its own events.
+     log={...result,events:log.events};
+     campaign.refresh();mark(undefined);recalc();updateOrders();selectionStatus();
+     if(result.events.length)showCombat(result.events);
+     chosen=undefined;render();
+     info.textContent="Cargo updated · No turn spent.";
+   }catch(error){choose(undefined);info.textContent=String(error);}
+ };
+ const drop=(target:HTMLElement|undefined)=>{
+   if(!chosen||!target)return false;
+   const action=allowed(chosen,target);
+   if(!action)return false;
+   apply(action);return true;
+ };
+ const attachSource=(b:HTMLButtonElement,source:CargoSource)=>{
+   b.dataset.source=sourceKey(source);b.classList.add("cargo-draggable");
+   let dragged=false;
+   b.onclick=()=>{
+     if(dragged){dragged=false;return;}
+     if(chosen&&drop(b))return;
+     choose(chosen&&sourceKey(chosen)===sourceKey(source)?undefined:source);
    };
-   actions.append(drop);
-   const destination=document.createElement("select");destination.setAttribute("aria-label","Transfer cargo destination");
-   const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Transfer to nearby ship…";destination.append(placeholder);
-   for(const other of friendly().filter(u=>u.id!==unit.id&&distance(u.pos,unit.pos)<=1)){
-     const items=projectedCargo(other);
-     for(let cell=0;cell<other.inventory_slots;cell++){
-       if(cell%2+moving.size>2||cell+moving.size>other.inventory_slots||items.some(i=>cell+moving!.size>i.cell&&i.cell+i.size>cell))continue;
-       const option=document.createElement("option");option.value=other.id+":"+cell;option.textContent=other.archetype+" #"+(deploymentNames.get(other.id)??other.id)+" · cell "+(cell+1);destination.append(option);
+   b.onpointerdown=e=>{
+     if(e.button!==0)return;
+     dragged=false;
+     const x=e.clientX,y=e.clientY,id=e.pointerId;
+     b.setPointerCapture(id);
+     b.onpointermove=move=>{
+       if(move.pointerId!==id||(!dragged&&Math.hypot(move.clientX-x,move.clientY-y)<6))return;
+       if(!dragged){
+         dragged=true;choose(source);ghost=document.createElement("div");ghost.className="cargo-drag-ghost";ghost.textContent=name(source.item);lootDialog.append(ghost);
+       }
+       if(ghost){ghost.style.left=move.clientX+12+"px";ghost.style.top=move.clientY+12+"px";}
+       lootDialog.querySelectorAll(".drop-hover").forEach(t=>t.classList.remove("drop-hover"));
+       const target=targetAt(move.clientX,move.clientY);if(target&&allowed(source,target))target.classList.add("drop-hover");
+     };
+     const done=(event:PointerEvent,cancel:boolean)=>{
+       if(event.pointerId!==id)return;
+       b.onpointermove=null;b.onpointerup=null;b.onpointercancel=null;
+       if(b.hasPointerCapture(id))b.releasePointerCapture(id);
+       cleanDrag();
+       if(dragged&&!cancel){if(!drop(targetAt(event.clientX,event.clientY)))choose(undefined);}
+       else if(cancel)choose(undefined);
+     };
+     b.onpointerup=up=>done(up,false);b.onpointercancel=cancel=>done(cancel,true);
+   };
+ };
+ const open=(item:LootView,unit:Unit)=>{
+   groupOrders.cancel([unit.id]);
+   extractionOrders=extractionOrders.flatMap(o=>{const ids=o.unit_ids.filter(id=>id!==unit.id);return ids.length?[{...o,unit_ids:ids}]:[];});
+   if(chargeState(unit.id)?.zone_id!=null)extractionOrders.push({unit_ids:[unit.id],start:false});
+   lootOrders=lootOrders.filter(o=>o.unit_id!==unit.id&&!log.loot.some(l=>l.id===o.loot_id&&l.container_id===item.container_id));
+   lootOrders.push({unit_id:unit.id,loot_id:item.id,cargo_cell:null});
+   lootDialog.close();updateOrders();status.textContent="Opening ordered · End turn to progress";
+ };
+ const renderHold=(u:Unit,hold:HTMLElement)=>{
+   hold.replaceChildren();
+   for(let cell=0;cell<u.inventory_slots;cell++){
+     const item=u.cargo.find(i=>i.cell===cell);
+     if(u.cargo.some(i=>i.cell<cell&&i.cell+i.size>cell))continue;
+     const slot=document.createElement("button");slot.className="cargo-cell";
+     slot.style.gridColumn="span "+(item?.size??1);slot.textContent=item?name(item):"Empty";
+     slot.dataset.cargoUnit=String(u.id);slot.dataset.cell=String(cell);
+     slot.setAttribute("aria-label",label(u)+" cell "+(cell+1)+": "+slot.textContent);
+     if(u.archetype==="dreadnaught"&&cell>=u.inventory_slots-2){slot.classList.add("cargo-protected");slot.title="Reinforced module bay";}
+     if(item){if(item.module&&item.module.integrity>=80)slot.classList.add("cargo-shiny");attachSource(slot,{kind:"cargo",item,unitId:u.id});}
+     else slot.onclick=()=>{drop(slot);};
+     hold.append(slot);
+   }
+ };
+ const render=()=>{
+   const current=friendly().find(u=>u.id===primary.id)??friendly()[0];
+   if(!current)return;
+   element("lootTitle")!.textContent="Cargo / salvage";
+   element("primaryCargoTitle")!.textContent=label(current)+" · "+current.inventory_used+"/"+current.inventory_slots;
+   renderHold(current,grid);nearbyGrid.replaceChildren();
+   const items=accessible();
+   const others=friendly().filter(u=>u.id!==current.id&&(selectedIds.includes(u.id)||distance(u.pos,current.pos)<=1||items.some(l=>distance(u.pos,l.pos)<=1)));
+   for(const other of others){
+     const section=document.createElement("section"),heading=document.createElement("h3"),hold=document.createElement("div");
+     heading.textContent=label(other)+" · "+other.inventory_used+"/"+other.inventory_slots;hold.className="cargo-grid";
+     renderHold(other,hold);section.append(heading,hold);nearbyGrid.append(section);
+   }
+   jettison.replaceChildren();
+   const discard=document.createElement("button");discard.className="jettison-zone";discard.textContent="Jettison cargo";discard.dataset.jettison="";discard.onclick=()=>{drop(discard);};jettison.append(discard);
+   list.replaceChildren();
+   const containers=new Map<number,LootView[]>();
+   for(const item of items){const group=containers.get(item.container_id)??[];group.push(item);containers.set(item.container_id,group);}
+   for(const group of [...containers.values()].sort((a,b)=>Number(b[0].pos.id===focusCell)-Number(a[0].pos.id===focusCell)||Number(b[0].progress>=b[0].required)-Number(a[0].progress>=a[0].required))){
+     const item=group[0],sealed=item.progress<item.required;
+     const type={floating_cargo:"Floating cargo",sealed_container:"Sealed container",military_cache:"Military cache",wreck:"Shipwreck"}[item.kind];
+     const section=document.createElement("section");section.className="loot-container"+(sealed?"":" loot-container-open");section.dataset.containerId=String(item.container_id);
+     const heading=document.createElement("h3");heading.textContent=type+" #"+item.container_id+" · "+(sealed?item.progress+"/"+item.required+" turns":"OPEN");section.append(heading);
+     if(sealed){
+       const pending=lootOrders.find(o=>group.some(l=>l.id===o.loot_id));
+       for(const u of friendly().filter(u=>distance(u.pos,item.pos)<=1)){
+         const b=document.createElement("button");b.className="loot-item";
+         b.textContent=pending?.unit_id===u.id?"Cancel opening · "+label(u):"Open with "+label(u)+" ("+(item.required-item.progress)+" turns)";
+         b.onclick=()=>{if(pending?.unit_id===u.id){lootOrders=lootOrders.filter(o=>o!==pending);updateOrders();render();}else open(item,u);};section.append(b);
+       }
+     }else{
+       for(const revealed of group){
+         const b=document.createElement("button");b.className="loot-item";b.textContent=name(revealed)+" · "+revealed.size+" cells";
+         if(revealed.module&&revealed.module.integrity>=80)b.classList.add("cargo-shiny");
+         attachSource(b,{kind:"loot",item:revealed});section.append(b);
+       }
      }
+     list.append(section);
    }
-   const send=document.createElement("button");send.textContent="Transfer (1 turn)";send.disabled=true;
-   destination.onchange=()=>{send.disabled=!destination.value;};
-   send.onclick=()=>{
-     if(!moving||!destination.value)return;
-     const [to,cell]=destination.value.split(":").map(Number);
-     reserve([unit.id,to]);cargoTransfers.push({from_unit:unit.id,to_unit:to,loot_id:moving.loot_id,cell});
-     lootDialog.close();updateOrders();status.textContent="Transfer ordered · Both ships hold this turn";
-   };
-   if(destination.options.length>1)actions.append(destination,send);
+   if(!items.length)list.textContent="No salvage within one hex of a friendly ship.";
+   choose(undefined);
  };
- element("lootTitle")!.textContent=unit.archetype+" #"+(deploymentNames.get(unit.id)??unit.id)+" · cargo";
- info.textContent="Select cargo to rearrange it, or open a nearby container."+(unit.archetype==="dreadnaught"?" The outlined rear row protects modules against wreck damage.":"");
- list.replaceChildren();
- const nearby=log.loot.filter(l=>!l.claimed&&distance(l.pos,unit.pos)<=1);
- for(const item of nearby){
-   const b=document.createElement("button");b.className="loot-item";
-   const sealed=item.progress<item.required;
-   const type={floating_cargo:"Floating cargo",sealed_container:"Sealed cargo container",military_cache:"Military cache",wreck:"Shipwreck"}[item.kind];
-   b.textContent=sealed?type+" #"+item.container_id+" · "+item.progress+"/"+item.required+" turns · Open":name(item)+" · "+item.size+" cells";
-   b.disabled=lootOrders.some(o=>o.unit_id!==unit.id&&log.loot.some(l=>l.id===o.loot_id&&l.container_id===item.container_id));
-   if(!sealed&&item.module&&item.module.integrity>=80)b.classList.add("cargo-shiny");
-   b.onclick=()=>{if(sealed)queue(item,null);else{moving=undefined;chosen=item;info.textContent="Choose empty cargo cells for "+name(item)+". Transfers cost one turn.";if(!Array.from({length:unit.inventory_slots},(_,i)=>i).some(i=>fits(i,item.size)))info.textContent="No contiguous cargo space for this item.";renderGrid();}};
-   list.append(b);
- }
- if(!nearby.length)list.textContent="No salvage within one hex.";
- if(cargoMoves.some(o=>o.unit_id===unit.id)){
-   const undo=document.createElement("button");undo.textContent="Undo cargo changes";
-   undo.onclick=()=>{cargoMoves=cargoMoves.filter(o=>o.unit_id!==unit.id);cancelTransfers([unit.id]);lootOrders=lootOrders.filter(o=>o.unit_id!==unit.id||o.cargo_cell===null);lootDialog.close();updateOrders();openLootPanel();};
-   list.append(undo);
- }
- const pending=lootOrders.find(o=>o.unit_id===unit.id);
- if(pending||cargoTransfers.some(o=>transferInvolves(o,[unit.id]))){const cancel=document.createElement("button");cancel.textContent="Cancel cargo order";cancel.onclick=()=>{cancelTransfers([unit.id]);lootOrders=lootOrders.filter(o=>o.unit_id!==unit.id);lootDialog.close();updateOrders();};list.append(cancel);}
- renderGrid();lootDialog.showModal();
+ render();if(!lootDialog.open)lootDialog.showModal();
 }
-if(element("lootBtn"))button("lootBtn").onclick=openLootPanel;
+function focusedCargoShip(cellId?:string):Unit{
+ const cell=cellId===undefined?undefined:byId.get(cellId);
+ return (cell&&friendly().find(u=>distance(u.pos,cell)<=1))||selectedUnits()[0]||friendly()[0];
+}
+if(element("lootBtn"))button("lootBtn").onclick=()=>openLootPanel();
 if(element("closeLoot"))button("closeLoot").onclick=()=>lootDialog?.close();
 function cancelSelectionOrders(){
- if(campaign){groupOrders.cancel(selectedIds);cancelTransfers(selectedIds);lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));}else orders.delete(selected);
+ if(campaign){groupOrders.cancel(selectedIds);lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));}else orders.delete(selected);
  updateOrders();selectionStatus();
 }
 let down:{x:number;y:number;id:number}|undefined;
@@ -549,10 +610,11 @@ canvas.addEventListener("pointerup",e=>{
  if(!down||down.id!==e.pointerId||Math.hypot(e.clientX-down.x,e.clientY-down.y)>6){down=undefined;return;}
  down=undefined;if(playback)return;const c=pick(e.clientX,e.clientY);if(!c)return;
  const u=friendly().find(u=>u.pos.id===c.id);if(u){if(multiSelect)toggleMember(u.id);else activateShip(u.id);return;}
+ if(campaign&&!queueMode&&!e.shiftKey&&log.loot.some(l=>!l.claimed&&l.pos.id===c.id&&friendly().some(ship=>distance(ship.pos,c)<=1))){openLootPanel(c.id);return;}
  issueDestination(c,queueMode||e.shiftKey);
 },{signal});
 window.addEventListener("keydown",e=>{
- if(playback)return;
+ if(playback||lootDialog?.open)return;
  if(e.key.toLowerCase()==="h"||(e.key==="Escape"&&(campaign?selectedIds.some(id=>groupOrders.forUnit(id)):orders.has(selected)))){cancelSelectionOrders();}
  else if(e.key==="Escape"){clearDrill();selectMembers([]);}
 },{signal});
@@ -625,10 +687,10 @@ button("endTurn").onclick=()=>{
  try{
   const previousUnits=log.units,beforeVisible=new Set(visible);
   const intent:TeamTurnIntent={unit_intents:friendly().map(u=>orders.has(u.id)?{type:"move",unit_id:u.id,to_cell_id:Number(orders.get(u.id)![0])}:{type:"hold",unit_id:u.id})};
-  const reply=campaign?campaign.submitFormations(command++,groupOrders.commands(),extractionOrders,lootOrders,cargoMoves,cargoTransfers):unwrap<CommandReply>(campaign_submit(command++,BigInt(unwrap<string>(campaign_revision())),JSON.stringify(intent)));
+  const reply=campaign?campaign.submitFormations(command++,groupOrders.commands(),extractionOrders,lootOrders):unwrap<CommandReply>(campaign_submit(command++,BigInt(unwrap<string>(campaign_revision())),JSON.stringify(intent)));
   if(reply.status==="rejected"){status.textContent="Command rejected: "+reply.reason;return;}
   if(!reply.resolved_turn){status.textContent="Turn did not resolve";return;}
-  extractionOrders=[];cargoMoves=[];cargoTransfers=[];
+  extractionOrders=[];
   const resolved=reply.resolved_turn as unknown as Log,afterVisible=coverage(resolved);
   // Continue an opening order on subsequent end turns until opened or cancelled.
   lootOrders=lootOrders.filter(o=>o.cargo_cell===null&&resolved.units.some(u=>u.id===o.unit_id&&u.hp>0)&&resolved.loot.some(l=>l.id===o.loot_id&&!l.claimed&&l.progress<l.required));
