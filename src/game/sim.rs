@@ -1,4 +1,5 @@
 use super::formation::{self, FormationMove};
+use super::environment::{self, DeploymentEnvironment, ExtractionZone};
 use super::protocol::{
     AcceptedReply, CommandEnvelope, CommandReply, RejectReason, RejectedReply, SimCommand, TeamId,
     TeamTurnIntent, UnitIntent,
@@ -244,6 +245,8 @@ pub struct SimState {
     units: Vec<Unit>,
     loot: Vec<LootNode>,
     exits: Vec<CubeCoord>,
+    environment: Option<DeploymentEnvironment>,
+    extraction_zones: Vec<ExtractionZone>,
     teams: Vec<TeamState>,
     knowledge: Vec<TeamKnowledge>,
     turn: u32,
@@ -268,13 +271,13 @@ impl SimState {
     }
 
     pub(crate) fn new_with_rosters<R: Rng>(rng: &mut R, config: SimConfig, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>, module_salvage: bool) -> Self {
-        Self::new_with_rosters_and_groups(rng,config,rosters,module_salvage,None)
+        Self::new_with_rosters_and_groups(rng,config,rosters,module_salvage,None,None)
     }
-    pub(crate) fn new_formed<R:Rng>(rng:&mut R,config:SimConfig,roster:&[DeploymentShip],groups:&[u32],module_salvage:bool)->Self {
+    pub(crate) fn new_formed<R:Rng>(rng:&mut R,config:SimConfig,roster:&[DeploymentShip],groups:&[u32],module_salvage:bool,environment:DeploymentEnvironment,seed:u64)->Self {
         assert_eq!(roster.len(),groups.len());
-        Self::new_with_rosters_and_groups(rng,config,&std::collections::BTreeMap::from([(0,roster)]),module_salvage,Some(groups))
+        Self::new_with_rosters_and_groups(rng,config,&std::collections::BTreeMap::from([(0,roster)]),module_salvage,Some(groups),Some((environment,seed)))
     }
-    fn new_with_rosters_and_groups<R:Rng>(rng:&mut R,config:SimConfig,rosters:&std::collections::BTreeMap<TeamId,&[DeploymentShip]>,module_salvage:bool,groups:Option<&[u32]>)->Self {
+    fn new_with_rosters_and_groups<R:Rng>(rng:&mut R,config:SimConfig,rosters:&std::collections::BTreeMap<TeamId,&[DeploymentShip]>,module_salvage:bool,groups:Option<&[u32]>,deployment:Option<(DeploymentEnvironment,u64)>)->Self {
         let grid = Grid::new(config.grid_radius);
         let mut teams = build_team_states(rng, &config);
         for team in &mut teams {
@@ -301,6 +304,8 @@ impl SimState {
             units: Vec::new(),
             loot: Vec::new(),
             exits: Vec::new(),
+            environment: None,
+            extraction_zones: Vec::new(),
             teams,
             knowledge,
             turn: 0,
@@ -314,6 +319,9 @@ impl SimState {
             formation_moves: Vec::new(),
         };
         state.spawn_defaults(rng, rosters, groups);
+        if let Some((environment, seed)) = deployment {
+            state.spawn_extraction_zones(environment, seed);
+        }
         state.initialize_starting_beliefs(rng);
         state
     }
@@ -672,6 +680,22 @@ impl SimState {
         }
     }
 
+    fn spawn_extraction_zones(&mut self, environment: DeploymentEnvironment, seed: u64) {
+        let cells: Vec<_> = self.grid.cells.iter().map(|c| c.coord).collect();
+        let blocked: Vec<_> = self.units.iter().map(|u|u.pos)
+            .chain(self.loot.iter().map(|l|l.pos)).collect();
+        let preferred = self.units.iter().find(|u|u.team_id==0).and_then(|unit|
+            self.exits.iter().copied().filter(|c|!blocked.contains(c))
+                .min_by_key(|c|cube_distance(&unit.pos,c)));
+        let zones = environment::generate_zones(environment.kind, seed, self.grid.radius,
+            self.config.exit_points_count, &cells, &blocked, preferred);
+        self.exits = zones.iter().flatten().copied().collect();
+        self.extraction_zones = zones.iter().enumerate().map(|(i, zone)|ExtractionZone {
+            id: (i+1) as u32, cells: zone.iter().map(CellRef::from_coord).collect()
+        }).collect();
+        self.environment = Some(environment);
+    }
+
     fn initialize_starting_beliefs<R: Rng>(&mut self, rng: &mut R) {
         // Seed beliefs immediately so turn 0 snapshot already reflects passive + visual intel.
         let mut ignored_events = Vec::new();
@@ -926,6 +950,8 @@ impl SimState {
             beliefs,
             teams: self.teams.iter().map(|team| team.view.clone()).collect(),
             exits,
+            environment: self.environment.clone(),
+            extraction_zones: self.extraction_zones.clone(),
             grid_radius: self.config.grid_radius,
         }
     }

@@ -7,6 +7,7 @@ type ToWorld=(cell:MovementCell,y?:number)=>Vector3;
 const enemySignal=Color3.FromHexString("#EAB45F"),lootSignal=Color3.FromHexString("#C9A2FA");
 export class TacticalGridOverlay {
     private layers:Mesh[]=[];
+    private extraction:Mesh[]=[];
     private occupancy:Mesh[]=[];
     private selection:Mesh[]=[];
     constructor(private scene:Scene,private world:ToWorld,private size:number){}
@@ -34,6 +35,26 @@ export class TacticalGridOverlay {
         if(!cells.length)return;
         const mesh=CreateGreasedLine(name,{points:cells.map(c=>this.ring(c,radius,y))},{color,width,useDash:dash,dashCount:12,dashRatio:.35},this.scene);
         mesh.isPickable=false;mesh.applyFog=false;target.push(mesh);
+    }
+    setExtractionZones(zones:readonly {id:number;cells:MovementCell[]}[]){
+        this.clear(this.extraction);
+        const color=Color3.FromHexString("#68E4E9");
+        for(const zone of zones){
+            this.fill("extraction-zone-"+zone.id,zone.cells,this.size*.98,.025,color,.17,0,this.extraction);
+            // Cancel shared edges so the perimeter shows the contiguous zone.
+            const edges=new Map<string,Vector3[]>();
+            const key=(v:Vector3)=>Math.round(v.x*10000)+","+Math.round(v.z*10000);
+            for(const cell of zone.cells){
+                const ring=this.ring(cell,this.size,.055);
+                for(let i=0;i<6;i++){
+                    const from=ring[i],to=ring[i+1],id=[key(from),key(to)].sort().join("|");
+                    if(edges.has(id))edges.delete(id);else edges.set(id,[from,to]);
+                }
+            }
+            if(!edges.size)continue;
+            const mesh=CreateGreasedLine("extraction-perimeter-"+zone.id,{points:[...edges.values()]},{color,width:.13},this.scene);
+            mesh.isPickable=false;mesh.applyFog=false;this.extraction.push(mesh);
+        }
     }
     update(snapshot:TacticalSnapshot,visible:ReadonlySet<string>,byId:ReadonlyMap<string,MovementCell>){
         this.clear(this.layers);this.clear(this.occupancy);
@@ -69,5 +90,5 @@ export class TacticalGridOverlay {
         mesh.isPickable=false;mesh.applyFog=false;this.selection.push(mesh);
     }
     beginMovement(){this.clear(this.occupancy);this.clear(this.selection);}
-    clearAll(){this.clear(this.layers);this.beginMovement();}
+    clearAll(){this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
 }

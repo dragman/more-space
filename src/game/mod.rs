@@ -1,6 +1,7 @@
 pub mod body;
 pub mod campaign;
 pub mod equipment;
+pub mod environment;
 pub mod formation;
 pub mod strategy;
 pub mod agent;
@@ -35,10 +36,10 @@ impl Game {
         Self { rng, sim }
     }
 
-    pub(crate) fn new_formed(seed:u64, roster:&[equipment::DeploymentShip], groups:&[u32], module_salvage:bool)->Self {
+    pub(crate) fn new_formed(seed:u64, roster:&[equipment::DeploymentShip], groups:&[u32], module_salvage:bool, environment:environment::DeploymentEnvironment)->Self {
         let mut rng=ChaCha8Rng::seed_from_u64(seed);
         let config=Self::randomized_config(&mut rng);
-        let sim=SimState::new_formed(&mut rng,config,roster,groups,module_salvage);
+        let sim=SimState::new_formed(&mut rng,config,roster,groups,module_salvage,environment,seed);
         Self { rng, sim }
     }
 

@@ -54,6 +54,7 @@ pub struct Settlement {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CampaignView {
+    pub galaxy_seed: Option<String>,
     pub credits: u64,
     pub fleet: Vec<Ship>,
     pub formation_groups: BTreeMap<u32,u32>,
@@ -134,6 +135,7 @@ impl Active {
 }
 
 pub struct Campaign {
+    galaxy_seed: Option<u64>,
     credits: u64,
     fleet: BTreeMap<u32, Ship>,
     loadout_groups: BTreeMap<u32,u32>,
@@ -150,7 +152,7 @@ impl Default for Campaign {
     fn default() -> Self {
         let fleet = [(1, AiArchetype::Scout), (2, AiArchetype::Dreadnaught)]
             .into_iter().map(|(id, archetype)| (id, Ship { id, archetype, hp: max_hp(archetype), modules: BTreeMap::new() })).collect();
-        Self { credits: STARTING_CREDITS, fleet, loadout_groups:BTreeMap::new(), next_ship_id: 3, next_module_id: 1, module_salvage: true, stash: BTreeMap::new(), expeditions: 0, active: None, last_settlement: None }
+        Self { galaxy_seed: None, credits: STARTING_CREDITS, fleet, loadout_groups:BTreeMap::new(), next_ship_id: 3, next_module_id: 1, module_salvage: true, stash: BTreeMap::new(), expeditions: 0, active: None, last_settlement: None }
     }
 }
 
@@ -184,7 +186,7 @@ impl Campaign {
         self.active.as_ref().map(|a| a.module_cargo.clone()).unwrap_or_default()
     }
     pub fn view(&self) -> CampaignView {
-        CampaignView { credits: self.credits, fleet: self.fleet.values().cloned().collect(),
+        CampaignView { galaxy_seed: self.galaxy_seed.map(|seed| seed.to_string()), credits: self.credits, fleet: self.fleet.values().cloned().collect(),
             formation_groups:self.fleet.keys().map(|&id|(id,self.loadout_groups.get(&id).copied().unwrap_or(1))).collect(),
             stash: self.stash.values().cloned().collect(),
             asset_value: self.credits + self.fleet.values().map(Ship::value).sum::<u64>() + self.stash.values().map(OwnedModule::value).sum::<u64>() + self.active.as_ref().map_or(0, |a| a.ships.values().chain(a.returned.iter()).map(Ship::value).sum::<u64>() + a.extracted_value + a.extracted_modules.iter().map(|m| m.value()).sum::<u64>()),
@@ -277,7 +279,11 @@ impl Campaign {
         let deployed_value = ships.iter().map(Ship::value).sum();
         let roster: Vec<_> = ships.iter().map(|s| DeploymentShip { archetype: s.archetype, hp: s.hp, modules: s.modules.values().cloned().collect() }).collect();
         let groups:Vec<_>=ids.iter().map(|id|self.loadout_groups.get(id).copied().unwrap_or(1)).collect();
-        let game=if formed { Game::new_formed(seed,&roster,&groups,self.module_salvage) } else {Game::new_with_roster(seed,&roster,self.module_salvage)};
+        let galaxy_seed = self.galaxy_seed.unwrap_or(seed);
+        let game=if formed {
+            let environment=super::environment::DeploymentEnvironment::for_encounter(galaxy_seed,seed);
+            Game::new_formed(seed,&roster,&groups,self.module_salvage,environment)
+        } else {Game::new_with_roster(seed,&roster,self.module_salvage)};
 
         let snapshot = game.snapshot();
         let units: Vec<_> = snapshot.units.iter().filter(|u| u.team_id == 0).collect();
@@ -292,6 +298,7 @@ impl Campaign {
         self.active = Some(Active { game: Some(game), formations, formation_replies:BTreeMap::new(), team_id: 0, seed, ships: mapped, deployed: ids.to_vec(),
             cargo: BTreeMap::new(), module_cargo: BTreeMap::new(), extracted_modules: Vec::new(), module_pickups: 0, module_cargo_lost: 0, returned: Vec::new(), destroyed: Vec::new(),
             extracted_value: 0, lost_value: 0, processed_turn: 0, equipment_lost_value: 0, deployed_value });
+        self.galaxy_seed = Some(galaxy_seed);
         Ok(snapshot)
     }
     pub(crate) fn shared_roster(&self, ids: &[u32]) -> Result<Vec<DeploymentShip>, &'static str> {
@@ -416,6 +423,36 @@ impl Campaign {
 mod tests {
     use super::*;
     use crate::game::agent::{Agent, ExtractionFirst};
+
+    #[test]
+    fn formed_deployment_keeps_galaxy_and_authoritative_zone_cells() {
+        use super::super::environment::EnvironmentKind;
+        let mut campaign = Campaign::default();
+        assert!(campaign.deploy_formed(99,&[999]).is_err());
+        assert_eq!(campaign.view().galaxy_seed,None);
+        let first = campaign.deploy_formed(42,&[1]).unwrap();
+        let env = first.environment.as_ref().unwrap();
+        assert_eq!(env.galaxy_seed,"42");
+        assert_eq!(env.kind,EnvironmentKind::Deep);
+        let zone_ids: BTreeSet<_> = first.extraction_zones.iter().flat_map(|z|
+            z.cells.iter().map(|c|c.id.as_str())).collect();
+        assert!(!zone_ids.is_empty());
+        assert_eq!(zone_ids,first.exits.iter().map(|x|x.pos.id.as_str()).collect());
+        assert!(first.units.iter().all(|u|!zone_ids.contains(u.pos.id.as_str())));
+        assert!(first.loot.iter().all(|l|!zone_ids.contains(l.pos.id.as_str())));
+        let snapshot = campaign.snapshot().unwrap();
+        assert_eq!(serde_json::to_value(&first.extraction_zones).unwrap(),
+            serde_json::to_value(&snapshot.extraction_zones).unwrap());
+        campaign.settle(true).unwrap();
+        let second = campaign.deploy_formed(43,&[2]).unwrap();
+        let other = second.environment.as_ref().unwrap();
+        assert_eq!(other.galaxy_seed,env.galaxy_seed);
+        assert_ne!(other.location_id,env.location_id);
+        assert_eq!(other.kind,EnvironmentKind::Orbit);
+        assert!(second.extraction_zones.iter().flat_map(|z|&z.cells).all(|c|
+            c.q.abs().max(c.r.abs()).max((c.q+c.r).abs()) == second.grid_radius as i32
+            && c.q+c.r >= second.grid_radius as i32 / 3));
+    }
 
     #[test]
     fn compact_default_and_formation_turns_are_transactional() {

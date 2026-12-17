@@ -2,7 +2,7 @@ import { ArcRotateCamera, Axis, Color3, Color4, Engine, GlowLayer, HemisphericLi
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
 import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe } from "../pkg/more_space.js";
 import { createPreviewEnvironment } from "./preview-environment";
-import { describeEnvironment, EnvironmentDescriptor, EnvironmentKind, Universe } from "./environment-descriptor";
+import { describeCanonicalEnvironment, describeEnvironment, EnvironmentDescriptor, EnvironmentKind, Universe } from "./environment-descriptor";
 import { MovementOverlay } from "./movement-overlay";
 import { collectMovementTrails } from "./movement-trails";
 import { buildMovementTracks, coverageChanges, MOVE_STEP_MS, COVERAGE_FADE_MS, movementDuration, sampleMovement, MovementStep, MovementTrack } from "./movement-playback";
@@ -10,7 +10,7 @@ import type { HexHeading } from "./bindings/HexHeading";
 import { headingYaw } from "./ship-heading";
 import { CampaignUI } from "./campaign-ui";
 import { ShipModels } from "./ship-models";
-import { campaignMessages, deploymentEnvironment, orderSegments, reconcileOrders } from "./campaign-presentation";
+import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
 import { TacticalGridOverlay } from "./tactical-grid-overlay";
 import { edgeIndicator } from "./tactical-grid-data";
 import { FormationOrders, findFormation, groupAnchor } from "./formation-orders";
@@ -21,7 +21,7 @@ import type { CommandReply } from "./bindings/CommandReply";
 
 type Cell = { id:string; q:number; r:number };
 type Unit = {id:number; team_id:number; archetype:string; hp:number; movement_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; pos:Cell};
-type Log = {teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|MovementStep)[];turn:number; grid_radius:number; units:Unit[]; loot:{pos:Cell;claimed:boolean}[]; exits:{pos:Cell}[]};
+type Log = {environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|MovementStep)[];turn:number; grid_radius:number; units:Unit[]; loot:{pos:Cell;claimed:boolean}[]; exits:{pos:Cell}[]};
 const HEX_SIZE=2.3;
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
 const status=document.querySelector<HTMLElement>("#status")!;
@@ -93,6 +93,15 @@ type Playback={resolved:Log;previousUnits:Unit[];beforeVisible:Set<string>;after
 let playback:Playback|null=null;
 const movementOverlay=new MovementOverlay(scene,world,HEX_SIZE);
 const tacticalOverlay=new TacticalGridOverlay(scene,world,HEX_SIZE);
+const zones=log.extraction_zones??[];
+const zoneByCell=new Map(zones.flatMap(zone=>zone.cells.map(cell=>[cell.id,zone.id] as const)));
+tacticalOverlay.setExtractionZones(zones);
+canvas.dataset.extractionZoneCount=String(zones.length);
+canvas.dataset.extractionCellCount=String(zoneByCell.size);
+if(log.environment){
+ canvas.dataset.locationId=log.environment.location_id;
+ canvas.dataset.galaxySeed=log.environment.galaxy_seed;
+}
 const edgeButton=document.createElement("button");
 edgeButton.className="selection-edge";edgeButton.hidden=true;
 edgeButton.setAttribute("aria-label","Focus off-screen selected ship");
@@ -117,6 +126,7 @@ function updateTacticalGrid(){
  if(params.has("test"))canvas.dataset.testOccupancy=JSON.stringify(data.occupancy.map(o=>({id:o.unitId,team:o.teamId,cell:o.cell.id})));
  if(legend){
   legend.replaceChildren();
+  if(zones.length){const label=document.createElement("span");label.textContent="⬡ Extraction zone";label.style.color="#68E4E9";legend.append(label);}
   for(const id of new Set(data.occupancy.map(o=>o.teamId))){
    const team=log.teams?.find(t=>t.id===id);
    const label=document.createElement("span");label.textContent=(id===0?"● ":"◇ ")+(team?.name??(id===0?"Friendly":"Hostile"))+(id===0?" (own)":"");
@@ -199,7 +209,7 @@ const recalc=(rebuildGrid=true)=>{
  for(const node of log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id))){
   const m=MeshBuilder.CreateSphere("salvage",{diameter:.35,segments:8},scene);m.position=world(node.pos,.18);m.material=salvageMat;m.isPickable=false;extras.push(m);
  }
- for(const x of log.exits){const m=MeshBuilder.CreateCylinder("extraction",{height:.06,diameter:.8,tessellation:3},scene);m.position=world(x.pos,.05);m.material=ownedMat;m.isPickable=false;extras.push(m);}
+ for(const x of log.exits.filter(x=>!zoneByCell.has(x.pos.id))){const m=MeshBuilder.CreateCylinder("extraction",{height:.06,diameter:.8,tessellation:3},scene);m.position=world(x.pos,.05);m.material=ownedMat;m.isPickable=false;extras.push(m);}
  for(const [id,u] of units){if(!log.units.some(s=>s.id===id&&s.hp>0&&(s.team_id===0||visible.has(s.pos.id)))){u.dispose();units.delete(id);}}
  for(const u of log.units.filter(u=>u.hp>0&&(u.team_id===0||visible.has(u.pos.id)))){
   let root=units.get(u.id);if(!root){
@@ -234,6 +244,7 @@ function mark(c:Cell|undefined){
  if(!c){hover.textContent="";return;}
  const belief=log.beliefs?.find(b=>b.team_id===0)?.cells.find(b=>b.cell_id===c.id);
  hover.textContent="q "+c.q+" · r "+c.r+(visible.has(c.id)?" · in sensor range":" · outside visual range")+
+  (zoneByCell.has(c.id)?" · Extraction zone "+zoneByCell.get(c.id):"")+
   (belief?" · enemy "+Math.round(belief.enemy*100)+"% · salvage "+Math.round(belief.loot*100)+"%":"");
  highlight=makeGrid("hover",[c],new Color3(.85,.98,1),.14);
  if(document.querySelector<HTMLInputElement>("#hoverGrid")!.checked&&!visible.has(c.id))planningGrid=makeGrid("planning",cells.filter(p=>distance(c,p)<=2&&!visible.has(p.id)),new Color3(.14,.25,.34),.045);
@@ -481,7 +492,7 @@ engine.runRenderLoop(()=>{
    if(groupTarget)canvas.dataset.testGroupTarget=JSON.stringify(project(groupTarget));else delete canvas.dataset.testGroupTarget;
    if(target)canvas.dataset.testTarget=JSON.stringify(project(target));
    else delete canvas.dataset.testTarget;
-   const exit=u&&log.exits.map(e=>e.pos).sort((a,b)=>distance(u.pos,a)-distance(u.pos,b))[0];
+   const exit=u&&log.exits.map(e=>e.pos).sort((a,b)=>distance(u.pos,a)-distance(u.pos,b)).find(c=>!log.units.some(ship=>ship.pos.id===c.id)&&clickable(c));
    if(exit&&clickable(exit))canvas.dataset.testExit=JSON.stringify(project(exit));else delete canvas.dataset.testExit;
  }
 });
@@ -498,7 +509,8 @@ async function boot(){
   const campaign=new CampaignUI((log,seed)=>{
    dispose?.();dispose=undefined;
    try{
-    const env=deploymentEnvironment(JSON.parse(generate_universe(seed)) as Universe,seed);
+    if(!log.environment)throw Error("Missing canonical deployment environment");
+    const env=describeCanonicalEnvironment(log.environment);
     dispose=startScene(log as unknown as Log,seed,env,campaign);
    }catch(e){status.textContent="Unable to initialise tactical view: "+String(e);canvas.dataset.playing="false";canvas.dataset.error=String(e);button("abandonBtn").disabled=false;}
   },()=>{dispose?.();dispose=undefined;});
