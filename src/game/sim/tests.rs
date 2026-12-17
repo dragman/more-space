@@ -620,3 +620,75 @@ fn campaign_ai_cannot_track_hidden_enemy_position() {
     assert_eq!(first.target,second.target);
     assert_eq!(first.reason,second.reason);
 }
+
+#[test]
+fn campaign_scout_recovers_salvage_on_intermediate_route_step() {
+    let mut sim = make_test_state();
+    sim.environment = Some(DeploymentEnvironment::for_encounter(42, 42));
+    sim.units.truncate(1);
+    let middle = CubeCoord::new(1, -1, 0);
+    let goal = CubeCoord::new(2, -2, 0);
+    let cash = sim.spawn_loot_with_value(middle, 32);
+    let module = ModuleCargo { kind: equipment::ModuleKind::ImprovedWeapon, integrity: 70, owned_id: None };
+    sim.spawn_module(middle, module);
+    let overflow = sim.spawn_loot_with_value(goal, 19);
+    sim.formation_moves = vec![FormationMove { unit_ids: vec![1], to_cell_id: pack_id(goal.x, goal.z) }];
+    let mut events = Vec::new();
+    sim.move_formations(&mut events);
+    sim.resolve_loot(&mut events);
+    sim.resolve_loot(&mut events);
+    assert_eq!(sim.units[0].pos, goal);
+    assert_eq!(sim.units[0].inventory_used, 2);
+    assert_eq!(sim.units[0].module_cargo, vec![module]);
+    assert!(sim.loot.iter().find(|l|l.id==cash).unwrap().claimed);
+    assert!(!sim.loot.iter().find(|l|l.id==overflow).unwrap().claimed);
+    assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::LootRecovered{unit_id:1,loot_id,..} if *loot_id==cash)).count(),1);
+    assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::ModuleRecovered{unit_id:1,..})).count(),1);
+}
+
+#[test]
+fn campaign_individual_movement_recovers_starting_and_crossed_salvage() {
+    let mut sim = make_test_state();
+    sim.environment = Some(DeploymentEnvironment::for_encounter(42, 42));
+    sim.units[1].pos = CubeCoord::new(-4, 4, 0);
+    let start = sim.units[1].pos;
+    let middle = CubeCoord::new(-3, 3, 0);
+    let goal = CubeCoord::new(-2, 2, 0);
+    let start_loot = sim.spawn_loot_with_value(start, 12);
+    let middle_loot = sim.spawn_loot_with_value(middle, 27);
+    let overflow = sim.spawn_loot_with_value(goal, 19);
+    let mut rng = ChaCha8Rng::seed_from_u64(21);
+    let log = sim.step_joint(&mut rng, vec![
+        (0, TeamTurnIntent { unit_intents: vec![UnitIntent::Hold { unit_id: 1 }] }),
+        (1, TeamTurnIntent { unit_intents: vec![UnitIntent::Move { unit_id: 2, to_cell_id: pack_id(goal.x, goal.z) }] }),
+    ]).unwrap();
+    let moved = log.units.iter().find(|u|u.id==2).unwrap();
+    assert_eq!(moved.pos.id, pack_id(goal.x,goal.z).to_string());
+    assert_eq!(moved.inventory_used, 2);
+    let pickups: Vec<_> = log.events.iter().filter_map(|e| match e {
+        SimEvent::LootRecovered { unit_id: 2, loot_id, .. } => Some(*loot_id),
+        _ => None,
+    }).collect();
+    assert_eq!(pickups, vec![start_loot, middle_loot]);
+    assert!(!log.loot.iter().find(|l|l.id==overflow).unwrap().claimed);
+}
+
+#[test]
+fn campaign_blocked_route_does_not_collect_unreached_salvage() {
+    let mut sim = make_test_state();
+    sim.environment = Some(DeploymentEnvironment::for_encounter(42, 42));
+    sim.units[0].stats.scan_range = 0;
+    sim.units[1].pos = CubeCoord::new(1, -1, 0);
+    let goal = CubeCoord::new(2, -2, 0);
+    let loot = sim.spawn_loot_with_value(goal, 55);
+    let request = RouteRequest { unit_ids: vec![1], targets: vec![pack_id(goal.x,goal.z)] };
+    let preview = sim.preview_route(&request).unwrap();
+    assert_eq!(preview.legs[0].steps.as_ref().unwrap().len(),2);
+    sim.formation_moves = vec![FormationMove { unit_ids: vec![1], to_cell_id: request.targets[0] }];
+    let mut events = Vec::new();
+    sim.move_formations(&mut events);
+    assert_eq!(sim.units[0].pos,CubeCoord::new(0,0,0));
+    assert_eq!(sim.units[0].inventory_used,0);
+    assert!(!sim.loot.iter().find(|l|l.id==loot).unwrap().claimed);
+    assert!(!events.iter().any(|e|matches!(e,SimEvent::LootRecovered { unit_id:1,.. })));
+}

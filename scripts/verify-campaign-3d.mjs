@@ -75,3 +75,43 @@ assert.equal(next.environment.kind,"orbit");
 assert.notEqual(next.environment.location_id,canonical.location_id);
 assert.ok(next.extraction_zones.flatMap(z=>z.cells).every(c=>Math.max(Math.abs(c.q),Math.abs(c.r),Math.abs(c.q+c.r))===next.grid_radius));
 console.log("3D campaign contract: extraction, combat, settlement, repair, redeployment, holding and waypoint queues verified");
+
+// A scout traverses two cells in one turn. Select a fixture with cash on
+// the intermediate cell only, no starting/destination cargo, and no nearby
+// rivals; the pickup must appear in the authoritative campaign ledger.
+const hexDistance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
+let pickupFixture;
+for(let seed=42;seed<180&&!pickupFixture;seed++){
+ unwrap(wasm.init_campaign());
+ const log=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1]"));
+ const u=log.units.find(u=>u.team_id===0);
+ if(log.loot.some(l=>!l.claimed&&l.pos.id===u.pos.id))continue;
+ const allCells=JSON.parse(wasm.hex_window(0,0,log.grid_radius)).cells;
+ for(const l of log.loot.filter(l=>!l.claimed&&l.value>0&&hexDistance(l.pos,u.pos)===1)){
+  const goal=allCells.find(c=>c.q===2*l.pos.q-u.pos.q&&c.r===2*l.pos.r-u.pos.r);
+  if(!goal||log.loot.some(x=>!x.claimed&&x.pos.id===goal.id))continue;
+  if(log.units.some(enemy=>enemy.team_id!==0&&hexDistance(enemy.pos,goal)<=6))continue;
+  if(log.loot.filter(x=>!x.claimed&&x.pos.id===l.pos.id).length!==1)continue;
+  const route=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[u.id],targets:[Number(goal.id)]}))).legs[0].steps;
+  if(route?.length===2&&route[0].cell.id===l.pos.id) {
+   pickupFixture={unit:u,loot:l,goal,seed};
+   break;
+  }
+ }
+}
+assert.ok(pickupFixture,"No intermediate-cell salvage fixture");
+const {unit:collector,loot:cash,goal}=pickupFixture;
+const pickupReply=unwrap(wasm.campaign_submit_formed(1n,0n,JSON.stringify({moves:[{unit_ids:[collector.id],to_cell_id:Number(goal.id)}]})));
+assert.equal(pickupReply.status,"accepted");
+const pickupLog=pickupReply.resolved_turn;
+const collected=pickupLog.units.find(u=>u.id===collector.id);
+assert.equal(collected.pos.id,goal.id);
+assert.equal(collected.inventory_used,1);
+assert.equal(pickupLog.loot.find(l=>l.id===cash.id).claimed,true);
+assert.equal(pickupLog.events.filter(e=>e.type==="loot_recovered"&&e.unit_id===collector.id&&e.loot_id===cash.id).length,1);
+const ledger=unwrap(wasm.campaign_deployment_status());
+assert.equal(ledger.ships.find(s=>s.unit_id===collector.id).cash_cargo,cash.value);
+assert.equal(ledger.secured_cash,0);
+assert.equal(unwrap(wasm.campaign_state()).credits,200);
+assert.ok(campaignMessages(pickupLog.events,new Map([[collector.id,1]])).some(m=>m.includes("recovered "+cash.value+" CR")));
+console.log("Campaign intermediate salvage pickup and unsecured cash ledger verified (seed "+pickupFixture.seed+")");

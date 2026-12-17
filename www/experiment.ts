@@ -21,7 +21,7 @@ import type { CommandReply } from "./bindings/CommandReply";
 
 type Cell = { id:string; q:number; r:number };
 type Unit = {id:number; team_id:number; archetype:string; hp:number; movement_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; pos:Cell};
-type Log = {last_contacts?:LastContact[];extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|MovementStep|{type:"extraction_signature";team_id:number;zone_id:number})[];turn:number; grid_radius:number; units:Unit[]; loot:{pos:Cell;claimed:boolean}[]; exits:{pos:Cell}[]};
+type Log = {last_contacts?:LastContact[];extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|MovementStep|{type:"extraction_signature";team_id:number;zone_id:number})[];turn:number; grid_radius:number; units:Unit[]; loot:{pos:Cell;value:number;claimed:boolean}[]; exits:{pos:Cell}[]};
 const HEX_SIZE=2.3;
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
 const status=document.querySelector<HTMLElement>("#status")!;
@@ -132,7 +132,7 @@ function updateTacticalGrid(){
   legend.replaceChildren();
   if(zones.length){const label=document.createElement("span");label.textContent="⬡ Extraction zone";label.style.color="#68E4E9";legend.append(label);}
   if(campaign){
-   for(const [label,color] of [["Unidentified signal","#EAB45F"],["Salvage signal","#C9A2FA"],["Last known position","#829BB5"]]){
+   for(const [label,color] of [["Unidentified signal","#EAB45F"],["Possible salvage","#C9A2FA"],["Last known position","#829BB5"]]){
     const e=document.createElement("span");e.textContent="◌ "+label;e.style.color=color;legend.append(e);
    }
   }
@@ -190,13 +190,15 @@ function selectionStatus(){
  const anchor=selectedAnchor(),members=selectedUnits();if(!anchor||!members.length){status.textContent="Select a friendly ship or formation";return;}
  const id=currentQueue()?.[0], target=id===undefined?undefined:byId.get(id);
  const speed=Math.min(...members.map(u=>u.movement_range));
+ const used=members.reduce((sum,u)=>sum+u.inventory_used,0),capacity=members.reduce((sum,u)=>sum+u.inventory_slots,0);
+ const cargo=campaign?" · Cargo "+used+"/"+capacity+(used>=capacity?" (full)":""):"";
  const route=plannedRoutes.find(p=>groupKey(p.unitIds)===groupKey(selectedIds))?.route;
  if(route){
   const info=routeSummary(route);
-  status.textContent=selectedLabel()+" · "+(info.blocked?"Route blocked — change destination or split formation":info.steps+" hexes · "+info.turns+" turns"+(info.uncertain?" (unscanned route)":""));
+  status.textContent=selectedLabel()+cargo+" · "+(info.blocked?"Route blocked — change destination or split formation":info.steps+" hexes · "+info.turns+" turns"+(info.uncertain?" (unscanned route)":""));
   return;
  }
- status.textContent=target?selectedLabel()+" · Move "+distance(anchor,target)+" hexes · "+speed+" per turn":selectedLabel()+" · "+speed+" per turn · click a destination";
+ status.textContent=selectedLabel()+cargo+" · "+(target?"Move "+distance(anchor,target)+" hexes · "+speed+" per turn":speed+" per turn · click a destination");
 }
 function renderFleet(){
  if(!fleetList||!campaign)return;
@@ -248,8 +250,12 @@ const recalc=(rebuildGrid=true)=>{
  canvas.dataset.chargingCount=String(friendly().filter(u=>chargeState(u.id)?.zone_id!=null).length);
  if(rebuildGrid){sensorGrid?.dispose(false,true);sensorGrid=coverageMesh("sensor-coverage",visible);}
  for(const m of extras)m.dispose();extras=[];
- for(const node of log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id))){
-  const m=MeshBuilder.CreateSphere("salvage",{diameter:.35,segments:8},scene);m.position=world(node.pos,.18);m.material=salvageMat;m.isPickable=false;extras.push(m);
+ // A gold diamond denotes confirmed unclaimed cargo, not a sensor signal.
+ // Several pieces of salvage may share the same cell.
+ const confirmed=new Map(log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id)).map(l=>[l.pos.id,l.pos]));
+ for(const pos of confirmed.values()){
+  const m=MeshBuilder.CreatePolyhedron("salvage",{type:1,size:.55},scene);m.position=world(pos,.65);m.material=salvageMat;m.isPickable=false;extras.push(m);
+  const ring=MeshBuilder.CreateTorus("salvage-ring",{diameter:1.6,thickness:.09,tessellation:24},scene);ring.position=world(pos,.08);ring.material=salvageMat;ring.isPickable=false;extras.push(ring);
  }
  for(const x of log.exits.filter(x=>!zoneByCell.has(x.pos.id))){const m=MeshBuilder.CreateCylinder("extraction",{height:.06,diameter:.8,tessellation:3},scene);m.position=world(x.pos,.05);m.material=ownedMat;m.isPickable=false;extras.push(m);}
  for(const [id,u] of units){if(!log.units.some(s=>s.id===id&&s.hp>0&&(s.team_id===0||visible.has(s.pos.id)))){u.dispose();units.delete(id);}}
@@ -285,8 +291,11 @@ function mark(c:Cell|undefined){
  planningGrid?.dispose(false,true);planningGrid=null;highlight?.dispose(false,true);highlight=null;
  if(!c){hover.textContent="";return;}
  const belief=log.beliefs?.find(b=>b.team_id===0)?.cells.find(b=>b.cell_id===c.id);
+ const salvage=visible.has(c.id)?log.loot.filter(l=>!l.claimed&&l.pos.id===c.id):[];
+ const salvageCash=salvage.reduce((sum,l)=>sum+l.value,0);
+ const salvageLabel=salvage.length?" · Confirmed salvage: "+salvage.length+" item"+(salvage.length===1?"":"s")+(salvageCash?" ("+salvageCash+" CR)":""):"";
  hover.textContent="q "+c.q+" · r "+c.r+(visible.has(c.id)?" · directly observed":" · outside visual range")+
-  (zoneByCell.has(c.id)?" · Extraction zone "+zoneByCell.get(c.id):"")+
+  (zoneByCell.has(c.id)?" · Extraction zone "+zoneByCell.get(c.id):"")+salvageLabel+
   (!campaign&&belief?" · enemy "+Math.round(belief.enemy*100)+"% · salvage "+Math.round(belief.loot*100)+"%":"");
  highlight=makeGrid("hover",[c],new Color3(.85,.98,1),.14);
  if(document.querySelector<HTMLInputElement>("#hoverGrid")!.checked&&!visible.has(c.id))planningGrid=makeGrid("planning",cells.filter(p=>distance(c,p)<=2&&!visible.has(p.id)),new Color3(.14,.25,.34),.045);

@@ -1301,12 +1301,23 @@ impl SimState {
                     unit.pos=next;
                     events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range});
                 }
+                // The formation step is committed atomically before any member
+                // recovers cargo. Only cells actually reached can be collected.
+                if self.environment.is_some() {
+                    for &i in &members {
+                        Self::recover_loot_at_position(&mut self.units[i], &mut self.loot, events);
+                    }
+                }
             }
         }
         moved
     }
 
     fn move_units<R: Rng>(&mut self, _rng: &mut R, events: &mut Vec<SimEvent>) {
+        // A campaign ship may have spawned on a salvage node. Recover it
+        // before departing, then recover at each successfully executed step.
+        // Keep legacy standalone simulation's end-of-turn collection policy.
+        if self.environment.is_some() { self.resolve_loot(events); }
         let formation_members=self.move_formations(events);
         let units_snapshot = self.units.clone();
         for unit in units_snapshot {
@@ -1406,15 +1417,18 @@ impl SimState {
                 if let Some(real_unit) = self.units.iter_mut().find(|u| u.id == unit.id) {
                     real_unit.pos = current;
                     real_unit.heading = heading;
+                    events.push(SimEvent::UnitMoved {
+                        unit_id: unit.id,
+                        from,
+                        to,
+                        from_heading,
+                        to_heading: heading,
+                        movement_range: unit.stats.movement_range,
+                    });
+                    if self.environment.is_some() {
+                        Self::recover_loot_at_position(real_unit, &mut self.loot, events);
+                    }
                 }
-                events.push(SimEvent::UnitMoved {
-                    unit_id: unit.id,
-                    from,
-                    to,
-                    from_heading,
-                    to_heading: heading,
-                    movement_range: unit.stats.movement_range,
-                });
                 steps = steps.saturating_sub(1);
             }
         }
@@ -1488,31 +1502,32 @@ impl SimState {
         for (pos, module) in drops { self.spawn_module(pos, module); }
     }
 
-    fn resolve_loot(&mut self, events: &mut Vec<SimEvent>) {
-        for unit in self.units.iter_mut() {
-            if unit.hp <= 0 {
-                continue;
-            }
-            for loot in self.loot.iter_mut() {
-                if loot.claimed || loot.pos != unit.pos {
-                    continue;
-                }
-                if unit.inventory_used >= unit.stats.inventory_slots {
-                    continue;
-                }
-                loot.claimed = true;
-                unit.inventory_used += 1;
-                if let Some(module) = loot.module {
-                    unit.module_cargo.push(module);
-                    events.push(SimEvent::ModuleRecovered { unit_id: unit.id, loot_id: loot.id, module });
-                } else {
+    // Every successful pickup goes through this one capacity and claim
+    // check, including post-combat drops on a stationary ship's cell.
+    fn recover_loot_at_position(unit: &mut Unit, loot_nodes: &mut [LootNode], events: &mut Vec<SimEvent>) {
+        if unit.hp <= 0 { return; }
+        for loot in loot_nodes {
+            if unit.inventory_used >= unit.stats.inventory_slots { break; }
+            if loot.claimed || loot.pos != unit.pos { continue; }
+
+            loot.claimed = true;
+            unit.inventory_used += 1;
+            if let Some(module) = loot.module {
+                unit.module_cargo.push(module);
+                events.push(SimEvent::ModuleRecovered { unit_id: unit.id, loot_id: loot.id, module });
+            } else {
                 events.push(SimEvent::LootRecovered {
                     unit_id: unit.id,
                     loot_id: loot.id,
                     value: loot.value,
                 });
-                }
             }
+        }
+    }
+
+    fn resolve_loot(&mut self, events: &mut Vec<SimEvent>) {
+        for unit in &mut self.units {
+            Self::recover_loot_at_position(unit, &mut self.loot, events);
         }
     }
 

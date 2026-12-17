@@ -167,3 +167,15 @@ Sensors still use cell-based Bayesian beliefs underneath the presentation;
 the rendered uncertainty areas are illustrative, not a continuous-space
 probability distribution. Legacy campaign opponents now use shared visual contacts rather than hidden enemy positions and patrol when no reliable signals exist. Enemy formation AI and manual sensor orders remain
 follow-up work.
+
+
+### Salvage collection
+
+In formed campaigns, salvage is automatically collected from cells actually
+occupied at the start of movement or entered during each movement step, up to
+the ship's cargo capacity. The fleet collects only its actual traversed
+footprint, not an entire planned route or a sensor signal area. A cash pickup
+and a module each occupy one slot (an unfitted scout has two). Cargo is at risk
+until the carrying ship extracts; banked credits change only when the
+expedition is settled. Gold diamonds mark confirmed unclaimed salvage;
+purple signal areas are uncertain and may be empty.
