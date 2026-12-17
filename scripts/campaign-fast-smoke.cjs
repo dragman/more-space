@@ -114,6 +114,10 @@ async function waitTurn(page,turn) {
    assert.equal(await canvas.getAttribute("data-deployment-seed"),String(seed));
    assert.equal(JSON.parse(await canvas.getAttribute("data-test-models"))["1"],"scout");
    assert.equal(await page.locator("#unitList .fleet-row").count(),1);
+   await page.locator("#lootBtn").click();
+   assert.equal(await page.locator("#lootDialog").isVisible(),true);
+   assert.equal(await page.locator("#cargoGrid .cargo-cell").count(),4);
+   await page.locator("#closeLoot").click();
    const target=await projectedTarget(page,"testExit");
    await page.mouse.click(target.x,target.y);
    await waitOrder(page,target.id);
@@ -172,6 +176,10 @@ async function waitTurn(page,turn) {
    await page.locator("#unitList .fleet-row").last().tap();
    assert.equal(await page.locator("#fleetPanel").isVisible(),false);
    assert.deepEqual(JSON.parse(await canvas.getAttribute("data-selected-units")),[2]);
+   await page.locator("#lootBtn").tap();
+   assert.equal(await page.locator("#lootDialog").isVisible(),true);
+   assert.equal(await page.locator("#cargoGrid .cargo-cell").count(),8);
+   await page.locator("#closeLoot").tap();
    assert.deepEqual(errors,[]);
    await page.close();
   });

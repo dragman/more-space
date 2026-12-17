@@ -75,3 +75,74 @@ assert.equal(next.environment.kind,"orbit");
 assert.notEqual(next.environment.location_id,canonical.location_id);
 assert.ok(next.extraction_zones.flatMap(z=>z.cells).every(c=>Math.max(Math.abs(c.q),Math.abs(c.r),Math.abs(c.q+c.r))===next.grid_radius));
 console.log("3D campaign contract: extraction, combat, settlement, repair, redeployment, holding and waypoint queues verified");
+
+// Deliberate salvage: a scout can reach a visible sealed container without
+// recovering it, must open it over several turns, then choose cargo placement.
+{
+const hexDistance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
+let fixture;
+for(let seed=42;seed<500&&!fixture;seed++){
+ unwrap(wasm.init_campaign());
+ const log=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
+ const u=log.units.find(u=>u.team_id===0&&u.archetype==="scout");
+ const recipient=log.units.find(v=>v.team_id===0&&v.id!==u.id&&hexDistance(v.pos,u.pos)===1);
+ if(!recipient)continue;
+ for(const l of log.loot.filter(l=>!l.claimed&&l.required>=2&&hexDistance(l.pos,u.pos)<=1)){
+  if(log.units.some(e=>e.team_id!==0&&hexDistance(e.pos,u.pos)<=10))continue;
+  fixture={unit:u,recipient,loot:l,seed};break;
+ }
+}
+assert.ok(fixture,"No safe salvage fixture");
+const {unit:collector,recipient,loot:container}=fixture;
+assert.equal(container.value,0);
+assert.equal(container.module,null);
+assert.equal(container.size,0);
+let revision=0n,command=1n;
+const submit=(loot=[],moves=[])=>unwrap(wasm.campaign_submit_formed(command++,revision,JSON.stringify({moves,loot})));
+const rejected=JSON.parse(wasm.campaign_submit_formed(command++,revision,JSON.stringify({moves:[],loot:[{unit_id:collector.id,loot_id:container.id,cargo_cell:0}]})));
+assert.equal(rejected.ok,false,"cannot collect unopened salvage");
+let reply=submit();
+assert.equal(reply.status,"accepted");revision++;
+assert.equal(reply.resolved_turn.units.find(u=>u.id===collector.id).inventory_used,0);
+assert.equal(reply.resolved_turn.loot.find(l=>l.id===container.id).progress,0);
+for(let progress=1;progress<=container.required;progress++){
+ reply=submit([{unit_id:collector.id,loot_id:container.id,cargo_cell:null}]);
+ assert.equal(reply.status,"accepted");revision++;
+ const log=reply.resolved_turn;
+ assert.equal(log.loot.find(l=>l.id===container.id).progress,progress);
+ assert.equal(log.units.find(u=>u.id===collector.id).inventory_used,0);
+ assert.ok(!log.events.some(e=>e.type==="loot_recovered"&&e.unit_id===collector.id));
+}
+const revealed=reply.resolved_turn.loot.find(l=>l.id===container.id);
+assert.ok(revealed.value>0);
+reply=submit([{unit_id:collector.id,loot_id:container.id,cargo_cell:2}]);revision++;
+assert.equal(reply.status,"accepted");
+const collected=reply.resolved_turn.units.find(u=>u.id===collector.id);
+assert.equal(collected.inventory_used,1);
+assert.equal(collected.cargo[0].cell,2);
+assert.equal(reply.resolved_turn.loot.find(l=>l.id===container.id).claimed,true);
+const ledger=unwrap(wasm.campaign_deployment_status());
+assert.equal(ledger.ships.find(s=>s.unit_id===collector.id).cash_cargo,revealed.value);
+assert.equal(ledger.secured_cash,0);
+assert.equal(unwrap(wasm.campaign_state()).credits,200);
+assert.ok(campaignMessages(reply.resolved_turn.events,new Map([[collector.id,1]])).some(m=>m.includes("recovered "+revealed.value+" CR")));
+const invalidMove=JSON.parse(wasm.campaign_submit_formed(command++,revision,JSON.stringify({moves:[],cargo_moves:[{unit_id:collector.id,loot_id:container.id,cell:99}]})));
+assert.equal(invalidMove.ok,false);
+const repacked=unwrap(wasm.campaign_submit_formed(command++,revision,JSON.stringify({moves:[],cargo_moves:[{unit_id:collector.id,loot_id:container.id,cell:0}]})));
+assert.equal(repacked.status,"accepted");revision++;
+assert.equal(repacked.resolved_turn.units.find(u=>u.id===collector.id).cargo[0].cell,0);
+assert.equal(unwrap(wasm.campaign_deployment_status()).ships.find(s=>s.unit_id===collector.id).cash_cargo,revealed.value);
+const transfer=unwrap(wasm.campaign_submit_formed(command++,revision,JSON.stringify({moves:[],cargo_transfers:[{from_unit:collector.id,to_unit:recipient.id,loot_id:container.id,cell:0}]})));
+assert.equal(transfer.status,"accepted");revision++;
+assert.equal(transfer.resolved_turn.units.find(u=>u.id===collector.id).inventory_used,0);
+assert.equal(transfer.resolved_turn.units.find(u=>u.id===recipient.id).cargo[0].value,revealed.value);
+let movedLedger=unwrap(wasm.campaign_deployment_status());
+assert.equal(movedLedger.ships.find(s=>s.unit_id===collector.id).cash_cargo,0);
+assert.equal(movedLedger.ships.find(s=>s.unit_id===recipient.id).cash_cargo,revealed.value);
+const discard=unwrap(wasm.campaign_submit_formed(command++,revision,JSON.stringify({moves:[],cargo_moves:[{unit_id:recipient.id,loot_id:container.id,cell:null}]})));
+assert.equal(discard.status,"accepted");
+assert.equal(discard.resolved_turn.units.find(u=>u.id===recipient.id).inventory_used,0);
+assert.ok(discard.resolved_turn.loot.some(l=>!l.claimed&&l.progress===l.required&&l.value===revealed.value&&l.pos.id===recipient.pos.id));
+assert.equal(unwrap(wasm.campaign_deployment_status()).ships.find(s=>s.unit_id===recipient.id).cash_cargo,0);
+console.log("Deliberate salvage, hidden contents, placement, rearrangement, transfer, jettison and cash ledger verified (seed "+fixture.seed+")");
+}

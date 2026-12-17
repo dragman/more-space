@@ -87,6 +87,7 @@ fn make_test_state() -> SimState {
         hp: 16,
         spawn_turn: 0,
         inventory_used: 0,
+        cargo:Vec::new(),
         fitted_modules: Vec::new(),
         module_cargo: Vec::new(),
         stats: unit_stats_for(AiArchetype::Scout, sim.config.visible_radius),
@@ -101,6 +102,7 @@ fn make_test_state() -> SimState {
         hp: 16,
         spawn_turn: 0,
         inventory_used: 0,
+        cargo:Vec::new(),
         fitted_modules: Vec::new(),
         module_cargo: Vec::new(),
         stats: unit_stats_for(AiArchetype::Scout, sim.config.visible_radius),
@@ -619,4 +621,111 @@ fn campaign_ai_cannot_track_hidden_enemy_position() {
     let second=sim.ai.choose_movement_decision(&mut rng,&own,&sim);
     assert_eq!(first.target,second.target);
     assert_eq!(first.reason,second.reason);
+}
+
+#[test]
+fn campaign_movement_and_holding_never_collect_salvage() {
+    let mut sim=make_test_state();
+    sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
+    sim.units.truncate(1);
+    let middle=CubeCoord::new(1,-1,0);
+    let goal=CubeCoord::new(2,-2,0);
+    sim.spawn_loot_with_value(sim.units[0].pos,12);
+    sim.spawn_loot_with_value(middle,32);
+    sim.spawn_loot_with_value(goal,50);
+    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:pack_id(goal.x,goal.z)}];
+    let mut events=Vec::new();
+    sim.move_formations(&mut events);
+    sim.resolve_deliberate_loot(&mut events);
+    assert_eq!(sim.units[0].pos,goal);
+    assert_eq!(sim.units[0].inventory_used,0);
+    assert!(sim.loot.iter().all(|l|!l.claimed&&l.progress==0));
+}
+
+#[test]
+fn opening_reveals_contents_then_placement_claims_once() {
+    let mut sim=make_test_state();
+    sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
+    sim.units.truncate(1);
+    sim.units[0].stats.inventory_slots=4;
+    let pos=CubeCoord::new(1,-1,0);
+    let id=sim.spawn_loot_with_value(pos,42);
+    let module=ModuleCargo{kind:equipment::ModuleKind::AdvancedSensors,integrity:90,owned_id:None};
+    sim.spawn_module(pos,module);
+    let required=sim.loot[0].required;
+    sim.loot[1].container_id=id;
+    sim.loot[1].required=required;
+    let module_id=sim.loot[1].id;
+    let mut events=Vec::new();
+    assert_eq!(sim.snapshot().loot.len(),1);
+    assert_eq!(sim.snapshot().loot[0].value,0);
+    for step in 1..=required {
+        sim.loot_orders=vec![formation::LootOrder{unit_id:1,loot_id:id,cargo_cell:None}];
+        sim.resolve_deliberate_loot(&mut events);
+        assert_eq!(sim.loot[0].progress,step);
+        assert_eq!(sim.units[0].inventory_used,0);
+        // No order on the intervening turn: progress persists but does not advance.
+        sim.resolve_deliberate_loot(&mut events);
+        assert_eq!(sim.loot[0].progress,step);
+    }
+    assert_eq!(sim.snapshot().loot[0].value,42);
+    assert_eq!(sim.snapshot().loot[1].module,Some(module));
+    for cell in [1,2,2] {
+        sim.loot_orders=vec![formation::LootOrder{unit_id:1,loot_id:module_id,cargo_cell:Some(cell)}];
+        sim.resolve_deliberate_loot(&mut events);
+    }
+    assert_eq!(sim.units[0].inventory_used,2);
+    assert_eq!(sim.units[0].cargo[0].cell,2);
+    assert_eq!(sim.units[0].module_cargo,vec![module]);
+    assert!(!sim.loot[0].claimed);
+    assert!(sim.loot[1].claimed);
+    assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::ModuleRecovered{..})).count(),1);
+    // Destruction prevents subsequent collection.
+    sim.units[0].hp=0;
+    sim.loot_orders=vec![formation::LootOrder{unit_id:1,loot_id:id,cargo_cell:Some(0)}];
+    sim.resolve_deliberate_loot(&mut events);
+    assert!(!sim.loot[0].claimed);
+}
+
+#[test]
+fn campaign_blocked_route_does_not_collect_unreached_salvage() {
+    let mut sim = make_test_state();
+    sim.environment = Some(DeploymentEnvironment::for_encounter(42, 42));
+    sim.units[0].stats.scan_range = 0;
+    sim.units[1].pos = CubeCoord::new(1, -1, 0);
+    let goal = CubeCoord::new(2, -2, 0);
+    let loot = sim.spawn_loot_with_value(goal, 55);
+    let request = RouteRequest { unit_ids: vec![1], targets: vec![pack_id(goal.x,goal.z)] };
+    let preview = sim.preview_route(&request).unwrap();
+    assert_eq!(preview.legs[0].steps.as_ref().unwrap().len(),2);
+    sim.formation_moves = vec![FormationMove { unit_ids: vec![1], to_cell_id: request.targets[0] }];
+    let mut events = Vec::new();
+    sim.move_formations(&mut events);
+    assert_eq!(sim.units[0].pos,CubeCoord::new(0,0,0));
+    assert_eq!(sim.units[0].inventory_used,0);
+    assert!(!sim.loot.iter().find(|l|l.id==loot).unwrap().claimed);
+    assert!(!events.iter().any(|e|matches!(e,SimEvent::LootRecovered { unit_id:1,.. })));
+}
+
+#[test]
+fn reinforced_cargo_survives_wrecks_more_often_and_with_less_damage() {
+    let mut ordinary=0;
+    let mut protected=0;
+    for seed in 0..64 {
+        let mut sim=make_test_state();
+        sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
+        sim.units.truncate(1);
+        let unit=&mut sim.units[0];
+        unit.archetype=AiArchetype::Dreadnaught;
+        unit.stats.inventory_slots=8;
+        unit.hp=0;
+        let module=ModuleCargo{kind:equipment::ModuleKind::AdvancedSensors,integrity:100,owned_id:None};
+        unit.cargo=vec![CargoItem{loot_id:99,cell:0,size:2,value:0,module:Some(module)}];
+        sim.drop_destroyed_modules(&mut ChaCha8Rng::seed_from_u64(seed));
+        ordinary+=sim.loot.iter().filter_map(|l|l.module).map(|m|u32::from(m.integrity)).sum::<u32>();
+        sim.loot.clear();sim.units[0].cargo[0].cell=6;
+        sim.drop_destroyed_modules(&mut ChaCha8Rng::seed_from_u64(seed));
+        protected+=sim.loot.iter().filter_map(|l|l.module).map(|m|u32::from(m.integrity)).sum::<u32>();
+    }
+    assert!(protected>ordinary);
 }

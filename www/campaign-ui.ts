@@ -4,7 +4,7 @@ import {
     campaign_deployment_status, campaign_revision, campaign_preview_route
 } from "../pkg/more_space.js";
 import type { TurnLog } from "./bindings/TurnLog";
-import type { ExtractionOrder, FormationMove, FormationView, GroupQueue, RoutePreview } from "./formation-orders";
+import type { ExtractionOrder, LootOrder, CargoMove, CargoTransfer, FormationMove, FormationView, GroupQueue, RoutePreview } from "./formation-orders";
 import type { CommandReply } from "./bindings/CommandReply";
 
 type Module = { id: number; kind: string; integrity: number };
@@ -99,13 +99,15 @@ export class CampaignUI {
         return unwrap<RoutePreview>(campaign_preview_route(JSON.stringify({unit_ids:group.unitIds,targets:group.targets.map(Number)})));
     }
     revision():bigint { return BigInt(unwrap<string>(campaign_revision())); }
-    submitFormations(id:bigint,orders:FormationMove[],extraction:ExtractionOrder[]):CommandReply {
-        return unwrap<CommandReply>(campaign_submit_formed(id,this.revision(),JSON.stringify({moves:orders,extraction})));
+    submitFormations(id:bigint,orders:FormationMove[],extraction:ExtractionOrder[],loot:LootOrder[]=[],cargo_moves:CargoMove[]=[],cargo_transfers:CargoTransfer[]=[]):CommandReply {
+        return unwrap<CommandReply>(campaign_submit_formed(id,this.revision(),JSON.stringify({moves:orders,extraction,loot,cargo_moves,cargo_transfers})));
     }
     refresh():void {
         this.deployment=unwrap<Deployment>(campaign_deployment_status());
         const d=this.deployment;
-        document.getElementById("campaignTacticalStatus")!.textContent=`Secured: ${d.secured_cash} CR · ${d.secured_modules} modules · Returned ${d.returned.length} · Lost ${d.destroyed.length}`;
+        const carriedCash=d.ships.reduce((sum,s)=>sum+s.cash_cargo,0);
+        const carriedModules=d.ships.reduce((sum,s)=>sum+s.modules.length,0);
+        document.getElementById("campaignTacticalStatus")!.textContent=`Carried: ${carriedCash} CR · ${carriedModules} modules | Secured: ${d.secured_cash} CR · ${d.secured_modules} modules · Returned ${d.returned.length} · Lost ${d.destroyed.length}`;
         (document.getElementById("settleBtn") as HTMLButtonElement).hidden=!d.ready;
     }
     settle(abandon:boolean):void {

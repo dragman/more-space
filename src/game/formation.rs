@@ -18,10 +18,38 @@ pub struct ExtractionOrder {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct LootOrder {
+    pub unit_id:u32,
+    pub loot_id:u32,
+    pub cargo_cell:Option<u32>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CargoMove {
+    pub unit_id:u32,
+    pub loot_id:u32,
+    pub cell:Option<u32>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CargoTransfer {
+    pub from_unit:u32,
+    pub to_unit:u32,
+    pub loot_id:u32,
+    pub cell:u32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct FormationTurn {
     pub moves: Vec<FormationMove>,
     #[serde(default)]
     pub extraction: Vec<ExtractionOrder>,
+    #[serde(default)]
+    pub loot:Vec<LootOrder>,
+    #[serde(default)]
+    pub cargo_moves:Vec<CargoMove>,
+    #[serde(default)]
+    pub cargo_transfers:Vec<CargoTransfer>,
 }
 
 #[derive(Debug, Clone, Serialize)]
