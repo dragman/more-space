@@ -1,5 +1,6 @@
 import { Color3, Scene, Vector3 } from "@babylonjs/core";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder.js";
+import type { PlannedRoute } from "./formation-orders";
 import type { MovementCell, MovementTrail } from "./movement-trails";
 
 type OverlayLine = ReturnType<typeof CreateGreasedLine>;
@@ -50,6 +51,33 @@ export class MovementOverlay {
             const tail=tip.subtract(direction.scale(.8));
             this.line(name+"-arrow",[tail.add(sideways.scale(.4)),tip,tail.subtract(sideways.scale(.4))],AMBER,.13,this.orders);
             this.line(name+"-destination",this.ring(to,this.hexSize*.87,6,Math.PI/6),AMBER,.11,this.orders);
+        }
+    }
+
+    setRoutes(routes: readonly PlannedRoute[]) {
+        this.clear(this.orders);
+        for(const {unitIds,route} of routes){
+            let from=route.origin,firstTurn=true;
+            const name="route-"+unitIds[0],speed=Math.max(1,route.movement_range);
+            for(const [legIndex,leg] of route.legs.entries()){
+                const label=name+"-"+legIndex;
+                if(leg.steps===null){
+                    const to=this.world(leg.target,.18);
+                    this.line(label+"-blocked",this.ring(to,this.hexSize*.85,6,Math.PI/6),HOSTILE,.15,this.orders);
+                    break;
+                }
+                for(const [i,step] of leg.steps.entries()){
+                    const to=this.world(step.cell,.18), immediate=firstTurn&&i<speed;
+                    const color=step.uncertain?new Color3(.61,.59,.48):AMBER;
+                    this.line(label+"-"+i,[this.world(from,.18),to],color,immediate?.17:.10,this.orders,
+                        immediate&&!step.uncertain?{}:{dashCount:3});
+                    if((i+1)%speed===0||i===leg.steps.length-1){
+                        this.line(label+"-turn-"+i,this.ring(to,this.hexSize*(i===leg.steps.length-1?.72:.24),6,Math.PI/6),color,.10,this.orders);
+                    }
+                    from=step.cell;
+                }
+                if(leg.steps.length)firstTurn=false;
+            }
         }
     }
 

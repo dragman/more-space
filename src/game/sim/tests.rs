@@ -455,3 +455,32 @@ fn formation_translation_is_atomic_and_uses_slowest_members_speed() {
     assert_eq!(sim.units[2].pos,CubeCoord::new(2,-2,0));
     assert!(!events.iter().any(|e|matches!(e,SimEvent::UnitMoved{..})));
 }
+
+#[test]
+fn campaign_singleton_follows_preview_around_contact() {
+    let mut sim=make_test_state();
+    sim.units[1].pos=CubeCoord::new(1,-1,0);
+    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(2,0),pack_id(3,0)]};
+    let preview=sim.preview_route(&request).unwrap();
+    let steps=preview.legs[0].steps.as_ref().unwrap();
+    assert_eq!(steps.len(),3);
+    assert_eq!(preview.legs[1].steps.as_ref().unwrap().len(),1);
+    let expected:Vec<_>=steps.iter().take(preview.movement_range as usize).map(|s|s.cell.id.clone()).collect();
+    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
+    let mut events=Vec::new();
+    sim.move_formations(&mut events);
+    let actual:Vec<_>=events.iter().filter_map(|e|match e {SimEvent::UnitMoved{unit_id:1,to,..}=>Some(to.id.clone()),_=>None}).collect();
+    assert_eq!(actual,expected);
+}
+#[test]
+fn hidden_contact_does_not_leak_into_route_preview() {
+    let mut sim=make_test_state();
+    let target=CubeCoord::new(5,-5,0);
+    sim.units[1].pos=target;
+    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(5,0)]};
+    let preview=sim.preview_route(&request).unwrap();
+    assert!(preview.legs[0].steps.as_ref().unwrap().last().unwrap().uncertain);
+    sim.units[1].pos=CubeCoord::new(-5,5,0);
+    assert_eq!(serde_json::to_value(preview).unwrap(),serde_json::to_value(sim.preview_route(&request).unwrap()).unwrap());
+    assert!(sim.preview_route(&RouteRequest{unit_ids:vec![2],targets:vec![pack_id(0,0)]}).is_err());
+}

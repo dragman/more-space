@@ -1,10 +1,10 @@
 import {
     init_campaign, campaign_state, campaign_deploy_formed, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
     campaign_repair, campaign_buy, campaign_hull_catalogue, equipment_catalogue,
-    campaign_deployment_status, campaign_revision
+    campaign_deployment_status, campaign_revision, campaign_preview_route
 } from "../pkg/more_space.js";
 import type { TurnLog } from "./bindings/TurnLog";
-import type { ExtractionOrder, FormationMove, FormationView } from "./formation-orders";
+import type { ExtractionOrder, FormationMove, FormationView, GroupQueue, RoutePreview } from "./formation-orders";
 import type { CommandReply } from "./bindings/CommandReply";
 
 type Module = { id: number; kind: string; integrity: number };
@@ -94,6 +94,9 @@ export class CampaignUI {
             this.content.append(element("p","No deployable ships or affordable replacements. Campaign ended."));
             this.content.append(button("Start new campaign",()=>{if(confirm("Discard this campaign?"))this.start();}));
         }
+    }
+    previewRoute(group:GroupQueue):RoutePreview {
+        return unwrap<RoutePreview>(campaign_preview_route(JSON.stringify({unit_ids:group.unitIds,targets:group.targets.map(Number)})));
     }
     revision():bigint { return BigInt(unwrap<string>(campaign_revision())); }
     submitFormations(id:bigint,orders:FormationMove[],extraction:ExtractionOrder[]):CommandReply {

@@ -108,6 +108,8 @@ impl Game {
         self.sim.config()
     }
 
+    pub(crate) fn preview_route(&self, request:&sim::RouteRequest)->Result<sim::RoutePreview, &'static str>{self.sim.preview_route(request)}
+
     pub fn snapshot(&self) -> TurnLog {
         self.sim.snapshot()
     }

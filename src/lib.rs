@@ -154,6 +154,14 @@ pub fn campaign_submit_formed(command_id:u64,expected_revision:u64,orders_json:&
 }
 
 #[wasm_bindgen]
+pub fn campaign_preview_route(request_json:&str)->String{
+    campaign_json(|c|{
+        let request=serde_json::from_str::<game::sim::RouteRequest>(request_json).map_err(|_|"invalid route request")?;
+        c.preview_route(&request)
+    })
+}
+
+#[wasm_bindgen]
 pub fn campaign_snapshot() -> String {
     campaign_json(|c| c.snapshot().ok_or("no active expedition"))
 }

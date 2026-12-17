@@ -2,6 +2,18 @@ import type { MovementCell, MovementUnit } from "./movement-trails";
 export type FormationView={id:number;unit_ids:number[];anchor:MovementCell;movement_range:number};
 export type FormationMove={unit_ids:number[];to_cell_id:number};
 export type ExtractionOrder={unit_ids:number[];start:boolean};
+export type RouteStep={cell:MovementCell;uncertain:boolean};
+export type RoutePreview={origin:MovementCell;movement_range:number;legs:{target:MovementCell;steps:RouteStep[]|null}[]};
+export type PlannedRoute={unitIds:number[];route:RoutePreview};
+export function routeSummary(route:RoutePreview){
+ let steps=0,turns=0,uncertain=false;
+ for(const leg of route.legs){
+  if(leg.steps===null)return {steps,turns,uncertain,blocked:true};
+  steps+=leg.steps.length;turns+=Math.ceil(leg.steps.length/Math.max(1,route.movement_range));
+  uncertain ||= leg.steps.some(s=>s.uncertain);
+ }
+ return {steps,turns,uncertain,blocked:false};
+}
 export type GroupQueue={unitIds:number[];targets:string[]};
 const same=(a:readonly number[],b:readonly number[])=>a.length===b.length&&a.every(id=>b.includes(id));
 export const groupKey=(ids:readonly number[])=>[...ids].sort((a,b)=>a-b).join(",");

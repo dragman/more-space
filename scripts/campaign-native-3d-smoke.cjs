@@ -36,6 +36,13 @@ async function projectedTarget(page,key){
   const target=await projectedTarget(page,"testExit");
   await page.mouse.click(target.x,target.y);
   await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,target.id);
+  const route=JSON.parse(await canvas.getAttribute("data-test-routes"))[0].route;
+  const routeSteps=route.legs[0].steps;
+  assert.ok(routeSteps?.length>0);
+  assert.equal(route.legs[0].target.id,target.id);
+  assert.equal(routeSteps.at(-1).cell.id,target.id);
+  const adjacent=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r))===1;
+  assert.ok(routeSteps.every((s,i)=>adjacent(i?routeSteps[i-1].cell:route.origin,s.cell)));
   const started=await page.locator("#endTurn").evaluate(el=>{el.click();return {...document.querySelector("#scene").dataset,locked:el.disabled};});
   assert.equal(started.playing,"true");
   assert.equal(started.locked,true);
