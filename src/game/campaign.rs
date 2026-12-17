@@ -254,6 +254,7 @@ impl Campaign {
         if module.integrity == 0 { return Err("broken module requires repair"); }
         let def = module.kind.definition();
         let ship = self.fleet.get_mut(&ship_id).ok_or("unknown ship")?;
+        if !equipment::supports_slot(ship.archetype,def.slot) { return Err("hull has no hardpoint for this module"); }
         if ship.modules.contains_key(&def.slot) { return Err("slot occupied"); }
         let used: u32 = ship.modules.values().map(|m| m.kind.definition().fitting_cost).sum();
         if used + def.fitting_cost > equipment::capacity(ship.archetype) { return Err("fitting capacity exceeded"); }
@@ -622,10 +623,10 @@ mod tests {
         let mut c = Campaign::default();
         let gun = c.buy_module(ModuleKind::ImprovedWeapon).unwrap();
         let armour = c.buy_module(ModuleKind::ReinforcedArmour).unwrap();
-        c.fit(1, gun).unwrap();
+        assert!(c.fit(1, gun).is_err());
         assert!(c.fit(1, armour).is_err());
+        assert_eq!(c.view().stash.len(),2);
         c.fit(2, armour).unwrap();
-        c.unfit(1, Slot::Weapon).unwrap();
         c.fit(2, gun).unwrap();
         assert_eq!(c.repair(2).unwrap(), 16);
         let snap = c.deploy(42, &[2]).unwrap();
@@ -641,14 +642,32 @@ mod tests {
     }
 
     #[test]
+    fn scout_hardpoints_support_recon_and_salvage_not_combat_upgrades() {
+        let mut c=Campaign::default();
+        let sensors=c.buy_module(ModuleKind::AdvancedSensors).unwrap();
+        let cargo=c.buy_module(ModuleKind::CargoExpansion).unwrap();
+        let propulsion=c.buy_module(ModuleKind::ImprovedPropulsion).unwrap();
+        c.fit(1,sensors).unwrap();
+        c.fit(1,cargo).unwrap();
+        assert!(c.fit(1,propulsion).is_err()); // 4 points exceeds scout budget
+        c.unfit(1,Slot::Cargo).unwrap();
+        c.fit(1,propulsion).unwrap();
+        assert_eq!(c.view().stash[0].id,cargo);
+        let log=c.deploy_formed(42,&[1]).unwrap();
+        let scout=log.units.iter().find(|u|u.team_id==0).unwrap();
+        assert_eq!(scout.movement_range,3);
+        assert_eq!(scout.attack_damage,4); // integral weapon remains
+    }
+
+    #[test]
     fn reclaimed_module_retains_identity_after_wreck() {
         let mut c = Campaign::cash_only();
         let id = c.buy_module(ModuleKind::ImprovedWeapon).unwrap();
-        c.fit(1, id).unwrap();
+        c.fit(2, id).unwrap();
         c.deploy(42, &[1, 2]).unwrap();
         let a = c.active.as_mut().unwrap();
-        let lost = *a.ships.iter().find(|(_,s)| s.id == 1).unwrap().0;
-        let survivor = *a.ships.iter().find(|(_,s)| s.id == 2).unwrap().0;
+        let lost = *a.ships.iter().find(|(_,s)| s.id == 2).unwrap().0;
+        let survivor = *a.ships.iter().find(|(_,s)| s.id == 1).unwrap().0;
         let mut log = a.game.as_ref().unwrap().snapshot();
         log.turn = 1;
         log.units.retain(|u| u.team_id != 0);
@@ -714,12 +733,12 @@ mod tests {
         let mut a = Campaign::rival_owner(0);
         let mut b = Campaign::rival_owner(1);
         let id = a.buy_module(ModuleKind::ImprovedWeapon).unwrap();
-        a.fit(1,id).unwrap();
+        a.fit(2,id).unwrap();
         assert_ne!(id,b.buy_module(ModuleKind::ImprovedWeapon).unwrap());
-        let rosters = BTreeMap::from([(0,a.shared_roster(&[1]).unwrap()),(1,b.shared_roster(&[1]).unwrap())]);
+        let rosters = BTreeMap::from([(0,a.shared_roster(&[2]).unwrap()),(1,b.shared_roster(&[1]).unwrap())]);
         let game = Game::new_shared(42,&rosters,2);
         let mut log = game.snapshot();
-        a.begin_shared(42,0,&[1],&log).unwrap();
+        a.begin_shared(42,0,&[2],&log).unwrap();
         b.begin_shared(42,1,&[1],&log).unwrap();
         let lost = log.units.iter().find(|u| u.team_id==0).unwrap().id;
         let survivor = log.units.iter().find(|u| u.team_id==1).unwrap().id;

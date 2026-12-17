@@ -41,13 +41,25 @@ impl ModuleKind {
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Hardpoint { pub key: &'static str, pub slot: Slot }
 
-pub const HARDPOINTS: [Hardpoint; 5] = [
+const DREADNAUGHT_HARDPOINTS: [Hardpoint; 5] = [
     Hardpoint { key: "weapon_primary", slot: Slot::Weapon },
     Hardpoint { key: "defence_core", slot: Slot::Defence },
     Hardpoint { key: "sensor_mast", slot: Slot::Sensors },
     Hardpoint { key: "cargo_bay", slot: Slot::Cargo },
     Hardpoint { key: "engine_aft", slot: Slot::Propulsion },
 ];
+
+// Scouts specialise in reconnaissance, mobility and recovery. Their
+// integral weapon and hull remain, but lack upgrade bays for weapon/armour.
+const SCOUT_HARDPOINTS: [Hardpoint; 3] = [DREADNAUGHT_HARDPOINTS[2],DREADNAUGHT_HARDPOINTS[3],DREADNAUGHT_HARDPOINTS[4]];
+
+pub fn hardpoints(hull: AiArchetype) -> &'static [Hardpoint] {
+    match hull { AiArchetype::Scout => &SCOUT_HARDPOINTS, AiArchetype::Dreadnaught => &DREADNAUGHT_HARDPOINTS }
+}
+
+pub fn supports_slot(hull: AiArchetype, slot: Slot) -> bool {
+    hardpoints(hull).iter().any(|point| point.slot == slot)
+}
 
 pub fn capacity(hull: AiArchetype) -> u32 {
     match hull { AiArchetype::Scout => 3, AiArchetype::Dreadnaught => 5 }

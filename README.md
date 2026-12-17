@@ -169,6 +169,20 @@ probability distribution. Legacy campaign opponents now use shared visual contac
 follow-up work.
 
 
+### Hangar equipment fitting
+
+Extracted modules appear in **Recovered equipment** after settlement. Select a
+ship in the hangar's equipment fitting panel, then fit a module from storage
+to its corresponding slot. Scouts have three hardpoints (sensors, cargo and
+propulsion) and three fitting points; dreadnaughts also have weapon and defence
+hardpoints and five fitting points. Scout hulls retain their standard weapon.
+Fitting points, condition, stat bonuses and blocked placements are shown using the WASM equipment catalogue. Remove an installed
+module to return it to storage and assign it to another ship. Damaged modules
+can be repaired in storage for credits, and broken modules must be repaired
+before fitting. Refit selection is independent of which ships are selected for
+the next deployment. Only equipment returned from an expedition is available
+to fit; modules carried during tactical play cannot be installed there.
+
 ### Deliberate salvage
 
 Gold diamonds identify sealed containers; cyan open crates mark revealed loot

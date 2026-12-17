@@ -206,10 +206,14 @@ pub fn campaign_buy(archetype: &str) -> String {
 
 #[wasm_bindgen]
 pub fn equipment_catalogue() -> String {
+    use game::{equipment,sim::AiArchetype};
     serde_json::json!({
-        "modules": game::equipment::CATALOGUE,
-        "hardpoints": game::equipment::HARDPOINTS,
-        "capacities": {"scout": 3, "dreadnaught": 5}
+        "modules": equipment::CATALOGUE,
+        "hardpoints": {
+            "scout": equipment::hardpoints(AiArchetype::Scout),
+            "dreadnaught": equipment::hardpoints(AiArchetype::Dreadnaught)
+        },
+        "capacities": {"scout": equipment::capacity(AiArchetype::Scout), "dreadnaught": equipment::capacity(AiArchetype::Dreadnaught)}
     }).to_string()
 }
 

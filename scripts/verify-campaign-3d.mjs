@@ -204,3 +204,5 @@ console.log("Immediate salvage, different adjacent recipient, placement, rearran
  assert.equal(unwrap(wasm.campaign_state()).credits,200);
  console.log("Credit stacking, cell release, adjacency, jettison and cash ledger verified");
 }
+
+await import("./verify-equipment-fitting.mjs");
