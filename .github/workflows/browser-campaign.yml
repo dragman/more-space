@@ -49,7 +49,7 @@ jobs:
           cache: npm
       - name: Restore compiled WASM and generated bindings
         id: wasm-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             pkg
@@ -64,6 +64,16 @@ jobs:
       - name: Build WASM
         if: steps.wasm-cache.outputs.cache-hit != 'true'
         run: npm run wasm
+      # Preserve successful Rust compilation even if a later browser test fails.
+      - name: Save compiled WASM and generated bindings
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            pkg
+            www/bindings
+          key: ${{ steps.wasm-cache.outputs.cache-primary-key }}
       - name: Install frontend dependencies
         run: npm ci
       - name: Typecheck
@@ -75,7 +85,8 @@ jobs:
           node scripts/verify-3d-data.mjs
           node scripts/verify-campaign-3d.mjs
       - name: Restore Chromium binaries
-        uses: actions/cache@v4
+        id: chromium-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ms-playwright
           key: chromium-ubuntu-24.04-playwright-1.51.1
@@ -83,6 +94,13 @@ jobs:
         run: |
           npm install --no-save --package-lock=false playwright@1.51.1
           npx playwright install --with-deps chromium
+      - name: Save Chromium binaries
+        if: steps.chromium-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-ubuntu-24.04-playwright-1.51.1
       - name: Desktop and mobile campaign smoke tests
         run: |
           mkdir -p browser-artifacts

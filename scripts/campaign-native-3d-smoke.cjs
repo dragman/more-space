@@ -1,5 +1,14 @@
 const {chromium}=require("playwright");
 const assert=require("node:assert/strict");
+async function projectedTarget(page,key){
+ const handle=await page.waitForFunction(key=>{
+  const canvas=document.querySelector("#scene"),raw=canvas.dataset[key];
+  if(!raw)return null;
+  const p=JSON.parse(raw);
+  return document.elementFromPoint(p.x,p.y)===canvas?p:null;
+ },key,{timeout:45000});
+ try{return await handle.jsonValue();}finally{await handle.dispose();}
+}
 (async()=>{
  const launch=()=>chromium.launch({headless:true,args:["--enable-webgl","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
  let browser=await launch();
@@ -19,8 +28,7 @@ const assert=require("node:assert/strict");
   assert.equal(JSON.parse(await canvas.getAttribute("data-test-models"))["1"],"scout");
   assert.equal(await page.locator("#unitList .fleet-row").count(),1);
   assert.equal(await canvas.getAttribute("data-deployment-seed"),"42");
-  await page.waitForFunction(()=>document.querySelector("#scene").dataset.testExit);
-  const target=JSON.parse(await canvas.getAttribute("data-test-exit"));
+  const target=await projectedTarget(page,"testExit");
   await page.mouse.click(target.x,target.y);
   await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,target.id);
   const started=await page.locator("#endTurn").evaluate(el=>{el.click();return {...document.querySelector("#scene").dataset,locked:el.disabled};});
@@ -64,8 +72,7 @@ const assert=require("node:assert/strict");
 
   await page.locator(".formation-heading").click();
   await page.locator("#focusSelection").click();
-  await page.waitForFunction(()=>document.querySelector("#scene").dataset.testGroupTarget);
-  const groupTarget=JSON.parse(await canvas.getAttribute("data-test-group-target"));
+  const groupTarget=await projectedTarget(page,"testGroupTarget");
   const beforeGroup=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
   await page.mouse.click(groupTarget.x,groupTarget.y);
   await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,groupTarget.id);
@@ -81,8 +88,7 @@ const assert=require("node:assert/strict");
   await page.screenshot({path:"browser-artifacts/native-3d-redeployed.png"});
   await page.locator('#unitList .fleet-row[data-unit-id="1"]').click();
   await page.locator("#focusSelection").click();
-  await page.waitForFunction(()=>document.querySelector("#scene").dataset.testTarget);
-  const splitTarget=JSON.parse(await canvas.getAttribute("data-test-target"));
+  const splitTarget=await projectedTarget(page,"testTarget");
   await page.mouse.click(splitTarget.x,splitTarget.y);
   await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,splitTarget.id);
   await page.locator("#endTurn").click();

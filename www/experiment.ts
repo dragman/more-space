@@ -238,11 +238,16 @@ function mark(c:Cell|undefined){
  highlight=makeGrid("hover",[c],new Color3(.85,.98,1),.14);
  if(document.querySelector<HTMLInputElement>("#hoverGrid")!.checked&&!visible.has(c.id))planningGrid=makeGrid("planning",cells.filter(p=>distance(c,p)<=2&&!visible.has(p.id)),new Color3(.14,.25,.34),.045);
 }
+// A projection is only valid for the camera/selection that rendered it.
+function invalidateTestTargets(){
+ if(!params.has("test"))return;
+ for(const key of ["testTarget","testGroupTarget","testExit","testShipPositions"])delete canvas.dataset[key];
+}
 function selectMembers(ids:readonly number[],primary?:number){
  if(playback)return;
  selectedIds=[...new Set(ids)].filter(id=>friendly().some(u=>u.id===id));
  selected=primary!==undefined&&selectedIds.includes(primary)?primary:selectedIds[0]??0;
- delete canvas.dataset.testGroupTarget;delete canvas.dataset.testTarget;
+ invalidateTestTargets();
  element("scout")?.setAttribute("aria-pressed",String(selected===1));element("dread")?.setAttribute("aria-pressed",String(selected===2));
  updateSelectionHighlight();updateOrders();selectionStatus();
 }
@@ -250,7 +255,7 @@ function toggleMember(id:number){selectMembers(selectedIds.includes(id)?selected
 function selectShip(id:number){selectMembers([id],id);}
 function focusSelection(){
  const anchor=selectedAnchor();if(playback||!anchor)return;
- clearDrill();cam.target.copyFrom(world(anchor));cam.radius=20;
+ clearDrill();invalidateTestTargets();cam.target.copyFrom(world(anchor));cam.radius=20;
 }
 function focus(id:number){if(playback||!friendly().some(u=>u.id===id))return;selectShip(id);focusSelection();}
 let lastActivation:{id:number;time:number}|undefined;
@@ -463,17 +468,21 @@ engine.runRenderLoop(()=>{
    })));
    canvas.dataset.testHeadings=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,root.rotation.y])));
    const u=friendly().find(s=>s.id===selected);
-   const target=u&&cells.find(c=>distance(c,u.pos)===1&&!log.units.some(s=>s.hp>0&&s.pos.id===c.id)&&(!campaign||!log.exits.some(e=>e.pos.id===c.id)));
+   
    const project=(target:Cell)=>{const pos=Vector3.Project(world(target),Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(engine.getRenderWidth(),engine.getRenderHeight()));const rect=canvas.getBoundingClientRect();return {id:target.id,from:u?.pos,to:target,x:rect.left+pos.x*rect.width/engine.getRenderWidth(),y:rect.top+pos.y*rect.height/engine.getRenderHeight()};};
+   // Only publish targets that the actual input handler can pick, and that
+   // are not covered by HUD controls. The browser still clicks the canvas.
+   const clickable=(c:Cell)=>{const p=project(c);return document.elementFromPoint(p.x,p.y)===canvas&&pick(p.x,p.y)?.id===c.id;};
+   const target=u&&cells.find(c=>distance(c,u.pos)===1&&!log.units.some(s=>s.hp>0&&s.pos.id===c.id)&&(!campaign||!log.exits.some(e=>e.pos.id===c.id))&&clickable(c));
    canvas.dataset.testShipPositions=JSON.stringify(Object.fromEntries(friendly().map(ship=>[ship.id,project(ship.pos)])));
    canvas.dataset.testFormations=JSON.stringify(formations());
    const anchor=selectedAnchor();
-   const groupTarget=anchor&&cells.find(c=>distance(c,anchor)===1&&!log.units.some(s=>s.pos.id===c.id)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)));
+   const groupTarget=anchor&&cells.find(c=>distance(c,anchor)===1&&clickable(c)&&!log.units.some(s=>s.pos.id===c.id)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)));
    if(groupTarget)canvas.dataset.testGroupTarget=JSON.stringify(project(groupTarget));else delete canvas.dataset.testGroupTarget;
    if(target)canvas.dataset.testTarget=JSON.stringify(project(target));
    else delete canvas.dataset.testTarget;
    const exit=u&&log.exits.map(e=>e.pos).sort((a,b)=>distance(u.pos,a)-distance(u.pos,b))[0];
-   if(exit)canvas.dataset.testExit=JSON.stringify(project(exit));else delete canvas.dataset.testExit;
+   if(exit&&clickable(exit))canvas.dataset.testExit=JSON.stringify(project(exit));else delete canvas.dataset.testExit;
  }
 });
 window.addEventListener("resize",()=>engine.resize(),{signal});

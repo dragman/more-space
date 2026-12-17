@@ -1,5 +1,15 @@
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
+async function projectedTarget(page,key){
+ const handle=await page.waitForFunction(key=>{
+  const canvas=document.querySelector("#scene"),raw=canvas.dataset[key];
+  if(!raw)return null;
+  const p=JSON.parse(raw);
+  return document.elementFromPoint(p.x,p.y)===canvas?p:null;
+ },key,{timeout:45000});
+ try{return await handle.jsonValue();}finally{await handle.dispose();}
+}
+
 (async()=>{
  const browser=await chromium.launch({headless:true,args:["--enable-webgl","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
  let page;
@@ -52,7 +62,7 @@ const assert = require("node:assert/strict");
   await page.waitForFunction(before=>document.querySelector("#scene").dataset.camera!==before,before);
   await page.locator("#scout").click();
   await page.waitForTimeout(300);
-  const target=JSON.parse(await canvas.getAttribute("data-test-target"));
+  const target=await projectedTarget(page,"testTarget");
   await page.mouse.click(target.x,target.y);
   await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,target.id);
   assert.equal(await canvas.getAttribute("data-order-count"),"1");
@@ -66,7 +76,7 @@ const assert = require("node:assert/strict");
   assert.equal(await canvas.getAttribute("data-order-count"),"0");
   assert.equal(await page.locator("#endTurn").isDisabled(),true);
   await page.waitForTimeout(300);
-  const again=JSON.parse(await canvas.getAttribute("data-test-target"));
+  const again=await projectedTarget(page,"testTarget");
   await page.mouse.click(again.x,again.y);
   await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,again.id);
   const starting=await page.locator("#endTurn").evaluate(el=>{
