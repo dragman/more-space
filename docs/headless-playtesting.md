@@ -107,3 +107,19 @@ First try a handful of human-mediated decisions or a single high-value decision 
 - Once the runner exists, benchmark actual resource use before scaling. A design review of logs is not a substitute for a rendered human playtest.
 
 This is a planning document based on repository inspection, not a tested implementation. The first coding PR should implement milestone 1 and report baseline performance; later milestones can be independently reviewed and stopped if the evidence is not useful.
+
+
+### Browser CI smoke tests
+
+The `Browser campaign` workflow uses a fast gate on pull requests and pushes:
+standalone 3D bookmark/model loading, a real desktop campaign move (with
+animated playback), charging, extraction and settlement, and the mobile fleet
+controls and formation movement using touch and reduced motion. Domain and
+rendering-data checks still run before the browser gate. The gate writes phase
+timings to the job log and captures a screenshot only on failure.
+
+For exhaustive camera, selection, environment, purchasing, redeployment and
+detachment interactions and success screenshots, manually run **Browser
+campaign** with **Run exhaustive browser interactions and visual screenshots**
+enabled (the manual-run default). Both modes still validate the production build;
+the Pages upload remains conditional on a successful workflow.
