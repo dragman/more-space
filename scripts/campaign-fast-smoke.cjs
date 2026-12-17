@@ -172,7 +172,7 @@ async function waitTurn(page,turn) {
   await phase("mobile formation, combat playback and fleet controls",async()=>{
    page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
    const errors=watchErrors(page);
-   await page.goto(base+"/campaign-3d.html?seed=44&test=1&lite=1");
+   await page.goto(base+"/campaign-3d.html?seed=70&test=1&lite=1");
    const group=page.locator('select[data-formation-ship="2"]');
    await group.selectOption("2");
    assert.equal(await group.inputValue(),"2");
