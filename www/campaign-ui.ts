@@ -1,10 +1,10 @@
 import {
     init_campaign, campaign_state, campaign_deploy_formed, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
     campaign_repair, campaign_buy, campaign_hull_catalogue, equipment_catalogue,
-    campaign_deployment_status, campaign_revision, campaign_preview_route
+    campaign_deployment_status, campaign_revision, campaign_preview_route, campaign_cargo_action
 } from "../pkg/more_space.js";
 import type { TurnLog } from "./bindings/TurnLog";
-import type { ExtractionOrder, LootOrder, CargoMove, CargoTransfer, FormationMove, FormationView, GroupQueue, RoutePreview } from "./formation-orders";
+import type { ExtractionOrder, LootOrder, CargoAction, FormationMove, FormationView, GroupQueue, RoutePreview } from "./formation-orders";
 import type { CommandReply } from "./bindings/CommandReply";
 
 type Module = { id: number; kind: string; integrity: number };
@@ -99,8 +99,11 @@ export class CampaignUI {
         return unwrap<RoutePreview>(campaign_preview_route(JSON.stringify({unit_ids:group.unitIds,targets:group.targets.map(Number)})));
     }
     revision():bigint { return BigInt(unwrap<string>(campaign_revision())); }
-    submitFormations(id:bigint,orders:FormationMove[],extraction:ExtractionOrder[],loot:LootOrder[]=[],cargo_moves:CargoMove[]=[],cargo_transfers:CargoTransfer[]=[]):CommandReply {
-        return unwrap<CommandReply>(campaign_submit_formed(id,this.revision(),JSON.stringify({moves:orders,extraction,loot,cargo_moves,cargo_transfers})));
+    submitFormations(id:bigint,orders:FormationMove[],extraction:ExtractionOrder[],loot:LootOrder[]=[]):CommandReply {
+        return unwrap<CommandReply>(campaign_submit_formed(id,this.revision(),JSON.stringify({moves:orders,extraction,loot})));
+    }
+    cargoAction(action:CargoAction):TurnLog {
+        return unwrap<TurnLog>(campaign_cargo_action(this.revision(),JSON.stringify(action)));
     }
     refresh():void {
         this.deployment=unwrap<Deployment>(campaign_deployment_status());

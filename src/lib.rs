@@ -154,6 +154,14 @@ pub fn campaign_submit_formed(command_id:u64,expected_revision:u64,orders_json:&
 }
 
 #[wasm_bindgen]
+pub fn campaign_cargo_action(expected_revision:u64,action_json:&str)->String{
+    campaign_json(|c|{
+        let action=serde_json::from_str::<game::formation::CargoAction>(action_json).map_err(|_|"invalid cargo action")?;
+        c.cargo_action(expected_revision,action)
+    })
+}
+
+#[wasm_bindgen]
 pub fn campaign_preview_route(request_json:&str)->String{
     campaign_json(|c|{
         let request=serde_json::from_str::<game::sim::RouteRequest>(request_json).map_err(|_|"invalid route request")?;
