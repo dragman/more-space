@@ -441,7 +441,12 @@ function openLootPanel(focusCell?:string){
    const to=friendly().find(u=>u.id===Number(target.dataset.cargoUnit)),cell=Number(target.dataset.cell);
    if(!to||!Number.isInteger(cell)||cell<0||cell%2+source.item.size>2||cell+source.item.size>to.inventory_slots)return;
    const own=source.kind==="cargo"&&source.unitId===to.id;
-   if(to.cargo.some(i=>!(own&&i.loot_id===id)&&cell+source.item.size>i.cell&&i.cell+i.size>cell))return;
+   if(source.kind==="cargo"&&own&&source.item.cell===cell)return;
+   const overlaps=to.cargo.filter(i=>!(own&&i.loot_id===id)&&cell+source.item.size>i.cell&&i.cell+i.size>cell);
+   if(overlaps.length){
+     const stack=overlaps[0];
+     if(overlaps.length!==1||source.item.module||stack.module||source.item.size!==1||stack.size!==1||stack.cell!==cell||stack.value+source.item.value>0xffffffff)return;
+   }
    if(source.kind==="loot"){
      if(distance(to.pos,source.item.pos)>1)return;
      return {type:"take",unit_id:to.id,loot_id:id,cell};
@@ -459,9 +464,9 @@ function openLootPanel(focusCell?:string){
  const cleanDrag=()=>{ghost?.remove();ghost=undefined;lootDialog.querySelectorAll(".drop-hover").forEach(t=>t.classList.remove("drop-hover"));};
  const choose=(source:CargoSource|undefined)=>{
    chosen=source;
-   info.textContent=source?"Move "+name(source.item)+" to a highlighted cargo cell"+(source.kind==="cargo"?", or jettison it.":"."):"Drag revealed loot or cargo into a ship's hold. Transfers are instant.";
+   info.textContent=source?"Move "+name(source.item)+" to a highlighted cargo cell"+(source.kind==="cargo"?", or jettison it.":"."):"Drag loot into a hold or onto a credit stack. Transfers are instant.";
    highlightTargets();
-   if(source&&!lootDialog.querySelector(".drop-valid"))info.textContent="No adjacent ship has contiguous space for this item.";
+   if(source&&!lootDialog.querySelector(".drop-valid"))info.textContent="No valid space or compatible stack on an adjacent ship.";
  };
  const apply=(action:CargoAction)=>{
    try{

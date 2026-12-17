@@ -759,3 +759,73 @@ fn immediate_cargo_checks_adjacency_ownership_and_revision_without_ticking() {
     assert_eq!(sim.units[1].inventory_used,1);
     assert_eq!(sim.units[0].inventory_used,0);
 }
+
+#[test]
+fn credit_stacks_merge_from_salvage_repacking_and_adjacent_ships() {
+    use formation::CargoAction;
+    let mut sim=make_test_state();
+    sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
+    let pos=CubeCoord::new(1,-1,0);
+    sim.units[0].pos=CubeCoord::new(0,0,0);
+    sim.units[1].pos=pos;
+    sim.units[1].team_id=0;
+    sim.units[0].stats.inventory_slots=2;
+    sim.units[1].stats.inventory_slots=1;
+    let ids:Vec<_>=[11,22,33,44].into_iter().map(|value|sim.spawn_loot_with_value(pos,value)).collect();
+    for node in &mut sim.loot {node.progress=node.required;}
+    let take=|unit_id,loot_id,cell|CargoAction::Take{unit_id,loot_id,cell};
+    sim.cargo_action(0,take(1,ids[0],0)).unwrap();
+    sim.cargo_action(1,take(1,ids[1],1)).unwrap();
+    let combined=sim.cargo_action(2,take(1,ids[2],0)).unwrap();
+    assert_eq!(combined.turn,0);
+    assert_eq!(sim.units[0].inventory_used,2); // full hold can still accept credits
+    assert_eq!(sim.units[0].cargo[0].value,44);
+    assert!(combined.events.iter().any(|e|matches!(e,SimEvent::LootRecovered{value:33,..})));
+    let packed=sim.cargo_action(3,CargoAction::Move{unit_id:1,loot_id:ids[1],cell:Some(0)}).unwrap();
+    assert!(packed.events.is_empty()); // same hold must not change the money ledger
+    assert_eq!(sim.units[0].inventory_used,1);
+    assert_eq!(sim.units[0].cargo[0].value,66);
+    sim.cargo_action(4,take(2,ids[3],0)).unwrap();
+    let transfer=CargoAction::Transfer{from_unit:1,to_unit:2,loot_id:ids[0],cell:0};
+    sim.units[1].pos=CubeCoord::new(4,-4,0);
+    assert!(sim.cargo_action(5,transfer.clone()).is_err());
+    sim.units[1].pos=pos;
+    let transferred=sim.cargo_action(5,transfer).unwrap();
+    assert_eq!(transferred.turn,0);
+    assert_eq!(sim.units[0].inventory_used,0);
+    assert_eq!(sim.units[1].inventory_used,1);
+    assert_eq!(sim.units[1].cargo[0].loot_id,ids[3]);
+    assert_eq!(sim.units[1].cargo[0].value,110);
+    assert!(transferred.events.iter().any(|e|matches!(e,SimEvent::CargoRelocated{value:66,destination:Some(2),..})));
+    let discarded=sim.cargo_action(6,CargoAction::Move{unit_id:2,loot_id:ids[3],cell:None}).unwrap();
+    assert_eq!(sim.units[1].inventory_used,0);
+    assert!(discarded.loot.iter().any(|l|!l.claimed&&l.value==110&&l.progress==l.required));
+    assert_eq!(sim.revision(),7);
+}
+
+#[test]
+fn credit_stacking_rejects_modules_and_overflow_without_mutation() {
+    use formation::CargoAction;
+    let mut sim=make_test_state();
+    sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
+    let pos=sim.units[0].pos;
+    sim.units[0].stats.inventory_slots=4;
+    let first=sim.spawn_loot_with_value(pos,u32::MAX);
+    let second=sim.spawn_loot_with_value(pos,1);
+    let module=ModuleCargo{kind:equipment::ModuleKind::AdvancedSensors,integrity:100,owned_id:None};
+    sim.spawn_module(pos,module);
+    let module_id=sim.loot.last().unwrap().id;
+    for node in &mut sim.loot {node.progress=node.required;}
+    let take=|loot_id,cell|CargoAction::Take{unit_id:1,loot_id,cell};
+    sim.cargo_action(0,take(first,0)).unwrap();
+    sim.cargo_action(1,take(module_id,2)).unwrap();
+    assert!(sim.cargo_action(2,take(second,0)).is_err()); // checked credit addition
+    assert!(sim.cargo_action(2,take(second,2)).is_err()); // module occupies target
+    assert!(sim.cargo_action(2,take(second,3)).is_err()); // second cell of module
+    assert!(sim.cargo_action(2,CargoAction::Move{unit_id:1,loot_id:module_id,cell:Some(0)}).is_err());
+    assert_eq!(sim.revision(),2);
+    assert_eq!(sim.units[0].inventory_used,3);
+    assert_eq!(sim.units[0].cargo[0].value,u32::MAX);
+    assert_eq!(sim.units[0].module_cargo,vec![module]);
+    assert!(!sim.loot.iter().find(|l|l.id==second).unwrap().claimed);
+}

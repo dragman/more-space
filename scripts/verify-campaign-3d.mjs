@@ -160,3 +160,44 @@ assert.equal(unwrap(wasm.campaign_revision()),String(revision));
 assert.equal(submit().resolved_turn.turn,openedTurn+1);
 console.log("Immediate salvage, different adjacent recipient, placement, rearrangement, transfer, jettison, revisions and ledger verified (seed "+fixture.seed+")");
 }
+
+// Two adjacent ships each open a different nearby credit container. A transfer
+// onto a populated cell must release the source cell and conserve the ledger.
+{
+ unwrap(wasm.init_campaign());
+ const start=unwrap(wasm.campaign_deploy_formed(516n,"[1,2]"));
+ const first=start.loot.find(l=>l.id===8),second=start.loot.find(l=>l.id===18);
+ assert.equal(first.required,1);
+ assert.equal(second.required,2);
+ let revision=0n;
+ const open=(command,loot)=>{const reply=unwrap(wasm.campaign_submit_formed(BigInt(command),revision++,JSON.stringify({moves:[],loot})));assert.equal(reply.status,"accepted");return reply.resolved_turn;};
+ const a={unit_id:1,loot_id:first.id,cargo_cell:null},b={unit_id:2,loot_id:second.id,cargo_cell:null};
+ open(1,[a,b]);
+ const opened=open(2,[b]);
+ const value=id=>opened.loot.find(l=>l.id===id).value;
+ const total=value(first.id)+value(second.id);
+ assert.ok(value(first.id)>0&&value(second.id)>0);
+ const act=action=>{const log=unwrap(wasm.campaign_cargo_action(revision++,JSON.stringify(action)));assert.equal(log.turn,2);return log;};
+ act({type:"take",unit_id:1,loot_id:first.id,cell:0});
+ act({type:"take",unit_id:2,loot_id:second.id,cell:0});
+ const merged=act({type:"transfer",from_unit:1,to_unit:2,loot_id:first.id,cell:0});
+ const recipient=merged.units.find(u=>u.id===2);
+ assert.equal(merged.units.find(u=>u.id===1).inventory_used,0);
+ assert.equal(recipient.inventory_used,1);
+ assert.equal(recipient.cargo.length,1);
+ assert.equal(recipient.cargo[0].value,total);
+ assert.equal(recipient.cargo[0].loot_id,second.id);
+ const ledger=()=>unwrap(wasm.campaign_deployment_status());
+ assert.equal(ledger().ships.find(s=>s.unit_id===1).cash_cargo,0);
+ assert.equal(ledger().ships.find(s=>s.unit_id===2).cash_cargo,total);
+ const jettisoned=act({type:"move",unit_id:2,loot_id:second.id,cell:null});
+ assert.equal(ledger().ships.find(s=>s.unit_id===2).cash_cargo,0);
+ const floating=jettisoned.loot.find(l=>!l.claimed&&l.value===total&&l.pos.id===recipient.pos.id);
+ assert.ok(floating);
+ const retaken=act({type:"take",unit_id:1,loot_id:floating.id,cell:0});
+ assert.equal(retaken.units.find(u=>u.id===1).cargo[0].value,total);
+ assert.equal(ledger().ships.find(s=>s.unit_id===1).cash_cargo,total);
+ assert.equal(ledger().secured_cash,0);
+ assert.equal(unwrap(wasm.campaign_state()).credits,200);
+ console.log("Credit stacking, cell release, adjacency, jettison and cash ledger verified");
+}

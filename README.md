@@ -185,6 +185,9 @@ Opening reveals seeded contents, potentially including equipment. Drag an item
 into the cargo hold of any friendly ship currently within one hex of the
 container, not just the opener. Credits occupy one cell and modules two
 contiguous cells; a scout has four cells and a dreadnaught eight before upgrades.
+Drop credits onto an existing credit pile to merge their value into one cell,
+whether from salvage, the same hold or an adjacent ship. Stacks move and
+jettison as a whole, with no gameplay stack limit or splitting.
 The same container may hold several items, and uncollected items remain available.
 Drag cargo to rearrange it, transfer it to an adjacent friendly ship or jettison
 it into space, where it remains as opened salvage. Tap an item then a destination
