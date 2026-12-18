@@ -840,6 +840,9 @@ function finishPlayback(p:Playback){
    }
   }
   const newContact=log.units.some(u=>u.team_id!==0&&u.hp>0&&visible.has(u.pos.id)&&!p.before.units.some(b=>b.id===u.id&&b.hp>0&&p.beforeVisible.has(b.pos.id)));
+  const newSalvage=log.loot.some(l=>!l.claimed&&visible.has(l.pos.id)&&!p.before.loot.some(b=>b.container_id===l.container_id&&!b.claimed&&p.beforeVisible.has(b.pos.id)));
+  if(newContact)audio.contact(true);
+  else if(newSalvage)audio.contact(false);
   const allowCargo=!tactical||(!p.wasExploring&&!p.combat.shots.length&&!newContact&&!engagementShips(log,visible).length);
   readyLoot=progressLootApproaches(allowCargo);
   if(allowCargo&&!readyLoot){
@@ -931,7 +934,6 @@ function advanceTurn(){
   canvas.dataset.combatDestroyedCount=String(combat.shots.filter(s=>s.destroyed).length);
   mark(undefined);
   playback={resolved,before:log,oldRoutes:groupOrders.values(),wasExploring:!tactical,openingOrders,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS),combat,combatUnits,combatVisible};
-  audio.movement(tracks,playback.duration,audioPan);
   if(!campaign)orders.clear();updateOrders();movementOverlay.setTrails([]);
   tacticalOverlay.beginMovement();disable("focusSelection",true);
   canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
@@ -975,6 +977,15 @@ engine.runRenderLoop(()=>{
  }
  scene.render();
  audio.updateCamera(cam.radius);
+ // Use rendered positions, not hidden canonical contacts. Blend the nearest
+ // four hulls into a single engine bed rather than allocating per-ship voices.
+ const engineShips=[...units.entries()].filter(([,root])=>root.isEnabled()).map(([id,root])=>({id,root,d:Vector3.Distance(cam.position,root.position)})).sort((a,b)=>a.d-b.d).slice(0,4);
+ const engineWeights=engineShips.map(s=>Math.pow(Math.max(0,1-s.d/36),2));
+ const engineWeight=engineWeights.reduce((a,b)=>a+b,0);
+ const movingIds=new Set(playback&&!playback.reconciled&&playback.combatStart===undefined&&!reducedMotion?playback.tracks.filter(t=>performance.now()-playback!.start<t.steps.length*MOVE_STEP_MS).map(t=>t.unitId):[]);
+ const engineLoad=engineWeight?engineShips.reduce((sum,s,i)=>sum+(movingIds.has(s.id)?engineWeights[i]:0),0)/engineWeight:0;
+ const enginePan=engineWeight?engineShips.reduce((sum,s,i)=>{const v=s.root.position;return sum+engineWeights[i]*audioPan({r:v.z/(HEX_SIZE*1.5),q:v.x/(HEX_SIZE*Math.sqrt(3))-v.z/(HEX_SIZE*3)});},0)/engineWeight:0;
+ audio.updateEngines(Math.min(1,engineWeight),engineLoad,enginePan);
  updateEdgeIndicator();projectActivities();
  if(playback?.combatStart!==undefined&&!playback.reconciled){
   const p=playback,rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),viewport=cam.viewport.toGlobal(rw,rh),matrix=Matrix.Identity(),transform=scene.getTransformMatrix();
