@@ -802,6 +802,11 @@ const touchCentre=()=>{
  let x=0,y=0;for(const p of touchPoints.values()){x+=p.x;y+=p.y;}
  return {x:x/touchPoints.size,y:y/touchPoints.size};
 };
+const touchAngle=()=>{
+ if(touchPoints.size!==2)return undefined;
+ const [a,b]=[...touchPoints.values()];
+ return Math.hypot(b.x-a.x,b.y-a.y)>=12?Math.atan2(b.y-a.y,b.x-a.x):undefined;
+};
 const mapPoint=(x:number,y:number)=>{
  const rect=canvas.getBoundingClientRect();
  const ray=scene.createPickingRay(x-rect.left,y-rect.top,Matrix.Identity(),cam);
@@ -825,13 +830,20 @@ canvas.addEventListener("pointerdown",e=>{
 },{capture:true,signal});
 canvas.addEventListener("pointermove",e=>{
  if(e.pointerType!=="touch"||!touchPoints.has(e.pointerId))return;
- const previous=touchCentre();
+ const previous=touchCentre(),previousAngle=touchAngle();
  touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});
- const next=touchCentre();
+ const next=touchCentre(),nextAngle=touchAngle();
  if(!touchDragged&&touchOrigin&&Math.hypot(next.x-touchOrigin.x,next.y-touchOrigin.y)<=6)return;
- const from=mapPoint(previous.x,previous.y),to=mapPoint(next.x,next.y);
+ const from=mapPoint(previous.x,previous.y);
+ if(previousAngle!==undefined&&nextAngle!==undefined){
+  const delta=nextAngle-previousAngle;
+  cam.alpha-=Math.atan2(Math.sin(delta),Math.cos(delta));
+  cam.inertialAlphaOffset=0;
+  cam.getViewMatrix(true);
+ }
+ const to=mapPoint(next.x,next.y);
  touchDragged=true;down=undefined;
- if(from&&to){cam.target.addInPlace(from.subtract(to));cam.inertialPanningX=0;cam.inertialPanningY=0;}
+ if(from&&to){cam.target.addInPlace(from.subtract(to));cam.inertialPanningX=0;cam.inertialPanningY=0;cam.getViewMatrix(true);}
 },{capture:true,signal});
 const endTouch=(e:PointerEvent)=>{
  if(e.pointerType!=="touch")return;
