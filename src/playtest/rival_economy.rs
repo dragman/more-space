@@ -423,12 +423,23 @@ pub fn run_rival_economy(
                 .min()
                 .unwrap_or(i32::MAX)
         };
+        let trace = std::env::var("MORE_SPACE_TRACE_EXPEDITION").ok()
+            .and_then(|v| v.parse::<u32>().ok()) == Some(offset + 1);
         for _ in 0..max_turns {
             if participants.iter().all(|&i| owners[i].ready_to_settle()) {
                 break;
             }
             let log = game.step_legacy_ai();
             turns = log.turn;
+            if trace {
+                // Keep the replay compact: positions, decisions, weapons and warp
+                // progress, without repeating thousands of sensor belief cells.
+                eprintln!("{}", serde_json::json!({
+                    "turn": log.turn, "units": log.units, "events": log.events,
+                    "extraction_zones": log.extraction_zones,
+                    "extraction_status": log.extraction_status,
+                }));
+            }
             if turns == max_turns.saturating_sub(10).max(1) {
                 checkpoint = log
                     .units

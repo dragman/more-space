@@ -115,3 +115,89 @@ This is evidence of extraction movement failing to make progress, not simply slo
 Do not enable the progressive fee schedule in the playable campaign on this evidence. Keeping five factions viable and ensuring combat provides an intelligible risk is more important than forcing their wealth to converge. First inspect persistent extraction destinations, formation-footprint path feasibility and evasive rerouting; distinguish a delayed but recoverable extraction from actual destruction. Re-run the paired economy experiment after fixing that bottleneck.
 
 **Asymmetric combat hypothesis:** stealth and sensor discipline may provide a better diminishing return on expensive fleets than fees. Test a single inexpensive scout using passive sensors, intermittent emissions and a limited ambush window against a costly formation, with escape and detection counterplay. Avoid an unavoidable one-shot rule; measure survival, damage per invested credit, valuable hull losses, and time to detect. This is a separate tactical experiment, not an implemented mechanic or an asserted economic fix.
+
+## Extraction controller follow-up
+
+A deterministic replay of campaign seed 42, heavy start, baseline policy, expedition 2 (encounter seed 43), at the 120-turn cap exposed an avoidance/charge oscillation. At turn 44, owner 1 started charging at zone 2. At turn 45 it evaded another extracting formation within potential weapon range; at turn 46 it returned, and continued alternating between the same two positions through turn 120. Warp progress never accumulated. This was a fleet objective problem, not a failure of the footprint A* implementation.
+
+The revised fleet controller commits to extraction once the existing extraction criteria are met. It adds an eight-hex-equivalent cost to unsafe destination anchors instead of vetoing them outright, and holds to charge when inside a valid zone. Pre-extraction threat avoidance, weapon damage, formation movement, warp requirements and timeout settlement remain unchanged. The eight-hex weight is a provisional AI tuning choice, not a new game rule; routes still use the existing knowledge-limited planner.
+
+To inspect a particular expedition (one-based offset within the campaign):
+
+```sh
+MORE_SPACE_TRACE_EXPEDITION=2 target/release/playtest economy --seed 42 --expeditions 2 --max-turns 120 --scenario heavy --rule baseline > replay-summary.json 2> replay-turns.jsonl
+```
+
+Each optional stderr record includes all ships, actual movement/decision/attack events, extraction geometry and charge progress. This is an omniscient offline diagnostic, not information available to the AI. The replay completes at turn 55 after the fix, with zero stranded hulls (previously eight) and two combat-destroyed hulls (previously one). Earlier expeditions also change under the new policy, so the paired replay is a campaign-level comparison, not an identical deployment snapshot. Regression tests separately exercise the original charging/avoidance condition and routing to an exit despite nearby contacts.
+
+### Matched re-run after extraction fix (320 campaigns)
+
+All 320 original matched configurations were repeated with the same seeds, policy arms and deadlines. No changes to economy rules.
+
+| Batch | Expeditions before → after | Deployed before → after | Stranded before → after | Destroyed before → after | Combat turns before → after |
+|---|---:|---:|---:|---:|---:|
+| Primary (200 runs, 90 turns) | 9,888 → 9,998 | 142,969 → 158,574 | 11,408 → 0 | 489 → 8,966 | 0.95% → 7.32% |
+| Role swap (40 runs, 90 turns) | 1,842 → 1,991 | 26,043 → 29,217 | 2,093 → 0 | 79 → 1,699 | 0.86% → 6.72% |
+| Timeout sensitivity (80 runs, 120 turns) | 3,799 → 3,991 | 52,972 → 58,002 | 4,092 → 0 | 188 → 3,372 | 0.92% → 6.71% |
+
+Zero hulls stranded across 245,793 deployments in 15,980 expeditions. The 90-turn primary mean expedition length fell from 48.1 to 41.2 turns. There is substantially more actual combat: the fix deliberately commits fleets to extraction despite threats, rather than repeatedly disengaging, so both the tactical exposure and long-run financial outcomes change. These are paired configurations, not identical per-turn trajectories.
+
+Selected balance outcomes after the fix (ten campaigns per row, 90-turn deadline):
+
+| Focal start / role | Rule | Final focal asset share | Focal leads | Mean viable owners / 5 |
+|---|---|---:|---:|---:|
+| Heavy hunter | Baseline | 65% | 10/10 | 2.9 |
+| Heavy hunter | Progressive | 37% | 7/10 | 2.2 |
+| Heavy scavenger | Baseline | 53% | 10/10 | 3.4 |
+| Heavy scavenger | Progressive | 31% | 2/10 | 2.4 |
+| Wealthy hunter | Baseline | 38% | 8/10 | 3.4 |
+| Wealthy scavenger | Baseline | 19% | 2/10 | 3.2 |
+
+The dominant heavy starting fleet is now consistently advantaged rather than artificially penalised by stranding. Progressive fees reduce that advantage but also reduce rival viability; this does not establish that they should ship. The stealth/ambush hypothesis remains an appropriate separate follow-up experiment. There is no proof that every possible layout or fleet will extract; the empirical result is zero timeouts in this tested set, with movement and charge requirements still enforced.
+
+#### Updated primary results
+
+| Start | Rule | Runs | Expeditions | Focal wealth share (start → end) | Focal leads at end | Viable owners / 5 | Combat turns | Stranded / deployed |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| equal | baseline | 10 | 500 | 20% → 27% | 2/10 | 3.7 | 8.7% | 0/9487 |
+| equal | pressure | 10 | 500 | 20% → 27% | 2/10 | 3.7 | 8.7% | 0/9395 |
+| equal | linear | 10 | 500 | 20% → 26% | 5/10 | 3.4 | 7.9% | 0/7733 |
+| equal | progressive | 10 | 500 | 20% → 29% | 4/10 | 2.9 | 6.8% | 0/6256 |
+| wealthy | baseline | 10 | 500 | 41% → 38% | 8/10 | 3.4 | 7.0% | 0/8838 |
+| wealthy | pressure | 10 | 500 | 41% → 38% | 8/10 | 3.4 | 6.8% | 0/8784 |
+| wealthy | linear | 10 | 500 | 41% → 46% | 8/10 | 2.7 | 7.1% | 0/7456 |
+| wealthy | progressive | 10 | 500 | 41% → 34% | 5/10 | 2.9 | 7.2% | 0/6628 |
+| heavy | baseline | 10 | 500 | 56% → 65% | 10/10 | 2.9 | 6.7% | 0/7702 |
+| heavy | pressure | 10 | 500 | 56% → 67% | 10/10 | 2.7 | 6.5% | 0/7630 |
+| heavy | linear | 10 | 498 | 56% → 59% | 9/10 | 2.4 | 5.5% | 0/6446 |
+| heavy | progressive | 10 | 500 | 56% → 37% | 7/10 | 2.2 | 5.9% | 0/5617 |
+| underdog | baseline | 10 | 500 | 7% → 22% | 5/10 | 3.8 | 8.0% | 0/9838 |
+| underdog | pressure | 10 | 500 | 7% → 21% | 3/10 | 3.8 | 7.8% | 0/9781 |
+| underdog | linear | 10 | 500 | 7% → 27% | 5/10 | 3.3 | 7.4% | 0/7803 |
+| underdog | progressive | 10 | 500 | 7% → 19% | 2/10 | 3.3 | 7.3% | 0/6326 |
+| predation | baseline | 10 | 500 | 20% → 33% | 7/10 | 3.7 | 7.9% | 0/9465 |
+| predation | pressure | 10 | 500 | 20% → 33% | 7/10 | 3.7 | 8.1% | 0/9451 |
+| predation | linear | 10 | 500 | 20% → 40% | 8/10 | 3.1 | 7.1% | 0/7359 |
+| predation | progressive | 10 | 500 | 20% → 31% | 7/10 | 3.2 | 7.9% | 0/6579 |
+
+#### Updated role swap results
+
+| Start | Rule | Runs | Expeditions | Focal wealth share (start → end) | Focal leads at end | Viable owners / 5 | Combat turns | Stranded / deployed |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| wealthy-scavenger | baseline | 10 | 500 | 41% → 19% | 2/10 | 3.2 | 7.5% | 0/8879 |
+| wealthy-scavenger | progressive | 10 | 500 | 41% → 21% | 2/10 | 2.9 | 6.7% | 0/6446 |
+| heavy-scavenger | baseline | 10 | 500 | 56% → 53% | 10/10 | 3.4 | 6.5% | 0/8474 |
+| heavy-scavenger | progressive | 10 | 491 | 56% → 31% | 2/10 | 2.4 | 6.1% | 0/5418 |
+
+#### Updated timeout sensitivity results
+
+| Start | Rule | Runs | Expeditions | Focal wealth share (start → end) | Focal leads at end | Viable owners / 5 | Combat turns | Stranded / deployed |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| wealthy | baseline | 10 | 500 | 41% → 38% | 8/10 | 3.4 | 7.0% | 0/8838 |
+| wealthy | progressive | 10 | 500 | 41% → 34% | 5/10 | 2.9 | 7.2% | 0/6628 |
+| heavy | baseline | 10 | 500 | 56% → 65% | 10/10 | 2.9 | 6.7% | 0/7702 |
+| heavy | progressive | 10 | 500 | 56% → 37% | 7/10 | 2.2 | 5.9% | 0/5617 |
+| wealthy-scavenger | baseline | 10 | 500 | 41% → 19% | 2/10 | 3.2 | 7.5% | 0/8879 |
+| wealthy-scavenger | progressive | 10 | 500 | 41% → 21% | 2/10 | 2.9 | 6.7% | 0/6446 |
+| heavy-scavenger | baseline | 10 | 500 | 56% → 53% | 10/10 | 3.4 | 6.5% | 0/8474 |
+| heavy-scavenger | progressive | 10 | 491 | 56% → 31% | 2/10 | 2.4 | 6.1% | 0/5418 |
