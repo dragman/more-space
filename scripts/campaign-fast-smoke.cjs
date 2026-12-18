@@ -272,12 +272,23 @@ async function waitTurn(page,turn) {
    await page.locator("#deployBtn").tap();
    const canvas=await ready(page);
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
-   const point=await page.waitForFunction(id=>{
-    const p=JSON.parse(document.querySelector("#scene").dataset.testLootTargets??"{}")[id];
-    return p&&document.elementFromPoint(p.x,p.y)===document.querySelector("#scene")?p:null;
-   },id,{timeout,polling:100});
-   const {x,y}=await point.jsonValue();await point.dispose();
-   await page.touchscreen.tap(x,y);
+   const point=await page.evaluate(async({id,timeout})=>{
+    const deadline=performance.now()+timeout;
+    let previous="",stable=0;
+    while(performance.now()<deadline){
+     await new Promise(resolve=>requestAnimationFrame(resolve));
+     const canvas=document.querySelector("#scene");
+     const p=JSON.parse(canvas.dataset.testLootTargets||"{}")[id];
+     const state=JSON.stringify([canvas.dataset.camera,p,canvas.getBoundingClientRect()]);
+     if(p&&document.elementFromPoint(p.x,p.y)===canvas){
+      stable=state===previous?stable+1:0;
+      if(stable>=3)return p;
+     }else stable=0;
+     previous=state;
+    }
+    throw Error("Salvage projection did not settle");
+   },{id,timeout});
+   await page.touchscreen.tap(point.x,point.y);
    const unlocking=page.locator('.unit-activity[data-unit-id="1"][data-kind="unlock"]');
    await unlocking.waitFor({state:"visible"});
    assert.equal(await unlocking.getAttribute("data-phase"),"queued");

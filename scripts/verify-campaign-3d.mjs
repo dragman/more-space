@@ -99,6 +99,36 @@ assert.notEqual(next.environment.location_id,canonical.location_id);
 assert.ok(next.extraction_zones.flatMap(z=>z.cells).every(c=>Math.max(Math.abs(c.q),Math.abs(c.r),Math.abs(c.q+c.r))===next.grid_radius));
 console.log("3D campaign contract: extraction, combat, settlement, repair, redeployment, holding and waypoint queues verified");
 
+// Exercise the same approach selector used by the click handler against
+// real WASM routes, then open from the adjacent cell without taking cargo.
+{
+ const {lootApproach}=await import(url(compile("formation-orders")));
+ let checked=false;
+ for(let seed=42;seed<500&&!checked;seed++){
+  unwrap(wasm.init_campaign());
+  let log=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1]"));
+  const scout=log.units.find(u=>u.team_id===0);
+  if(log.units.some(u=>u.team_id!==0&&hexDist(u.pos,scout.pos)<=10))continue;
+  const cells=new Map(JSON.parse(wasm.hex_window(0,0,log.grid_radius)).cells.map(c=>[c.q+","+c.r,c]));
+  const preview=g=>unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:g.unitIds,targets:g.targets.map(Number)})));
+  const item=log.loot.find(l=>!l.claimed&&l.id===l.container_id&&hexDist(l.pos,scout.pos)===2&&l.required<=2);
+  if(!item)continue;
+  const plan=lootApproach([scout],item.pos,cells,preview);
+  if(!plan?.target||preview({unitIds:[scout.id],targets:[plan.target]}).legs[0].steps.length>scout.movement_range)continue;
+  let command=1n;
+  const submit=(moves,loot=[])=>unwrap(wasm.campaign_submit_formed(command++,BigInt(unwrap(wasm.campaign_revision())),JSON.stringify({moves,loot}))).resolved_turn;
+  log=submit([{unit_ids:[scout.id],to_cell_id:Number(plan.target)}]);
+  const arrived=log.units.find(u=>u.id===scout.id);
+  if(!arrived||hexDist(arrived.pos,item.pos)!==1)continue;
+  assert.equal(arrived.inventory_used,0);
+  for(let i=0;i<item.required;i++)log=submit([],[{unit_id:scout.id,loot_id:item.id,cargo_cell:null}]);
+  const opened=log.loot.find(l=>l.id===item.id);
+  assert.ok(opened&&!opened.claimed&&opened.progress===opened.required);
+  assert.equal(log.units.find(u=>u.id===scout.id).inventory_used,0);
+  checked=true;
+ }
+ assert.ok(checked,"No safe click-to-loot approach fixture");
+}
 // Deliberate salvage: a scout can reach a visible sealed container without
 // recovering it, must open it over several turns, then choose cargo placement.
 {
