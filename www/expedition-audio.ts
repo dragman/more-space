@@ -24,19 +24,28 @@ export class ExpeditionAudio {
  private nextChord=0;
  private chordIndex=0;
  private voices=new Set<AudioScheduledSourceNode>();
- private enabled=false;
+ private enabled=true;
+ private starting=false;
+ private readonly unlock=()=>{if(this.enabled)void this.start();};
  private disposed=false;
  readonly button:HTMLButtonElement;
  constructor(parent:HTMLElement){
   this.button=document.createElement("button");
-  this.button.type="button";this.button.textContent="Sound off";
-  this.button.setAttribute("aria-pressed","false");
+  this.button.type="button";this.button.textContent="Sound on";
+  this.button.setAttribute("aria-pressed","true");
   parent.append(this.button);
   this.button.onclick=()=>{void this.toggle();};
+  document.addEventListener("click",this.unlock);
+  document.addEventListener("keydown",this.unlock);
  }
  private async toggle(){
   if(this.disposed)return;
   if(this.enabled){this.enabled=false;this.stop();this.update();return;}
+  this.enabled=true;this.update();await this.start();
+ }
+ private async start(){
+  if(this.disposed||!this.enabled||this.starting||this.context?.state==="running")return;
+  this.starting=true;
   try{
    if(!this.context){
     const c=this.context=new AudioContext();
@@ -55,8 +64,8 @@ export class ExpeditionAudio {
    }
    await this.context.resume();
    if(this.disposed)return;
-   this.enabled=this.context.state==="running";this.applyMix();this.update();
-  }catch{this.enabled=false;this.update();}
+   this.applyMix();this.update();
+  }catch{this.update();}finally{this.starting=false;}
  }
  private update(){this.button.textContent=this.enabled?"Sound on":"Sound off";this.button.setAttribute("aria-pressed",String(this.enabled));}
  private get active(){return this.enabled&&!document.hidden&&this.context?.state==="running";}
@@ -177,5 +186,5 @@ export class ExpeditionAudio {
   }
  }
  stop(){if(this.engine){const e=this.engine;e.osc.stop();e.noise.stop();e.osc.disconnect();e.noise.disconnect();e.filter.disconnect();e.gain.disconnect();e.pan.disconnect();this.engine=undefined;}for(const source of this.voices){try{source.stop();}catch{}}this.voices.clear();for(const o of this.musicVoices){try{o.stop();}catch{}}this.musicVoices=[];this.nextChord=0;this.nextBeat=0;this.beat=0;this.applyMix();}
- dispose(){this.disposed=true;this.stop();this.button.remove();void this.context?.close().catch(()=>{});}
+ dispose(){this.disposed=true;document.removeEventListener("click",this.unlock);document.removeEventListener("keydown",this.unlock);this.stop();this.button.remove();void this.context?.close().catch(()=>{});}
 }
