@@ -12,7 +12,7 @@ import { CampaignUI } from "./campaign-ui";
 import { ShipModels } from "./ship-models";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
 import { TacticalGridOverlay } from "./tactical-grid-overlay";
-import { engagementShips, engagementZones, hasWork, interruption } from "./exploration";
+import { engagementShips, engagementZones, hasWork, interruption ,stalledRoutes} from "./exploration";
 import { ActivityHud } from "./activity-hud";
 import { CombatEffects } from "./combat-effects";
 import { ExpeditionAudio } from "./expedition-audio";
@@ -846,13 +846,10 @@ function finishPlayback(p:Playback){
   showCombat(p.resolved.events);
   if(p.wasExploring&&!tactical){
    const reason=interruption(p.before,p.resolved,p.beforeVisible,p.afterVisible,p.resolved.events as SimEvent[],p.oldRoutes,groupOrders.values(),p.combat.shots.length>0,byId,p.openingOrders);
-   if(reason){
-    setTactical(reason);
-    if(reason==="Route blocked"){
-     for(const a of [...lootApproaches]){
-      if(groupOrders.forUnit(a.unitId)&&!p.resolved.events.some(e=>e.type==="unit_moved"&&a.unitIds.includes((e as {unit_id:number}).unit_id)))cancelLootApproaches(a.unitIds);
-     }
-    }
+   if(reason)setTactical(reason);
+   for(const route of stalledRoutes(p.oldRoutes,groupOrders.values(),p.resolved.events as SimEvent[])){
+    cancelLootApproaches(route.unitIds);
+    groupOrders.cancel(route.unitIds);
    }
   }
   const newContact=log.units.some(u=>u.team_id!==0&&u.hp>0&&visible.has(u.pos.id)&&!p.before.units.some(b=>b.id===u.id&&b.hp>0&&p.beforeVisible.has(b.pos.id)));
