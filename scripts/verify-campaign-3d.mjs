@@ -99,6 +99,7 @@ assert.notEqual(next.environment.location_id,canonical.location_id);
 assert.ok(next.extraction_zones.flatMap(z=>z.cells).every(c=>Math.max(Math.abs(c.q),Math.abs(c.r),Math.abs(c.q+c.r))===next.grid_radius));
 console.log("3D campaign contract: extraction, combat, settlement, repair, redeployment, holding and waypoint queues verified");
 
+const salvageDistance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
 // Exercise the same approach selector used by the click handler against
 // real WASM routes, then open from the adjacent cell without taking cargo.
 {
@@ -111,7 +112,7 @@ console.log("3D campaign contract: extraction, combat, settlement, repair, redep
   const scout=log.units.find(u=>u.team_id===0&&u.archetype==="scout");
   const cells=new Map(JSON.parse(wasm.hex_window(0,0,log.grid_radius)).cells.map(c=>[c.q+","+c.r,c]));
   const preview=g=>unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:g.unitIds,targets:g.targets.map(Number)})));
-  const candidates=log.loot.filter(l=>!l.claimed&&l.id===l.container_id&&hexDist(l.pos,scout.pos)>1);
+  const candidates=log.loot.filter(l=>!l.claimed&&l.id===l.container_id&&salvageDistance(l.pos,scout.pos)>1);
   if(!candidates.length)continue;
   searched.visible++;
   const planned=candidates.map(item=>({item,plan:lootApproach([scout],item.pos,cells,preview)}))
@@ -123,11 +124,11 @@ console.log("3D campaign contract: extraction, combat, settlement, repair, redep
   let command=1n;
   const submit=(moves,loot=[])=>unwrap(wasm.campaign_submit_formed(command++,BigInt(unwrap(wasm.campaign_revision())),JSON.stringify({moves,loot}))).resolved_turn;
   let arrived=scout;
-  for(let i=0;i<2&&arrived&&hexDist(arrived.pos,item.pos)>1;i++){
+  for(let i=0;i<2&&arrived&&salvageDistance(arrived.pos,item.pos)>1;i++){
    log=submit([{unit_ids:[scout.id],to_cell_id:Number(plan.target)}]);
    arrived=log.units.find(u=>u.id===scout.id);
   }
-  if(!arrived||hexDist(arrived.pos,item.pos)!==1)continue;
+  if(!arrived||salvageDistance(arrived.pos,item.pos)!==1)continue;
   searched.arrived++;
   assert.equal(arrived.inventory_used,0);
   const sealed=log.loot.find(l=>l.id===item.id&&!l.claimed&&l.progress<l.required);
@@ -240,18 +241,18 @@ console.log("Immediate salvage, different adjacent recipient, placement, rearran
  if(route.legs[0].steps!==null)for(let i=0;i<10&&unwrap(wasm.campaign_deployment_status()).formations[0]?.anchor.id!==target&&start.units.filter(u=>u.team_id===0).length===2;i++){
    start=submit([{unit_ids:[1,2],to_cell_id:Number(target)}]);
  }
- const inReach=(item,id)=>item&&start.units.some(u=>u.id===id&&hexDist(u.pos,item.pos)<=1);
+ const inReach=(item,id)=>item&&start.units.some(u=>u.id===id&&salvageDistance(u.pos,item.pos)<=1);
  let first=start.loot.find(l=>l.id===4&&!l.claimed),second=start.loot.find(l=>l.id===21&&!l.claimed);
- if(!inReach(first,1)||!inReach(second,2)){
+ if(!inReach(first,1)||!inReach(second,2)||!start.units.some(u=>u.id===1&&start.units.some(v=>v.id===2&&salvageDistance(u.pos,v.pos)===1))){
   first=second=undefined;
   for(let seed=42;seed<1500&&!second;seed++){
    unwrap(wasm.init_campaign());
    start=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
    revision=0n;command=1n;
    const u=start.units.find(u=>u.id===1),v=start.units.find(u=>u.id===2);
-   if(hexDist(u.pos,v.pos)!==1||start.units.some(e=>e.team_id!==0&&Math.min(hexDist(e.pos,u.pos),hexDist(e.pos,v.pos))<=10))continue;
-   first=start.loot.find(l=>!l.claimed&&l.id===l.container_id&&hexDist(l.pos,u.pos)<=1);
-   second=first&&start.loot.find(l=>!l.claimed&&l.id===l.container_id&&l.container_id!==first.container_id&&hexDist(l.pos,v.pos)<=1);
+   if(salvageDistance(u.pos,v.pos)!==1||start.units.some(e=>e.team_id!==0&&Math.min(salvageDistance(e.pos,u.pos),salvageDistance(e.pos,v.pos))<=10))continue;
+   first=start.loot.find(l=>!l.claimed&&l.id===l.container_id&&salvageDistance(l.pos,u.pos)<=1);
+   second=first&&start.loot.find(l=>!l.claimed&&l.id===l.container_id&&l.container_id!==first.container_id&&salvageDistance(l.pos,v.pos)<=1);
   }
  }
  assert.ok(first&&second,"No safe adjacent credit containers");
