@@ -93,7 +93,8 @@ body[data-native-campaign] .expedition-header button,body[data-native-campaign] 
 body[data-native-campaign] .command-bar label{display:flex;align-items:center;padding:5px 8px;border-radius:7px}
 body[data-native-campaign] .command-bar button[aria-pressed=true]{background:#23556cbb;border-color:var(--accent)}
 body[data-native-campaign] .fleet-panel{position:absolute;z-index:4;right:max(8px,env(safe-area-inset-right));top:76px;bottom:150px;width:min(250px,85vw);background:#101b2bc9;border-radius:10px;box-shadow:0 4px 20px #0005}
-body[data-native-campaign] .map-zoom{z-index:3;right:max(8px,env(safe-area-inset-right));bottom:160px;flex-direction:column}
+/* Only the zoom buttons intercept map input, not the gaps between them. */
+body[data-native-campaign] .map-zoom{z-index:3;right:max(8px,env(safe-area-inset-right));bottom:160px;flex-direction:column;pointer-events:none}
 body[data-native-campaign] .map-legend{bottom:160px;left:max(8px,env(safe-area-inset-left));text-shadow:0 1px 4px #000}
 body[data-native-campaign] .combat-notice{top:76px;z-index:3;max-width:min(65%,420px)}
 body[data-native-campaign] .hud-icon{font-size:0;padding:0;display:inline-grid;place-items:center}
