@@ -426,7 +426,14 @@ function toggleMember(id:number){selectMembers(selectedIds.includes(id)?selected
 function selectShip(id:number){selectMembers([id],id);}
 function focusSelection(){
  const anchor=selectedAnchor();if(playback||!anchor)return;
- clearDrill();invalidateTestTargets();cam.target.copyFrom(world(anchor));cam.radius=20;
+ clearDrill();invalidateTestTargets();
+ const centre=world(anchor);cam.target.copyFrom(centre);
+ // Frame the whole selected formation, including a hex of clearance. A
+ // full-height portrait canvas has a much narrower horizontal field of view.
+ const aspect=canvas.clientWidth&&canvas.clientHeight?canvas.clientWidth/canvas.clientHeight:1;
+ const halfFov=Math.atan(Math.tan(cam.fov/2)*Math.min(1,aspect));
+ const extent=Math.max(HEX_SIZE,...selectedUnits().map(u=>Vector3.Distance(centre,world(u.pos))+HEX_SIZE));
+ cam.radius=Math.min(maxZoom,Math.max(20,extent/Math.sin(halfFov)));
 }
 function focus(id:number){if(playback||!friendly().some(u=>u.id===id))return;selectShip(id);focusSelection();}
 let lastActivation:{id:number;time:number}|undefined;
