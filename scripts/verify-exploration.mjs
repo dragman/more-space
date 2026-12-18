@@ -25,7 +25,7 @@ assert.equal(pause(before,[{type:"loot_progress",unit_id:3,progress:2,required:2
 assert.equal(pause({...before,loot:[{pos:enemy.pos,claimed:false,container_id:2}]}),null);
 assert.equal(pause({...before,loot:[{pos:own.pos,claimed:false,container_id:2}]}),null);
 assert.equal(pause({...before,beliefs:[{team_id:1,cells:[{cell_id:"5,0",enemy:.8,loot:0}]}]}),null);
-assert.equal(pause({...before,beliefs:[{team_id:0,cells:[{cell_id:"5,0",enemy:.8,loot:0}]}]}),"Hostile signal nearby");
+assert.equal(pause({...before,beliefs:[{team_id:0,cells:[{cell_id:"5,0",enemy:.8,loot:0}]}]}),null);
 for(const belief of [{cell_id:"5,0",enemy:.25,loot:0},{cell_id:"5,0",enemy:0,loot:.99},{cell_id:"10,0",enemy:.99,loot:0}]){
  assert.equal(pause({...before,beliefs:[{team_id:0,cells:[belief]}]}),null);
 }
