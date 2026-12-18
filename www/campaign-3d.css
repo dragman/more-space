@@ -64,3 +64,18 @@
 .combat-effects{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
 .combat-effects[hidden]{display:none}
 body:not([data-native-campaign])>header,body:not([data-native-campaign])>footer{z-index:2}
+.mode-indicator{display:inline-flex;align-items:center;gap:.45rem;color:#80e7df;font-size:.76rem;font-weight:650;letter-spacing:.06em;text-transform:uppercase;flex-wrap:wrap}
+.mode-indicator i{width:.65rem;height:.65rem;border:1px solid currentColor;border-radius:50%;box-shadow:0 0 8px currentColor}
+.mode-indicator[data-mode="tactical"]{color:#f5bc76}
+.mode-indicator[data-mode="tactical"] i{border-radius:1px;transform:rotate(45deg);background:currentColor}
+.mode-indicator small{font-size:.7rem;font-weight:400;letter-spacing:0;text-transform:none}
+.mode-indicator small:empty{display:none}
+#modeBtn{border-color:#508f91;color:#b6eae7}
+#modeBtn:disabled{opacity:.45}
+@media(max-width:550px){.mode-indicator{font-size:.65rem;gap:.25rem}.mode-indicator small{max-width:100px;line-height:1.1}.expedition-heading{flex-wrap:wrap}}
+
+.mode-indicator[data-active="true"] i{background:currentColor;animation:travel-pulse 1.1s ease-in-out infinite}
+@keyframes travel-pulse{50%{opacity:.4;box-shadow:0 0 14px currentColor}}
+#app[data-mode="exploration"] #endTurn{background:#185a60;border-color:#56b8bb;color:#e3fffd}
+#app[data-mode="tactical"] #endTurn{background:#704d27;border-color:#d6a266;color:#fff4df}
+@media(prefers-reduced-motion:reduce){.mode-indicator[data-active="true"] i{animation:none}}

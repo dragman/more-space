@@ -37,3 +37,4 @@ await import("./verify-formation-orders.mjs");
 await import("./verify-unit-activities.mjs");
 
 await import("./verify-combat-playback.mjs");
+await import("./verify-exploration.mjs");

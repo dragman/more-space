@@ -12,6 +12,7 @@ import { CampaignUI } from "./campaign-ui";
 import { ShipModels } from "./ship-models";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
 import { TacticalGridOverlay } from "./tactical-grid-overlay";
+import { engagementShips, engagementZones, hasWork, interruption } from "./exploration";
 import { ActivityHud } from "./activity-hud";
 import { CombatEffects } from "./combat-effects";
 import { buildCombatPlan, combatPositions, combatTargetState, REDUCED_COMBAT_MS, type CombatPlan } from "./combat-playback";
@@ -28,7 +29,7 @@ import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
 import type { CommandReply } from "./bindings/CommandReply";
 
 type Cell = { id:string; q:number; r:number };
-type Unit = {id:number; team_id:number; archetype:string; hp:number; hp_max:number; movement_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell};
+type Unit = {id:number; team_id:number; archetype:string; hp:number; hp_max:number; movement_range:number; attack_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell};
 type Log = {last_contacts?:LastContact[];extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|SimEvent)[];turn:number; grid_radius:number; units:Unit[]; loot:LootView[]; exits:{pos:Cell}[]};
 const HEX_SIZE=2.3;
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -102,8 +103,45 @@ const selectedLabel=()=>selectedIds.length>1?(selectedFormation()?"Formation "+s
 const coverage=(snapshot:Log)=>new Set(cells.filter(c=>snapshot.units.some(u=>u.hp>0&&u.team_id===0&&(snapshot.environment?withinSensorRange(c,u.pos,u.visible_radius):distance(c,u.pos)<=u.visible_radius))).map(c=>c.id));
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
 type GridFade={common:Mesh|null;leaving:Mesh|null;entering:Mesh|null;start:number};
-type Playback={resolved:Log;activities:UnitActivity[];previousUnits:Unit[];beforeVisible:Set<string>;afterVisible:Set<string>;tracks:MovementTrack[];start:number;duration:number;combat:CombatPlan;combatUnits:Unit[];combatVisible:Set<string>;combatStart?:number;reconciled?:boolean;fade?:GridFade};
+type Playback={resolved:Log;before:Log;oldRoutes:ReturnType<FormationOrders["values"]>;wasExploring:boolean;openingOrders:LootOrder[];activities:UnitActivity[];previousUnits:Unit[];beforeVisible:Set<string>;afterVisible:Set<string>;tracks:MovementTrack[];start:number;duration:number;combat:CombatPlan;combatUnits:Unit[];combatVisible:Set<string>;combatStart?:number;reconciled?:boolean;fade?:GridFade};
 let playback:Playback|null=null;
+let tactical=!campaign,modeReason="",autoTimer:number|undefined,gridRevealStart:number|undefined;
+const clearAuto=()=>{if(autoTimer!==undefined)window.clearTimeout(autoTimer);autoTimer=undefined;};
+const workPending=()=>hasWork(groupOrders.values(),lootOrders.length,extractionOrders.length,(log.extraction_status??[]).filter(s=>friendly().some(u=>u.id===s.unit_id)));
+function updateMode(){
+ if(!campaign)return;
+ const busy=!!playback||workPending();
+ const ready=!!campaign.deployment?.ready||!friendly().length;
+ canvas.dataset.mode=tactical?"tactical":"exploration";
+ canvas.dataset.autoAdvancing=String(!tactical&&busy&&!ready);
+ setText("modeLabel",tactical?"Tactical":busy?"Exploring":"Exploration");
+ setText("modeReason",tactical?modeReason:"");
+ element("modeIndicator")?.setAttribute("data-mode",canvas.dataset.mode);
+ element("modeIndicator")?.setAttribute("data-active",String(!tactical&&busy));
+ const gridToggle=element("hoverGrid")?.parentElement;if(gridToggle)gridToggle.hidden=!tactical;
+ element("app")?.setAttribute("data-mode",canvas.dataset.mode);
+ setText("modeBtn",tactical?"Resume exploration":"Tactical mode");
+ const engaged=tactical&&engagementShips(log,visible).length>0;
+ disable("modeBtn",ready||!!playback||engaged);
+ button("modeBtn").title=engaged?"Move beyond hostile tactical range before resuming exploration":"";
+ if(engaged&&!modeReason){modeReason="Hostiles within tactical range";setText("modeReason",modeReason);}
+ setText("endTurn",tactical?"End turn":busy?"Pause":"Wait 1 turn");
+ disable("endTurn",ready||(tactical&&!!playback));
+ clearAuto();
+ if(!tactical&&workPending()&&!playback&&!ready&&!document.hidden&&!lootDialog?.open)
+  autoTimer=window.setTimeout(()=>{autoTimer=undefined;if(!tactical&&!playback&&!document.hidden&&!lootDialog?.open&&workPending())advanceTurn();},550);
+}
+function setTactical(reason:string){
+ tactical=true;modeReason=reason;clearAuto();updateMode();
+ if(!playback){refreshModeGrid();if(sensorGrid&&!reducedMotion){sensorGrid.visibility=0;gridRevealStart=performance.now();}}
+}
+function refreshModeGrid(){
+ sensorGrid?.dispose(false,true);
+ sensorGrid=coverageMesh("sensor-coverage",visible);
+ planningGrid?.dispose(false,true);planningGrid=null;
+ lastHover="";
+}
+
 const movementOverlay=new MovementOverlay(scene,world,HEX_SIZE);
 const tacticalOverlay=new TacticalGridOverlay(scene,world,HEX_SIZE);
 const activityHud=campaign?new ActivityHud(canvas.parentElement!):undefined;
@@ -225,6 +263,7 @@ function updateOrders(){
  }
  renderFleet();
  updateActivityHud();
+ updateMode();
 }
 function selectionStatus(){
  const anchor=selectedAnchor(),members=selectedUnits();if(!anchor||!members.length){status.textContent="Select a friendly ship or formation";return;}
@@ -283,7 +322,11 @@ function showCombat(events:Log["events"]){
 }
 const loops=(locations:Cell[])=>locations.map(c=>{const center=world(c,.02);return Array.from({length:7},(_,i)=>{const a=Math.PI/6+i*Math.PI/3;return center.add(new Vector3(Math.cos(a)*HEX_SIZE,0,Math.sin(a)*HEX_SIZE));});});
 const makeGrid=(name:string,locations:Cell[],color:Color3,width:number)=>{if(!locations.length)return null;const m=CreateGreasedLine(name,{points:loops(locations)},{color,width},scene);m.isPickable=false;m.applyFog=true;return m;};
-const coverageMesh=(name:string,ids:ReadonlySet<string>)=>makeGrid(name,cells.filter(c=>ids.has(c.id)),new Color3(.17,.40,.58),.038);
+const coverageMesh=(name:string,ids:ReadonlySet<string>)=>{
+ if(!tactical)return null;
+ const engaged=campaign?engagementZones(log,visible):[];
+ return makeGrid(name,cells.filter(c=>ids.has(c.id)&&(!engaged.length||engaged.some(z=>distance(c,z.ship.pos)<=z.radius))),new Color3(.17,.40,.58),.038);
+};
 function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
  for(const [id,u] of units){if(!ships.some(s=>s.id===id&&s.hp>0&&(s.team_id===0||observed.has(s.pos.id)))){u.dispose();units.delete(id);}}
  for(const u of ships.filter(u=>u.hp>0&&(u.team_id===0||observed.has(u.pos.id)))){
@@ -359,7 +402,7 @@ function mark(c:Cell|undefined){
   (zoneByCell.has(c.id)?" · Extraction zone "+zoneByCell.get(c.id):"")+salvageLabel+
   (!campaign&&belief?" · enemy "+Math.round(belief.enemy*100)+"% · salvage "+Math.round(belief.loot*100)+"%":"");
  highlight=makeGrid("hover",[c],new Color3(.85,.98,1),.14);
- if(document.querySelector<HTMLInputElement>("#hoverGrid")!.checked&&!visible.has(c.id))planningGrid=makeGrid("planning",cells.filter(p=>distance(c,p)<=2&&!visible.has(p.id)),new Color3(.14,.25,.34),.045);
+ if(tactical&&document.querySelector<HTMLInputElement>("#hoverGrid")!.checked&&!visible.has(c.id))planningGrid=makeGrid("planning",cells.filter(p=>distance(c,p)<=2&&!visible.has(p.id)),new Color3(.14,.25,.34),.045);
 }
 // A projection is only valid for the camera/selection that rendered it.
 function invalidateTestTargets(){
@@ -532,7 +575,7 @@ function openLootPanel(focusCell?:string){
    if(chargeState(unit.id)?.zone_id!=null)extractionOrders.push({unit_ids:[unit.id],start:false});
    lootOrders=lootOrders.filter(o=>o.unit_id!==unit.id&&!log.loot.some(l=>l.id===o.loot_id&&l.container_id===item.container_id));
    lootOrders.push({unit_id:unit.id,loot_id:item.id,cargo_cell:null});
-   lootDialog.close();updateOrders();status.textContent="Opening ordered · End turn to progress";
+   lootDialog.close();updateOrders();status.textContent=tactical?"Opening ordered · End turn to progress":"Opening ordered";
  };
  const renderHold=(u:Unit,hold:HTMLElement)=>{
    hold.replaceChildren();
@@ -591,7 +634,7 @@ function openLootPanel(focusCell?:string){
    if(!items.length)list.textContent="No salvage within one hex of a friendly ship.";
    choose(undefined);
  };
- render();if(!lootDialog.open)lootDialog.showModal();
+ render();if(!lootDialog.open)lootDialog.showModal();clearAuto();
 }
 function focusedCargoShip(cellId?:string):Unit{
  const cell=cellId===undefined?undefined:byId.get(cellId);
@@ -599,6 +642,14 @@ function focusedCargoShip(cellId?:string):Unit{
 }
 if(element("lootBtn"))button("lootBtn").onclick=()=>openLootPanel();
 if(element("closeLoot"))button("closeLoot").onclick=()=>lootDialog?.close();
+lootDialog?.addEventListener("close",updateMode,{signal});
+document.addEventListener("visibilitychange",updateMode,{signal});
+if(element("modeBtn"))button("modeBtn").onclick=()=>{
+ if(playback)return;
+ if(!tactical){setTactical("Manual control");return;}
+ if(engagementShips(log,visible).length){modeReason="Hostiles within tactical range";updateMode();return;}
+ tactical=false;modeReason="";refreshModeGrid();updateMode();
+};
 function cancelSelectionOrders(){
  if(campaign){groupOrders.cancel(selectedIds);lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));}else orders.delete(selected);
  updateOrders();selectionStatus();
@@ -690,6 +741,10 @@ function finishPlayback(p:Playback){
   if(!selectedIds.length&&friendly().length)selectedIds=formations()[0]?.unit_ids??[friendly()[0].id];
   if(!selectedIds.includes(selected))selected=selectedIds[0]??0;
   showCombat(p.resolved.events);
+  if(p.wasExploring&&!tactical){
+   const reason=interruption(p.before,p.resolved,p.beforeVisible,p.afterVisible,p.resolved.events as SimEvent[],p.oldRoutes,groupOrders.values(),p.combat.shots.length>0,byId,p.openingOrders);
+   if(reason)setTactical(reason);
+  }
  }
  updateSelectionHighlight();updateOrders();
  if(campaign?.deployment?.ready)status.textContent="All deployed ships resolved. Settle expedition.";else selectionStatus();
@@ -727,7 +782,7 @@ function tickPlayback(now:number){
   p.reconciled=true;
   log=p.resolved;recalc(false);setResolvedTrails(p);
   const diff=coverageChanges(p.beforeVisible,p.afterVisible);
-  if(reducedMotion||(!diff.entering.size&&!diff.leaving.size)){finishPlayback(p);return;}
+  if(!tactical||reducedMotion||(!diff.entering.size&&!diff.leaving.size)){finishPlayback(p);return;}
   sensorGrid?.dispose(false,true);sensorGrid=null;
   p.fade={common:coverageMesh("sensor-common",diff.common),leaving:coverageMesh("sensor-leaving",diff.leaving),entering:coverageMesh("sensor-entering",diff.entering),start:now};
   if(p.fade.entering)p.fade.entering.visibility=0;
@@ -742,13 +797,18 @@ function tickPlayback(now:number){
 }
 let command=1n;
 button("endTurn").onclick=()=>{
- if(playback)return;
+ if(campaign&&!tactical&&(playback||workPending())){setTactical("Travel paused");return;}
+ advanceTurn();
+};
+function advanceTurn(){
+ if(playback||lootDialog?.open)return;
+ clearAuto();
  try{
-  const previousUnits=log.units,beforeVisible=new Set(visible),activities=plannedActivities();
+  const previousUnits=log.units,beforeVisible=new Set(visible),activities=plannedActivities(),openingOrders=[...lootOrders];
   const intent:TeamTurnIntent={unit_intents:friendly().map(u=>orders.has(u.id)?{type:"move",unit_id:u.id,to_cell_id:Number(orders.get(u.id)![0])}:{type:"hold",unit_id:u.id})};
   const reply=campaign?campaign.submitFormations(command++,groupOrders.commands(),extractionOrders,lootOrders):unwrap<CommandReply>(campaign_submit(command++,BigInt(unwrap<string>(campaign_revision())),JSON.stringify(intent)));
-  if(reply.status==="rejected"){status.textContent="Command rejected: "+reply.reason;return;}
-  if(!reply.resolved_turn){status.textContent="Turn did not resolve";return;}
+  if(reply.status==="rejected"){if(campaign)setTactical("Order rejected");status.textContent="Command rejected: "+reply.reason;return;}
+  if(!reply.resolved_turn){if(campaign)setTactical("Turn did not resolve");status.textContent="Turn did not resolve";return;}
   extractionOrders=[];
   const resolved=reply.resolved_turn as unknown as Log,afterVisible=coverage(resolved);
   // Continue an opening order on subsequent end turns until opened or cancelled.
@@ -762,7 +822,7 @@ button("endTurn").onclick=()=>{
   canvas.dataset.combatHitCount=String(combat.shots.filter(s=>s.hit).length);
   canvas.dataset.combatDestroyedCount=String(combat.shots.filter(s=>s.destroyed).length);
   mark(undefined);
-  playback={resolved,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS),combat,combatUnits,combatVisible};
+  playback={resolved,before:log,oldRoutes:groupOrders.values(),wasExploring:!tactical,openingOrders,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS),combat,combatUnits,combatVisible};
   if(!campaign)orders.clear();updateOrders();movementOverlay.setTrails([]);
   tacticalOverlay.beginMovement();disable("focusSelection",true);
   canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
@@ -770,13 +830,13 @@ button("endTurn").onclick=()=>{
   canvas.dataset.playbackDuration=String(playback.duration);
   disable("scout",true);disable("dread",true);
   status.textContent="Resolving movement…";
- }catch(error){status.textContent="Unable to resolve turn: "+String(error);}
-};
+ }catch(error){if(campaign)setTactical("Turn interrupted");status.textContent="Unable to resolve turn: "+String(error);}
+}
 canvas.dataset.playing="false";canvas.dataset.playbackPhase="idle";
 canvas.dataset.combatShotCount="0";canvas.dataset.combatHitCount="0";canvas.dataset.combatDestroyedCount="0";
 canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
 const notice=element("combatNotice");if(notice){notice.hidden=true;notice.textContent="";}
-recalc();updateOrders();if(campaign){selectMembers(formations()[0]?.unit_ids??friendly().map(u=>u.id));focusSelection();}else focus(2);
+recalc();if(campaign&&engagementShips(log,visible).length)setTactical("Hostiles within tactical range");updateOrders();if(campaign){selectMembers(formations()[0]?.unit_ids??friendly().map(u=>u.id));focusSelection();}else focus(2);
 canvas.dataset.modelsLoaded="0";
 void shipModels.load().then(count=>{
  if(signal.aborted)return;
@@ -792,11 +852,17 @@ engine.runRenderLoop(()=>{
  try{tickPlayback(performance.now());}
  catch(error){
   console.error("Turn playback failed",error);
+  if(campaign)setTactical("Playback interrupted");
   const failed=playback;
   if(failed){
    log=failed.resolved;recalc(false);setResolvedTrails(failed);finishPlayback(failed);
   }
   canvas.dataset.error=String(error);
+ }
+ if(gridRevealStart!==undefined){
+  const progress=Math.min(1,(performance.now()-gridRevealStart)/300);
+  if(sensorGrid&&!playback)sensorGrid.visibility=progress;
+  if(progress>=1)gridRevealStart=undefined;
  }
  scene.render();
  updateEdgeIndicator();projectActivities();
@@ -811,6 +877,7 @@ engine.runRenderLoop(()=>{
    canvas.dataset.combatRendered="true";
   }catch(error){
    console.error("Combat effects failed",error);
+   if(campaign)setTactical("Playback interrupted");
    log=p.resolved;recalc(false);setResolvedTrails(p);finishPlayback(p);
    canvas.dataset.error=String(error);
   }
@@ -848,8 +915,8 @@ engine.runRenderLoop(()=>{
 });
 window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
- clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();activityHud?.dispose();combatEffects.dispose();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
- for(const id of ["endTurn","focusSelection","multiSelect","holdBtn","queueBtn","chargeBtn","cancelChargeBtn","fleetToggleBtn","overview","zoomIn","zoomOut","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
+ clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();activityHud?.dispose();combatEffects.dispose();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
+ for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","queueBtn","chargeBtn","cancelChargeBtn","fleetToggleBtn","overview","zoomIn","zoomOut","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
 async function boot(){
