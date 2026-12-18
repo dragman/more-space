@@ -1,8 +1,8 @@
-//! Experimental formed-campaign economy; not wired into the playable campaign.
+//! Matched-seed economy sweep using playable rival ownership and policies.
 //! Each owner persists through settlement, with identical seeds per policy arm.
 use super::*;
 use crate::game::{
-    campaign::{price, Campaign, Ship, MAX_FLEET, REPAIR_PER_HP},
+    campaign::{price, Campaign, MAX_FLEET},
     sim::AiArchetype,
 };
 use serde::Serialize;
@@ -18,54 +18,8 @@ pub enum EconomyScenario {
     Underdog,
     Predation,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EconomyRule {
-    Baseline,
-    Pressure,
-    Linear,
-    Progressive,
-}
-
-impl EconomyRule {
-    fn fee(self, mass: u64) -> u64 {
-        match self {
-            Self::Baseline | Self::Pressure => 0,
-            Self::Linear => 3 * mass,
-            Self::Progressive => 3 * mass + mass.saturating_mul(mass.saturating_sub(1)) / 2,
-        }
-    }
-    fn pressure(self, credits: u64) -> f64 {
-        if self == Self::Baseline {
-            0.0
-        } else {
-            (1.0 - credits as f64 / 150.0).clamp(0.0, 1.0)
-        }
-    }
-}
-fn mass(ship: &Ship) -> u64 {
-    let hull = match ship.archetype {
-        AiArchetype::Scout => 1,
-        AiArchetype::Dreadnaught => 2,
-    };
-    hull + ship.modules.len() as u64 / 2
-}
-fn launch_fee(rule: EconomyRule, ships: &[Ship]) -> u64 {
-    rule.fee(ships.iter().map(mass).sum())
-}
-fn pick_deployment(c: &Campaign, rule: EconomyRule) -> Vec<u32> {
-    let view = c.view();
-    let mut candidates = view.fleet;
-    // The same low-mass-first selection for all rules. Drop expensive hulls if
-    // the owner cannot afford the operating bill; no forced capital grant.
-    candidates.sort_by_key(|s| (mass(s), std::cmp::Reverse(s.hp * 100 / s.max_hp()), s.id));
-    while launch_fee(rule, &candidates) > view.credits {
-        candidates.pop();
-    }
-    let mut ids: Vec<_> = candidates.iter().map(|s| s.id).collect();
-    ids.sort_unstable();
-    ids
-}
+pub use crate::game::rival_economy::EconomyRule;
+use crate::game::rival_economy::{mass,launch_fee,pick_deployment,reinvest_rival,fit_rival};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct EconomyPortfolio {
@@ -170,7 +124,7 @@ fn initialise(scenario: EconomyScenario) -> (Vec<Campaign>, Vec<bool>) {
                 (EconomyScenario::Underdog, 0) => (40, vec![Scout], false),
                 _ => (200, vec![Scout, Dreadnaught], false),
             };
-            Campaign::experimental_owner(id as u8, cash, &hulls, fitted)
+            Campaign::owner_with_portfolio(id as u8, cash, &hulls, fitted)
         })
         .collect();
     if matches!(
@@ -185,134 +139,6 @@ fn initialise(scenario: EconomyScenario) -> (Vec<Campaign>, Vec<bool>) {
         hunters = vec![true, false, false, false, false];
     }
     (owners, hunters)
-}
-
-// Preserve enough cash for at least the cheapest launch. Emergency replacement
-// buys a scout rather than manufacturing a ship when the ledger runs dry.
-fn reinvest_experimental(
-    c: &mut Campaign,
-    rule: EconomyRule,
-    hunter: bool,
-) -> Result<(u64, u64), &'static str> {
-    use AiArchetype::{Dreadnaught, Scout};
-    let mut repairs = 0;
-    let mut purchases = 0;
-    let v = c.view();
-    let min_fee = v
-        .fleet
-        .iter()
-        .map(|s| rule.fee(mass(s)))
-        .min()
-        .unwrap_or(rule.fee(1));
-    for ship in v.fleet {
-        // Repair only when there is enough left to deploy a hull.
-        let cost = ((ship.max_hp() - ship.hp).max(0) as u64) * REPAIR_PER_HP;
-        if c.view().credits >= cost + min_fee {
-            repairs += c.repair(ship.id)?;
-        }
-    }
-    if pick_deployment(c, rule).is_empty()
-        && c.view().fleet.len() < MAX_FLEET
-        && c.view().credits >= price(Scout) + rule.fee(1)
-    {
-        c.buy(Scout)?;
-        purchases += price(Scout);
-    }
-    // A fleet can choose to grow, but expansion reserves the operating bill
-    // for its entire projected roster plus a cash buffer.
-    loop {
-        let v = c.view();
-        if v.fleet.len() >= MAX_FLEET {
-            break;
-        }
-        let hull = if hunter
-            && v.fleet
-                .iter()
-                .filter(|s| s.archetype == Dreadnaught)
-                .count()
-                < 2
-        {
-            Dreadnaught
-        } else {
-            Scout
-        };
-        let projected_mass =
-            v.fleet.iter().map(mass).sum::<u64>() + if hull == Dreadnaught { 2 } else { 1 };
-        if v.credits < price(hull) + rule.fee(projected_mass) + 100 {
-            break;
-        }
-        c.buy(hull)?;
-        purchases += price(hull);
-    }
-    Ok((repairs, purchases))
-}
-
-// Like the playable fitting system, but all optional improvements protect
-// a launch reserve. A bankrupt fleet is not an artefact of spending its
-// last few credits on a repair it could have deferred.
-fn fit_experimental(
-    c: &mut Campaign,
-    ids: &[u32],
-    rule: EconomyRule,
-    fitting: Fitting,
-) -> Result<u64, &'static str> {
-    use crate::game::equipment::{capacity, supports_slot};
-    let ships: Vec<_> = c
-        .view()
-        .fleet
-        .into_iter()
-        .filter(|s| ids.contains(&s.id))
-        .collect();
-    let reserve = launch_fee(rule, &ships) + 100;
-    let mut cost = 0;
-    for ship in ships {
-        let mut used: u32 = ship
-            .modules
-            .values()
-            .map(|m| m.kind.definition().fitting_cost)
-            .sum();
-        for &kind in fitting.modules() {
-            let def = kind.definition();
-            if !supports_slot(ship.archetype, def.slot)
-                || ship.modules.contains_key(&def.slot)
-                || used + def.fitting_cost > capacity(ship.archetype)
-            {
-                continue;
-            }
-            let v = c.view();
-            let module = if let Some(m) = v
-                .stash
-                .iter()
-                .filter(|m| m.kind == kind)
-                .max_by_key(|m| (m.integrity, std::cmp::Reverse(m.id)))
-            {
-                if v.credits < reserve + m.repair_cost() {
-                    continue;
-                }
-                cost += c.repair_module(m.id)?;
-                m.id
-            } else {
-                if v.credits < reserve + def.price {
-                    continue;
-                }
-                cost += def.price;
-                c.buy_module(kind)?
-            };
-            c.fit(ship.id, module)?;
-            used += def.fitting_cost;
-        }
-        let ship = c
-            .view()
-            .fleet
-            .into_iter()
-            .find(|s| s.id == ship.id)
-            .unwrap();
-        let repair = (ship.max_hp() - ship.hp).max(0) as u64 * REPAIR_PER_HP;
-        if c.view().credits >= repair + reserve {
-            cost += c.repair(ship.id)?;
-        }
-    }
-    Ok(cost)
 }
 
 pub fn run_rival_economy(
@@ -347,7 +173,7 @@ pub fn run_rival_economy(
         let encounter_seed = seed + u64::from(offset);
         let mut reinvestments = Vec::new();
         for (i, c) in owners.iter_mut().enumerate() {
-            reinvestments.push(reinvest_experimental(c, rule, hunters[i])?);
+            reinvestments.push(reinvest_rival(c, rule, hunters[i])?);
         }
         // Rotate team assignment every expedition so move ordering, colour
         // and spawn index do not permanently favour any starting owner.
@@ -368,7 +194,7 @@ pub fn run_rival_economy(
             let proposed = pick_deployment(c, rule);
             // Fitting honours existing hull budgets, salvage and purchase rules.
             // Recompute affordability and fee using the actual fitted hulls.
-            let fitting_cost = fit_experimental(
+            let fitting_cost = fit_rival(
                 c,
                 &proposed,
                 rule,
@@ -389,7 +215,7 @@ pub fn run_rival_economy(
                 .filter(|s| ids.contains(&s.id))
                 .collect();
             let fee = launch_fee(rule, &ships);
-            c.charge_experimental_launch(fee)?;
+            c.charge_launch(fee)?;
             let pressure = rule.pressure(c.view().credits);
             rosters.insert(team as u8, c.shared_roster(&ids)?);
             doctrines.insert(team as u8, (hunters[id], pressure));
@@ -403,7 +229,8 @@ pub fn run_rival_economy(
                 fitting_cost,
             ));
         }
-        let mut game = Game::new_experimental_formed(encounter_seed, seed, &rosters, &doctrines);
+        let mut game = Game::new_formed(encounter_seed, seed, &rosters, None, true, &doctrines, Some(rosters.len()));
+        for (team,&owner) in participants.iter().enumerate(){game.identify_faction(team as u8,owner);}
         let snapshot = game.snapshot();
         for (team, (id, ids, ..)) in orders.iter().enumerate() {
             owners[*id].begin_shared(encounter_seed, team as u8, ids, &snapshot)?;
@@ -429,7 +256,7 @@ pub fn run_rival_economy(
             if participants.iter().all(|&i| owners[i].ready_to_settle()) {
                 break;
             }
-            let log = game.step_legacy_ai();
+            let log = game.step_fleet_ai();
             turns = log.turn;
             if trace {
                 // Keep the replay compact: positions, decisions, weapons and warp
@@ -659,14 +486,14 @@ mod tests {
 
     #[test]
     fn no_free_replacement_or_launch() {
-        let mut c = Campaign::experimental_owner(0, 0, &[], false);
+        let mut c = Campaign::owner_with_portfolio(0, 0, &[], false);
         assert_eq!(
-            reinvest_experimental(&mut c, EconomyRule::Progressive, false).unwrap(),
+            reinvest_rival(&mut c, EconomyRule::Progressive, false).unwrap(),
             (0, 0)
         );
         assert!(!portfolio(&c, EconomyRule::Progressive).viable);
-        assert!(c.charge_experimental_launch(1).is_err());
-        let c = Campaign::experimental_owner(0, 0, &[AiArchetype::Scout], false);
+        assert!(c.charge_launch(1).is_err());
+        let c = Campaign::owner_with_portfolio(0, 0, &[AiArchetype::Scout], false);
         assert_eq!(pick_deployment(&c, EconomyRule::Progressive).len(), 0);
         assert_eq!(pick_deployment(&c, EconomyRule::Baseline).len(), 1);
     }

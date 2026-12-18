@@ -57,7 +57,7 @@ def main():
         "",
         f"Controlled policy: {agent}. {runs[0]['information_model']}",
         "Cargo ledger: recovered = extracted + lost + still carried.",
-        "Controlled-team events and legacy AI decision reasons are separate from global events.",
+        "Controlled-team events and fleet AI decision reasons are separate from global events.",
         "Reasons may contain hidden information; this is reviewer-only telemetry.",
         "Movement counts individual movement steps. No inferred human enjoyment.",
         "",

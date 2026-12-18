@@ -127,7 +127,7 @@ jobs:
             for agent in opportunist hunter selective-hunter; do
               for mode in cash modules; do
                 flags=()
-                if [ "$mode" = modules ]; then flags+=(--module-salvage); fi
+                if [ "$mode" = cash ]; then flags+=(--cash-only); fi
                 target/release/playtest campaign --seed "$seed" --expeditions 10 --agent "$agent" --fitting combat "${flags[@]}" > "playtest-artifacts/module-salvage/$seed-$agent-$mode.json"
               done
             done
@@ -164,20 +164,16 @@ jobs:
           cmp /tmp/ecosystem-a.json /tmp/ecosystem-b.json
           cp /tmp/ecosystem-a.json playtest-artifacts/ecosystem/seed-42.json
           python3 scripts/summarise_ecosystem.py playtest-artifacts/ecosystem > playtest-artifacts/ecosystem/review.md
-      - name: Persistent rival experiments
+      - name: Persistent rival economy repeatability
+        run: |
+          mkdir -p playtest-artifacts/economy
+          target/release/playtest economy --seed 42 --expeditions 5 --rule pressure > playtest-artifacts/economy/seed-42.json
+          target/release/playtest economy --seed 42 --expeditions 5 --rule pressure > /tmp/economy-repeat.json
+          cmp playtest-artifacts/economy/seed-42.json /tmp/economy-repeat.json
+      - name: Persistent rival economy policy sweep
         if: github.event_name != 'pull_request'
         run: |
-          mkdir -p playtest-artifacts/rivals
-          for offset in 0 1 2 3 4; do
-            seed=$(python3 -c 'import os,sys; print((int(os.environ["SEED_START"])+50*int(sys.argv[1])) % (2**64-49))' "$offset")
-            for slots in 0 2 4; do
-              target/release/playtest rivals --seed "$seed" --expeditions 50 --rival-slots "$slots" > "playtest-artifacts/rivals/$seed-$slots.json"
-            done
-          done
-          target/release/playtest rivals --seed 42 --expeditions 10 --rival-slots 2 > /tmp/rivals-a.json
-          target/release/playtest rivals --seed 42 --expeditions 10 --rival-slots 2 > /tmp/rivals-b.json
-          cmp /tmp/rivals-a.json /tmp/rivals-b.json
-          python3 scripts/summarise_rivals.py playtest-artifacts/rivals > playtest-artifacts/rivals/review.md
+          python3 scripts/run_rival_economy.py --seed-start "$SEED_START" --seeds "$RUNS" --expeditions 50 --workers 4 --out playtest-artifacts/economy/sweep
       - name: Publish readable report to job log and summary
         if: github.event_name != 'pull_request'
         run: |
@@ -195,8 +191,8 @@ jobs:
           cat playtest-artifacts/strategy/review.md >> "$GITHUB_STEP_SUMMARY"
           cat playtest-artifacts/ecosystem/review.md
           cat playtest-artifacts/ecosystem/review.md >> "$GITHUB_STEP_SUMMARY"
-          cat playtest-artifacts/rivals/review.md
-          cat playtest-artifacts/rivals/review.md >> "$GITHUB_STEP_SUMMARY"
+          cat playtest-artifacts/economy/sweep/summary.md
+          cat playtest-artifacts/economy/sweep/summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Targeted campaign repeatability
         if: github.event_name == 'pull_request'
         run: |

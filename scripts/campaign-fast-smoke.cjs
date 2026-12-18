@@ -175,9 +175,9 @@ async function waitTurn(page,turn) {
   await phase("mobile formation, combat playback and fleet controls",async()=>{
    page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
    const errors=watchErrors(page);
-   // The compact rival fleets now start well apart. A purposeful four-turn
+   // The compact rival fleets now start well apart. A purposeful five-turn
    // approach to a hunter provides real combat without artificially close spawns.
-   await page.goto(base+"/campaign-3d.html?seed=121&test=1&lite=1&testTargetCell=103079215123");
+   await page.goto(base+"/campaign-3d.html?seed=247&test=1&lite=1&testTargetCell=133143986216");
    const group=page.locator('select[data-formation-ship="2"]');
    await group.selectOption("2");
    assert.equal(await group.inputValue(),"2");
@@ -188,7 +188,7 @@ async function waitTurn(page,turn) {
    assert.deepEqual(JSON.parse(await canvas.getAttribute("data-selected-units")),[1,2]);
    assert.equal(await canvas.getAttribute("data-formation-count"),"1");
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
-   // One real touchscreen order, then the persistent route flies four turns.
+   // One real touchscreen order, then the persistent route flies five turns.
    // Reduced motion avoids adding animation time to the CI browser gate.
    await page.locator("#zoomOut").tap();
    await page.locator("#zoomOut").tap();
@@ -197,7 +197,7 @@ async function waitTurn(page,turn) {
    const before=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    await page.touchscreen.tap(target.x,target.y);
    await waitOrder(page,target.id);
-   for(let turn=1;turn<=4;turn++){
+   for(let turn=1;turn<=5;turn++){
     await page.locator("#endTurn").tap();
     await waitTurn(page,turn);
    }

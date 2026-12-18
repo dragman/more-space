@@ -15,8 +15,8 @@ const state=()=>unwrap(wasm.campaign_state());
 // A real wreck container contains a damaged propulsion module. Extract it
 // without buying any equipment, then drive the actual hangar handlers.
 unwrap(wasm.init_campaign());
-const start=unwrap(wasm.campaign_deploy_formed(550n,"[1]"));
-const salvage=start.loot.find(l=>l.id===40);
+const start=unwrap(wasm.campaign_deploy_formed(597n,"[1]"));
+const salvage=start.loot.find(l=>l.id===7);
 assert.equal(salvage.required,3);
 let command=1n,revision=0n;
 const turn=orders=>{
@@ -25,12 +25,13 @@ const turn=orders=>{
 };
 let opened;
 for(let i=0;i<salvage.required;i++)opened=turn({moves:[],loot:[{unit_id:1,loot_id:salvage.id,cargo_cell:null}]});
-const discovered=opened.loot.find(l=>l.id===41&&l.container_id===salvage.id&&l.module);
+const discovered=opened.loot.find(l=>l.id===8&&l.container_id===salvage.id&&l.module);
 assert.ok(discovered);
 const taken=unwrap(wasm.campaign_cargo_action(revision++,JSON.stringify({type:"take",unit_id:1,loot_id:discovered.id,cell:0})));
 assert.equal(taken.units.find(u=>u.id===1).cargo[0].module.kind,discovered.module.kind);
-const exit="30064771116";
-const moved=turn({moves:[{unit_ids:[1],to_cell_id:Number(exit)}]});
+const exit="188978561028";
+let moved=taken;
+for(let i=0;i<25&&moved.units.find(u=>u.id===1)?.pos.id!==exit;i++)moved=turn({moves:[{unit_ids:[1],to_cell_id:Number(exit)}]});
 assert.equal(moved.units.find(u=>u.id===1).pos.id,exit);
 let charging=turn({moves:[],extraction:[{unit_ids:[1],start:true}]});
 for(let i=0;i<8&&charging.units.some(u=>u.id===1);i++)charging=turn({moves:[]});
@@ -40,7 +41,7 @@ assert.equal(settlement.recovered_modules.length,1);
 const module=settlement.recovered_modules[0];
 assert.equal(module.kind,"improved_propulsion");
 assert.equal(state().stash[0].id,module.id);
-assert.equal(module.integrity,2);
+assert.equal(module.integrity,54);
 const def=definition(catalogue,module.kind);
 assert.match(moduleBonuses(def),/\+1 movement/);
 const scout=state().fleet.find(s=>s.id===1);
@@ -108,7 +109,7 @@ try{
  assert.equal(state().fleet.find(s=>s.id===1).modules.propulsion,undefined);
  // No free duplicated module; its bonus is applied to the actual deployment.
  assert.equal(state().stash.length,0);
- const deployed=unwrap(wasm.campaign_deploy_formed(551n,"[1,2]"));
+ const deployed=unwrap(wasm.campaign_deploy_formed(598n,"[1,2]"));
  assert.equal(deployed.units.find(u=>u.id===2).movement_range,2);
  assert.equal(deployed.units.find(u=>u.id===1).movement_range,start.units.find(u=>u.id===1).movement_range);
  assert.equal(JSON.parse(wasm.campaign_unfit(2,"propulsion")).ok,false,"cannot refit on expedition");

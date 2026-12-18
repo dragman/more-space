@@ -86,7 +86,7 @@ Notes:
 - Rust source debugging depends on DWARF info in wasm; this repo enables that for `wasm-pack --dev`.
 - Release builds (`npm run wasm`) are still optimized for production and do not include debug-focused settings.
 
-## Offline headless playtesting (legacy baseline)
+## Offline headless playtesting
 
 ```bash
 cargo run --release --bin playtest -- run --seed 42 --max-turns 60 --timeline
@@ -94,14 +94,14 @@ cargo run --release --bin playtest -- batch --seed-start 0 --runs 10 > runs.json
 ```
 
 The native runner emits one JSON report per line and stops when team 0 has
-extracted, died or reached the turn cap. Legacy AI uses some hidden state;
-this is a baseline, not a fair player agent. Recovered cargo is not extracted
+extracted, died or reached the turn cap. The default fleet AI uses visible contacts,
+its own sensor beliefs and canonical formation orders. Recovered cargo is not extracted
 cargo; a native event ledger separates extracted, lost and still-carried value.
 The optional timeline contains controlled-team unit paths and decision records,
 not full replay data or a player-visible observation. No network or inference required.
 See [the implementation plan](docs/headless-playtesting.md) for remaining work.
 
-## Persistent deployments (experimental)
+## Persistent deployments
 
 ```bash
 cargo run --release --bin playtest -- campaign --seed 42 --expeditions 10 --agent opportunist
@@ -113,7 +113,10 @@ dreadnaught hulls cost 100 and 160. The native campaign automatically repairs
 when affordable and tries to restore the two-ship roster. Unextracted ships
 and cargo are forfeited on explicit abandonment or headless turn-cap expiry.
 These are provisional balance constants. Ship identity and damage persist
-between encounters; encounter unit IDs are local. Opponents remain legacy AI.
+between encounters; encounter unit IDs are local. Four durable rivals rotate into encounters,
+repair, fit and replace hulls from their own ledgers, and settle their own cargo.
+Cash pressure influences their tactics; there are no launch fees. Insolvent rivals
+stay dormant. If the player leaves, remaining rivals finish independently (up to 90 more turns).
 The WASM campaign API supports deployment, commands, settlement, repair and
 purchase. Open `campaign-3d.html` for the native Babylon campaign: select
 ships in the hangar, deploy, issue move/hold or queued waypoint orders, charge gravity drives, and
@@ -130,10 +133,10 @@ Empty scouts take one turn in deep space and two in orbit or belts. Dreadnaughts
 To exercise these mechanics in an observation-based headless campaign (individual ship agent orders), use:
 
 ```bash
-cargo run --release --bin playtest -- campaign --formed --seed 42 --expeditions 10 --agent opportunist
+cargo run --release --bin playtest -- campaign --seed 42 --expeditions 10 --agent opportunist
 ```
 
-Without `--formed`, the existing point-extraction benchmark and preview retain their legacy rules.
+All playable and native encounters use the same formed simulation, sensors, deliberate salvage and gravity-drive extraction. The old `--formed` spelling is accepted as a no-op.
 
 ### Campaign navigation
 
@@ -160,8 +163,7 @@ Coverage uses circular world-space distance, while movement continues to use hex
 are removed from the belief grid as coverage changes. Historical enemy
 contacts retain their last observed position and heading for four turns.
 The renderer displays grouped uncertain signal areas and expanding
-last-known markers, not a full-map probability heatmap. The legacy
-standalone simulation retains its previous sensor and map settings.
+last-known markers, not a full-map probability heatmap. The standalone preview uses the same sensor and map settings.
 
 Sensors still use cell-based Bayesian beliefs underneath the presentation;
 the rendered uncertainty areas are illustrative, not a continuous-space
@@ -212,7 +214,7 @@ nothing is banked until extraction and settlement.
 The dreadnaught has a reinforced rear row: modules stored there are more likely
 to survive destruction with less damage, but must still be recovered from the
 wreck and extracted. Credits receive no special protection.
-The legacy standalone simulation retains its automatic pickup rules.
+All playable encounters use deliberate pickup.
 
 An activity marker follows each friendly ship on the tactical map while it is
 opening salvage or charging its gravity drive. The lock and lightning icons
