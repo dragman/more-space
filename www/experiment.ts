@@ -967,6 +967,7 @@ engine.runRenderLoop(()=>{
   if(progress>=1)gridRevealStart=undefined;
  }
  scene.render();
+ audio.updateCamera(cam.radius);
  updateEdgeIndicator();projectActivities();
  if(playback?.combatStart!==undefined&&!playback.reconciled){
   const p=playback,rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),viewport=cam.viewport.toGlobal(rw,rh),matrix=Matrix.Identity(),transform=scene.getTransformMatrix();
