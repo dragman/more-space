@@ -188,8 +188,6 @@ async function waitTurn(page,turn) {
   });
   await phase("mobile formation, combat playback and fleet controls",async()=>{
    page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
-   await page.context().tracing.start({screenshots:true,snapshots:true,sources:true});
-   try {
    const errors=watchErrors(page);
    // The compact rival fleets now start well apart. A purposeful five-turn
    // approach to a hunter provides real combat without artificially close spawns.
@@ -206,21 +204,39 @@ async function waitTurn(page,turn) {
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
    // One real touchscreen order, then the persistent route flies five turns.
    // Reduced motion avoids adding animation time to the CI browser gate.
-   await page.locator("#zoomOut").tap();
-   await page.locator("#zoomOut").tap();
-   await page.locator("#zoomOut").tap();
-   const target=await projectedTarget(page,"testDestination");
+   // Wait for each zoom to reach the rendered scene before issuing another.
+   for(let i=0;i<3;i++){
+    const camera=await canvas.getAttribute("data-camera");
+    await page.locator("#zoomOut").tap();
+    await page.waitForFunction(previous=>{
+     const current=document.querySelector("#scene").dataset.camera;
+     return current&&current.split(":")[2]!==previous.split(":")[2];
+    },camera,{timeout,polling:100});
+   }
    const before=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
-   const snapshot=()=>canvas.evaluate(el=>({dataset:{...el.dataset},rect:el.getBoundingClientRect().toJSON(),viewport:{width:innerWidth,height:innerHeight,devicePixelRatio}}));
-   const diagnostic={target,beforeTap:await snapshot()};
+   // Camera and layout can update on different frames. Require a stable,
+   // hittable projection before sending the actual touchscreen input.
+   const target=await page.evaluate(async timeout=>{
+    const deadline=performance.now()+timeout;
+    let previous="",stable=0;
+    while(performance.now()<deadline){
+     await new Promise(resolve=>requestAnimationFrame(resolve));
+     const canvas=document.querySelector("#scene"),d=canvas.dataset;
+     const p=JSON.parse(d.testDestination||"null"),r=canvas.getBoundingClientRect();
+     const state=JSON.stringify([d.camera,p,r.x,r.y,r.width,r.height,innerWidth,innerHeight,visualViewport?.scale]);
+     if(p&&document.elementFromPoint(p.x,p.y)===canvas){
+      stable=state===previous?stable+1:0;
+      if(stable>=3)return p;
+     }else stable=0;
+     previous=state;
+    }
+    throw Error("Mobile destination projection did not settle");
+   },timeout);
+   await page.touchscreen.tap(target.x,target.y);
    try {
-    await page.touchscreen.tap(target.x,target.y);
-    diagnostic.afterTap=await snapshot();
     await waitOrder(page,target.id);
    } catch(error) {
-    diagnostic.failure=await snapshot().catch(()=>null);
-    console.error("[smoke] mobile destination",JSON.stringify(diagnostic));
-    fs.writeFileSync("browser-artifacts/mobile-destination.json",JSON.stringify(diagnostic,null,2));
+    console.error("[smoke] mobile destination",JSON.stringify({target,actual:await canvas.getAttribute("data-order"),camera:await canvas.getAttribute("data-camera"),projection:await canvas.getAttribute("data-test-destination")}));
     throw error;
    }
    for(let turn=1;turn<=5;turn++){
@@ -245,11 +261,6 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator("#cargoGrid .cargo-cell").count(),8);
    await page.locator("#closeLoot").tap();
    assert.deepEqual(errors,[]);
-   } catch(error) {
-    await page.context().tracing.stop({path:"browser-artifacts/mobile-trace.zip"}).catch(e=>console.error("[smoke] trace capture failed",e));
-    throw error;
-   }
-   await page.context().tracing.stop();
    await page.close();
   });
   await phase("instant cargo mouse and touch drag",async()=>{
