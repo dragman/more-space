@@ -124,13 +124,13 @@ function updateMode(){
  setText("modeReason",tactical?modeReason:"");
  element("modeIndicator")?.setAttribute("data-mode",canvas.dataset.mode);
  element("modeIndicator")?.setAttribute("data-active",String(!tactical&&busy));
- const gridToggle=element("hoverGrid")?.parentElement;if(gridToggle)gridToggle.hidden=!tactical;
  element("app")?.setAttribute("data-mode",canvas.dataset.mode);
- setText("modeBtn",tactical?"Resume exploration":"Tactical mode");
+ setText("modeBtn",tactical?"▶":"Ⅱ");
+ button("modeBtn").setAttribute("aria-label",tactical?"Resume exploration":"Tactical mode");
  const engaged=tactical&&engagementShips(log,visible).length>0;
  disable("modeBtn",ready||!!playback||engaged);
  button("modeBtn").dataset.resumeReady=String(tactical&&!engaged&&!ready&&!playback);
- button("modeBtn").title=engaged?"Move beyond hostile tactical range before resuming exploration":"";
+ button("modeBtn").title=engaged?"Move beyond hostile tactical range before resuming exploration":tactical?"Resume exploration":"Tactical mode";
  if(engaged&&!modeReason){modeReason="Hostiles within tactical range";setText("modeReason",modeReason);}
  setText("endTurn",tactical?"End turn":busy?"Pause":"Wait 1 turn");
  disable("endTurn",ready||(tactical&&!!playback));
@@ -262,7 +262,7 @@ function updateOrders(){
  button("endTurn").disabled=playback!==null||!friendly().length||(!campaign&&queued.length===0)||Boolean(campaign?.deployment?.ready);
  disable("holdBtn",!!playback||!(campaign?selectedIds.some(id=>!!groupOrders.forUnit(id)):orders.has(selected)));
  disable("queueBtn",!!playback||!friendly().length);disable("multiSelect",!!playback);
- disable("settleBtn",!!playback);disable("abandonBtn",!!playback);
+ disable("abandonBtn",!!playback);
  if(campaign){
   const touched=new Set(selectedUnits().map(u=>zoneByCell.get(u.pos.id)).filter(z=>z!==undefined));
   const pending=extractionOrders.find(o=>groupKey(o.unit_ids)===groupKey(selectedIds));
@@ -427,7 +427,7 @@ function mark(c:Cell|undefined){
   (zoneByCell.has(c.id)?" · Extraction zone "+zoneByCell.get(c.id):"")+salvageLabel+
   (!campaign&&belief?" · enemy "+Math.round(belief.enemy*100)+"% · salvage "+Math.round(belief.loot*100)+"%":"");
  highlight=makeGrid("hover",[c],new Color3(.85,.98,1),.14);
- if(tactical&&document.querySelector<HTMLInputElement>("#hoverGrid")!.checked&&!visible.has(c.id))planningGrid=makeGrid("planning",cells.filter(p=>distance(c,p)<=2&&!visible.has(p.id)),new Color3(.14,.25,.34),.045);
+ if(tactical&&!visible.has(c.id))planningGrid=makeGrid("planning",cells.filter(p=>distance(c,p)<=2&&!visible.has(p.id)),new Color3(.14,.25,.34),.045);
 }
 // A projection is only valid for the camera/selection that rendered it.
 function invalidateTestTargets(){
@@ -872,7 +872,7 @@ function finishPlayback(p:Playback){
  }
  updateSelectionHighlight();updateOrders();
  if(readyLoot)openLootPanel(readyLoot.cellId,readyLoot.unitId);
- if(campaign?.deployment?.ready)status.textContent="All deployed ships resolved. Settle expedition.";else if(lootNotice){status.textContent=lootNotice;lootNotice="";}else selectionStatus();
+ if(campaign?.deployment?.ready){clearAuto();queueMicrotask(()=>{if(campaign.deployment?.ready){try{campaign.settle(false);}catch(e){status.textContent=String(e);}}});return;}else if(lootNotice){status.textContent=lootNotice;lootNotice="";}else selectionStatus();
  // Chain journey turns only after reconciliation, interruption and cargo handling.
  // Non-moving work retains its deliberate cadence, and hidden tabs do not advance.
  if(p.wasExploring&&!tactical&&!document.hidden&&!lootDialog?.open&&!campaign?.deployment?.ready&&groupOrders.values().length&&p.tracks.some(t=>p.previousUnits.some(u=>u.id===t.unitId&&u.team_id===0)))advanceTurn();
@@ -1091,11 +1091,12 @@ async function boot(){
    try{
     if(!log.environment)throw Error("Missing canonical deployment environment");
     const env=describeCanonicalEnvironment(log.environment);
+    if(campaign.deployment?.ready){campaign.settle(false);return;}
     dispose=startScene(log as unknown as Log,seed,env,campaign);
    }catch(e){status.textContent="Unable to initialise tactical view: "+String(e);canvas.dataset.playing="false";canvas.dataset.error=String(e);button("abandonBtn").disabled=false;}
   },()=>{dispose?.();dispose=undefined;});
   const settle=(abandon:boolean)=>{if(canvas.dataset.playing==="true")return;try{campaign.settle(abandon);}catch(e){status.textContent=String(e);}};
-  button("settleBtn").onclick=()=>settle(false);button("abandonBtn").onclick=()=>settle(true);
+  button("abandonBtn").onclick=()=>settle(true);
   campaign.start();
  }else{
   unwrap(init_campaign());
