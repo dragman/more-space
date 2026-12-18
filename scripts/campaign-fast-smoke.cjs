@@ -188,6 +188,8 @@ async function waitTurn(page,turn) {
   });
   await phase("mobile formation, combat playback and fleet controls",async()=>{
    page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+   await page.context().tracing.start({screenshots:true,snapshots:true,sources:true});
+   try {
    const errors=watchErrors(page);
    // The compact rival fleets now start well apart. A purposeful five-turn
    // approach to a hunter provides real combat without artificially close spawns.
@@ -209,8 +211,18 @@ async function waitTurn(page,turn) {
    await page.locator("#zoomOut").tap();
    const target=await projectedTarget(page,"testDestination");
    const before=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
-   await page.touchscreen.tap(target.x,target.y);
-   await waitOrder(page,target.id);
+   const snapshot=()=>canvas.evaluate(el=>({dataset:{...el.dataset},rect:el.getBoundingClientRect().toJSON(),viewport:{width:innerWidth,height:innerHeight,devicePixelRatio}}));
+   const diagnostic={target,beforeTap:await snapshot()};
+   try {
+    await page.touchscreen.tap(target.x,target.y);
+    diagnostic.afterTap=await snapshot();
+    await waitOrder(page,target.id);
+   } catch(error) {
+    diagnostic.failure=await snapshot().catch(()=>null);
+    console.error("[smoke] mobile destination",JSON.stringify(diagnostic));
+    fs.writeFileSync("browser-artifacts/mobile-destination.json",JSON.stringify(diagnostic,null,2));
+    throw error;
+   }
    for(let turn=1;turn<=5;turn++){
     await page.locator("#endTurn").tap();
     await waitTurn(page,turn);
@@ -233,6 +245,11 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator("#cargoGrid .cargo-cell").count(),8);
    await page.locator("#closeLoot").tap();
    assert.deepEqual(errors,[]);
+   } catch(error) {
+    await page.context().tracing.stop({path:"browser-artifacts/mobile-trace.zip"}).catch(e=>console.error("[smoke] trace capture failed",e));
+    throw error;
+   }
+   await page.context().tracing.stop();
    await page.close();
   });
   await phase("instant cargo mouse and touch drag",async()=>{
