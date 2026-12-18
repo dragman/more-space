@@ -795,64 +795,50 @@ canvas.addEventListener("pointerdown",e=>{
 },{signal});
 canvas.addEventListener("pointercancel",e=>{pointers.delete(e.pointerId);down=undefined;if(!pointers.size)multiTouch=false;},{signal});
 canvas.addEventListener("contextmenu",e=>e.preventDefault(),{signal});
-// Touch translation follows the map plane under the gesture centroid.
-// Keep Babylon's pinch zoom, but replace its fixed-sensitivity touch pan.
-const touchPoints=new Map<number,{x:number;y:number}>();
-const touchCentre=()=>{
- let x=0,y=0;for(const p of touchPoints.values()){x+=p.x;y+=p.y;}
- return {x:x/touchPoints.size,y:y/touchPoints.size};
-};
-const touchAngle=()=>{
- if(touchPoints.size!==2)return undefined;
- const [a,b]=[...touchPoints.values()];
- return Math.hypot(b.x-a.x,b.y-a.y)>=12?Math.atan2(b.y-a.y,b.x-a.x):undefined;
-};
+// Use Babylon's own pointer recognition for all camera gestures.
 const mapPoint=(x:number,y:number)=>{
  const rect=canvas.getBoundingClientRect();
  const ray=scene.createPickingRay(x-rect.left,y-rect.top,Matrix.Identity(),cam);
  const t=ray.intersectsPlane(new Plane(0,1,0,0));
  return t===null||t<0?undefined:ray.origin.add(ray.direction.scale(t));
 };
+const translateTouch=(previous:{x:number;y:number},next:{x:number;y:number},twist=0)=>{
+ const from=mapPoint(previous.x,previous.y);
+ cam.alpha-=twist;cam.inertialAlphaOffset=0;cam.inertialBetaOffset=0;
+ cam.inertialPanningX=0;cam.inertialPanningY=0;
+ cam.getViewMatrix(true);
+ const to=mapPoint(next.x,next.y);
+ if(from&&to){cam.target.addInPlace(from.subtract(to));cam.getViewMatrix(true);}
+};
 const cameraPointers=cam.inputs.attached.pointers as ArcRotateCameraPointersInput|undefined;
 if(cameraPointers){
  const originalTouch=cameraPointers.onTouch.bind(cameraPointers);
- cameraPointers.onTouch=(point,dx,dy)=>{if(!touchPoints.size)originalTouch(point,dx,dy);};
+ const originalMultiTouch=cameraPointers.onMultiTouch.bind(cameraPointers);
+ let angle:number|undefined;
+ cameraPointers.multiTouchPanAndZoom=false;
  cameraPointers.multiTouchPanning=false;
+ cameraPointers.onTouch=(point,dx,dy)=>{
+  angle=undefined;
+  if(point?.type!=="touch"){originalTouch(point,dx,dy);return;}
+  if(down&&Math.hypot(point.x-down.x,point.y-down.y)<=6)return;
+  down=undefined;
+  translateTouch({x:point.x-dx,y:point.y-dy},point);
+ };
+ cameraPointers.onMultiTouch=(a,b,previousDistance,distance,previousCentre,centre)=>{
+  // Babylon sends a zero-distance/null-centre sentinel at gesture boundaries.
+  if(!a||!b||!centre||!previousCentre||!previousDistance||!distance){
+   angle=a&&b&&centre&&distance>=144?Math.atan2(b.y-a.y,b.x-a.x):undefined;
+   return;
+  }
+  if(a.type!=="touch"||b.type!=="touch"){originalMultiTouch(a,b,previousDistance,distance,previousCentre,centre);return;}
+  const nextAngle=distance>=144?Math.atan2(b.y-a.y,b.x-a.x):undefined;
+  const delta=angle!==undefined&&nextAngle!==undefined?nextAngle-angle:0;
+  angle=nextAngle;down=undefined;
+  translateTouch(previousCentre,centre,Math.atan2(Math.sin(delta),Math.cos(delta)));
+  // With native multi-touch panning disabled, this retains only native pinch.
+  originalMultiTouch(a,b,previousDistance,distance,previousCentre,centre);
+ };
 }
-let touchDragged=false;
-let touchOrigin:{x:number;y:number}|undefined;
-canvas.addEventListener("pointerdown",e=>{
- if(e.pointerType!=="touch")return;
- touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});
- if(touchPoints.size===1){touchDragged=false;touchOrigin=touchCentre();}
- else{touchDragged=true;down=undefined;}
- mark(undefined);
-},{capture:true,signal});
-canvas.addEventListener("pointermove",e=>{
- if(e.pointerType!=="touch"||!touchPoints.has(e.pointerId))return;
- const previous=touchCentre(),previousAngle=touchAngle();
- touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});
- const next=touchCentre(),nextAngle=touchAngle();
- if(!touchDragged&&touchOrigin&&Math.hypot(next.x-touchOrigin.x,next.y-touchOrigin.y)<=6)return;
- const from=mapPoint(previous.x,previous.y);
- if(previousAngle!==undefined&&nextAngle!==undefined){
-  const delta=nextAngle-previousAngle;
-  cam.alpha-=Math.atan2(Math.sin(delta),Math.cos(delta));
-  cam.inertialAlphaOffset=0;
-  cam.getViewMatrix(true);
- }
- const to=mapPoint(next.x,next.y);
- touchDragged=true;down=undefined;
- if(from&&to){cam.target.addInPlace(from.subtract(to));cam.inertialPanningX=0;cam.inertialPanningY=0;cam.getViewMatrix(true);}
-},{capture:true,signal});
-const endTouch=(e:PointerEvent)=>{
- if(e.pointerType!=="touch")return;
- touchPoints.delete(e.pointerId);
- if(touchDragged)down=undefined;
- if(!touchPoints.size)touchOrigin=undefined;
-};
-canvas.addEventListener("pointerup",endTouch,{capture:true,signal});
-canvas.addEventListener("pointercancel",endTouch,{capture:true,signal});
 canvas.addEventListener("pointermove",e=>{if(e.pointerType!=="touch")mark(pick(e.clientX,e.clientY));},{signal});
 canvas.addEventListener("pointerleave",()=>mark(undefined),{signal});
 canvas.addEventListener("pointerup",e=>{
