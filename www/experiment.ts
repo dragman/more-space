@@ -127,6 +127,7 @@ function updateMode(){
  setText("modeBtn",tactical?"Resume exploration":"Tactical mode");
  const engaged=tactical&&engagementShips(log,visible).length>0;
  disable("modeBtn",ready||!!playback||engaged);
+ button("modeBtn").dataset.resumeReady=String(tactical&&!engaged&&!ready&&!playback);
  button("modeBtn").title=engaged?"Move beyond hostile tactical range before resuming exploration":"";
  if(engaged&&!modeReason){modeReason="Hostiles within tactical range";setText("modeReason",modeReason);}
  setText("endTurn",tactical?"End turn":busy?"Pause":"Wait 1 turn");
