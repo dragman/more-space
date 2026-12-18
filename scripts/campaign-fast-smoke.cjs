@@ -28,6 +28,7 @@ async function extractionSeed() {
   const log = unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1]"));
   if (log.environment.kind !== "deep") continue;
   const scout = log.units.find(u=>u.team_id===0);
+  if(log.units.some(u=>u.team_id!==0&&distance(u.pos,scout.pos)<=scout.visible_radius+2))continue;
   const occupied = new Set(log.units.map(u=>u.pos.id));
   const target = log.exits.map(e=>e.pos).filter(c=>!occupied.has(c.id))
    .sort((a,b)=>distance(a,scout.pos)-distance(b,scout.pos))[0];
@@ -140,19 +141,13 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator("#lootDialog").isVisible(),true);
    assert.equal(await page.locator("#cargoGrid .cargo-cell").count(),4);
    await page.locator("#closeLoot").click();
+   assert.equal(await canvas.getAttribute("data-mode"),"exploration");
    const target=await projectedTarget(page,"testExit");
    await page.mouse.click(target.x,target.y);
-   await waitOrder(page,target.id);
-   const route=JSON.parse(await canvas.getAttribute("data-test-routes"))[0].route;
-   assert.equal(route.legs[0].steps.at(-1).cell.id,target.id);
-   assert.ok(route.legs[0].steps.length<=2);
-   const started=await page.locator("#endTurn").evaluate(el=>{
-    el.click(); return {...document.querySelector("#scene").dataset,locked:el.disabled};
-   });
-   assert.equal(started.playing,"true");
-   assert.equal(started.locked,true);
-   assert.equal(started.turn,"0");
    await waitTurn(page,1);
+   assert.equal(await canvas.getAttribute("data-mode"),"tactical");
+   assert.equal(await page.locator("#modeBtn").innerText(),"Resume exploration");
+   assert.equal(await canvas.getAttribute("data-auto-advancing"),"false");
    assert.ok(Number(await canvas.getAttribute("data-friendly-trail-steps"))>0);
    assert.equal(await page.locator("#settleBtn").isVisible(),false);
    assert.equal(await page.locator("#chargeBtn").isEnabled(),true);
@@ -190,6 +185,7 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator("#fleetPanel").isVisible(),false);
    assert.deepEqual(JSON.parse(await canvas.getAttribute("data-selected-units")),[1,2]);
    assert.equal(await canvas.getAttribute("data-formation-count"),"1");
+   if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
    // One real touchscreen formation order into the deterministic combat fixture.
    // The cargo fixture below still exercises reduced motion.
    const target=await projectedTarget(page,"testGroupTarget");
@@ -225,6 +221,7 @@ async function waitTurn(page,turn) {
    await page.goto(base+`/campaign-3d.html?seed=${seed}&test=1&lite=1`);
    await page.locator("#deployBtn").tap();
    const canvas=await ready(page);
+   if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
    await page.locator("#lootBtn").tap();
    const container=page.locator(`.loot-container[data-container-id="${id}"]`);
    await container.getByRole("button",{name:/Open with scout/}).tap();
@@ -248,8 +245,11 @@ async function waitTurn(page,turn) {
      assert.ok(state.dx<8&&state.dy>=0&&state.dy<35,JSON.stringify(state));
    };
    await checkAnchor();
-   await page.locator("#endTurn").tap();
+   await page.locator("#modeBtn").tap();
+   assert.equal(await canvas.getAttribute("data-mode"),"exploration");
    await waitTurn(page,required);
+   assert.equal(await canvas.getAttribute("data-mode"),"tactical");
+   assert.equal(await canvas.getAttribute("data-auto-advancing"),"false");
    assert.equal(await unlocking.getAttribute("data-phase"),"ready");
    assert.equal(await unlocking.evaluate(el=>el.style.getPropertyValue("--activity-progress")),"100%");
    assert.ok(Number(await canvas.getAttribute("data-open-loot-count"))>0);

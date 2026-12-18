@@ -65,6 +65,7 @@ async function shortExtractionSeed(){
   assert.ok(firstLocation);
   assert.ok(Number(await canvas.getAttribute("data-extraction-zone-count"))>=2);
   assert.ok(Number(await canvas.getAttribute("data-extraction-cell-count"))>=6);
+  if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").click();
   const target=await projectedTarget(page,"testExit");
   await page.mouse.click(target.x,target.y);
   await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,target.id);

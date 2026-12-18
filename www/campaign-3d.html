@@ -4,7 +4,7 @@
 <body data-native-campaign="true">
 <main id="app" hidden>
 <header class="expedition-header">
-<div class="expedition-heading"><h1 id="expeditionTitle">Expedition</h1><span id="turn">Turn 0</span></div>
+<div class="expedition-heading"><h1 id="expeditionTitle">Expedition</h1><span id="modeIndicator" class="mode-indicator" role="status" data-mode="exploration"><i aria-hidden="true"></i><span id="modeLabel">Exploration</span><small id="modeReason"></small></span><span id="turn">Turn 0</span></div>
 <div id="campaignTacticalStatus" class="expedition-account"></div>
 <div class="expedition-actions"><button id="fleetToggleBtn" aria-controls="fleetPanel" aria-expanded="true">Fleet</button><button id="abandonBtn" class="danger">Abandon</button><button id="settleBtn" hidden>Settle expedition</button></div>
 </header>
@@ -15,7 +15,7 @@
 <div class="map-zoom"><button id="overview">Overview</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button></div></div>
 <aside class="fleet-panel" id="fleetPanel"><div class="fleet-heading"><h2>Fleet</h2><span id="fleetSummary"></span></div><button id="multiSelect" title="Select individual ships, or Shift-drag on the grid" aria-pressed="false">Select multiple</button><div id="unitList" class="fleet-list"></div><div id="fleetOutcomes" class="fleet-outcomes"></div></aside>
 </section>
-<footer class="command-deck"><div class="command-status" id="status" role="status"></div><div class="command-bar"><button id="focusSelection" title="Centre the camera on the selected ship">Focus</button><button id="holdBtn">Hold</button><button id="lootBtn" disabled>Cargo / loot</button><button id="chargeBtn" disabled>Charge drive</button><button id="cancelChargeBtn" disabled>Cancel charge</button><button id="queueBtn" aria-pressed="false">Queue waypoint</button><label><input type="checkbox" id="hoverGrid" checked> Planning grid</label><span id="hover"></span><button id="endTurn" class="turn-btn" disabled>End turn</button></div></footer>
+<footer class="command-deck"><div class="command-status" id="status" role="status"></div><div class="command-bar"><button id="focusSelection" title="Centre the camera on the selected ship">Focus</button><button id="holdBtn">Hold</button><button id="lootBtn" disabled>Cargo / loot</button><button id="chargeBtn" disabled>Charge drive</button><button id="cancelChargeBtn" disabled>Cancel charge</button><button id="queueBtn" aria-pressed="false">Queue waypoint</button><label><input type="checkbox" id="hoverGrid" checked> Planning grid</label><span id="hover"></span><button id="modeBtn" class="mode-btn">Tactical mode</button><button id="endTurn" class="turn-btn" disabled>End turn</button></div></footer>
 <dialog id="lootDialog" class="loot-dialog"><div class="loot-header"><h2 id="lootTitle">Cargo</h2><button id="closeLoot" aria-label="Close cargo">Close</button></div><p id="lootInfo" role="status"></p><div class="loot-layout"><section><h3 id="primaryCargoTitle">Cargo hold</h3><div id="cargoGrid" class="cargo-grid"></div><div id="nearbyCargo"></div><div id="cargoActions" class="cargo-actions"></div></section><section><h3>Nearby salvage</h3><div id="lootList" class="loot-list"></div></section></div></dialog>
 </main>
 <section id="campaignPanel" aria-live="polite"><div class="campaign-header"><h1>Fleet hangar</h1><a href="./index.html">Systems</a></div><p id="campaignMessage">Loading campaign…</p><div id="campaignContent"></div></section>
