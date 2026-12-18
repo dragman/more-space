@@ -798,3 +798,8 @@ mod rival_tests {
         }
     }
 }
+
+#[cfg(not(target_arch="wasm32"))]
+mod rival_economy;
+#[cfg(not(target_arch="wasm32"))]
+pub use rival_economy::*;

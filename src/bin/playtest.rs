@@ -15,7 +15,7 @@ mod native {
     use more_space::playtest;
     use std::io::{self, Write};
 
-    const USAGE: &str = "playtest run|batch|campaign|rivals [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--module-salvage] [--formed] [--strategy fixed|conservative|expansionist|quality|balanced] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--population mixed|salvagers|predators|cautious] [--rival-slots 0..4] [--format json] [--timeline]";
+    const USAGE: &str = "playtest run|batch|campaign|rivals|economy [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--module-salvage] [--formed] [--strategy fixed|conservative|expansionist|quality|balanced] [--max-turns N] [--agent legacy-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--population mixed|salvagers|predators|cautious] [--rival-slots 0..4] [--scenario equal|wealthy|heavy|underdog|predation|wealthy-scavenger|heavy-scavenger] [--rule baseline|pressure|linear|progressive] [--format json] [--timeline]";
 
     pub fn execute() -> Result<(), Box<dyn std::error::Error>> {
         let mut args = std::env::args().skip(1);
@@ -24,7 +24,7 @@ mod native {
             println!("{USAGE}");
             return Ok(());
         }
-        if mode != "run" && mode != "batch" && mode != "campaign" && mode != "rivals" {
+        if mode != "run" && mode != "batch" && mode != "campaign" && mode != "rivals" && mode != "economy" {
             return Err(USAGE.into());
         }
         let mut seed: u64 = 42;
@@ -39,6 +39,8 @@ mod native {
         let mut population = None;
         let mut rival_slots = 2;
         let mut strategy = playtest::Strategy::Fixed;
+        let mut scenario=playtest::EconomyScenario::Equal;
+        let mut economy_rule=playtest::EconomyRule::Baseline;
         while let Some(arg) = args.next() {
             if arg == "--formed" && mode == "campaign" { formed=true; continue; }
             if arg == "--module-salvage" && mode == "campaign" { module_salvage = true; continue; }
@@ -48,10 +50,10 @@ mod native {
             }
             let value = args.next().ok_or_else(|| format!("missing value for {arg}"))?;
             match arg.as_str() {
-                "--seed" if mode == "run" || mode == "campaign" || mode == "rivals" => seed = value.parse()?,
+                "--seed" if mode == "run" || mode == "campaign" || mode == "rivals" || mode=="economy" => seed = value.parse()?,
                 "--seed-start" if mode == "batch" => seed = value.parse()?,
                 "--runs" if mode == "batch" => runs = value.parse()?,
-                "--expeditions" if mode == "campaign" || mode == "rivals" => expeditions = value.parse()?,
+                "--expeditions" if mode == "campaign" || mode == "rivals" || mode=="economy" => expeditions = value.parse()?,
                 "--fitting" if mode == "campaign" => fitting = match value.as_str() {
                     "budget" => playtest::Fitting::Budget,
                     "combat" => playtest::Fitting::Combat,
@@ -75,6 +77,12 @@ mod native {
                     _ => return Err("unknown population".into()),
                 }),
                 "--rival-slots" if mode == "rivals" => rival_slots = value.parse()?,
+                "--scenario" if mode=="economy" => scenario=match value.as_str(){
+                    "equal"=>playtest::EconomyScenario::Equal,"wealthy"=>playtest::EconomyScenario::Wealthy,"heavy"=>playtest::EconomyScenario::Heavy,"wealthy-scavenger"=>playtest::EconomyScenario::WealthyScavenger,"heavy-scavenger"=>playtest::EconomyScenario::HeavyScavenger,"underdog"=>playtest::EconomyScenario::Underdog,"predation"=>playtest::EconomyScenario::Predation,_=>return Err("unknown economy scenario".into())
+                },
+                "--rule" if mode=="economy" => economy_rule=match value.as_str(){
+                    "baseline"=>playtest::EconomyRule::Baseline,"pressure"=>playtest::EconomyRule::Pressure,"linear"=>playtest::EconomyRule::Linear,"progressive"=>playtest::EconomyRule::Progressive,_=>return Err("unknown economy rule".into())
+                },
                 "--max-turns" => max_turns = value.parse()?,
                 "--agent" if value == "legacy-ai" => policy = playtest::Policy::Legacy,
                 "--agent" if value == "extraction-first" => policy = playtest::Policy::ExtractionFirst,
@@ -90,6 +98,12 @@ mod native {
         }
         if runs == 0 || max_turns == 0 {
             return Err("runs and max-turns must be positive".into());
+        }
+        if mode=="economy" {
+            if timeline {return Err("economy experiments are summary-only".into());}
+            let report=playtest::run_rival_economy(seed,expeditions,max_turns,scenario,economy_rule)?;
+            println!("{}",serde_json::to_string(&report)?);
+            return Ok(());
         }
         if mode == "rivals" {
             if timeline || expeditions == 0 || expeditions > 100 || rival_slots > 4 { return Err("invalid rival experiment bounds".into()); }

@@ -288,13 +288,20 @@ impl SimState {
     }
 
     pub(crate) fn new_with_rosters<R: Rng>(rng: &mut R, config: SimConfig, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>, module_salvage: bool) -> Self {
-        Self::new_with_rosters_and_groups(rng,config,rosters,module_salvage,None,None)
+        Self::new_with_rosters_and_groups(rng,config,rosters,module_salvage,None,None,None)
     }
     pub(crate) fn new_formed<R:Rng>(rng:&mut R,config:SimConfig,roster:&[DeploymentShip],groups:&[u32],module_salvage:bool,environment:DeploymentEnvironment,seed:u64)->Self {
         assert_eq!(roster.len(),groups.len());
-        Self::new_with_rosters_and_groups(rng,config,&std::collections::BTreeMap::from([(0,roster)]),module_salvage,Some(groups),Some((environment,seed)))
+        Self::new_with_rosters_and_groups(rng,config,&std::collections::BTreeMap::from([(0,roster)]),module_salvage,Some(groups),Some((environment,seed)),None)
     }
-    fn new_with_rosters_and_groups<R:Rng>(rng:&mut R,config:SimConfig,rosters:&std::collections::BTreeMap<TeamId,&[DeploymentShip]>,module_salvage:bool,groups:Option<&[u32]>,deployment:Option<(DeploymentEnvironment,u64)>)->Self {
+    #[cfg(not(target_arch="wasm32"))]
+    pub(crate) fn new_experimental_formed<R:Rng>(rng:&mut R,config:SimConfig,rosters:&std::collections::BTreeMap<TeamId,&[DeploymentShip]>,environment:DeploymentEnvironment,seed:u64,doctrines:&std::collections::BTreeMap<TeamId,(bool,f64)>)->Self {
+        let groups=vec![1;rosters[&0].len()];
+        let mut state=Self::new_with_rosters_and_groups(rng,config,rosters,true,Some(&groups),Some((environment,seed)),Some(seed));
+        state.set_experimental_doctrines(doctrines);
+        state
+    }
+    fn new_with_rosters_and_groups<R:Rng>(rng:&mut R,config:SimConfig,rosters:&std::collections::BTreeMap<TeamId,&[DeploymentShip]>,module_salvage:bool,groups:Option<&[u32]>,deployment:Option<(DeploymentEnvironment,u64)>,experiment_seed:Option<u64>)->Self {
         let grid = Grid::new(config.grid_radius);
         let mut teams = build_team_states(rng, &config);
         for team in &mut teams {
@@ -342,7 +349,7 @@ impl SimState {
             pending_extraction: None,
             loot_orders:Vec::new(),
         };
-        state.spawn_defaults(rng, rosters, groups);
+        state.spawn_defaults(rng, rosters, groups,experiment_seed);
         if let Some(groups)=groups {
             let mut partition=std::collections::BTreeMap::<u32,Vec<u32>>::new();
             for (unit,&group) in state.units.iter().filter(|u|u.team_id==0).zip(groups) {
@@ -658,7 +665,7 @@ impl SimState {
         meta
     }
 
-    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>, groups:Option<&[u32]>) {
+    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>, groups:Option<&[u32]>,experiment_seed:Option<u64>) {
         self.spawn_exit_points(rng);
         let mut anchors: Vec<CubeCoord> = Vec::new();
         let team_spawns: Vec<(TeamId, usize)> = self
@@ -666,8 +673,17 @@ impl SimState {
             .iter()
             .map(|team| (team.view.id, team.unit_count.max(1)))
             .collect();
+        // In the experiment, pair spawn anchors and loot across economic
+        // policies even when the number of ships in each roster changes.
+        use rand::SeedableRng;
+        let paired_anchors=experiment_seed.map(|seed|{
+            let mut anchor_rng=rand_chacha::ChaCha8Rng::seed_from_u64(seed^0x8f87_27d3_5612_095b);
+            let mut planned=Vec::new();
+            for _ in &team_spawns {planned.push(self.pick_team_anchor(&mut anchor_rng,&planned));}
+            planned
+        });
         for (team_idx, (team_id, unit_count)) in team_spawns.iter().enumerate() {
-            let anchor = self.pick_team_anchor(rng, &anchors);
+            let anchor = paired_anchors.as_ref().map_or_else(||self.pick_team_anchor(rng,&anchors),|a|a[team_idx]);
             anchors.push(anchor);
             let mut has_dread = false;
             let mut group_positions:std::collections::BTreeMap<u32,Vec<CubeCoord>>=std::collections::BTreeMap::new();
@@ -734,9 +750,17 @@ impl SimState {
             }
         }
 
-        for _ in 0..self.config.max_loot {
-            let pos = self.random_cell(rng);
-            self.spawn_loot(rng, pos, groups.is_some());
+        if let Some(seed)=experiment_seed {
+            let mut loot_rng=rand_chacha::ChaCha8Rng::seed_from_u64(seed^0xdc11_6d4b_a0eb_33c1);
+            for _ in 0..self.config.max_loot {
+                let pos=self.random_cell(&mut loot_rng);
+                self.spawn_loot(&mut loot_rng,pos,groups.is_some());
+            }
+        } else {
+            for _ in 0..self.config.max_loot {
+                let pos = self.random_cell(rng);
+                self.spawn_loot(rng, pos, groups.is_some());
+            }
         }
     }
 

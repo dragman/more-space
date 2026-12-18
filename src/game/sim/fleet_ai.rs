@@ -27,6 +27,7 @@ struct Objective {
 #[derive(Debug, Clone)]
 pub(super) struct FleetBrain {
     role: Role,
+    pressure: f64,
     goal: Option<Objective>,
     last_anchor: Option<CubeCoord>,
     stalled: u32,
@@ -50,7 +51,7 @@ impl SimState {
     pub(super) fn initialise_rival_fleets(&mut self, seed: u64) {
         // Alternate roles by encounter seed so team colours do not imply a fixed role.
         for team in self.teams.iter().filter(|t| t.view.id != 0) {
-            let role = if (seed + u64::from(team.view.id)) % 2 == 0 {
+            let role = if seed.wrapping_add(u64::from(team.view.id)) % 2 == 0 {
                 Role::Scavenger
             } else {
                 Role::Hunter
@@ -59,6 +60,7 @@ impl SimState {
                 team.view.id,
                 FleetBrain {
                     role,
+                    pressure: 0.0,
                     goal: None,
                     last_anchor: None,
                     stalled: 0,
@@ -69,6 +71,30 @@ impl SimState {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn set_experimental_doctrines(
+        &mut self,
+        doctrines: &std::collections::BTreeMap<TeamId, (bool, f64)>,
+    ) {
+        for (&team, &(hunter, pressure)) in doctrines {
+            self.rival_fleets.insert(
+                team,
+                FleetBrain {
+                    role: if hunter {
+                        Role::Hunter
+                    } else {
+                        Role::Scavenger
+                    },
+                    pressure: pressure.clamp(0.0, 1.0),
+                    goal: None,
+                    last_anchor: None,
+                    stalled: 0,
+                    last_scan: None,
+                    rejected: None,
+                },
+            );
+        }
+    }
     pub(super) fn rival_scan_ready(&self, unit: &Unit) -> bool {
         let brain = &self.rival_fleets[&unit.team_id];
         let cooldown =
@@ -199,11 +225,13 @@ impl SimState {
             || loaded
             || health < 0.65
             || self.turn >= 30;
-        let can_hunt = brain.role == Role::Hunter
+        // A cash-strapped captain takes greater risks, but never attacks a
+        // visibly superior force purely because of economic pressure.
+        let can_hunt = (brain.role == Role::Hunter || brain.pressure >= 0.75)
             && !extracting
-            && health >= 0.8
+            && health >= 0.8 - brain.pressure * 0.1
             && enemy_power > 0.0
-            && own_power >= enemy_power * 1.45;
+            && own_power >= enemy_power * (1.45 - brain.pressure * 0.40);
         let avoid = current_danger && !can_hunt;
 
         // Only moving objectives can stall. Holding to unlock or charge is intentional.
@@ -694,6 +722,67 @@ mod tests {
         sim.knowledge[1].beliefs[signal].enemy = 0.95;
         sim.plan_rival_turn(&mut rng, 1);
         assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Investigate);
+    }
+
+    #[test]
+    fn economic_pressure_changes_only_the_risk_threshold() {
+        let (mut cautious, mut a) = fixture(Role::Scavenger);
+        let (mut pressured, mut b) = fixture(Role::Scavenger);
+        for sim in [&mut cautious, &mut pressured] {
+            sim.units[0].pos = c(3, 0);
+            sim.units[0].hp = 5;
+        }
+        pressured.rival_fleets.get_mut(&1).unwrap().pressure = 1.0;
+        cautious.plan_rival_turn(&mut a, 1);
+        pressured.plan_rival_turn(&mut b, 1);
+        assert_eq!(cautious.rival_fleets[&1].goal.unwrap().kind, Goal::Evade);
+        assert_eq!(pressured.rival_fleets[&1].goal.unwrap().kind, Goal::Engage);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn experimental_roster_sizes_preserve_paired_loot_and_anchors() {
+        let make = |n: usize| {
+            let mut rng = ChaCha8Rng::seed_from_u64(42);
+            let cfg = SimConfig {
+                grid_radius: 14,
+                team_count: 2,
+                ..SimConfig::default()
+            };
+            let ship = DeploymentShip {
+                archetype: AiArchetype::Scout,
+                hp: 24,
+                modules: vec![],
+            };
+            let a = vec![ship.clone(); n];
+            let b = vec![ship; 2];
+            SimState::new_experimental_formed(
+                &mut rng,
+                cfg,
+                &std::collections::BTreeMap::from([(0, a.as_slice()), (1, b.as_slice())]),
+                DeploymentEnvironment::for_encounter(42, 42),
+                42,
+                &std::collections::BTreeMap::from([(0, (true, 0.0)), (1, (false, 0.0))]),
+            )
+        };
+        let a = make(1);
+        let b = make(6);
+        for team in 0..2 {
+            assert_eq!(
+                a.units.iter().find(|u| u.team_id == team).unwrap().pos,
+                b.units.iter().find(|u| u.team_id == team).unwrap().pos
+            );
+        }
+        assert_eq!(
+            a.loot
+                .iter()
+                .map(|l| (l.pos, l.value, std::mem::discriminant(&l.kind), l.module))
+                .collect::<Vec<_>>(),
+            b.loot
+                .iter()
+                .map(|l| (l.pos, l.value, std::mem::discriminant(&l.kind), l.module))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]
