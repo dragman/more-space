@@ -20,6 +20,7 @@ pub use navigation::{RouteRequest, RoutePreview};
 pub use extraction::ExtractionStatus;
 pub use types::*;
 mod ai;
+mod fleet_ai;
 use ai::{GameAi, IntentMeta, MovementDecision, MovementIntent};
 
 
@@ -251,6 +252,7 @@ pub struct SimState {
     joint_turn: bool,
     grid: Grid,
     ai: GameAi,
+    rival_fleets: std::collections::BTreeMap<TeamId, fleet_ai::FleetBrain>,
     units: Vec<Unit>,
     loot: Vec<LootNode>,
     exits: Vec<CubeCoord>,
@@ -316,6 +318,7 @@ impl SimState {
             joint_turn: false,
             grid,
             ai: GameAi::default(),
+            rival_fleets: Default::default(),
             units: Vec::new(),
             loot: Vec::new(),
             exits: Vec::new(),
@@ -349,6 +352,7 @@ impl SimState {
         }
         if let Some((environment, seed)) = deployment {
             state.spawn_extraction_zones(environment, seed);
+            state.initialise_rival_fleets(seed);
         }
         state.initialize_starting_beliefs(rng);
         state.update_contact_memory();
@@ -427,7 +431,7 @@ impl SimState {
         }
 
         self.pending_intents.insert(team_id, intent);
-        let turn_log = self.resolve_with_legacy_ai(rng);
+        let turn_log = self.resolve_turn_with_ai(rng);
         CommandReply::Accepted(AcceptedReply {
             revision: self.revision,
             pending_teams: Vec::new(),
@@ -448,13 +452,13 @@ impl SimState {
         self.pending_intents = intents;
         // All teams are present: no legacy movement intent is synthesised.
         self.joint_turn = true;
-        let log = self.resolve_with_legacy_ai(rng);
+        let log = self.resolve_turn_with_ai(rng);
         self.joint_turn = false;
         Ok(log)
     }
 
     pub(crate) fn step_legacy_ai<R: Rng>(&mut self, rng: &mut R) -> TurnLog {
-        self.resolve_with_legacy_ai(rng)
+        self.resolve_turn_with_ai(rng)
     }
 
     pub(crate) fn observation(&self, team_id: TeamId) -> Option<super::agent::TeamObservation> {
@@ -486,13 +490,16 @@ impl SimState {
         &self.config
     }
 
-    // Fill all unsubmitted teams using the same AI and RNG as the browser.
-    // No command history is needed for an autonomous native run.
-    fn resolve_with_legacy_ai<R: Rng>(&mut self, rng: &mut R) -> TurnLog {
+    // Fill only unsubmitted teams: formed campaigns use fleet objectives,
+    // while standalone and legacy native runs retain their original unit AI.
+    fn resolve_turn_with_ai<R: Rng>(&mut self, rng: &mut R) -> TurnLog {
         let mut ai_intent_meta = HashMap::<u32, IntentMeta>::new();
-        for other_team in self.teams.iter().map(|team| team.view.id) {
+        let team_ids:Vec<_>=self.teams.iter().map(|team|team.view.id).collect();
+        for other_team in team_ids {
             if !self.pending_intents.contains_key(&other_team) {
-                let (ai_intent, team_meta) = self.synthesize_ai_intent(rng, other_team);
+                let (ai_intent, team_meta) = if self.rival_fleets.contains_key(&other_team) {
+                    self.plan_rival_turn(rng,other_team)
+                } else {self.synthesize_ai_intent(rng, other_team)};
                 self.pending_intents.insert(other_team, ai_intent);
                 ai_intent_meta.extend(team_meta);
             }
@@ -506,6 +513,7 @@ impl SimState {
         let turn_log = self.tick(rng);
         self.executing_intents = None;
         self.executing_intent_meta = None;
+        self.formation_moves.clear();
         turn_log
     }
 
@@ -706,6 +714,13 @@ impl SimState {
                             .min_by_key(|c| (members.map_or(cube_distance(c,origin),|m|m.iter().map(|p|cube_distance(c,p)).min().unwrap_or(0)),cube_distance(c,origin),c.x,c.z))
                             .expect("deployment grid has room")
                     } else { self.random_empty_cell_for_unit(rng) }
+                } else if groups.is_some() {
+                    // Keep the original population, but deploy rivals as compact fleets.
+                    let preference=self.random_far_empty_cell(rng,&anchor,2);
+                    let members:Vec<_>=self.units.iter().filter(|u|u.team_id==*team_id).map(|u|u.pos).collect();
+                    self.grid.cells.iter().map(|c|c.coord).filter(|c|!self.is_occupied_by_unit(c,None))
+                        .min_by_key(|c|(cube_distance(c,&anchor),members.iter().map(|p|cube_distance(c,p)).sum::<u32>(),cube_distance(c,&preference),c.x,c.z))
+                        .expect("deployment grid has room")
                 } else {
                     self.random_far_empty_cell(rng, &anchor, 2)
                 };
@@ -956,6 +971,16 @@ impl SimState {
             self.extraction_groups=groups;
             orders
         } else {Vec::new()};
+        // AI fleet membership is independent of the player's grouping commands.
+        if !self.rival_fleets.is_empty() {
+            let mut groups=self.extraction_groups.clone();
+            groups.retain(|g|g.iter().any(|id|self.units.iter().any(|u|u.id==*id&&!self.rival_fleets.contains_key(&u.team_id))));
+            for team in self.rival_fleets.keys(){
+                let ids:Vec<_>=self.units.iter().filter(|u|u.team_id==*team&&u.hp>0).map(|u|u.id).collect();
+                if !ids.is_empty(){groups.push(ids);}
+            }
+            self.extraction_groups=groups;
+        }
         self.begin_extraction_turn(extraction);
         self.move_units(rng, &mut events);
         self.resolve_combat(rng, &mut events);
@@ -1098,7 +1123,10 @@ impl SimState {
             }
             // Joint agents have movement-only commands. Use a common automatic
             // scan policy based solely on own cooldown, not legacy hidden-state AI.
-            if !self.joint_turn && !self.ai.should_active_scan(rng, &unit, self) {
+            if self.rival_fleets.contains_key(&unit.team_id) {
+                if !self.rival_scan_ready(&unit){continue;}
+                self.record_rival_scan(unit.team_id);
+            } else if !self.joint_turn && !self.ai.should_active_scan(rng, &unit, self) {
                 continue;
             }
 
@@ -1321,7 +1349,10 @@ impl SimState {
         orders.sort_by_key(|m|m.unit_ids.iter().copied().min().unwrap_or(0));
         // Plan against the common pre-movement state, so earlier formations
         // cannot silently alter the route shown for later ones.
-        let plans:Vec<_>=orders.iter().map(|order|self.preview_route(&RouteRequest{unit_ids:order.unit_ids.clone(),targets:vec![order.to_cell_id]}).ok()).collect();
+        let plans:Vec<_>=orders.iter().map(|order|{
+            let team=self.units.iter().find(|u|order.unit_ids.contains(&u.id))?.team_id;
+            self.preview_route_for_team(&RouteRequest{unit_ids:order.unit_ids.clone(),targets:vec![order.to_cell_id]},team).ok()
+        }).collect();
         for (order,plan) in orders.into_iter().zip(plans) {
             let Some(target_idx)=self.grid.cell_index(order.to_cell_id) else {continue;};
             let target=self.grid.cells[target_idx].coord;
@@ -1329,7 +1360,8 @@ impl SimState {
             if members.len()!=order.unit_ids.len(){continue;}
             moved.extend(order.unit_ids.iter().copied());
             for &i in &members {
-                events.push(SimEvent::UnitDecision{unit_id:self.units[i].id,intent:DecisionIntent::Advance,reason:"formation move".to_string(),target:Some(CellRef::from_coord(&target))});
+                let meta=self.intent_meta_for_unit(self.units[i].id);
+                events.push(SimEvent::UnitDecision{unit_id:self.units[i].id,intent:meta.as_ref().map_or(DecisionIntent::Advance,|m|m.intent_kind),reason:meta.map_or_else(||"formation move".to_string(),|m|m.reason),target:Some(CellRef::from_coord(&target))});
             }
             let steps=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
             let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {continue;};
@@ -1656,10 +1688,27 @@ impl SimState {
         Ok(self.build_turn_log(events))
     }
 
+    fn rival_cargo_slot(unit:&Unit,node:&LootNode)->Option<u32> {
+        let item=CargoItem{loot_id:node.id,cell:0,size:if node.module.is_some(){2}else{1},value:node.value,module:node.module};
+        unit.cargo.iter().find(|i|cargo_destination(unit.stats.inventory_slots,&unit.cargo,&item,i.cell).is_ok_and(|s|s.is_some())).map(|i|i.cell)
+            .or_else(||(0..unit.stats.inventory_slots).find(|&c|cargo_fits(unit.stats.inventory_slots,&unit.cargo,c,item.size)))
+    }
+
+    // Revealed items can be loaded immediately by any adjacent fleet member.
+    // Opening costs turns; sorting the container's contents does not.
+    fn load_rival_container(&mut self,team:TeamId,container:u32,events:&mut Vec<SimEvent>) {
+        for node in self.loot.iter_mut().filter(|l|l.container_id==container&&!l.claimed&&l.progress>=l.required) {
+            if let Some((unit,cell))=self.units.iter_mut().filter(|u|u.team_id==team&&u.hp>0&&cube_distance(&u.pos,&node.pos)<=1)
+                .find_map(|u|Self::rival_cargo_slot(u,node).map(|cell|(u,cell))){
+                let _=Self::take_cargo(unit,node,cell,events);
+            }
+        }
+    }
+
     fn resolve_deliberate_loot(&mut self, events:&mut Vec<SimEvent>) {
         let mut orders=std::mem::take(&mut self.loot_orders);
         // AI can loot only while deliberately holding, never while moving.
-        for unit in self.units.iter().filter(|u|u.team_id!=0) {
+        for unit in self.units.iter().filter(|u|u.team_id!=0&&!self.rival_fleets.contains_key(&u.team_id)) {
             if !matches!(self.action_for_unit(unit.team_id,unit.id),Some(UnitIntent::Hold{..})) ||
                 self.zone_at(unit.pos).is_some(){continue;}
             if let Some(node)=self.loot.iter().find(|l|!l.claimed&&cube_distance(&l.pos,&unit.pos)<=1 &&
@@ -1680,7 +1729,10 @@ impl SimState {
             let Some(unit)=self.units.iter_mut().find(|u|u.id==order.unit_id&&u.hp>0)else{continue;};
             let Some(index)=self.loot.iter().position(|l|l.id==order.loot_id&&!l.claimed&&cube_distance(&l.pos,&unit.pos)<=1)else{continue;};
             let node=&mut self.loot[index];
-            if !used.insert(node.container_id){continue;}
+            let container=node.container_id;
+            if !used.insert(container){continue;}
+            let team=unit.team_id;
+            let rival=self.rival_fleets.contains_key(&team);
             if let Some(cell)=order.cargo_cell {
                 let _=Self::take_cargo(unit,node,cell,events);
             }else if node.progress<node.required {
@@ -1688,6 +1740,7 @@ impl SimState {
                 for item in self.loot.iter_mut().filter(|l|l.container_id==container){item.progress=progress;}
                 events.push(SimEvent::LootProgress{unit_id:unit.id,loot_id:container,progress,required});
             }
+            if rival {self.load_rival_container(team,container,events);}
         }
     }
 

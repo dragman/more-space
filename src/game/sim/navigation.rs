@@ -72,16 +72,20 @@ fn path(grid: &Grid, origin: CubeCoord, target: CubeCoord, fits: impl Fn(CubeCoo
 
 impl SimState {
     pub(crate) fn preview_route(&self, request: &RouteRequest) -> Result<RoutePreview, &'static str> {
+        self.preview_route_for_team(request, 0)
+    }
+
+    pub(super) fn preview_route_for_team(&self, request: &RouteRequest, team: super::TeamId) -> Result<RoutePreview, &'static str> {
         let ids: HashSet<_> = request.unit_ids.iter().copied().collect();
-        let members: Vec<_> = self.units.iter().filter(|u| ids.contains(&u.id) && u.team_id == 0 && u.hp > 0).collect();
+        let members: Vec<_> = self.units.iter().filter(|u| ids.contains(&u.id) && u.team_id == team && u.hp > 0).collect();
         if ids.is_empty() || ids.len() != request.unit_ids.len() || members.len() != ids.len() {
             return Err("invalid route members");
         }
         let positions: Vec<_> = members.iter().map(|u| u.pos).collect();
         let origin = formation::anchor(&positions);
         let movement_range = members.iter().map(|u| u.stats.movement_range).min().unwrap_or(0);
-        let visible = |p: CubeCoord| self.is_directly_visible(0, p);
-        let occupied: HashSet<_> = self.units.iter().filter(|u| u.hp > 0 && !ids.contains(&u.id) && (u.team_id == 0 || visible(u.pos))).map(|u| u.pos).collect();
+        let visible = |p: CubeCoord| self.is_directly_visible(team, p);
+        let occupied: HashSet<_> = self.units.iter().filter(|u| u.hp > 0 && !ids.contains(&u.id) && (u.team_id == team || visible(u.pos))).map(|u| u.pos).collect();
         let fits = |anchor| positions.iter().all(|&p| {
             let next = translate(p, origin, anchor);
             self.grid.in_bounds(&next) && !occupied.contains(&next)

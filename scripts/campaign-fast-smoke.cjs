@@ -173,9 +173,11 @@ async function waitTurn(page,turn) {
    await page.close();
   });
   await phase("mobile formation, combat playback and fleet controls",async()=>{
-   page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
+   page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
    const errors=watchErrors(page);
-   await page.goto(base+"/campaign-3d.html?seed=70&test=1&lite=1");
+   // The compact rival fleets now start well apart. A purposeful four-turn
+   // approach to a hunter provides real combat without artificially close spawns.
+   await page.goto(base+"/campaign-3d.html?seed=121&test=1&lite=1&testTargetCell=103079215123");
    const group=page.locator('select[data-formation-ship="2"]');
    await group.selectOption("2");
    assert.equal(await group.inputValue(),"2");
@@ -186,15 +188,20 @@ async function waitTurn(page,turn) {
    assert.deepEqual(JSON.parse(await canvas.getAttribute("data-selected-units")),[1,2]);
    assert.equal(await canvas.getAttribute("data-formation-count"),"1");
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
-   // One real touchscreen formation order into the deterministic combat fixture.
-   // The cargo fixture below still exercises reduced motion.
-   const target=await projectedTarget(page,"testGroupTarget");
+   // One real touchscreen order, then the persistent route flies four turns.
+   // Reduced motion avoids adding animation time to the CI browser gate.
+   await page.locator("#zoomOut").tap();
+   await page.locator("#zoomOut").tap();
+   await page.locator("#zoomOut").tap();
+   const target=await projectedTarget(page,"testDestination");
    const before=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    await page.touchscreen.tap(target.x,target.y);
    await waitOrder(page,target.id);
-   await page.locator("#endTurn").tap();
-   // The same browser session and turn exercise real combat drawing.
-   await waitTurn(page,1);
+   for(let turn=1;turn<=4;turn++){
+    await page.locator("#endTurn").tap();
+    await waitTurn(page,turn);
+   }
+   // The same browser session exercises the real combat renderer.
    assert.ok(Number(await canvas.getAttribute("data-combat-shot-count"))>0);
    assert.equal(await canvas.getAttribute("data-combat-rendered"),"true");
    assert.equal(await page.locator(".combat-effects").isVisible(),false);
