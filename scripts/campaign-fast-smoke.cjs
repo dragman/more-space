@@ -110,7 +110,21 @@ async function waitTurn(page,turn) {
    const models=JSON.parse(await canvas.getAttribute("data-test-models"));
    assert.equal(models["1"],"scout");
    assert.equal(models["2"],"dreadnaught");
-   assert.equal(await canvas.getAttribute("data-visible-cells"),"161");
+   // The preview now uses the canonical fleet spawn and physical sensor radius.
+   const wasm=await import("../pkg/more_space.js");
+   const initialised=JSON.parse(wasm.init_campaign());
+   assert.equal(initialised.ok,true);
+   const deployed=JSON.parse(wasm.campaign_deploy(42n,"[1,2]"));
+   assert.equal(deployed.ok,true);
+   const log=deployed.value;
+   const cells=JSON.parse(wasm.hex_window(0,0,log.grid_radius)).cells;
+   const visible=cells.filter(c=>log.units.some(u=>{
+    if(u.team_id!==0||u.hp<=0)return false;
+    const q=c.q-u.pos.q,r=c.r-u.pos.r;
+    return q*q+q*r+r*r<=u.visible_radius*u.visible_radius;
+   }));
+   assert.ok(visible.length>0);
+   assert.equal(await canvas.getAttribute("data-visible-cells"),String(visible.length));
    assert.deepEqual(errors,[]);
    await page.close();
   });
@@ -177,7 +191,7 @@ async function waitTurn(page,turn) {
    const errors=watchErrors(page);
    // The compact rival fleets now start well apart. A purposeful five-turn
    // approach to a hunter provides real combat without artificially close spawns.
-   await page.goto(base+"/campaign-3d.html?seed=247&test=1&lite=1&testTargetCell=133143986216");
+   await page.goto(base+"/campaign-3d.html?seed=247&test=1&lite=1&testTargetCell=73014444058");
    const group=page.locator('select[data-formation-ship="2"]');
    await group.selectOption("2");
    assert.equal(await group.inputValue(),"2");
