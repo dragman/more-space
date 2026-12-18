@@ -179,6 +179,33 @@ impl Campaign {
         // Globally distinct allocation ranges; recovered modules keep their IDs across owners.
         Self { next_module_id: (u32::from(owner) << 24) + 1, ..Self::default() }
     }
+    // Headless experiment only: grants an exact asymmetric starting portfolio.
+    // Normal campaigns still use the unchanged default starting fleet/cash.
+    #[cfg(not(target_arch="wasm32"))]
+    pub(crate) fn experimental_owner(owner:u8, credits:u64, hulls:&[AiArchetype], fitted:bool) -> Self {
+        let mut c=Self::rival_owner(owner);
+        c.fleet.clear();
+        c.next_ship_id=1;
+        c.credits=100_000;
+        for &hull in hulls {
+            let id=c.buy(hull).expect("valid experimental hull");
+            if fitted && hull==AiArchetype::Dreadnaught {
+                for kind in [ModuleKind::ImprovedWeapon,ModuleKind::ReinforcedArmour,ModuleKind::AdvancedSensors] {
+                    let module=c.buy_module(kind).expect("experimental fitting grant");
+                    c.fit(id,module).expect("valid experimental fitting");
+                }
+                c.repair(id).expect("restore granted hull");
+            }
+        }
+        c.credits=credits;
+        c
+    }
+    #[cfg(not(target_arch="wasm32"))]
+    pub(crate) fn charge_experimental_launch(&mut self,cost:u64)->Result<(),&'static str>{
+        self.require_hangar()?;
+        self.credits=self.credits.checked_sub(cost).ok_or("insufficient launch credits")?;
+        Ok(())
+    }
     pub(crate) fn cash_only() -> Self { Self { module_salvage: false, ..Self::default() } }
     pub fn revision(&self) -> Result<u64, &'static str> {
         self.active.as_ref().and_then(|a| a.game.as_ref()).map(Game::revision).ok_or("no active expedition")

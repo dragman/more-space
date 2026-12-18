@@ -38,12 +38,7 @@ impl Game {
 
     pub(crate) fn new_formed(seed:u64, roster:&[equipment::DeploymentShip], groups:&[u32], module_salvage:bool, environment:environment::DeploymentEnvironment)->Self {
         let mut rng=ChaCha8Rng::seed_from_u64(seed);
-        let mut config=Self::randomized_config(&mut rng);
-        config.grid_radius=config.grid_radius*3/2;
-        config.visible_radius=7;
-        config.passive_decay=12.0;
-        config.belief_decay_rate=0.28;
-        config.max_loot*=2;
+        let config=Self::formed_config(&mut rng);
         let sim=SimState::new_formed(&mut rng,config,roster,groups,module_salvage,environment,seed);
         Self { rng, sim }
     }
@@ -65,10 +60,30 @@ impl Game {
         Self { rng, sim }
     }
 
+    #[cfg(not(target_arch="wasm32"))]
+    pub(crate) fn new_experimental_formed(seed:u64,galaxy_seed:u64,rosters:&std::collections::BTreeMap<u8,Vec<equipment::DeploymentShip>>,doctrines:&std::collections::BTreeMap<u8,(bool,f64)>)->Self {
+        let mut rng=ChaCha8Rng::seed_from_u64(seed);
+        let mut config=Self::formed_config(&mut rng);
+        config.team_count=rosters.len();
+        let borrowed=rosters.iter().map(|(&id,ships)|(id,ships.as_slice())).collect();
+        let environment=environment::DeploymentEnvironment::for_encounter(galaxy_seed,seed);
+        let sim=SimState::new_experimental_formed(&mut rng,config,&borrowed,environment,seed,doctrines);
+        Self {rng,sim}
+    }
     pub fn new_with_config(seed: u64, config: SimConfig) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         let sim = SimState::new(&mut rng, config);
         Self { rng, sim }
+    }
+
+    fn formed_config<R:Rng>(rng:&mut R)->SimConfig {
+        let mut config=Self::randomized_config(rng);
+        config.grid_radius=config.grid_radius*3/2;
+        config.visible_radius=7;
+        config.passive_decay=12.0;
+        config.belief_decay_rate=0.28;
+        config.max_loot*=2;
+        config
     }
 
     fn randomized_config<R: Rng>(rng: &mut R) -> SimConfig {
