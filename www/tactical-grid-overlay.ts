@@ -115,12 +115,21 @@ export class TacticalGridOverlay {
         }
         return data;
     }
-    showPerception(snapshot:TacticalSnapshot,visible:ReadonlySet<string>,byId:ReadonlyMap<string,MovementCell>,anchor:MovementCell|undefined){
-        this.clear(this.perception);if(!anchor)return;
-        const center=this.world(anchor,.18),radius=this.size*3.5,n=96;
+    showPerception(snapshot:TacticalSnapshot,visible:ReadonlySet<string>,byId:ReadonlyMap<string,MovementCell>,anchor:MovementCell|undefined,members:readonly {pos:MovementCell;visible_radius:number}[]){
+        this.clear(this.perception);if(!anchor||!members.length)return;
+        const center=this.world(anchor,.18),n=192;
+        const sensors=members.map(u=>({offset:this.world(u.pos,.18).subtract(center),radius:u.visible_radius*this.size*Math.sqrt(3)}));
+        // Outer visual envelope along each bearing from the formation anchor.
+        const radii=Array.from({length:n},(_,i)=>{
+            const a=i*2*Math.PI/n,x=Math.cos(a),z=Math.sin(a);
+            return Math.max(0,...sensors.map(({offset,radius})=>{
+                const along=offset.x*x+offset.z*z,cross=offset.x*z-offset.z*x;
+                return Math.abs(cross)<=radius?along+Math.sqrt(radius*radius-cross*cross):0;
+            }));
+        });
         const signals=tacticalGridData(snapshot,visible,byId,true).signals;
         const point=(i:number,h:number,r:number)=>new Vector3(center.x+Math.cos(i*2*Math.PI/n)*r,center.y+h,center.z+Math.sin(i*2*Math.PI/n)*r);
-        const ring=CreateGreasedLine("perception-ring",{points:[Array.from({length:n+1},(_,i)=>point(i,0,radius))]},{color:Color3.FromHexString("#619BAD"),width:.055},this.scene);
+        const ring=CreateGreasedLine("perception-ring",{points:[Array.from({length:n+1},(_,i)=>point(i,0,radii[i%n]))]},{color:Color3.FromHexString("#619BAD"),width:.055},this.scene);
         ring.isPickable=false;ring.applyFog=false;this.perception.push(ring);
         for(const kind of ["enemy","loot"] as const){
             const bins=Array(n).fill(0) as number[];
@@ -133,9 +142,9 @@ export class TacticalGridOverlay {
                 }
             }
             if(!bins.some(p=>p>.1))continue;
-            const r=radius+(kind==="loot"?this.size*.18:0),positions:number[]=[],indices:number[]=[],colors:number[]=[];
+            const positions:number[]=[],indices:number[]=[],colors:number[]=[];
             for(let i=0;i<=n;i++){
-                const h=bins[i%n]*this.size*2.8;
+                const h=bins[i%n]*this.size*2.8,r=radii[i%n]+(kind==="loot"?this.size*.18:0);
                 for(const [v,alpha] of [[point(i,0,r),.04],[point(i,h,r),.75*bins[i%n]]] as const){
                     positions.push(v.x,v.y,v.z);colors.push(1,1,1,alpha);
                 }
