@@ -140,6 +140,7 @@ function refreshModeGrid(){
  sensorGrid=coverageMesh("sensor-coverage",visible);
  planningGrid?.dispose(false,true);planningGrid=null;
  lastHover="";
+ updateTacticalGrid();
 }
 
 const movementOverlay=new MovementOverlay(scene,world,HEX_SIZE);
@@ -187,6 +188,7 @@ const legend=element("tacticalLegend");
 function updateSelectionHighlight(){
  const members=selectedUnits();
  tacticalOverlay.select(members.map(u=>u.pos));
+ tacticalOverlay.showPerception(log,visible,byId,campaign&&!tactical?selectedAnchor():undefined);
  canvas.dataset.selected=String(members.some(u=>u.id===selected)?selected:(members[0]?.id??0));
  canvas.dataset.selectedCell=selectedAnchor()?.id??"";
  canvas.dataset.selectedUnits=JSON.stringify(members.map(u=>u.id));
@@ -194,7 +196,7 @@ function updateSelectionHighlight(){
  disable("focusSelection",!members.length||!!playback);
 }
 function updateTacticalGrid(){
- const data=tacticalOverlay.update(log,visible,byId,!!campaign);
+ const data=tacticalOverlay.update(log,visible,byId,!!campaign,!!campaign&&!tactical);
  updateSelectionHighlight();
  canvas.dataset.occupancyCount=String(data.occupancy.length);
  canvas.dataset.signalCount=String(campaign?data.spatialSignals.length:data.signals.length);
