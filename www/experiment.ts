@@ -5,7 +5,7 @@ import { createPreviewEnvironment } from "./preview-environment";
 import { describeCanonicalEnvironment, describeEnvironment, EnvironmentDescriptor, EnvironmentKind, Universe } from "./environment-descriptor";
 import { MovementOverlay } from "./movement-overlay";
 import { collectMovementTrails } from "./movement-trails";
-import { buildMovementTracks, coverageChanges, MOVE_STEP_MS, COVERAGE_FADE_MS, movementDuration, sampleMovement, MovementStep, MovementTrack } from "./movement-playback";
+import { buildMovementTracks, completedRouteSteps, coverageChanges, MOVE_STEP_MS, COVERAGE_FADE_MS, movementDuration, sampleMovement, MovementStep, MovementTrack } from "./movement-playback";
 import type { HexHeading } from "./bindings/HexHeading";
 import { headingYaw } from "./ship-heading";
 import { CampaignUI } from "./campaign-ui";
@@ -138,6 +138,7 @@ function updateMode(){
 function setTactical(reason:string){
  tactical=true;modeReason=reason;clearAuto();updateMode();
  if(!playback){refreshModeGrid();if(sensorGrid&&!reducedMotion){sensorGrid.visibility=0;gridRevealStart=performance.now();}}
+ else {tacticalOverlay.beginMovement();movementOverlay.setRoutes([]);}
 }
 function refreshModeGrid(){
  sensorGrid?.dispose(false,true);
@@ -245,8 +246,11 @@ let plannedRoutes:PlannedRoute[]=[];
 function updateOrders(){
  const queued=campaign?groupOrders.segments(friendly(),formations(),byId):orderSegments(orders,friendly(),byId);
  if(campaign){
-  plannedRoutes=playback?[]:groupOrders.values().map(g=>({unitIds:g.unitIds,route:campaign.previewRoute(g)}));
-  movementOverlay.setRoutes(plannedRoutes);
+  // Keep the pre-resolution preview until canonical reconciliation.
+  if(!playback||tactical){
+   plannedRoutes=playback?[]:groupOrders.values().map(g=>({unitIds:g.unitIds,route:campaign.previewRoute(g)}));
+   movementOverlay.setRoutes(plannedRoutes);
+  }
   if(params.has("test"))canvas.dataset.testRoutes=JSON.stringify(plannedRoutes);
  }else movementOverlay.setOrders(playback?[]:queued);
  canvas.dataset.orderCount=String(queued.length);
@@ -857,6 +861,9 @@ function finishPlayback(p:Playback){
  updateSelectionHighlight();updateOrders();
  if(readyLoot)openLootPanel(readyLoot.cellId,readyLoot.unitId);
  if(campaign?.deployment?.ready)status.textContent="All deployed ships resolved. Settle expedition.";else if(lootNotice){status.textContent=lootNotice;lootNotice="";}else selectionStatus();
+ // Chain journey turns only after reconciliation, interruption and cargo handling.
+ // Non-moving work retains its deliberate cadence, and hidden tabs do not advance.
+ if(p.wasExploring&&!tactical&&!document.hidden&&!lootDialog?.open&&!campaign?.deployment?.ready&&groupOrders.values().length&&p.tracks.some(t=>p.previousUnits.some(u=>u.id===t.unitId&&u.team_id===0)))advanceTurn();
 }
 function tickPlayback(now:number){
  const p=playback;if(!p)return;
@@ -866,10 +873,20 @@ function tickPlayback(now:number){
    const stepMs=reducedMotion?0:MOVE_STEP_MS;
    for(const track of p.tracks){
     const root=units.get(track.unitId);if(!root)continue;
-    const pose=sampleMovement(track,elapsed,stepMs);
+    const cruising=p.wasExploring&&p.previousUnits.some(u=>u.id===track.unitId&&u.team_id===0);
+     const pose=sampleMovement(track,elapsed,stepMs,cruising);
     root.position.copyFrom(world(pose,.35));root.rotation.y=pose.yaw;
    }
-   if(elapsed<p.duration)return;
+   if(p.wasExploring&&!tactical){
+     // Move the last authorised sensor envelope with the rendered formation.
+     // Contacts and coverage data update only at canonical turn boundaries.
+     const members=p.previousUnits.filter(u=>selectedIds.includes(u.id)&&u.team_id===0);
+     const offset=Vector3.Zero();
+     for(const u of members){const root=units.get(u.id);if(root)offset.addInPlace(root.position.subtract(world(u.pos,.35)));}
+     if(members.length)tacticalOverlay.movePerception(offset.scale(1/members.length));
+     for(const planned of plannedRoutes)movementOverlay.consumeRouteSteps(planned.unitIds[0],completedRouteSteps(planned,p.tracks,elapsed,stepMs));
+    }
+    if(elapsed<p.duration)return;
    if(p.combat.shots.length){
     // The movement events include the final positions of ships subsequently
     // destroyed or extracted. Render the observable pre-combat state first.
@@ -935,7 +952,13 @@ function advanceTurn(){
   mark(undefined);
   playback={resolved,before:log,oldRoutes:groupOrders.values(),wasExploring:!tactical,openingOrders,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS),combat,combatUnits,combatVisible};
   if(!campaign)orders.clear();updateOrders();movementOverlay.setTrails([]);
-  tacticalOverlay.beginMovement();disable("focusSelection",true);
+  tacticalOverlay.beginMovement(playback.wasExploring);disable("focusSelection",true);
+   if(params.has("test")&&playback.wasExploring&&plannedRoutes.length){
+    const previous=JSON.parse(canvas.dataset.testTravelOverlays??"[]");
+    const hasMesh=(name:string)=>scene.meshes.some(m=>m.name.startsWith(name)&&m.isEnabled());
+    previous.push({turn:resolved.turn,perception:hasMesh("perception-ring"),route:hasMesh("route-")});
+    canvas.dataset.testTravelOverlays=JSON.stringify(previous);
+   }
   canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
   canvas.dataset.playing="true";canvas.dataset.playbackPhase="movement";
   canvas.dataset.playbackDuration=String(playback.duration);

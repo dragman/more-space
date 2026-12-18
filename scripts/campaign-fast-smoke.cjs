@@ -187,6 +187,32 @@ async function waitTurn(page,turn) {
    assert.deepEqual(errors,[]);
    await page.close();
   });
+  await phase("continuous exploration until hostile contact",async()=>{
+   page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
+   const errors=watchErrors(page);
+   await page.goto(base+"/campaign-3d.html?seed=247&test=1&lite=1&testTargetCell=73014444058");
+   await page.locator("#deployBtn").tap();
+   const canvas=await ready(page);
+   assert.equal(await canvas.getAttribute("data-mode"),"exploration");
+   for(let i=0;i<3;i++){
+    const camera=await canvas.getAttribute("data-camera");
+    await page.locator("#zoomOut").tap();
+    await page.waitForFunction(previous=>document.querySelector("#scene").dataset.camera.split(":")[2]!==previous.split(":")[2],camera,{timeout,polling:100});
+   }
+   const target=await projectedTarget(page,"testDestination");
+   await page.touchscreen.tap(target.x,target.y);
+   await page.waitForFunction(()=>{
+    const d=document.querySelector("#scene").dataset;
+    return Number(d.turn)>=2&&d.mode==="tactical"&&d.playing==="false";
+   },null,{timeout,polling:100});
+   assert.equal(await canvas.getAttribute("data-turn"),"3");
+   assert.equal(await canvas.getAttribute("data-auto-advancing"),"false");
+   const overlays=JSON.parse(await canvas.getAttribute("data-test-travel-overlays"));
+   assert.deepEqual(overlays,[1,2,3].map(turn=>({turn,perception:true,route:true})));
+   assert.match(await page.locator("#modeReason").innerText(),/New hostile contact/);
+   assert.deepEqual(errors,[]);
+   await page.close();
+  });
   await phase("mobile formation, combat playback and fleet controls",async()=>{
    page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
    const errors=watchErrors(page);

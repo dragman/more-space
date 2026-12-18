@@ -1,6 +1,7 @@
 import type { HexHeading } from "./bindings/HexHeading";
 import { headingYaw } from "./ship-heading";
 import type { MovementCell, MovementUnit } from "./movement-trails";
+import type { PlannedRoute } from "./formation-orders";
 
 export const MOVE_STEP_MS = 250;
 export const COVERAGE_FADE_MS = 180;
@@ -48,7 +49,7 @@ export function movementDuration(tracks: readonly MovementTrack[], stepMs=MOVE_S
 
 function smooth(t:number):number { return t*t*(3-2*t); }
 
-export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=MOVE_STEP_MS): PlaybackPose {
+export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=MOVE_STEP_MS, cruising=false): PlaybackPose {
     const count=track.steps.length;
     if (!count) throw new Error("Empty movement track");
     if (stepMs<=0 || elapsedMs>=count*stepMs) {
@@ -58,10 +59,28 @@ export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=M
     const elapsed=Math.max(0,elapsedMs);
     const index=Math.min(count-1,Math.floor(elapsed/stepMs));
     const step=track.steps[index];
-    const t=smooth((elapsed-index*stepMs)/stepMs);
+    const fraction=(elapsed-index*stepMs)/stepMs;
+    const t=cruising?fraction:smooth(fraction);
     const a=headingYaw(step.from_heading), b=headingYaw(step.to_heading);
     const angle=Math.atan2(Math.sin(b-a),Math.cos(b-a));
-    return {q:step.from.q+(step.to.q-step.from.q)*t,r:step.from.r+(step.to.r-step.from.r)*t,yaw:a+angle*t};
+    return {q:step.from.q+(step.to.q-step.from.q)*t,r:step.from.r+(step.to.r-step.from.r)*t,yaw:a+angle*smooth(fraction)};
+}
+
+// Retire only the executed prefix of the current preview leg. A canonical
+// detour or formation split must not erase untravelled planned steps.
+export function completedRouteSteps(planned: PlannedRoute, tracks: readonly MovementTrack[], elapsed: number, stepMs=MOVE_STEP_MS): number {
+    const leg=planned.route.legs[0];
+    if(!leg?.steps?.length)return 0;
+    const moving=planned.unitIds.map(id=>tracks.find(t=>t.unitId===id));
+    if(moving.some(t=>!t))return 0;
+    let from=planned.route.origin, completed=0;
+    for(const {cell} of leg.steps){
+        if(stepMs>0 && elapsed<(completed+1)*stepMs)break;
+        const dq=cell.q-from.q, dr=cell.r-from.r;
+        if(!moving.every(t=>{const s=t?.steps[completed];return s&&s.to.q-s.from.q===dq&&s.to.r-s.from.r===dr;}))break;
+        completed++;from=cell;
+    }
+    return completed;
 }
 
 export function coverageChanges(before: ReadonlySet<string>, after: ReadonlySet<string>) {
