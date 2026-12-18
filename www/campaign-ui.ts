@@ -191,7 +191,6 @@ export class CampaignUI {
         const carriedCash=d.ships.reduce((sum,s)=>sum+s.cash_cargo,0);
         const carriedModules=d.ships.reduce((sum,s)=>sum+s.modules.length,0);
         document.getElementById("campaignTacticalStatus")!.textContent=`Carried: ${carriedCash} CR · ${carriedModules} modules | Secured: ${d.secured_cash} CR · ${d.secured_modules} modules · Returned ${d.returned.length} · Lost ${d.destroyed.length}`;
-        (document.getElementById("settleBtn") as HTMLButtonElement).hidden=!d.ready;
     }
     settle(abandon:boolean):void {
         if(abandon&&!confirm("Abandon all ships still deployed and their cargo? This cannot be undone."))return;

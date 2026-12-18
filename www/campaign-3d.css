@@ -115,3 +115,7 @@ body[data-native-campaign] .command-deck .hover-details:empty{display:none}
 body[data-native-campaign] .command-status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box;min-height:26px}
 body[data-native-campaign] #modeBtn{min-width:154px;white-space:nowrap}
 body[data-native-campaign] #modeBtn[data-resume-ready="true"]:not(:disabled){background:#17676cdd;border-color:#8be4df;color:#efffff;box-shadow:0 0 12px #59d8cf44;font-weight:700}
+
+/* Minimal expedition HUD: retain readouts for assistive technology and diagnostics. */
+body[data-native-campaign] .map-legend,body[data-native-campaign] .expedition-account,body[data-native-campaign] #hover,body[data-native-campaign] #modeReason,body[data-native-campaign] #modeLabel,body[data-native-campaign] #expeditionTitle{display:none}
+body[data-native-campaign] #modeBtn{min-width:44px;width:44px;font-size:20px;line-height:1}

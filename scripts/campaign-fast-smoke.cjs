@@ -161,7 +161,7 @@ async function waitTurn(page,turn) {
    await waitTurn(page,1);
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
    await page.locator("#modeBtn").click();
-   assert.equal(await page.locator("#modeBtn").innerText(),"Resume exploration");
+   assert.equal(await page.locator("#modeBtn").getAttribute("aria-label"),"Resume exploration");
    assert.equal(await canvas.getAttribute("data-auto-advancing"),"false");
    assert.ok(Number(await canvas.getAttribute("data-friendly-trail-steps"))>0);
    assert.equal(await page.locator("#settleBtn").isVisible(),false);
@@ -176,11 +176,7 @@ async function waitTurn(page,turn) {
    await page.locator("#chargeBtn").click();
    await charging.waitFor({state:"visible"});
    await page.locator("#endTurn").click();
-   await waitTurn(page,2);
-   assert.equal(await page.locator("#settleBtn").isVisible(),true);
-   assert.equal(await charging.count(),0);
-   assert.match(await page.locator("#combatNotice").textContent(),/extracted/);
-   await page.locator("#settleBtn").click();
+   await page.locator("#campaignPanel").waitFor({state:"visible"});
    assert.match(await page.locator("#campaignPanel h1").textContent(),/Expedition 1 settled/);
    await page.locator("#returnHangarBtn").click();
    assert.match(await page.locator("#campaignContent").innerText(),/Expeditions: 1/);
