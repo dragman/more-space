@@ -15,6 +15,7 @@ import { TacticalGridOverlay } from "./tactical-grid-overlay";
 import { engagementShips, engagementZones, hasWork, interruption } from "./exploration";
 import { ActivityHud } from "./activity-hud";
 import { CombatEffects } from "./combat-effects";
+import { ExpeditionAudio } from "./expedition-audio";
 import { buildCombatPlan, combatPositions, combatTargetState, REDUCED_COMBAT_MS, type CombatPlan } from "./combat-playback";
 import type { SimEvent } from "./bindings/SimEvent";
 import { unitActivities, type UnitActivity } from "./unit-activities";
@@ -150,6 +151,9 @@ const movementOverlay=new MovementOverlay(scene,world,HEX_SIZE);
 const tacticalOverlay=new TacticalGridOverlay(scene,world,HEX_SIZE);
 const activityHud=campaign?new ActivityHud(canvas.parentElement!):undefined;
 const combatEffects=new CombatEffects(canvas.parentElement!);
+const audio=new ExpeditionAudio(element("zoomIn")!.parentElement!);
+const audioPan=(cell:CellRef)=>{const rw=engine.getRenderWidth(),rh=engine.getRenderHeight();if(!rw||!rh)return 0;const p=Vector3.Project(world(cell,.55),Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));return p.z<0||p.z>1?0:Math.max(-1,Math.min(1,p.x/rw*2-1));};
+document.addEventListener("visibilitychange",()=>{if(document.hidden)audio.stop();},{signal});
 const plannedActivities=()=>campaign?unitActivities(log,lootOrders,extractionOrders):[];
 function updateActivityHud(){
  if(!activityHud)return;
@@ -861,6 +865,7 @@ function tickPlayback(now:number){
     // destroyed or extracted. Render the observable pre-combat state first.
     syncShips(p.combatUnits,p.combatVisible);
     p.combatStart=now;
+    audio.combat(p.combat,audioPan,reducedMotion);
     canvas.dataset.playbackPhase="combat";
     status.textContent="Resolving combat…";
    }
@@ -919,6 +924,7 @@ function advanceTurn(){
   canvas.dataset.combatDestroyedCount=String(combat.shots.filter(s=>s.destroyed).length);
   mark(undefined);
   playback={resolved,before:log,oldRoutes:groupOrders.values(),wasExploring:!tactical,openingOrders,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS),combat,combatUnits,combatVisible};
+  audio.movement(tracks,playback.duration,audioPan);
   if(!campaign)orders.clear();updateOrders();movementOverlay.setTrails([]);
   tacticalOverlay.beginMovement();disable("focusSelection",true);
   canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
@@ -1017,7 +1023,7 @@ engine.runRenderLoop(()=>{
 });
 window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
- clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();activityHud?.dispose();combatEffects.dispose();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
+ clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();activityHud?.dispose();combatEffects.dispose();audio.dispose();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
  for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","queueBtn","chargeBtn","cancelChargeBtn","fleetToggleBtn","overview","zoomIn","zoomOut","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
