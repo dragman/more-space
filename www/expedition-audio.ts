@@ -1,5 +1,4 @@
 import type {CombatPlan} from "./combat-playback";
-import type {MovementTrack} from "./movement-playback";
 import type {CellRef} from "./bindings/CellRef";
 
 // Presentation only: consume the same visibility-filtered plans as the renderer.
@@ -7,6 +6,10 @@ export class ExpeditionAudio {
  private context?:AudioContext;
  private master?:GainNode;
  private noise?:AudioBuffer;
+ private engine?:{osc:OscillatorNode;noise:AudioBufferSourceNode;filter:BiquadFilterNode;gain:GainNode;pan:StereoPannerNode};
+ private engineLevel=0;
+ private engineLoad=0;
+ private enginePan=0;
  private world?:GainNode;
  private heavy?:GainNode;
  private music?:GainNode;
@@ -68,6 +71,23 @@ export class ExpeditionAudio {
    if(this.nextBeat<now)this.nextBeat=now+.025;
    while(this.nextBeat<now+.12){this.scheduleBeat(this.nextBeat);this.nextBeat+=60/90/2;}
   }else this.nextBeat=0;
+ }
+ // One persistent, bounded engine bed for the nearest observable ships.
+ updateEngines(level:number,load:number,pan:number){
+  if(!this.active)return;
+  const c=this.context!,t=c.currentTime;
+  if(!this.engine){
+   const osc=c.createOscillator(),noise=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain(),p=c.createStereoPanner(),rumble=c.createGain();
+   osc.type="triangle";osc.frequency.value=58;noise.buffer=this.noise!;noise.loop=true;
+   filter.type="lowpass";filter.frequency.value=180;rumble.gain.value=.32;gain.gain.value=0;
+   osc.connect(rumble);rumble.connect(gain);noise.connect(filter);filter.connect(gain);gain.connect(p);p.connect(this.master!);
+   osc.start();noise.start();this.engine={osc,noise,filter,gain,pan:p};
+   this.engineLevel=-1;this.engineLoad=-1;this.enginePan=2;
+  }
+  const e=this.engine;
+  if(Math.abs(level-this.engineLevel)>.002){e.gain.gain.setTargetAtTime(level*.34,t,.18);this.engineLevel=level;}
+  if(Math.abs(load-this.engineLoad)>.01){e.osc.frequency.setTargetAtTime(58+22*load,t,.22);e.filter.frequency.setTargetAtTime(180+470*load,t,.22);this.engineLoad=load;}
+  if(Math.abs(pan-this.enginePan)>.01){e.pan.pan.setTargetAtTime(pan,t,.15);this.enginePan=pan;}
  }
  private applyMix(){
   if(!this.context||!this.world||!this.heavy||!this.music)return;
@@ -138,17 +158,7 @@ export class ExpeditionAudio {
   f.type="lowpass";f.frequency.setValueAtTime(from,start);f.frequency.exponentialRampToValueAtTime(to,start+duration);s.connect(f);
   this.voice(s,f,start,duration,gain,pan,attack,heavy);
  }
- movement(tracks:readonly MovementTrack[],duration:number,pan:(cell:CellRef)=>number){
-  if(!this.active||duration<=0)return;
-  const t=this.context!.currentTime+.015;
-  // Limit the mix to four observable ships; one continuous envelope per track.
-  for(const track of tracks.slice(0,4)){
-   const d=Math.min(duration,track.steps.length*250)/1000;if(d<=0)continue;
-   const position=track.steps[0].from;
-   const p=pan(position as CellRef);
-   this.burst(t,d,650,130,.20,p,.08);this.tone(t,d,65,48,.10,p,"triangle");
-  }
- }
+
  combat(plan:CombatPlan,pan:(cell:CellRef)=>number,reduced:boolean){
   if(!this.active)return;
   const t=this.context!.currentTime+.015;
@@ -166,6 +176,6 @@ export class ExpeditionAudio {
    }
   }
  }
- stop(){for(const source of this.voices){try{source.stop();}catch{}}this.voices.clear();for(const o of this.musicVoices){try{o.stop();}catch{}}this.musicVoices=[];this.nextChord=0;this.nextBeat=0;this.beat=0;this.applyMix();}
+ stop(){if(this.engine){const e=this.engine;e.osc.stop();e.noise.stop();e.osc.disconnect();e.noise.disconnect();e.filter.disconnect();e.gain.disconnect();e.pan.disconnect();this.engine=undefined;}for(const source of this.voices){try{source.stop();}catch{}}this.voices.clear();for(const o of this.musicVoices){try{o.stop();}catch{}}this.musicVoices=[];this.nextChord=0;this.nextBeat=0;this.beat=0;this.applyMix();}
  dispose(){this.disposed=true;this.stop();this.button.remove();void this.context?.close().catch(()=>{});}
 }
