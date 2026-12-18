@@ -806,7 +806,7 @@ if(element("dread"))button("dread").onclick=()=>focus(2);
 if(element("holdBtn"))button("holdBtn").onclick=()=>{if(!playback)cancelSelectionOrders();};
 if(element("queueBtn"))button("queueBtn").onclick=()=>{if(!playback){queueMode=!queueMode;button("queueBtn").setAttribute("aria-pressed",String(queueMode));}};
 if(element("fleetToggleBtn"))button("fleetToggleBtn").onclick=()=>setFleetOpen(!!fleetPanel?.hidden);
-if(campaign)setFleetOpen(!matchMedia("(pointer:coarse)").matches);
+if(campaign)setFleetOpen(false);
 button("overview").onclick=()=>{cam.target.set(0,0,0);cam.radius=campaign?maxZoom:100;};
 button("zoomIn").onclick=()=>{cam.radius=Math.max(7,cam.radius/1.6);};button("zoomOut").onclick=()=>{cam.radius=Math.min(maxZoom,cam.radius*1.6);};
 function setResolvedTrails(p:Playback){
