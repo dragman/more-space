@@ -187,17 +187,18 @@ console.log("Immediate salvage, different adjacent recipient, placement, rearran
 // Two adjacent ships each open a different nearby credit container. A transfer
 // onto a populated cell must release the source cell and conserve the ledger.
 {
- unwrap(wasm.init_campaign());
- let start=unwrap(wasm.campaign_deploy_formed(42n,"[1,2]"));
+ let start,first,second;
+ for(let seed=42;seed<1500&&!second;seed++){
+  unwrap(wasm.init_campaign());
+  start=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
+  const u=start.units.find(u=>u.id===1),v=start.units.find(u=>u.id===2);
+  if(hexDist(u.pos,v.pos)!==1||start.units.some(e=>e.team_id!==0&&Math.min(hexDist(e.pos,u.pos),hexDist(e.pos,v.pos))<=10))continue;
+  first=start.loot.find(l=>!l.claimed&&l.id===l.container_id&&hexDist(l.pos,u.pos)<=1);
+  second=first&&start.loot.find(l=>!l.claimed&&l.id===l.container_id&&l.container_id!==first.container_id&&hexDist(l.pos,v.pos)<=1);
+ }
+ assert.ok(first&&second,"No safe adjacent credit containers");
  let revision=0n,command=1n;
  const submit=(moves,loot=[])=>{const reply=unwrap(wasm.campaign_submit_formed(command++,revision++,JSON.stringify({moves,loot})));assert.equal(reply.status,"accepted");return reply.resolved_turn;};
- const target="158913789957";
- for(let i=0;i<10&&unwrap(wasm.campaign_deployment_status()).formations[0].anchor.id!==target;i++){
-   start=submit([{unit_ids:[1,2],to_cell_id:Number(target)}]);
- }
- assert.equal(unwrap(wasm.campaign_deployment_status()).formations[0].anchor.id,target);
- const first=start.loot.find(l=>l.id===4),second=start.loot.find(l=>l.id===21);
- assert.ok(first&&second);
  const a={unit_id:1,loot_id:first.id,cargo_cell:null},b={unit_id:2,loot_id:second.id,cargo_cell:null};
  let opened=start;
  for(let i=0;i<Math.max(first.required,second.required);i++){

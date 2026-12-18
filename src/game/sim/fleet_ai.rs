@@ -158,12 +158,13 @@ impl SimState {
             .iter()
             .filter(|u| u.team_id != team && u.hp > 0 && visible(u.pos))
             .collect();
-        let occupied: HashSet<_> = self
+        let mut occupied: HashSet<_> = self
             .units
             .iter()
             .filter(|u| u.hp > 0 && u.team_id != team && visible(u.pos))
             .map(|u| u.pos)
             .collect();
+        occupied.extend(self.loot.iter().filter(|l| !l.claimed && visible(l.pos)).map(|l| l.pos));
         let fits = |p| {
             positions.iter().all(|&v| {
                 let to = translated(v, anchor, p);

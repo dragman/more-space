@@ -956,6 +956,12 @@ impl SimState {
         self.random_far_cell(rng, from, min_dist)
     }
 
+    // Formed expeditions use physical salvage obstacles. The legacy simulator
+    // still collects loot by moving onto it.
+    fn blocks_movement_as_loot(&self, pos: CubeCoord) -> bool {
+        self.environment.is_some() && self.loot.iter().any(|l| !l.claimed && l.pos == pos)
+    }
+
     fn is_occupied_by_unit(&self, coord: &CubeCoord, except_unit_id: Option<u32>) -> bool {
         self.units
             .iter()
@@ -1377,7 +1383,7 @@ impl SimState {
                 let anchor=formation::anchor(&positions);
                 let delta=(step.cell.q-anchor.x,-step.cell.q-step.cell.r-anchor.y,step.cell.r-anchor.z);
                 let destinations:Vec<_>=positions.iter().map(|c|CubeCoord::new(c.x+delta.0,c.y+delta.1,c.z+delta.2)).collect();
-                if !destinations.iter().all(|pos|self.grid.in_bounds(pos)&&!self.units.iter().any(|u|u.hp>0&&!order.unit_ids.contains(&u.id)&&u.pos==*pos)){break;}
+                if !destinations.iter().all(|pos|self.grid.in_bounds(pos)&&!self.blocks_movement_as_loot(*pos)&&!self.units.iter().any(|u|u.hp>0&&!order.unit_ids.contains(&u.id)&&u.pos==*pos)){break;}
                 // Validate every destination before changing any position.
                 for (&i,next) in members.iter().zip(destinations) {
                     let unit=&mut self.units[i];

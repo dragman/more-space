@@ -85,7 +85,10 @@ impl SimState {
         let origin = formation::anchor(&positions);
         let movement_range = members.iter().map(|u| u.stats.movement_range).min().unwrap_or(0);
         let visible = |p: CubeCoord| self.is_directly_visible(team, p);
-        let occupied: HashSet<_> = self.units.iter().filter(|u| u.hp > 0 && !ids.contains(&u.id) && (u.team_id == team || visible(u.pos))).map(|u| u.pos).collect();
+        let mut occupied: HashSet<_> = self.units.iter().filter(|u| u.hp > 0 && !ids.contains(&u.id) && (u.team_id == team || visible(u.pos))).map(|u| u.pos).collect();
+        if self.environment.is_some() {
+            occupied.extend(self.loot.iter().filter(|l| !l.claimed && visible(l.pos)).map(|l| l.pos));
+        }
         let fits = |anchor| positions.iter().all(|&p| {
             let next = translate(p, origin, anchor);
             self.grid.in_bounds(&next) && !occupied.contains(&next)
