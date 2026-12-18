@@ -581,7 +581,7 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
  const cleanDrag=()=>{ghost?.remove();ghost=undefined;lootDialog.querySelectorAll(".drop-hover").forEach(t=>t.classList.remove("drop-hover"));};
  const choose=(source:CargoSource|undefined)=>{
    chosen=source;
-   info.textContent=source?"Move "+name(source.item)+" to a highlighted cargo cell"+(source.kind==="cargo"?", or jettison it.":"."):"Drag loot into a hold or onto a credit stack. Transfers are instant.";
+   info.textContent=source?"Move "+name(source.item)+" to a highlighted cargo cell"+(source.kind==="cargo"?", or jettison it.":"."):"Double-click loot to collect it, or drag it into a hold. Transfers are instant.";
    highlightTargets();
    if(source&&!lootDialog.querySelector(".drop-valid"))info.textContent="No valid space or compatible stack on an adjacent ship.";
  };
@@ -602,11 +602,21 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
    if(!action)return false;
    apply(action);return true;
  };
- const attachSource=(b:HTMLButtonElement,source:CargoSource)=>{
+ const quickTake=(source:Extract<CargoSource,{kind:"loot"}>)=>{
+    const slots=Array.from(lootDialog.querySelectorAll<HTMLElement>("[data-cargo-unit][data-cell]"));
+    for(const slot of [...slots.filter(t=>t.dataset.source===undefined),...slots.filter(t=>t.dataset.source!==undefined)]){
+      const action=allowed(source,slot);
+      if(action){apply(action);return;}
+    }
+    choose(source);
+    info.textContent="No valid space or compatible stack on an adjacent ship.";
+  };
+  const attachSource=(b:HTMLButtonElement,source:CargoSource)=>{
    b.dataset.source=sourceKey(source);b.classList.add("cargo-draggable");
    let dragged=false;
-   b.onclick=()=>{
-     if(dragged){dragged=false;return;}
+   b.onclick=e=>{
+      if(dragged){dragged=false;return;}
+      if(source.kind==="loot"&&e.detail===2){quickTake(source);return;}
      if(chosen&&drop(b))return;
      choose(chosen&&sourceKey(chosen)===sourceKey(source)?undefined:source);
    };
