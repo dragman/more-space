@@ -840,6 +840,9 @@ function finishPlayback(p:Playback){
    }
   }
   const newContact=log.units.some(u=>u.team_id!==0&&u.hp>0&&visible.has(u.pos.id)&&!p.before.units.some(b=>b.id===u.id&&b.hp>0&&p.beforeVisible.has(b.pos.id)));
+  const newSalvage=log.loot.some(l=>!l.claimed&&visible.has(l.pos.id)&&!p.before.loot.some(b=>b.container_id===l.container_id&&!b.claimed&&p.beforeVisible.has(b.pos.id)));
+  if(newContact)audio.contact(true);
+  else if(newSalvage)audio.contact(false);
   const allowCargo=!tactical||(!p.wasExploring&&!p.combat.shots.length&&!newContact&&!engagementShips(log,visible).length);
   readyLoot=progressLootApproaches(allowCargo);
   if(allowCargo&&!readyLoot){
