@@ -77,3 +77,27 @@ export type CargoAction =
  | {type:"take";unit_id:number;loot_id:number;cell:number}
  | {type:"move";unit_id:number;loot_id:number;cell:number|null}
  | {type:"transfer";from_unit:number;to_unit:number;loot_id:number;cell:number};
+
+
+
+// Find a reachable formation anchor that brings a selected member within
+// interaction range. The canonical preview validates the entire footprint.
+export function lootApproach(members:readonly MovementUnit[],target:MovementCell,cells:ReadonlyMap<string,MovementCell>,preview:(group:GroupQueue)=>RoutePreview){
+ const unitIds=members.map(u=>u.id);
+ if(!unitIds.length)return;
+ const distance=(a:MovementCell,b:MovementCell)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
+ const adjacent=members.find(u=>distance(u.pos,target)<=1);
+ if(adjacent)return {unitId:adjacent.id,target:undefined};
+ const origin=preview({unitIds,targets:[]}).origin;
+ const candidates=new Map<string,{unitId:number;target:string}>();
+ for(const u of members)for(const [dq,dr] of [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]]){
+  const c=cells.get((target.q+dq+origin.q-u.pos.q)+","+(target.r+dr+origin.r-u.pos.r));
+  if(c&&!candidates.has(c.id))candidates.set(c.id,{unitId:u.id,target:c.id});
+ }
+ let best:{unitId:number;target:string;steps:number}|undefined;
+ for(const c of candidates.values()){
+  const route=routeSummary(preview({unitIds,targets:[c.target]}));
+  if(!route.blocked&&(!best||route.steps<best.steps))best={...c,steps:route.steps};
+ }
+ return best;
+}

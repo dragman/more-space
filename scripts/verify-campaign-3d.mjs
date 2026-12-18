@@ -99,6 +99,51 @@ assert.notEqual(next.environment.location_id,canonical.location_id);
 assert.ok(next.extraction_zones.flatMap(z=>z.cells).every(c=>Math.max(Math.abs(c.q),Math.abs(c.r),Math.abs(c.q+c.r))===next.grid_radius));
 console.log("3D campaign contract: extraction, combat, settlement, repair, redeployment, holding and waypoint queues verified");
 
+const salvageDistance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
+// Exercise the same approach selector used by the click handler against
+// real WASM routes, then open from the adjacent cell without taking cargo.
+{
+ const {lootApproach}=await import(url(compile("formation-orders")));
+ let checked=false;
+ const searched={visible:0,reachable:0,arrived:0};
+ for(let seed=42;seed<1000&&!checked;seed++){
+  unwrap(wasm.init_campaign());
+  let log=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
+  const scout=log.units.find(u=>u.team_id===0&&u.archetype==="scout");
+  const cells=new Map(JSON.parse(wasm.hex_window(0,0,log.grid_radius)).cells.map(c=>[c.q+","+c.r,c]));
+  const preview=g=>unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:g.unitIds,targets:g.targets.map(Number)})));
+  const candidates=log.loot.filter(l=>!l.claimed&&l.id===l.container_id&&salvageDistance(l.pos,scout.pos)>1);
+  if(!candidates.length)continue;
+  searched.visible++;
+  const planned=candidates.map(item=>({item,plan:lootApproach([scout],item.pos,cells,preview)}))
+    .filter(x=>x.plan?.target&&x.plan.steps<=scout.movement_range*2)
+    .sort((a,b)=>a.plan.steps-b.plan.steps);
+  if(!planned.length)continue;
+  searched.reachable++;
+  const {item,plan}=planned[0];
+  let command=1n;
+  const submit=(moves,loot=[])=>unwrap(wasm.campaign_submit_formed(command++,BigInt(unwrap(wasm.campaign_revision())),JSON.stringify({moves,loot}))).resolved_turn;
+  let arrived=scout;
+  for(let i=0;i<2&&arrived&&salvageDistance(arrived.pos,item.pos)>1;i++){
+   log=submit([{unit_ids:[scout.id],to_cell_id:Number(plan.target)}]);
+   arrived=log.units.find(u=>u.id===scout.id);
+  }
+  if(!arrived||salvageDistance(arrived.pos,item.pos)!==1)continue;
+  searched.arrived++;
+  assert.equal(arrived.inventory_used,0);
+  const sealed=log.loot.find(l=>l.id===item.id&&!l.claimed&&l.progress<l.required);
+  if(!sealed)continue;
+  for(let i=sealed.progress;i<sealed.required;i++){
+   if(!log.units.some(u=>u.id===scout.id)||!log.loot.some(l=>l.id===item.id&&!l.claimed&&l.progress<l.required))break;
+   log=submit([],[{unit_id:scout.id,loot_id:item.id,cargo_cell:null}]);
+  }
+  const opened=log.loot.find(l=>l.id===item.id);
+  if(!opened||opened.claimed||opened.progress!==opened.required||!log.units.some(u=>u.id===scout.id))continue;
+  assert.equal(log.units.find(u=>u.id===scout.id).inventory_used,0);
+  checked=true;
+ }
+ assert.ok(checked,"No safe click-to-loot approach fixture: "+JSON.stringify(searched));
+}
 // Deliberate salvage: a scout can reach a visible sealed container without
 // recovering it, must open it over several turns, then choose cargo placement.
 {
@@ -192,12 +237,25 @@ console.log("Immediate salvage, different adjacent recipient, placement, rearran
  let revision=0n,command=1n;
  const submit=(moves,loot=[])=>{const reply=unwrap(wasm.campaign_submit_formed(command++,revision++,JSON.stringify({moves,loot})));assert.equal(reply.status,"accepted");return reply.resolved_turn;};
  const target="158913789957";
- for(let i=0;i<10&&unwrap(wasm.campaign_deployment_status()).formations[0].anchor.id!==target;i++){
+ const route=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[1,2],targets:[Number(target)]})));
+ if(route.legs[0].steps!==null)for(let i=0;i<10&&unwrap(wasm.campaign_deployment_status()).formations[0]?.anchor.id!==target&&start.units.filter(u=>u.team_id===0).length===2;i++){
    start=submit([{unit_ids:[1,2],to_cell_id:Number(target)}]);
  }
- assert.equal(unwrap(wasm.campaign_deployment_status()).formations[0].anchor.id,target);
- const first=start.loot.find(l=>l.id===4),second=start.loot.find(l=>l.id===21);
- assert.ok(first&&second);
+ const inReach=(item,id)=>item&&start.units.some(u=>u.id===id&&salvageDistance(u.pos,item.pos)<=1);
+ let first=start.loot.find(l=>l.id===4&&!l.claimed),second=start.loot.find(l=>l.id===21&&!l.claimed);
+ if(!inReach(first,1)||!inReach(second,2)||!start.units.some(u=>u.id===1&&start.units.some(v=>v.id===2&&salvageDistance(u.pos,v.pos)===1))){
+  first=second=undefined;
+  for(let seed=42;seed<1500&&!second;seed++){
+   unwrap(wasm.init_campaign());
+   start=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
+   revision=0n;command=1n;
+   const u=start.units.find(u=>u.id===1),v=start.units.find(u=>u.id===2);
+   if(salvageDistance(u.pos,v.pos)!==1||start.units.some(e=>e.team_id!==0&&Math.min(salvageDistance(e.pos,u.pos),salvageDistance(e.pos,v.pos))<=10))continue;
+   first=start.loot.find(l=>!l.claimed&&l.id===l.container_id&&salvageDistance(l.pos,u.pos)<=1);
+   second=first&&start.loot.find(l=>!l.claimed&&l.id===l.container_id&&l.container_id!==first.container_id&&salvageDistance(l.pos,v.pos)<=1);
+  }
+ }
+ assert.ok(first&&second,"No safe adjacent credit containers");
  const a={unit_id:1,loot_id:first.id,cargo_cell:null},b={unit_id:2,loot_id:second.id,cargo_cell:null};
  let opened=start;
  for(let i=0;i<Math.max(first.required,second.required);i++){

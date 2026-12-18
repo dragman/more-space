@@ -19,7 +19,7 @@ import { buildCombatPlan, combatPositions, combatTargetState, REDUCED_COMBAT_MS,
 import type { SimEvent } from "./bindings/SimEvent";
 import { unitActivities, type UnitActivity } from "./unit-activities";
 import { edgeIndicator, withinSensorRange, type LastContact } from "./tactical-grid-data";
-import { FormationOrders, findFormation, groupAnchor, groupKey, routeSummary, type PlannedRoute, type ExtractionOrder } from "./formation-orders";
+import { FormationOrders, findFormation, groupAnchor, groupKey, routeSummary, lootApproach, type PlannedRoute, type ExtractionOrder } from "./formation-orders";
 import type { CargoItem } from "./bindings/CargoItem";
 import type { LootView } from "./bindings/LootView";
 import type { LootOrder, CargoAction } from "./formation-orders";
@@ -52,6 +52,9 @@ const deploymentNames=new Map(campaign?.deployment?.ships.map(s=>[s.unit_id,s.sh
 let queueMode=false;
 let extractionOrders:ExtractionOrder[]=[];
 let lootOrders:LootOrder[]=[];
+type LootApproach={unitIds:number[];unitId:number;containerId:number;cellId:string};
+let lootApproaches:LootApproach[]=[];
+let lootNotice="";
 hover.textContent="";
 document.getElementById("queueBtn")?.setAttribute("aria-pressed","false");
 const element=(id:string)=>document.getElementById(id);
@@ -107,13 +110,13 @@ type Playback={resolved:Log;before:Log;oldRoutes:ReturnType<FormationOrders["val
 let playback:Playback|null=null;
 let tactical=!campaign,modeReason="",autoTimer:number|undefined,gridRevealStart:number|undefined;
 const clearAuto=()=>{if(autoTimer!==undefined)window.clearTimeout(autoTimer);autoTimer=undefined;};
-const workPending=()=>hasWork(groupOrders.values(),lootOrders.length,extractionOrders.length,(log.extraction_status??[]).filter(s=>friendly().some(u=>u.id===s.unit_id)));
+const workPending=()=>hasWork(groupOrders.values(),lootOrders.length+lootApproaches.length,extractionOrders.length,(log.extraction_status??[]).filter(s=>friendly().some(u=>u.id===s.unit_id)));
 function updateMode(){
  if(!campaign)return;
  const busy=!!playback||workPending();
  const ready=!!campaign.deployment?.ready||!friendly().length;
  canvas.dataset.mode=tactical?"tactical":"exploration";
- canvas.dataset.autoAdvancing=String(!tactical&&busy&&!ready);
+ canvas.dataset.autoAdvancing=String(!tactical&&busy&&!ready&&!lootDialog?.open);
  setText("modeLabel",tactical?"Tactical":busy?"Exploring":"Exploration");
  setText("modeReason",tactical?modeReason:"");
  element("modeIndicator")?.setAttribute("data-mode",canvas.dataset.mode);
@@ -446,10 +449,16 @@ function activateShip(id:number,individual=false){
  }else if(formation)selectMembers(formation.unit_ids,id);
  else selectShip(id);
 }
+function cancelLootApproaches(ids:readonly number[]){
+ const cancelled=lootApproaches.filter(a=>a.unitIds.some(id=>ids.includes(id)));
+ for(const a of cancelled)groupOrders.cancel(a.unitIds);
+ lootApproaches=lootApproaches.filter(a=>!cancelled.includes(a));
+}
 function issueDestination(c:Cell,append:boolean){
  clearDrill(true);lastActivation=undefined;
  if(!selectedIds.length)return;
  if(campaign){
+  cancelLootApproaches(selectedIds);
   lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));
   extractionOrders=extractionOrders.filter(o=>!o.start||!o.unit_ids.some(id=>selectedIds.includes(id))||groupKey(o.unit_ids)===groupKey(selectedIds));
   groupOrders.issue(selectedIds,c.id,append);multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
@@ -465,7 +474,7 @@ function queueExtraction(start:boolean){
   return remaining.length?[{...o,unit_ids:remaining}]:[];
  });
  if(!existing){
-  if(start){lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));}
+  if(start){cancelLootApproaches(selectedIds);lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));}
   if(start&&groupOrders.values().some(o=>o.unitIds.some(id=>selectedIds.includes(id))&&groupKey(o.unitIds)!==key))groupOrders.cancel(selectedIds);
   extractionOrders.push({unit_ids:[...selectedIds],start});
  }
@@ -477,9 +486,64 @@ if(element("cancelChargeBtn"))button("cancelChargeBtn").onclick=()=>queueExtract
 // the planning phase, using the same authoritative action API for pointer and keyboard.
 const lootDialog=element("lootDialog") as HTMLDialogElement|null;
 type CargoSource={kind:"loot";item:LootView}|{kind:"cargo";item:CargoItem;unitId:number};
-function openLootPanel(focusCell?:string){
+function queueOpening(item:LootView,unit:Unit){
+ for(const a of [...lootApproaches])if(a.containerId===item.container_id)cancelLootApproaches(a.unitIds);
+ groupOrders.cancel([unit.id]);
+ extractionOrders=extractionOrders.flatMap(o=>{const ids=o.unit_ids.filter(id=>id!==unit.id);return ids.length?[{...o,unit_ids:ids}]:[];});
+ if(chargeState(unit.id)?.zone_id!=null)extractionOrders.push({unit_ids:[unit.id],start:false});
+ lootOrders=lootOrders.filter(o=>o.unit_id!==unit.id&&!log.loot.some(l=>l.id===o.loot_id&&l.container_id===item.container_id));
+ lootOrders.push({unit_id:unit.id,loot_id:item.id,cargo_cell:null});
+}
+function queueSalvage(cell:Cell){
+ if(!campaign||playback||!visible.has(cell.id))return false;
+ const item=log.loot.find(l=>!l.claimed&&l.pos.id===cell.id);
+ if(!item)return false;
+ const members=selectedUnits();
+ if(!members.length){status.textContent="Select a ship or formation to collect salvage";return true;}
+ const plan=lootApproach(members,cell,byCoord,g=>campaign.previewRoute(g));
+ if(!plan){status.textContent="No reachable approach to salvage";return true;}
+ const ids=members.map(u=>u.id);
+ cancelLootApproaches(ids);
+ const competing=lootApproaches.filter(a=>a.containerId===item.container_id);
+ for(const a of competing)cancelLootApproaches(a.unitIds);
+ groupOrders.cancel(ids);
+ lootOrders=lootOrders.filter(o=>!ids.includes(o.unit_id)&&!log.loot.some(l=>l.id===o.loot_id&&l.container_id===item.container_id));
+ extractionOrders=extractionOrders.flatMap(o=>{const rest=o.unit_ids.filter(id=>!ids.includes(id));return rest.length?[{...o,unit_ids:rest}]:[];});
+ if(plan.target){
+  groupOrders.issue(ids,plan.target,false);
+  lootApproaches.push({unitIds:ids,unitId:plan.unitId,containerId:item.container_id,cellId:cell.id});
+  updateOrders();status.textContent="Approaching salvage";
+ }else if(item.progress>=item.required){
+  updateOrders();openLootPanel(cell.id,plan.unitId);
+ }else{
+  queueOpening(item,members.find(u=>u.id===plan.unitId)!);
+  updateOrders();status.textContent=tactical?"Opening ordered · End turn to progress":"Opening ordered";
+ }
+ return true;
+}
+// Advance an approach only after the authoritative movement has finished.
+// If combat interrupted travel, defer the cargo dialog until exploration resumes.
+function progressLootApproaches(allowDialog:boolean){
+ let ready:{cellId:string;unitId:number}|undefined;
+ for(const a of [...lootApproaches]){
+  const item=log.loot.find(l=>!l.claimed&&l.container_id===a.containerId);
+  const unit=friendly().find(u=>u.id===a.unitId);
+  const remove=()=>{lootApproaches=lootApproaches.filter(x=>x!==a);groupOrders.cancel(a.unitIds);};
+  if(!unit||a.unitIds.some(id=>!friendly().some(u=>u.id===id))||(!item&&visible.has(a.cellId))){remove();lootNotice="Salvage approach interrupted";continue;}
+  if(groupOrders.forUnit(a.unitId))continue;
+  if(!item||distance(unit.pos,item.pos)>1){remove();lootNotice="Salvage approach interrupted";continue;}
+  if(item.progress>=item.required){
+   if(!allowDialog||ready)continue;
+   remove();ready={cellId:item.pos.id,unitId:unit.id};
+  }else{
+   remove();queueOpening(item,unit);
+  }
+ }
+ return ready;
+}
+function openLootPanel(focusCell?:string,preferredUnit?:number){
  if(!campaign||playback||!lootDialog||!friendly().length)return;
- const primary=focusedCargoShip(focusCell);
+ const primary=friendly().find(u=>u.id===preferredUnit)??focusedCargoShip(focusCell);
  const grid=element("cargoGrid")!,nearbyGrid=element("nearbyCargo")!,list=element("lootList")!,info=element("lootInfo")!,jettison=element("cargoActions")!;
  let chosen:CargoSource|undefined;
  let ghost:HTMLElement|undefined;
@@ -572,11 +636,8 @@ function openLootPanel(focusCell?:string){
    };
  };
  const open=(item:LootView,unit:Unit)=>{
-   groupOrders.cancel([unit.id]);
-   extractionOrders=extractionOrders.flatMap(o=>{const ids=o.unit_ids.filter(id=>id!==unit.id);return ids.length?[{...o,unit_ids:ids}]:[];});
-   if(chargeState(unit.id)?.zone_id!=null)extractionOrders.push({unit_ids:[unit.id],start:false});
-   lootOrders=lootOrders.filter(o=>o.unit_id!==unit.id&&!log.loot.some(l=>l.id===o.loot_id&&l.container_id===item.container_id));
-   lootOrders.push({unit_id:unit.id,loot_id:item.id,cargo_cell:null});
+   cancelLootApproaches([unit.id]);
+   queueOpening(item,unit);
    lootDialog.close();updateOrders();status.textContent=tactical?"Opening ordered · End turn to progress":"Opening ordered";
  };
  const renderHold=(u:Unit,hold:HTMLElement)=>{
@@ -636,7 +697,7 @@ function openLootPanel(focusCell?:string){
    if(!items.length)list.textContent="No salvage within one hex of a friendly ship.";
    choose(undefined);
  };
- render();if(!lootDialog.open)lootDialog.showModal();clearAuto();
+ render();if(!lootDialog.open)lootDialog.showModal();updateMode();
 }
 function focusedCargoShip(cellId?:string):Unit{
  const cell=cellId===undefined?undefined:byId.get(cellId);
@@ -650,10 +711,12 @@ if(element("modeBtn"))button("modeBtn").onclick=()=>{
  if(playback)return;
  if(!tactical){setTactical("Manual control");return;}
  if(engagementShips(log,visible).length){modeReason="Hostiles within tactical range";updateMode();return;}
- tactical=false;modeReason="";refreshModeGrid();updateMode();
+ tactical=false;modeReason="";refreshModeGrid();
+ const readyLoot=progressLootApproaches(true);updateOrders();
+ if(readyLoot)openLootPanel(readyLoot.cellId,readyLoot.unitId);
 };
 function cancelSelectionOrders(){
- if(campaign){groupOrders.cancel(selectedIds);lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));}else orders.delete(selected);
+ if(campaign){cancelLootApproaches(selectedIds);groupOrders.cancel(selectedIds);lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));}else orders.delete(selected);
  updateOrders();selectionStatus();
 }
 let down:{x:number;y:number;id:number}|undefined;
@@ -676,7 +739,7 @@ canvas.addEventListener("pointerup",e=>{
  if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
  if(Math.hypot(start.x-e.clientX,start.y-e.clientY)<6){
   const cell=pick(e.clientX,e.clientY),u=friendly().find(u=>u.pos.id===cell?.id);
-  if(u)toggleMember(u.id);else if(cell)issueDestination(cell,true);return;
+  if(u)toggleMember(u.id);else if(cell&&!queueSalvage(cell))issueDestination(cell,true);return;
  }
  const rect=canvas.getBoundingClientRect(),left=Math.min(start.x,e.clientX),right=Math.max(start.x,e.clientX),top=Math.min(start.y,e.clientY),bottom=Math.max(start.y,e.clientY);
  const ids=friendly().filter(u=>{
@@ -702,7 +765,7 @@ canvas.addEventListener("pointerup",e=>{
  if(!down||down.id!==e.pointerId||Math.hypot(e.clientX-down.x,e.clientY-down.y)>6){down=undefined;return;}
  down=undefined;if(playback)return;const c=pick(e.clientX,e.clientY);if(!c)return;
  const u=friendly().find(u=>u.pos.id===c.id);if(u){if(multiSelect)toggleMember(u.id);else activateShip(u.id);return;}
- if(campaign&&!queueMode&&!e.shiftKey&&log.loot.some(l=>!l.claimed&&l.pos.id===c.id&&friendly().some(ship=>distance(ship.pos,c)<=1))){openLootPanel(c.id);return;}
+ if(queueSalvage(c))return;
  issueDestination(c,queueMode||e.shiftKey);
 },{signal});
 window.addEventListener("keydown",e=>{
@@ -737,6 +800,7 @@ function finishPlayback(p:Playback){
  canvas.dataset.playing="false";
  canvas.dataset.playbackPhase="idle";
  disable("scout",false);disable("dread",false);
+ let readyLoot:{cellId:string;unitId:number}|undefined;
  if(campaign){
   campaign.refresh();groupOrders.reconcile(friendly(),formations());
   selectedIds=selectedIds.filter(id=>friendly().some(u=>u.id===id));
@@ -745,11 +809,30 @@ function finishPlayback(p:Playback){
   showCombat(p.resolved.events);
   if(p.wasExploring&&!tactical){
    const reason=interruption(p.before,p.resolved,p.beforeVisible,p.afterVisible,p.resolved.events as SimEvent[],p.oldRoutes,groupOrders.values(),p.combat.shots.length>0,byId,p.openingOrders);
-   if(reason)setTactical(reason);
+   if(reason){
+    setTactical(reason);
+    if(reason==="Route blocked"){
+     for(const a of [...lootApproaches]){
+      if(groupOrders.forUnit(a.unitId)&&!p.resolved.events.some(e=>e.type==="unit_moved"&&a.unitIds.includes((e as {unit_id:number}).unit_id)))cancelLootApproaches(a.unitIds);
+     }
+    }
+   }
+  }
+  const newContact=log.units.some(u=>u.team_id!==0&&u.hp>0&&visible.has(u.pos.id)&&!p.before.units.some(b=>b.id===u.id&&b.hp>0&&p.beforeVisible.has(b.pos.id)));
+  const allowCargo=!tactical||(!p.wasExploring&&!p.combat.shots.length&&!newContact&&!engagementShips(log,visible).length);
+  readyLoot=progressLootApproaches(allowCargo);
+  if(allowCargo&&!readyLoot){
+   for(const order of p.openingOrders){
+    const previous=p.before.loot.find(l=>l.id===order.loot_id);
+    const item=previous&&log.loot.find(l=>l.container_id===previous.container_id&&!l.claimed&&l.progress>=l.required);
+    const unit=friendly().find(u=>u.id===order.unit_id);
+    if(item&&unit&&distance(unit.pos,item.pos)<=1){readyLoot={cellId:item.pos.id,unitId:unit.id};break;}
+   }
   }
  }
  updateSelectionHighlight();updateOrders();
- if(campaign?.deployment?.ready)status.textContent="All deployed ships resolved. Settle expedition.";else selectionStatus();
+ if(readyLoot)openLootPanel(readyLoot.cellId,readyLoot.unitId);
+ if(campaign?.deployment?.ready)status.textContent="All deployed ships resolved. Settle expedition.";else if(lootNotice){status.textContent=lootNotice;lootNotice="";}else selectionStatus();
 }
 function tickPlayback(now:number){
  const p=playback;if(!p)return;
@@ -804,6 +887,7 @@ button("endTurn").onclick=()=>{
 };
 function advanceTurn(){
  if(playback||lootDialog?.open)return;
+ if(campaign&&!tactical){const ready=progressLootApproaches(true);if(ready){updateOrders();openLootPanel(ready.cellId,ready.unitId);return;}}
  clearAuto();
  try{
   const previousUnits=log.units,beforeVisible=new Set(visible),activities=plannedActivities(),openingOrders=[...lootOrders];
@@ -903,11 +987,13 @@ engine.runRenderLoop(()=>{
    // Only publish targets that the actual input handler can pick, and that
    // are not covered by HUD controls. The browser still clicks the canvas.
    const clickable=(c:Cell)=>{const p=project(c);return document.elementFromPoint(p.x,p.y)===canvas&&pick(p.x,p.y)?.id===c.id;};
-   const target=u&&cells.find(c=>distance(c,u.pos)===1&&!log.units.some(s=>s.hp>0&&s.pos.id===c.id)&&(!campaign||!log.exits.some(e=>e.pos.id===c.id))&&clickable(c));
+   const testLootBlocked=(c:Cell)=>!!campaign&&visible.has(c.id)&&log.loot.some(l=>!l.claimed&&l.pos.id===c.id);
+   const target=u&&cells.find(c=>!testLootBlocked(c)&&distance(c,u.pos)===1&&!log.units.some(s=>s.hp>0&&s.pos.id===c.id)&&(!campaign||!log.exits.some(e=>e.pos.id===c.id))&&clickable(c));
+   canvas.dataset.testLootTargets=JSON.stringify(Object.fromEntries(log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id)&&clickable(l.pos)&&!friendly().some(u=>u.pos.id===l.pos.id)).map(l=>[l.container_id,project(l.pos)])));
    canvas.dataset.testShipPositions=JSON.stringify(Object.fromEntries(friendly().map(ship=>[ship.id,project(ship.pos)])));
    canvas.dataset.testFormations=JSON.stringify(formations());
    const anchor=selectedAnchor();
-   const groupTarget=anchor&&cells.find(c=>distance(c,anchor)===1&&clickable(c)&&!log.units.some(s=>s.pos.id===c.id)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)));
+   const groupTarget=anchor&&cells.find(c=>!testLootBlocked(c)&&distance(c,anchor)===1&&clickable(c)&&!log.units.some(s=>s.pos.id===c.id)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)&&!log.loot.some(l=>!l.claimed&&visible.has(l.pos.id)&&l.pos.q===u.pos.q+c.q-anchor.q&&l.pos.r===u.pos.r+c.r-anchor.r)));
    if(groupTarget)canvas.dataset.testGroupTarget=JSON.stringify(project(groupTarget));else delete canvas.dataset.testGroupTarget;
    // A deterministic smoke fixture can specify a more distant grid coordinate;
    // the harness still has to click the actual rendered/pickable cell.

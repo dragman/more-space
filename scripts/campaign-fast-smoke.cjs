@@ -54,7 +54,7 @@ async function cargoFixture(){
   unwrap(wasm.init_campaign());
   const log=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
   const own=log.units.filter(u=>u.team_id===0);
-  const item=log.loot.find(l=>l.required===2&&own.every(u=>distance(l.pos,u.pos)<=1)&&
+  const item=log.loot.find(l=>l.required===2&&own.every(u=>distance(l.pos,u.pos)===1)&&
    log.units.filter(u=>u.team_id!==0).every(u=>distance(u.pos,own[0].pos)>10));
   if(item)return {seed,id:item.id,required:item.required};
  }
@@ -272,9 +272,23 @@ async function waitTurn(page,turn) {
    await page.locator("#deployBtn").tap();
    const canvas=await ready(page);
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
-   await page.locator("#lootBtn").tap();
-   const container=page.locator(`.loot-container[data-container-id="${id}"]`);
-   await container.getByRole("button",{name:/Open with scout/}).tap();
+   const point=await page.evaluate(async({id,timeout})=>{
+    const deadline=performance.now()+timeout;
+    let previous="",stable=0;
+    while(performance.now()<deadline){
+     await new Promise(resolve=>requestAnimationFrame(resolve));
+     const canvas=document.querySelector("#scene");
+     const p=JSON.parse(canvas.dataset.testLootTargets||"{}")[id];
+     const state=JSON.stringify([canvas.dataset.camera,p,canvas.getBoundingClientRect()]);
+     if(p&&document.elementFromPoint(p.x,p.y)===canvas){
+      stable=state===previous?stable+1:0;
+      if(stable>=3)return p;
+     }else stable=0;
+     previous=state;
+    }
+    throw Error("Salvage projection did not settle");
+   },{id,timeout});
+   await page.touchscreen.tap(point.x,point.y);
    const unlocking=page.locator('.unit-activity[data-unit-id="1"][data-kind="unlock"]');
    await unlocking.waitFor({state:"visible"});
    assert.equal(await unlocking.getAttribute("data-phase"),"queued");
@@ -304,7 +318,7 @@ async function waitTurn(page,turn) {
    assert.equal(await unlocking.evaluate(el=>el.style.getPropertyValue("--activity-progress")),"100%");
    assert.ok(Number(await canvas.getAttribute("data-open-loot-count"))>0);
    assert.match(await page.locator("#lootBtn").innerText(),/Loot ready/);
-   await page.locator("#lootBtn").tap();
+   await page.locator("#lootDialog").waitFor({state:"visible"});
    const source=page.locator(`[data-source="loot:${id}"]`);
    const dread=page.locator('[data-cargo-unit="2"][data-cell="0"]');
    const scout=page.locator('[data-cargo-unit="1"][data-cell="0"]');
