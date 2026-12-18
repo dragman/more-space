@@ -232,7 +232,10 @@ impl SimState {
             && health >= 0.8 - brain.pressure * 0.1
             && enemy_power > 0.0
             && own_power >= enemy_power * (1.45 - brain.pressure * 0.40);
-        let avoid = current_danger && !can_hunt;
+        // Once committed to extraction, make progress towards a viable exit.
+        // Repeatedly fleeing merely potential weapon range can otherwise cancel
+        // every charging attempt, even when neither fleet is firing.
+        let avoid = current_danger && !can_hunt && !extracting;
 
         // Only moving objectives can stall. Holding to unlock or charge is intentional.
         if brain.last_anchor == Some(anchor)
@@ -312,14 +315,7 @@ impl SimState {
                     )
                 })
                 .unwrap_or(anchor);
-            goal_at(
-                if extracting {
-                    Goal::Extract
-                } else {
-                    Goal::Evade
-                },
-                target,
-            )
+            goal_at(Goal::Evade, target)
         } else if extracting {
             let zone = self
                 .extraction_zones
@@ -348,7 +344,7 @@ impl SimState {
                     .collect();
                 let target = candidates
                     .into_iter()
-                    .filter(|&p| valid(p) && safe(p))
+                    .filter(|&p| valid(p))
                     .filter_map(|p| {
                         let zones: Vec<_> = positions
                             .iter()
@@ -362,7 +358,10 @@ impl SimState {
                     })
                     .min_by_key(|(p, n)| {
                         (
-                            cube_distance(p, &anchor) + 2 * (ids.len() - n) as u32,
+                            // Prefer safer arrivals, but never wait indefinitely
+                            // just because all reachable exits are threatened.
+                            cube_distance(p, &anchor) + 2 * (ids.len() - n) as u32
+                                + if safe(*p) { 0 } else { 8 },
                             std::cmp::Reverse(*n),
                             p.x,
                             p.z,
@@ -815,6 +814,47 @@ mod tests {
         assert!(!sim.rival_scan_ready(&sim.units[1]));
         sim.turn += sim.config.active_cooldown * 2;
         assert!(sim.rival_scan_ready(&sim.units[1]));
+    }
+
+    #[test]
+    fn extracting_fleet_does_not_abandon_charge_for_potential_threat() {
+        let (mut sim, mut rng) = fixture(Role::Scavenger);
+        sim.turn = 30;
+        sim.units[1].pos = c(8, 0);
+        sim.units[2].pos = c(8, 1);
+        sim.units[0].pos = c(5, 0);
+        sim.units[1].inventory_used = 3;
+        sim.units[2].inventory_used = 3;
+        let mut last_progress = 0;
+        for _ in 0..3 {
+            let log = step(&mut sim, &mut rng);
+            assert!(!log.events.iter().any(|e| matches!(e,
+                SimEvent::UnitMoved { unit_id: 2 | 3, .. })));
+            let progress = log.extraction_status.iter()
+                .find(|s| s.unit_id == 2).map(|s| s.progress);
+            if let Some(progress) = progress {
+                assert!(progress > last_progress);
+                last_progress = progress;
+            } else {
+                assert!(log.events.iter().any(|e| matches!(e,
+                    SimEvent::UnitExited { unit_id: 2, .. })));
+                break;
+            }
+        }
+        assert!(last_progress > 0);
+    }
+
+    #[test]
+    fn extracting_fleet_routes_towards_exit_even_with_contact() {
+        let (mut sim, mut rng) = fixture(Role::Scavenger);
+        sim.turn = 30;
+        sim.units[0].pos = c(7, 0);
+        sim.units[1].pos = c(5, 0);
+        sim.units[2].pos = c(5, 1);
+        sim.plan_rival_turn(&mut rng, 1);
+        let goal = sim.rival_fleets[&1].goal.unwrap();
+        assert_eq!(goal.kind, Goal::Extract);
+        assert!(goal.target.x >= 8, "must aim for an extraction zone");
     }
 
     #[test]

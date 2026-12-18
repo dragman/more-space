@@ -115,3 +115,17 @@ This is evidence of extraction movement failing to make progress, not simply slo
 Do not enable the progressive fee schedule in the playable campaign on this evidence. Keeping five factions viable and ensuring combat provides an intelligible risk is more important than forcing their wealth to converge. First inspect persistent extraction destinations, formation-footprint path feasibility and evasive rerouting; distinguish a delayed but recoverable extraction from actual destruction. Re-run the paired economy experiment after fixing that bottleneck.
 
 **Asymmetric combat hypothesis:** stealth and sensor discipline may provide a better diminishing return on expensive fleets than fees. Test a single inexpensive scout using passive sensors, intermittent emissions and a limited ambush window against a costly formation, with escape and detection counterplay. Avoid an unavoidable one-shot rule; measure survival, damage per invested credit, valuable hull losses, and time to detect. This is a separate tactical experiment, not an implemented mechanic or an asserted economic fix.
+
+## Extraction controller follow-up
+
+A deterministic replay of campaign seed 42, heavy start, baseline policy, expedition 2 (encounter seed 43), at the 120-turn cap exposed an avoidance/charge oscillation. At turn 44, owner 1 started charging at zone 2. At turn 45 it evaded another extracting formation within potential weapon range; at turn 46 it returned, and continued alternating between the same two positions through turn 120. Warp progress never accumulated. This was a fleet objective problem, not a failure of the footprint A* implementation.
+
+The revised fleet controller commits to extraction once the existing extraction criteria are met. It adds an eight-hex-equivalent cost to unsafe destination anchors instead of vetoing them outright, and holds to charge when inside a valid zone. Pre-extraction threat avoidance, weapon damage, formation movement, warp requirements and timeout settlement remain unchanged. The eight-hex weight is a provisional AI tuning choice, not a new game rule; routes still use the existing knowledge-limited planner.
+
+To inspect a particular expedition (one-based offset within the campaign):
+
+```sh
+MORE_SPACE_TRACE_EXPEDITION=2 target/release/playtest economy --seed 42 --expeditions 2 --max-turns 120 --scenario heavy --rule baseline > replay-summary.json 2> replay-turns.jsonl
+```
+
+Each optional stderr record includes all ships, actual movement/decision/attack events, extraction geometry and charge progress. This is an omniscient offline diagnostic, not information available to the AI. The replay completes at turn 55 after the fix, with zero stranded hulls (previously eight) and two combat-destroyed hulls (previously one). Earlier expeditions also change under the new policy, so the paired replay is a campaign-level comparison, not an identical deployment snapshot. Regression tests separately exercise the original charging/avoidance condition and routing to an exit despite nearby contacts.
