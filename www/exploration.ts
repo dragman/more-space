@@ -6,7 +6,7 @@ import type { LootView } from "./bindings/LootView";
 import type { TeamBeliefView } from "./bindings/TeamBeliefView";
 import type { ExtractionStatus } from "./bindings/ExtractionStatus";
 import type { GroupQueue } from "./formation-orders";
-type Ship=Pick<UnitView,"id"|"team_id"|"hp"|"pos"|"attack_range"|"movement_range">;
+type Ship=Pick<UnitView,"id"|"team_id"|"hp"|"pos"|"attack_range"|"movement_range"|"visible_radius">;
 type Snapshot={units:readonly Ship[];loot:readonly LootView[];beliefs?:readonly TeamBeliefView[];extraction_status?:readonly ExtractionStatus[]};
 type Cell=Ship["pos"];
 const dist=(a:Cell,b:Cell)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
@@ -31,26 +31,23 @@ export function interruption(before:Snapshot,after:Snapshot,beforeVisible:Readon
  const oldContacts=new Set(before.units.filter(u=>u.hp>0&&u.team_id!==0&&beforeVisible.has(u.pos.id)).map(u=>u.id));
  if(after.units.some(u=>u.hp>0&&u.team_id!==0&&afterVisible.has(u.pos.id)&&!oldContacts.has(u.id)))return "New hostile contact";
  if(engagementShips(after,afterVisible).length)return "Hostiles within tactical range";
- if(events.some(e=>e.type==="loot_progress"&&own.has(e.unit_id)&&e.progress>=e.required))return "Salvage opened";
  if(after.extraction_status?.some(s=>own.has(s.unit_id)&&s.zone_id!==null&&s.progress>=s.required&&!before.extraction_status?.some(b=>b.unit_id===s.unit_id&&b.zone_id===s.zone_id&&b.progress>=b.required)))return "Drive charged";
- const oldLoot=new Set(before.loot.filter(l=>!l.claimed&&beforeVisible.has(l.pos.id)).map(l=>l.container_id));
- if(after.loot.some(l=>!l.claimed&&afterVisible.has(l.pos.id)&&!oldLoot.has(l.container_id)))return "Salvage located";
- // Only a newly meaningful belief, not every fluctuation in an existing signal.
- const beliefs=(s:Snapshot)=>s.beliefs?.find(b=>b.team_id===0)?.cells??[];
- const strong=(s:Snapshot)=>beliefs(s).filter(b=>b.enemy>=.25||b.loot>=.25);
- const oldSignals=strong(before);
- for(const kind of ["enemy","loot"] as const){
-  const previous=oldSignals.filter(b=>b[kind]>=.25);
-  if(strong(after).some(b=>{
-   if(b[kind]<.25||afterVisible.has(b.cell_id))return false;
-   const cell=cells.get(b.cell_id);
-   return !previous.some(p=>p.cell_id===b.cell_id||(cell&&cells.has(p.cell_id)&&dist(cell,cells.get(p.cell_id)!)<=2));
-  }))return "New sensor signal";
- }
+ // Only confident hostile beliefs close to a friendly visual envelope matter.
+ // Use the same circular axial metric as visual coverage, plus one own move.
+ const beliefs=after.beliefs?.find(b=>b.team_id===0)?.cells??[];
+ if(beliefs.some(b=>{
+  if(b.enemy<.8||afterVisible.has(b.cell_id))return false;
+  const cell=cells.get(b.cell_id);
+  return cell&&after.units.some(u=>{
+   if(u.team_id!==0||u.hp<=0)return false;
+   const q=cell.q-u.pos.q,r=cell.r-u.pos.r;
+   return q*q+q*r+r*r<=(u.visible_radius+u.movement_range)**2;
+  });
+ }))return "Hostile signal nearby";
  if(openingOrders.some(o=>!events.some(e=>e.type==="loot_progress"&&e.unit_id===o.unit_id&&e.loot_id===(before.loot.find(l=>l.id===o.loot_id)?.container_id??o.loot_id))))return "Opening interrupted";
  for(const route of oldRoutes){
   const remaining=remainingRoutes.find(r=>r.unitIds.some(id=>route.unitIds.includes(id)));
-  if(!remaining)return "Destination reached";
+  if(!remaining)continue;
   if(remaining.targets[0]===route.targets[0]&&!events.some(e=>e.type==="unit_moved"&&route.unitIds.includes(e.unit_id)))return "Route blocked";
  }
  return null;

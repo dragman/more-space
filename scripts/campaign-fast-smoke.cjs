@@ -159,7 +159,8 @@ async function waitTurn(page,turn) {
    const target=await projectedTarget(page,"testExit");
    await page.mouse.click(target.x,target.y);
    await waitTurn(page,1);
-   assert.equal(await canvas.getAttribute("data-mode"),"tactical");
+   assert.equal(await canvas.getAttribute("data-mode"),"exploration");
+   await page.locator("#modeBtn").click();
    assert.equal(await page.locator("#modeBtn").innerText(),"Resume exploration");
    assert.equal(await canvas.getAttribute("data-auto-advancing"),"false");
    assert.ok(Number(await canvas.getAttribute("data-friendly-trail-steps"))>0);
@@ -297,7 +298,7 @@ async function waitTurn(page,turn) {
    await page.locator("#modeBtn").tap();
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
    await waitTurn(page,required);
-   assert.equal(await canvas.getAttribute("data-mode"),"tactical");
+   assert.equal(await canvas.getAttribute("data-mode"),"exploration");
    assert.equal(await canvas.getAttribute("data-auto-advancing"),"false");
    assert.equal(await unlocking.getAttribute("data-phase"),"ready");
    assert.equal(await unlocking.evaluate(el=>el.style.getPropertyValue("--activity-progress")),"100%");
