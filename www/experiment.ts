@@ -91,10 +91,12 @@ const material=(name:string,color:Color3)=>{const m=new StandardMaterial(name,sc
 const hullMat=material("hull",new Color3(.57,.66,.76));const panelMat=material("panel",new Color3(.14,.23,.34));
 const ownedMat=material("friendly",new Color3(.12,.8,.54));ownedMat.emissiveColor=new Color3(.02,.28,.15);
 const salvageMat=material("salvage",new Color3(.85,.63,.25));salvageMat.emissiveColor=new Color3(.25,.13,.01);
+const cargoHullMat=material("cargo-hull",new Color3(.76,.79,.81));
+const cargoFrameMat=material("cargo-frame",new Color3(.19,.23,.27));
 const openSalvageMat=material("opened-salvage",new Color3(.24,.95,.85));openSalvageMat.emissiveColor=new Color3(.05,.65,.53);
 const enemyMat=material("hostile",new Color3(.8,.2,.2));enemyMat.emissiveColor=new Color3(.25,.02,.02);
 let selected=0;let selectedIds:number[]=[];let multiSelect=false;const groupOrders=new FormationOrders();let visible=new Set<string>();let orders=new Map<number,string[]>();let units=new Map<number,TransformNode>();
-let sensorGrid:Mesh|null=null,planningGrid:Mesh|null=null,highlight:Mesh|null=null,signatureGrid:Mesh|null=null,chargingGrid:Mesh|null=null;let extras:Mesh[]=[];let lastHover="";
+let sensorGrid:Mesh|null=null,planningGrid:Mesh|null=null,highlight:Mesh|null=null,signatureGrid:Mesh|null=null,chargingGrid:Mesh|null=null;let extras:Mesh[]=[];let cargoRoots:Mesh[]=[];let lastHover="";
 const friendly=()=>log.units.filter(u=>u.hp>0&&u.team_id===0);
 const formations=()=>campaign?.deployment?.formations??[];
 const selectedUnits=()=>friendly().filter(u=>selectedIds.includes(u.id));
@@ -367,7 +369,7 @@ const recalc=(rebuildGrid=true)=>{
  chargingGrid=makeGrid("charging-drives",friendly().filter(u=>chargeState(u.id)?.zone_id!=null).map(u=>u.pos),new Color3(.3,1,.95),.20);
  canvas.dataset.chargingCount=String(friendly().filter(u=>chargeState(u.id)?.zone_id!=null).length);
  if(rebuildGrid){sensorGrid?.dispose(false,true);sensorGrid=coverageMesh("sensor-coverage",visible);}
- for(const m of extras)m.dispose();extras=[];
+ for(const m of extras)m.dispose();extras=[];cargoRoots=[];
  // Shape and colour distinguish open, non-empty containers from sealed ones.
  const confirmed=new Map<string,{pos:Cell;open:boolean}>();
  for(const l of log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id))){
@@ -378,16 +380,25 @@ const recalc=(rebuildGrid=true)=>{
  canvas.dataset.openLootCount=String([...confirmed.values()].filter(l=>l.open).length);
  for(const {pos,open} of confirmed.values()){
   const mat=open?openSalvageMat:salvageMat;
-  const m=open?MeshBuilder.CreateBox("opened-salvage",{width:.72,depth:.72,height:.16},scene):MeshBuilder.CreatePolyhedron("salvage",{type:1,size:.55},scene);
-  m.position=world(pos,.65);m.material=mat;m.isPickable=false;extras.push(m);
-  const ring=MeshBuilder.CreateTorus(open?"opened-salvage-ring":"salvage-ring",{diameter:open?2.02:1.6,thickness:open?.17:.09,tessellation:24},scene);ring.position=world(pos,.08);ring.material=mat;ring.isPickable=false;extras.push(ring);
-  if(open){
-   // Two raised crate lids form a recognisable open silhouette.
-   for(const sign of [-1,1]){
-    const lid=MeshBuilder.CreateBox("opened-lid",{width:.35,depth:.72,height:.08},scene);
-    lid.position=world(pos,.86);lid.position.x+=sign*.32;lid.rotation.z=sign*.75;lid.material=mat;lid.isPickable=false;extras.push(lid);
-   }
+  const root=new Mesh("cargo-capsule",scene);root.position=world(pos,.78);root.isPickable=false;extras.push(root);cargoRoots.push(root);
+  const part=(m:Mesh,x:number,y:number,z:number,mat:typeof cargoHullMat)=>{m.parent=root;m.position.set(x,y,z);m.material=mat;m.isPickable=false;return m;};
+  const cylinder=(name:string,length:number,diameter:number,x:number,mat:typeof cargoHullMat)=>{
+   const m=part(MeshBuilder.CreateCylinder(name,{height:length,diameter,tessellation:12},scene),x,0,0,mat);m.rotation.z=Math.PI/2;return m;
+  };
+  cylinder("cargo-pressure-hull",1.34,.68,0,cargoHullMat);
+  for(const x of [-.62,0,.62])cylinder("cargo-reinforcement",.065,.75,x,cargoFrameMat);
+  for(const x of [-.76,.76]){
+   cylinder("cargo-docking-collar",.19,.49,x,cargoFrameMat);
+   cylinder("cargo-docking-port",.08,.32,x+Math.sign(x)*.11,mat);
   }
+  for(const z of [-.32,.32]){
+   part(MeshBuilder.CreateBox("cargo-longeron",{width:1.4,height:.09,depth:.09},scene),0,-.16,z,cargoFrameMat);
+   const hatch=part(MeshBuilder.CreateBox("cargo-hatch",{width:.66,height:.055,depth:.30},scene),0,open?.39:.29,z*.48,open?cargoFrameMat:cargoHullMat);
+   hatch.rotation.x=open?Math.sign(z)*.95:0;
+   part(MeshBuilder.CreateBox("cargo-beacon",{width:.13,height:.065,depth:.07},scene),.43,.30,z*.65,mat);
+  }
+  if(open)part(MeshBuilder.CreateBox("cargo-open-bay",{width:.52,height:.07,depth:.30},scene),0,.32,0,cargoFrameMat);
+  const ring=MeshBuilder.CreateTorus(open?"opened-salvage-ring":"salvage-ring",{diameter:open?2.02:1.9,thickness:open?.17:.09,tessellation:24},scene);ring.position=world(pos,.08);ring.material=mat;ring.isPickable=false;extras.push(ring);
  }
  for(const x of log.exits.filter(x=>!zoneByCell.has(x.pos.id))){const m=MeshBuilder.CreateCylinder("extraction",{height:.06,diameter:.8,tessellation:3},scene);m.position=world(x.pos,.05);m.material=ownedMat;m.isPickable=false;extras.push(m);}
  syncShips(log.units,visible);
@@ -999,6 +1010,7 @@ engine.runRenderLoop(()=>{
   if(sensorGrid&&!playback)sensorGrid.visibility=progress;
   if(progress>=1)gridRevealStart=undefined;
  }
+ if(!reducedMotion)for(const root of cargoRoots){root.rotation.x=performance.now()*.00016;root.rotation.y=.32;}
  scene.render();
  audio.updateCamera(cam.radius);
  // Use rendered positions, not hidden canonical contacts. Blend the nearest
