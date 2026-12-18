@@ -5,6 +5,11 @@ use super::formation::{FormationBook,FormationMove};
 use serde::Serialize;
 use super::equipment::{self, ModuleKind, OwnedModule, Slot, ModuleCargo, DeploymentShip};
 use std::collections::{BTreeMap, BTreeSet};
+use super::rival_economy::{EconomyRule,reinvest_rival,fit_rival,pick_deployment};
+use super::strategy::Fitting;
+const LIVE_RIVAL_RULE:EconomyRule=EconomyRule::Pressure; // cash-sensitive behaviour; zero launch fees
+const RIVAL_OWNERS:usize=4;
+
 
 pub const MAX_FLEET: usize = 6;
 pub const REPAIR_PER_HP: u64 = 2;
@@ -164,13 +169,17 @@ pub struct Campaign {
     expeditions: u32,
     active: Option<Active>,
     last_settlement: Option<Settlement>,
+    // Only the player-owned campaign schedules rival ledgers. The ledgers
+    // themselves have no nested rivals and use shared settlement transactions.
+    rivals: Vec<Campaign>,
+    active_rivals: Vec<usize>,
 }
 
 impl Default for Campaign {
     fn default() -> Self {
         let fleet = [(1, AiArchetype::Scout), (2, AiArchetype::Dreadnaught)]
             .into_iter().map(|(id, archetype)| (id, Ship { id, archetype, hp: max_hp(archetype), modules: BTreeMap::new() })).collect();
-        Self { galaxy_seed: None, credits: STARTING_CREDITS, fleet, loadout_groups:BTreeMap::new(), next_ship_id: 3, next_module_id: 1, module_salvage: true, stash: BTreeMap::new(), expeditions: 0, active: None, last_settlement: None }
+        Self { galaxy_seed: None, credits: STARTING_CREDITS, fleet, loadout_groups:BTreeMap::new(), next_ship_id: 3, next_module_id: 1, module_salvage: true, stash: BTreeMap::new(), expeditions: 0, active: None, last_settlement: None, rivals:Vec::new(), active_rivals:Vec::new() }
     }
 }
 
@@ -182,16 +191,16 @@ impl Campaign {
     // Headless experiment only: grants an exact asymmetric starting portfolio.
     // Normal campaigns still use the unchanged default starting fleet/cash.
     #[cfg(not(target_arch="wasm32"))]
-    pub(crate) fn experimental_owner(owner:u8, credits:u64, hulls:&[AiArchetype], fitted:bool) -> Self {
+    pub(crate) fn owner_with_portfolio(owner:u8, credits:u64, hulls:&[AiArchetype], fitted:bool) -> Self {
         let mut c=Self::rival_owner(owner);
         c.fleet.clear();
         c.next_ship_id=1;
         c.credits=100_000;
         for &hull in hulls {
-            let id=c.buy(hull).expect("valid experimental hull");
+            let id=c.buy(hull).expect("valid starting hull");
             if fitted && hull==AiArchetype::Dreadnaught {
                 for kind in [ModuleKind::ImprovedWeapon,ModuleKind::ReinforcedArmour,ModuleKind::AdvancedSensors] {
-                    let module=c.buy_module(kind).expect("experimental fitting grant");
+                    let module=c.buy_module(kind).expect("starting fitting grant");
                     c.fit(id,module).expect("valid experimental fitting");
                 }
                 c.repair(id).expect("restore granted hull");
@@ -201,7 +210,7 @@ impl Campaign {
         c
     }
     #[cfg(not(target_arch="wasm32"))]
-    pub(crate) fn charge_experimental_launch(&mut self,cost:u64)->Result<(),&'static str>{
+    pub(crate) fn charge_launch(&mut self,cost:u64)->Result<(),&'static str>{
         self.require_hangar()?;
         self.credits=self.credits.checked_sub(cost).ok_or("insufficient launch credits")?;
         Ok(())
@@ -307,18 +316,15 @@ impl Campaign {
         Ok(cost)
     }
     pub fn deploy(&mut self, seed: u64, ids: &[u32]) -> Result<TurnLog, &'static str> {
-        self.deploy_internal(seed,ids,false)
+        self.deploy_formed(seed,ids)
     }
     pub fn deploy_formed(&mut self,seed:u64,ids:&[u32])->Result<TurnLog,&'static str>{
-        self.deploy_internal(seed,ids,true)
-    }
-    fn deploy_internal(&mut self,seed:u64,ids:&[u32],formed:bool)->Result<TurnLog,&'static str>{
         self.require_hangar()?;
         if ids.is_empty() || ids.len() > MAX_FLEET { return Err("invalid deployment size"); }
         let unique: BTreeSet<_> = ids.iter().copied().collect();
         if unique.len() != ids.len() { return Err("duplicate ship"); }
         let mut ordered=ids.to_vec();
-        if formed {ordered.sort_by_key(|id|self.loadout_groups.get(id).copied().unwrap_or(1));}
+        ordered.sort_by_key(|id|self.loadout_groups.get(id).copied().unwrap_or(1));
         let ids=ordered.as_slice();
         let ships: Vec<Ship> = ids.iter().map(|id| self.fleet.get(id).cloned().ok_or("unknown ship"))
             .collect::<Result<_, _>>()?;
@@ -326,15 +332,42 @@ impl Campaign {
         let roster: Vec<_> = ships.iter().map(|s| DeploymentShip { archetype: s.archetype, hp: s.hp, modules: s.modules.values().cloned().collect() }).collect();
         let groups:Vec<_>=ids.iter().map(|id|self.loadout_groups.get(id).copied().unwrap_or(1)).collect();
         let galaxy_seed = self.galaxy_seed.unwrap_or(seed);
-        let game=if formed {
-            let environment=super::environment::DeploymentEnvironment::for_encounter(galaxy_seed,seed);
-            Game::new_formed(seed,&roster,&groups,self.module_salvage,environment)
-        } else {Game::new_with_roster(seed,&roster,self.module_salvage)};
-
+        // Durable rivals rotate through available encounter slots. Dormant and
+        // insolvent owners do not receive free hulls or disposable substitutes.
+        if self.rivals.is_empty() {
+            self.rivals=(1..=RIVAL_OWNERS).map(|id|Self::rival_owner(id as u8)).collect();
+        }
+        let max_rivals=Game::encounter_team_count(seed).saturating_sub(1);
+        let mut rosters=BTreeMap::from([(0,roster)]);
+        let mut doctrines=BTreeMap::new();
+        let mut participants=Vec::new();
+        for offset in 0..self.rivals.len() {
+            if participants.len()>=max_rivals { break; }
+            let owner=(self.expeditions as usize+offset)%self.rivals.len();
+            let hunter=owner%2==0;
+            let rival=&mut self.rivals[owner];
+            reinvest_rival(rival,LIVE_RIVAL_RULE,hunter)?;
+            let ids=pick_deployment(rival,LIVE_RIVAL_RULE);
+            if ids.is_empty(){continue;}
+            fit_rival(rival,&ids,LIVE_RIVAL_RULE,if hunter{Fitting::Combat}else{Fitting::Salvage})?;
+            let ids=pick_deployment(rival,LIVE_RIVAL_RULE);
+            if ids.is_empty(){continue;}
+            let team=rosters.len() as u8;
+            rosters.insert(team,rival.shared_roster(&ids)?);
+            doctrines.insert(team,(hunter,LIVE_RIVAL_RULE.pressure(rival.credits)));
+            participants.push((owner,team,ids));
+        }
+        let mut game=Game::new_formed(seed,galaxy_seed,&rosters,Some(&groups),self.module_salvage,&doctrines,Some(rosters.len()));
+        game.identify_faction(0,0);
+        for (owner,team,_) in &participants {game.identify_faction(*team,*owner+1);}
         let snapshot = game.snapshot();
+        for (owner,team,ids) in &participants {
+            self.rivals[*owner].begin_shared(seed,*team,ids,&snapshot)?;
+        }
+        self.active_rivals=participants.into_iter().map(|(owner,_,_)|owner).collect();
         let units: Vec<_> = snapshot.units.iter().filter(|u| u.team_id == 0).collect();
         assert_eq!(units.len(), ships.len());
-        let formations=formed.then(||FormationBook::new(units.iter().zip(&groups).map(|(u,&g)|(u.id,g))));
+        let formations=Some(FormationBook::new(units.iter().zip(&groups).map(|(u,&g)|(u.id,g))));
         let mapped = units.into_iter().zip(ships).map(|(u, ship)| {
             assert_eq!(u.archetype, ship.archetype);
             assert_eq!(u.hp, ship.hp);
@@ -383,14 +416,7 @@ impl Campaign {
         self.active.as_ref()?.game.as_ref()?.observation(0)
     }
     pub fn submit(&mut self, command_id: u64, expected_revision: u64, intent: TeamTurnIntent) -> Result<CommandReply, &'static str> {
-        let active = self.active.as_mut().ok_or("no active expedition")?;
-        if active.formations.is_some(){return Err("use formation orders for this expedition");}
-        if active.ships.is_empty() { return Err("expedition resolved; settle first"); }
-        let reply = active.game.as_mut().ok_or("shared expedition")?.submit_team_intent(command_id, expected_revision, 0, intent);
-        if let CommandReply::Accepted(ref accepted) = reply {
-            if let Some(ref log) = accepted.resolved_turn { active.record(log); }
-        }
-        Ok(reply)
+        self.submit_unit_orders(command_id,expected_revision,intent)
     }
     /// An order targets exactly the chosen unit IDs. Moving a subset splits it
     /// from its previous formation, and moving multiple selected ships groups
@@ -461,6 +487,11 @@ impl Campaign {
             if let Some(ref log)=accepted.resolved_turn{active.record(log);}
         }
         active.formation_replies.insert(command_id,reply.clone());
+        if let CommandReply::Accepted(ref accepted)=reply {
+            if let Some(ref log)=accepted.resolved_turn{
+                for &owner in &self.active_rivals {self.rivals[owner].record_shared(log);}
+            }
+        }
         Ok(reply)
     }
 
@@ -474,35 +505,62 @@ impl Campaign {
         Ok(log)
     }
 
-    pub(crate) fn step_agent(&mut self, intent: TeamTurnIntent) -> Result<CommandReply, &'static str> {
-        // The optional formed headless mode uses the same transaction and
-        // explicit extraction orders as the browser. Each agent controls
-        // individual ships, rather than trying to preserve rigid formations.
-        if self.active.as_ref().is_some_and(|a|a.formations.is_some()) {
-            let snapshot=self.snapshot().ok_or("no active expedition")?;
-            let revision=self.revision()?;
-            let mut orders=super::formation::FormationTurn{moves:Vec::new(),extraction:Vec::new(),loot:Vec::new(),cargo_moves:Vec::new(),cargo_transfers:Vec::new()};
-            for action in intent.unit_intents {
-                let (id,target)=match action {
-                    UnitIntent::Hold{unit_id}=>(unit_id,None),
-                    UnitIntent::Move{unit_id,to_cell_id}=>(unit_id,Some(to_cell_id)),
-                };
-                let unit=snapshot.units.iter().find(|u|u.id==id&&u.team_id==0).ok_or("unknown agent unit")?;
-                if target.is_some_and(|cell|cell.to_string()!=unit.pos.id) {
-                    orders.moves.push(FormationMove{unit_ids:vec![id],to_cell_id:target.unwrap()});
-                } else if snapshot.extraction_zones.iter().any(|z|z.cells.iter().any(|c|c.id==unit.pos.id)) {
-                    orders.extraction.push(super::formation::ExtractionOrder{unit_ids:vec![id],start:true});
+    pub(crate) fn step_agent(&mut self, intent:TeamTurnIntent)->Result<CommandReply,&'static str>{
+        // Policy agents have move/hold intents. Convert deliberate holds at
+        // adjacent containers into the same open and instant-take actions.
+        let snapshot=self.snapshot().ok_or("no active expedition")?;
+        let mut open=Vec::new();
+        let mut containers=BTreeSet::new();
+        for action in &intent.unit_intents {
+            let id=match action {UnitIntent::Hold{unit_id}=>*unit_id,
+                UnitIntent::Move{unit_id,to_cell_id} if snapshot.units.iter().any(|u|u.id==*unit_id&&u.pos.id==to_cell_id.to_string())=>*unit_id,
+                _=>continue};
+            let Some(unit)=snapshot.units.iter().find(|u|u.id==id&&u.team_id==0)else{continue;};
+            if snapshot.exits.iter().any(|e|e.pos.id==unit.pos.id){continue;}
+            let dist=|n:&super::sim::LootView|{let q=n.pos.q-unit.pos.q;let r=n.pos.r-unit.pos.r;q.abs().max(r.abs()).max((q+r).abs())};
+            for node in snapshot.loot.iter().filter(|n|!n.claimed&&dist(n)<=1){
+                if containers.contains(&node.container_id){continue;}
+                if node.progress<node.required {
+                    if unit.inventory_used<unit.inventory_slots||unit.cargo.iter().any(|c|c.module.is_none()){
+                        open.push(super::formation::LootOrder{unit_id:id,loot_id:node.id,cargo_cell:None});
+                        containers.insert(node.container_id);break;
+                    }
+                }else{
+                    for cell in 0..unit.inventory_slots{
+                        let rev=self.revision()?;
+                        if self.cargo_action(rev,super::formation::CargoAction::Take{unit_id:id,loot_id:node.id,cell}).is_ok(){break;}
+                    }
                 }
             }
-            return self.submit_formation_turn(revision+1,revision,orders);
         }
-        let active = self.active.as_mut().ok_or("no active expedition")?;
-        if active.ships.is_empty() { return Err("expedition resolved; settle first"); }
-        let reply = active.game.as_mut().ok_or("shared expedition")?.step_agent(0, intent);
-        if let CommandReply::Accepted(ref accepted) = reply {
-            if let Some(ref log) = accepted.resolved_turn { active.record(log); }
+        let revision=self.revision()?;
+        self.submit_unit_orders_with_loot(revision+1,revision,intent,open)
+    }
+
+    // Older unit-order clients and native agents share the formed transaction.
+    fn submit_unit_orders(&mut self,command_id:u64,revision:u64,intent:TeamTurnIntent)->Result<CommandReply,&'static str>{
+        self.submit_unit_orders_with_loot(command_id,revision,intent,Vec::new())
+    }
+
+    fn submit_unit_orders_with_loot(&mut self,command_id:u64,revision:u64,intent:TeamTurnIntent,loot:Vec<super::formation::LootOrder>)->Result<CommandReply,&'static str>{
+        if let Some(reply)=self.active.as_ref().and_then(|a|a.formation_replies.get(&command_id)){return Ok(reply.clone());}
+        let snapshot=self.snapshot().ok_or("no active expedition")?;
+        let mut orders=super::formation::FormationTurn{moves:Vec::new(),extraction:Vec::new(),loot,cargo_moves:Vec::new(),cargo_transfers:Vec::new()};
+        let mut seen=BTreeSet::new();
+        for action in intent.unit_intents {
+            let (id,target)=match action {
+                UnitIntent::Hold{unit_id}=>(unit_id,None),
+                UnitIntent::Move{unit_id,to_cell_id}=>(unit_id,Some(to_cell_id)),
+            };
+            if !seen.insert(id){return Err("duplicate unit order");}
+            let unit=snapshot.units.iter().find(|u|u.id==id&&u.team_id==0).ok_or("unknown agent unit")?;
+            if target.is_some_and(|cell|cell.to_string()!=unit.pos.id) {
+                orders.moves.push(FormationMove{unit_ids:vec![id],to_cell_id:target.unwrap()});
+            } else if snapshot.extraction_zones.iter().any(|z|z.cells.iter().any(|c|c.id==unit.pos.id)) {
+                orders.extraction.push(super::formation::ExtractionOrder{unit_ids:vec![id],start:true});
+            }
         }
-        Ok(reply)
+        self.submit_formation_turn(command_id,revision,orders)
     }
     pub fn ready_to_settle(&self) -> bool {
         self.active.as_ref().is_some_and(|a| a.ships.is_empty())
@@ -525,7 +583,20 @@ impl Campaign {
             };
             recovered_modules.push(OwnedModule { id, kind: module.kind, integrity: module.integrity });
         }
-        let active = self.active.take().expect("checked active");
+        let mut active = self.active.take().expect("checked active");
+        if !self.active_rivals.is_empty() {
+            let game=active.game.as_mut().expect("player expedition");
+            game.abandon_team(active.team_id);
+            // The player leaving does not freeze rivals or forfeit their ships.
+            // Give remaining factions the same 90-turn extraction budget after
+            // departure; their final settlement still forfeits any timed-out hulls.
+            for _ in 0..90 {
+                if self.active_rivals.iter().all(|&owner|self.rivals[owner].ready_to_settle()){break;}
+                let log=game.step_fleet_ai();
+                for &owner in &self.active_rivals {self.rivals[owner].record_shared(&log);}
+            }
+            for owner in std::mem::take(&mut self.active_rivals) {self.rivals[owner].settle(true)?;}
+        }
         self.next_module_id = next_id;
         for module in &recovered_modules {
             assert!(self.stash.insert(module.id, module.clone()).is_none());
@@ -548,6 +619,35 @@ impl Campaign {
 mod tests {
     use super::*;
     use crate::game::agent::{Agent, ExtractionFirst};
+
+    #[test]
+    fn persistent_rivals_settle_and_redeploy_without_fees_or_free_replacements() {
+        let mut c=Campaign::default();
+        let log=c.deploy_formed(42,&[1]).unwrap();
+        let invited=c.active_rivals.clone();
+        assert!(!invited.is_empty());
+        for &owner in &invited {
+            let ledger=&c.rivals[owner];
+            assert!(ledger.active.is_some());
+            let team=ledger.active.as_ref().unwrap().team_id;
+            assert_eq!(log.units.iter().filter(|u|u.team_id==team).count(),ledger.active.as_ref().unwrap().deployed.len());
+        }
+        c.settle(true).unwrap();
+        for &owner in &invited{
+            let ledger=&c.rivals[owner];
+            let settlement=ledger.last_settlement.as_ref().unwrap();
+            assert_eq!(ledger.expeditions,1);
+            assert_eq!(settlement.credits_after,settlement.credits_before+settlement.extracted_value);
+            assert_eq!(settlement.deployed.len(),settlement.returned.len()+settlement.destroyed.len()+settlement.stranded.len());
+            for returned in &settlement.returned {assert_eq!(ledger.fleet[&returned.id].hp,returned.hp);}
+        }
+        // An insolvent faction must stay dormant, even if every rival is gone.
+        for ledger in &mut c.rivals {ledger.fleet.clear();ledger.credits=0;}
+        let next=c.deploy_formed(43,&[2]).unwrap();
+        assert_eq!(next.teams.len(),1);
+        assert!(next.units.iter().all(|u|u.team_id==0));
+        assert!(c.active_rivals.is_empty());
+    }
 
     #[test]
     fn formed_deployment_keeps_galaxy_and_authoritative_zone_cells() {
@@ -763,7 +863,7 @@ mod tests {
         a.fit(2,id).unwrap();
         assert_ne!(id,b.buy_module(ModuleKind::ImprovedWeapon).unwrap());
         let rosters = BTreeMap::from([(0,a.shared_roster(&[2]).unwrap()),(1,b.shared_roster(&[1]).unwrap())]);
-        let game = Game::new_shared(42,&rosters,2);
+        let game = Game::new_formed(42,42,&rosters,None,true,&BTreeMap::new(),Some(2));
         let mut log = game.snapshot();
         a.begin_shared(42,0,&[2],&log).unwrap();
         b.begin_shared(42,1,&[1],&log).unwrap();

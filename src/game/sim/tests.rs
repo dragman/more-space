@@ -85,7 +85,6 @@ fn make_test_state() -> SimState {
         pos: center,
         heading: HexHeading::NorthWest,
         hp: 16,
-        spawn_turn: 0,
         inventory_used: 0,
         cargo:Vec::new(),
         fitted_modules: Vec::new(),
@@ -100,7 +99,6 @@ fn make_test_state() -> SimState {
         pos: enemy,
         heading: HexHeading::West,
         hp: 16,
-        spawn_turn: 0,
         inventory_used: 0,
         cargo:Vec::new(),
         fitted_modules: Vec::new(),
@@ -152,49 +150,6 @@ fn tick_never_produces_unit_collisions() {
             "two living units occupied the same tile"
         );
     }
-}
-
-#[test]
-fn ai_exfils_when_inventory_nearly_full() {
-    let mut sim = make_test_state();
-    let unit = sim.units.iter_mut().find(|u| u.id == 1).expect("unit 1");
-    unit.inventory_used = unit.stats.inventory_slots.saturating_sub(1);
-    let enemy_pos = sim.units.iter().find(|u| u.id == 2).unwrap().pos;
-    set_belief(&mut sim, 0, enemy_pos, 0.1, 0.1);
-
-    let unit_snapshot = sim.units.iter().find(|u| u.id == 1).unwrap().clone();
-    let mut rng = ChaCha8Rng::seed_from_u64(5);
-    let decision = sim.ai.choose_movement_decision(&mut rng, &unit_snapshot, &sim);
-
-    assert_eq!(decision.intent_kind, DecisionIntent::Retreat);
-    assert!(matches!(decision.intent, MovementIntent::Toward(_)));
-    assert!(decision.reason.contains("exfil score"));
-}
-
-#[test]
-fn ai_exfils_after_long_time_with_weak_signals() {
-    let mut sim = make_test_state();
-    sim.turn = 18;
-    sim.units.retain(|u| u.id == 1);
-    let unit = sim.units.iter_mut().find(|u| u.id == 1).expect("unit 1");
-    unit.spawn_turn = 0;
-    unit.inventory_used = 0;
-
-    // Keep all beliefs weak so stale-exfil dominates and mop-up is not triggered.
-    for team_knowledge in &mut sim.knowledge {
-        for belief in &mut team_knowledge.beliefs {
-            belief.loot = 0.12;
-            belief.enemy = 0.12;
-        }
-    }
-
-    let unit_snapshot = sim.units.iter().find(|u| u.id == 1).unwrap().clone();
-    let mut rng = ChaCha8Rng::seed_from_u64(6);
-    let decision = sim.ai.choose_movement_decision(&mut rng, &unit_snapshot, &sim);
-
-    assert_eq!(decision.intent_kind, DecisionIntent::Retreat);
-    assert!(matches!(decision.intent, MovementIntent::Toward(_)));
-    assert!(decision.reason.contains("weak signals"));
 }
 
 #[test]
@@ -386,7 +341,7 @@ fn joint_turn_rejects_partial_or_foreign_orders_without_advancing() {
     let log = sim.step_joint(&mut rng, vec![(0, order(1)), (1, order(2))]).unwrap();
     assert_eq!(log.turn, 1);
     assert_eq!(log.events.iter().filter(|e| matches!(e, SimEvent::UnitDecision { reason, .. } if reason == "intent hold")).count(), 2);
-    assert!(!sim.joint_turn);
+    assert!(sim.pending_intents.is_empty());
 }
 
 #[test]
@@ -606,21 +561,6 @@ fn campaign_scan_emission_does_not_overwrite_direct_observation() {
     sim.reveal_active_scan(&enemy,&mut Vec::new());
     let idx=sim.grid.cell_index(pack_id(enemy.pos.x,enemy.pos.z)).unwrap();
     assert_eq!(sim.knowledge[0].beliefs[idx].enemy,1.0);
-}
-
-#[test]
-fn campaign_ai_cannot_track_hidden_enemy_position() {
-    let mut sim=make_test_state();
-    sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
-    let own=sim.units[0].clone();
-    sim.units[1].pos=CubeCoord::new(5,-5,0);
-    let mut rng=ChaCha8Rng::seed_from_u64(21);
-    let first=sim.ai.choose_movement_decision(&mut rng,&own,&sim);
-    sim.units[1].pos=CubeCoord::new(-5,5,0);
-    let mut rng=ChaCha8Rng::seed_from_u64(21);
-    let second=sim.ai.choose_movement_decision(&mut rng,&own,&sim);
-    assert_eq!(first.target,second.target);
-    assert_eq!(first.reason,second.reason);
 }
 
 #[test]

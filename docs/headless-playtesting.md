@@ -1,3 +1,5 @@
+> Historical implementation plan: the legacy AI and point-extraction runner described below have been retired. Current default is the sensor-limited fleet controller and shared formed encounter; see the README. The former rivals runner is superseded by the economy sweep.
+
 # Headless playtesting: implementation plan
 
 ## Goal

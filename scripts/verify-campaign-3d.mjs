@@ -10,25 +10,27 @@ const {deploymentEnvironment,reconcileOrders,orderSegments,campaignMessages}=awa
 wasm.initSync({module:fs.readFileSync(new URL("../pkg/more_space_bg.wasm",import.meta.url))});
 const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,JSON.stringify(r));return r.value;};
 unwrap(wasm.init_campaign());
-const first=unwrap(wasm.campaign_deploy(42n,"[1]"));
+const first=unwrap(wasm.campaign_deploy(47n,"[1]"));
 const scout=first.units.find(u=>u.team_id===0);
-const exit=first.exits[2].pos;
-const universe=JSON.parse(wasm.generate_universe(42n));
-const environment=deploymentEnvironment(universe,42n);
-assert.deepEqual(environment,deploymentEnvironment(universe,42n));
+const hexDist=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+b.q-a.r-b.r));
+const exit=first.exits.map(e=>e.pos).sort((a,b)=>hexDist(a,scout.pos)-hexDist(b,scout.pos))[0];
+const universe=JSON.parse(wasm.generate_universe(47n));
+const environment=deploymentEnvironment(universe,47n);
+assert.deepEqual(environment,deploymentEnvironment(universe,47n));
 assert.ok(universe.systems.some(s=>s.id===environment.systemId));
 const own=new Map(unwrap(wasm.campaign_deployment_status()).ships.map(s=>[s.unit_id,s.ship_id]));
 const orders=new Map([[scout.id,[exit.id]]]);
 assert.equal(orderSegments(orders,[scout],new Map([[exit.id,exit]])).length,1);
-const reply=unwrap(wasm.campaign_submit(1n,BigInt(unwrap(wasm.campaign_revision())),JSON.stringify({unit_intents:[{type:"move",unit_id:scout.id,to_cell_id:Number(exit.id)}]})));
-assert.equal(reply.status,"accepted");
-const resolved=reply.resolved_turn;
-const {verifyCombatReplay}=await import("./verify-combat-playback.mjs");
+let resolved=first;let allEvents=[];
+for(let i=1;i<=45&&!unwrap(wasm.campaign_deployment_status()).ready;i++){
+ const live=resolved.units.find(u=>u.id===scout.id);
+ const command=live.pos.id===exit.id?{type:"hold",unit_id:scout.id}:{type:"move",unit_id:scout.id,to_cell_id:Number(exit.id)};
+ const reply=unwrap(wasm.campaign_submit(BigInt(i),BigInt(unwrap(wasm.campaign_revision())),JSON.stringify({unit_intents:[command]})));
+ assert.equal(reply.status,"accepted");resolved=reply.resolved_turn;allEvents.push(...resolved.events);
+}
 assert.ok(first.units.every(u=>u.hp_max>=u.hp));
-verifyCombatReplay(first,resolved,new Set(resolved.events.flatMap(e=>e.type==="attack"?[e.attacker_pos.id,e.target_pos.id]:[])));
-const messages=campaignMessages(resolved.events,own);
+const messages=campaignMessages(allEvents,own);
 assert.ok(messages.some(s=>s.includes("extracted")));
-assert.ok(messages.some(s=>s.includes("damage")));
 assert.deepEqual(campaignMessages([{type:"attack",attacker_id:102,target_id:103,hit:true,damage:100,weapon_type:"hidden"}],own),[]);
 reconcileOrders(orders,resolved.units);assert.equal(orders.size,0);
 assert.equal(unwrap(wasm.campaign_deployment_status()).ready,true);
@@ -36,12 +38,12 @@ const settlement=unwrap(wasm.campaign_settle(false));
 assert.deepEqual(settlement.returned.map(s=>s.id),[1]);
 const hangar=unwrap(wasm.campaign_state());
 assert.equal(hangar.expeditions,1);
-const damaged=hangar.fleet.find(s=>s.id===1);
-assert.ok(damaged.hp<scout.hp);
+const returned=hangar.fleet.find(s=>s.id===1);
+assert.ok(returned.hp<scout.hp,"repair fixture returned damaged");
 unwrap(wasm.campaign_repair(1));
 const repaired=unwrap(wasm.campaign_state());
-assert.ok(repaired.credits<hangar.credits);
-const second=unwrap(wasm.campaign_deploy(43n,"[1,2]"));
+assert.equal(repaired.credits,hangar.credits-2*(scout.hp-returned.hp));
+const second=unwrap(wasm.campaign_deploy(48n,"[1,2]"));
 assert.equal(second.turn,0);
 assert.deepEqual(unwrap(wasm.campaign_deployment_status()).ships.map(s=>s.ship_id).sort(),[1,2]);
 assert.equal(second.units.find(u=>u.team_id===0&&u.archetype==="scout").hp,scout.hp);
@@ -52,6 +54,24 @@ const queue=new Map([[9,["b","c"]]]);
 assert.deepEqual(orderSegments(queue,[unit],new Map([["b",b],["c",c]])).map(s=>[s.from.id,s.to.id]),[["a","b"],["b","c"]]);
 reconcileOrders(queue,[{...unit,pos:b}]);assert.deepEqual(queue.get(9),["c"]);
 reconcileOrders(queue,[]);assert.equal(queue.size,0);
+// Independently verify a real canonical combat turn; reaching an exit no
+// longer implies an automatic shot or instant extraction.
+const {verifyCombatReplay}=await import("./verify-combat-playback.mjs");
+let verifiedCombat=false;
+for(let seed=42;seed<48&&!verifiedCombat;seed++){
+ unwrap(wasm.init_campaign());
+ let previous=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
+ for(let turn=1;turn<=45&&!unwrap(wasm.campaign_deployment_status()).ready;turn++){
+  const reply=unwrap(wasm.campaign_submit_formed(BigInt(turn),BigInt(unwrap(wasm.campaign_revision())),JSON.stringify({moves:[],extraction:[],loot:[]})));
+  const current=reply.resolved_turn;
+  if(current.events.some(e=>e.type==="attack"&&e.hit)){
+   verifyCombatReplay(previous,current,new Set(current.events.flatMap(e=>e.type==="attack"?[e.attacker_pos.id,e.target_pos.id]:[])));
+   verifiedCombat=true;break;
+  }
+  previous=current;
+ }
+}
+assert.ok(verifiedCombat,"real canonical campaign combat fixture");
 // The native campaign now receives authoritative geography from Rust.
 unwrap(wasm.init_campaign());
 const formed=unwrap(wasm.campaign_deploy_formed(42n,"[1]"));
@@ -168,19 +188,27 @@ console.log("Immediate salvage, different adjacent recipient, placement, rearran
 // onto a populated cell must release the source cell and conserve the ledger.
 {
  unwrap(wasm.init_campaign());
- const start=unwrap(wasm.campaign_deploy_formed(516n,"[1,2]"));
- const first=start.loot.find(l=>l.id===8),second=start.loot.find(l=>l.id===18);
- assert.equal(first.required,1);
- assert.equal(second.required,2);
- let revision=0n;
- const open=(command,loot)=>{const reply=unwrap(wasm.campaign_submit_formed(BigInt(command),revision++,JSON.stringify({moves:[],loot})));assert.equal(reply.status,"accepted");return reply.resolved_turn;};
+ let start=unwrap(wasm.campaign_deploy_formed(42n,"[1,2]"));
+ let revision=0n,command=1n;
+ const submit=(moves,loot=[])=>{const reply=unwrap(wasm.campaign_submit_formed(command++,revision++,JSON.stringify({moves,loot})));assert.equal(reply.status,"accepted");return reply.resolved_turn;};
+ const target="158913789957";
+ for(let i=0;i<10&&unwrap(wasm.campaign_deployment_status()).formations[0].anchor.id!==target;i++){
+   start=submit([{unit_ids:[1,2],to_cell_id:Number(target)}]);
+ }
+ assert.equal(unwrap(wasm.campaign_deployment_status()).formations[0].anchor.id,target);
+ const first=start.loot.find(l=>l.id===4),second=start.loot.find(l=>l.id===21);
+ assert.ok(first&&second);
  const a={unit_id:1,loot_id:first.id,cargo_cell:null},b={unit_id:2,loot_id:second.id,cargo_cell:null};
- open(1,[a,b]);
- const opened=open(2,[b]);
+ let opened=start;
+ for(let i=0;i<Math.max(first.required,second.required);i++){
+  const orders=[a,b].filter(o=>{const item=opened.loot.find(l=>l.id===o.loot_id);return item.progress<item.required;});
+  if(orders.length)opened=submit([],orders);
+ }
+ const openedTurn=opened.turn;
  const value=id=>opened.loot.find(l=>l.id===id).value;
  const total=value(first.id)+value(second.id);
  assert.ok(value(first.id)>0&&value(second.id)>0);
- const act=action=>{const log=unwrap(wasm.campaign_cargo_action(revision++,JSON.stringify(action)));assert.equal(log.turn,2);return log;};
+ const act=action=>{const log=unwrap(wasm.campaign_cargo_action(revision++,JSON.stringify(action)));assert.equal(log.turn,openedTurn);return log;};
  act({type:"take",unit_id:1,loot_id:first.id,cell:0});
  act({type:"take",unit_id:2,loot_id:second.id,cell:0});
  const merged=act({type:"transfer",from_unit:1,to_unit:2,loot_id:first.id,cell:0});

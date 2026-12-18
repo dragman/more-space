@@ -1,13 +1,13 @@
-//! Native, offline baseline runner. Legacy AI can inspect hidden state.
+//! Native, offline runner using the same fleet encounters as the game.
 use crate::game::{sim::{CellRef, SimConfig, SimEvent, UnitView}, Game};
 use serde::Serialize;
 use crate::game::{agent::{Agent, ExtractionFirst, ExpeditionAgent, ExpeditionStyle, SelectiveHunter}, protocol::CommandReply};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Policy { Legacy, ExtractionFirst, Explorer, Opportunist, Cautious, Greedy, Hunter, SelectiveHunter }
+pub enum Policy { Fleet, ExtractionFirst, Explorer, Opportunist, Cautious, Greedy, Hunter, SelectiveHunter }
 impl Policy {
     pub fn name(self) -> &'static str {
-        match self { Self::Legacy => "legacy-ai", Self::ExtractionFirst => "extraction-first", Self::Explorer => "explorer", Self::Opportunist => "opportunist", Self::Cautious => "cautious", Self::Greedy => "greedy", Self::Hunter => "hunter", Self::SelectiveHunter => "selective-hunter" }
+        match self { Self::Fleet => "fleet-ai", Self::ExtractionFirst => "extraction-first", Self::Explorer => "explorer", Self::Opportunist => "opportunist", Self::Cautious => "cautious", Self::Greedy => "greedy", Self::Hunter => "hunter", Self::SelectiveHunter => "selective-hunter" }
     }
 }
 use std::collections::BTreeMap;
@@ -155,7 +155,7 @@ pub struct Report {
 /// Run until team 0 has no units left or the harness turn cap is reached.
 /// Timeline is opt-in; no complete turn logs or command replies are retained.
 pub fn run(seed: u64, max_turns: u32, timeline: bool) -> Report {
-    run_with_policy(seed, max_turns, timeline, Policy::Legacy)
+    run_with_policy(seed, max_turns, timeline, Policy::Fleet)
 }
 
 pub fn run_with_policy(seed: u64, max_turns: u32, timeline: bool, policy: Policy) -> Report {
@@ -163,7 +163,7 @@ pub fn run_with_policy(seed: u64, max_turns: u32, timeline: bool, policy: Policy
 }
 
 pub fn run_ecosystem(seed: u64, max_turns: u32, timeline: bool, policy: Policy, population: Population) -> Report {
-    assert!(policy != Policy::Legacy, "ecosystem requires observation-based policies");
+    assert!(policy != Policy::Fleet, "ecosystem requires observation-based policies");
     run_game(Game::new(seed), seed, max_turns, timeline, policy, Some(population))
 }
 
@@ -203,7 +203,7 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: P
             }).collect();
             game.step_joint(orders).expect("complete valid joint orders")
         } else { match policy {
-            Policy::Legacy => game.step_legacy_ai(),
+            Policy::Fleet => game.step_fleet_ai(),
             Policy::ExtractionFirst | Policy::Explorer | Policy::Opportunist | Policy::Cautious | Policy::Greedy | Policy::Hunter | Policy::SelectiveHunter => {
                 let observation = game.observation(0).expect("controlled team exists");
                 let intent = agent.decide(&observation);
@@ -336,8 +336,8 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: P
         population: population.map(Population::name),
         team_policies,
         information_model: if population.is_some() { "all teams use own units, known exits, team beliefs and current visible contacts; simultaneous movement orders" } else { match policy {
-            Policy::Legacy => "legacy AI accesses authoritative enemy state; not fair player observations",
-            Policy::ExtractionFirst | Policy::Explorer | Policy::Opportunist | Policy::Cautious | Policy::Greedy | Policy::Hunter | Policy::SelectiveHunter => "team 0 uses own units, known exits, team beliefs and current visible contacts; opponents remain legacy AI",
+            Policy::Fleet => "all teams use the canonical sensor-limited fleet controller",
+            Policy::ExtractionFirst | Policy::Explorer | Policy::Opportunist | Policy::Cautious | Policy::Greedy | Policy::Hunter | Policy::SelectiveHunter => "team 0 uses own units, known exits, team beliefs and current visible contacts; opponents use the canonical fleet AI",
         }},
         config: game.config().clone(),
         max_turns,
@@ -373,8 +373,8 @@ mod tests {
         let a = run_with_policy(42, 20, true, Policy::ExtractionFirst);
         let b = run_with_policy(42, 20, true, Policy::ExtractionFirst);
         assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap());
-        let legacy = run(42, 20, true);
-        assert_eq!(serde_json::to_value(&a.config).unwrap(), serde_json::to_value(&legacy.config).unwrap());
+        let baseline = run(42, 20, true);
+        assert_eq!(serde_json::to_value(&a.config).unwrap(), serde_json::to_value(&baseline.config).unwrap());
         assert!(a.timeline.iter().any(|t| t.controlled.moves > 0));
     }
 
@@ -411,11 +411,11 @@ mod tests {
     }
 
     #[test]
-    fn legacy_ai_steps_and_moves() {
+    fn fleet_ai_steps_and_moves() {
         let mut game = Game::new(42);
         let mut moved = false;
         for expected in 1..=5 {
-            let log = game.step_legacy_ai();
+            let log = game.step_fleet_ai();
             assert_eq!(log.turn, expected);
             assert_eq!(game.revision(), u64::from(expected));
             moved |= log.events.iter().any(|e| matches!(e, SimEvent::UnitMoved { .. }));
@@ -450,7 +450,7 @@ mod tests {
 
 fn make_agent(policy: Policy) -> Box<dyn Agent> {
     match policy {
-        Policy::Legacy | Policy::ExtractionFirst => Box::new(ExtractionFirst::default()),
+        Policy::Fleet | Policy::ExtractionFirst => Box::new(ExtractionFirst::default()),
         Policy::Explorer => Box::new(ExpeditionAgent::new(ExpeditionStyle::Explorer)),
         Policy::Opportunist => Box::new(ExpeditionAgent::new(ExpeditionStyle::Opportunist)),
         Policy::Cautious => Box::new(ExpeditionAgent::new(ExpeditionStyle::Cautious)),
@@ -460,24 +460,7 @@ fn make_agent(policy: Policy) -> Box<dyn Agent> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Fitting { Budget, Combat, Salvage, Survival }
-
-pub use crate::game::strategy::Strategy;
-impl Fitting {
-    pub fn name(self) -> &'static str {
-        match self { Self::Budget => "budget", Self::Combat => "combat", Self::Salvage => "salvage", Self::Survival => "survival" }
-    }
-    fn modules(self) -> &'static [crate::game::equipment::ModuleKind] {
-        use crate::game::equipment::ModuleKind::*;
-        match self {
-            Self::Budget => &[],
-            Self::Combat => &[ImprovedWeapon, ReinforcedArmour],
-            Self::Salvage => &[AdvancedSensors, CargoExpansion],
-            Self::Survival => &[ImprovedPropulsion, ReinforcedArmour],
-        }
-    }
-}
+pub use crate::game::strategy::{Fitting, Strategy};
 
 #[derive(Debug, Serialize)]
 pub struct CampaignRound {
@@ -523,20 +506,10 @@ pub fn run_salvage_campaign(seed: u64, expeditions: u32, max_turns: u32, policy:
     run_strategic_campaign(seed, expeditions, max_turns, policy, fitting, module_salvage, Strategy::Fixed)
 }
 
-pub fn run_strategic_campaign(seed: u64, expeditions: u32, max_turns: u32, policy: Policy, fitting: Fitting, module_salvage: bool, strategy: Strategy) -> Result<CampaignReport, &'static str> {
-    run_campaign_mode(seed, expeditions, max_turns, policy, fitting, module_salvage, strategy, false)
-}
-
-/// Opt into canonical zones and charging; preserve the legacy benchmark.
-pub fn run_formed_campaign(seed: u64, expeditions:u32, max_turns:u32, policy:Policy, fitting:Fitting,
+pub fn run_strategic_campaign(seed:u64, expeditions:u32, max_turns:u32, policy:Policy, fitting:Fitting,
     module_salvage:bool, strategy:Strategy) -> Result<CampaignReport, &'static str> {
-    run_campaign_mode(seed, expeditions, max_turns, policy, fitting, module_salvage, strategy, true)
-}
-
-fn run_campaign_mode(seed:u64, expeditions:u32, max_turns:u32, policy:Policy, fitting:Fitting,
-    module_salvage:bool, strategy:Strategy, formed:bool) -> Result<CampaignReport, &'static str> {
     use crate::game::campaign::Campaign;
-    if policy == Policy::Legacy { return Err("campaign requires an observation-based policy"); }
+    if policy == Policy::Fleet { return Err("campaign requires an observation-based policy"); }
     if expeditions == 0 || max_turns == 0 { return Err("positive expedition and turn limits required"); }
     seed.checked_add(u64::from(expeditions - 1)).ok_or("seed range overflows")?;
     let mut campaign = if module_salvage { Campaign::default() } else { Campaign::cash_only() };
@@ -546,7 +519,7 @@ fn run_campaign_mode(seed:u64, expeditions:u32, max_turns:u32, policy:Policy, fi
         if ids.is_empty() { break; }
         let (equipment_cost, module_repair_cost, fitting_repair_cost) = prepare_fleet(&mut campaign, &ids, fitting, strategy)?;
         let before = campaign.view();
-        if formed {campaign.deploy_formed(seed + u64::from(offset), &ids)?;} else {campaign.deploy(seed + u64::from(offset), &ids)?;}
+        campaign.deploy_formed(seed + u64::from(offset), &ids)?;
         let mut agent = make_agent(policy);
         for _ in 0..max_turns {
             if campaign.ready_to_settle() { break; }
@@ -562,7 +535,7 @@ fn run_campaign_mode(seed:u64, expeditions:u32, max_turns:u32, policy:Policy, fi
     let final_state = campaign.view();
     let terminal = if final_state.fleet.is_empty() { "bankrupt" } else { "completed" };
     Ok(CampaignReport { schema_version: 4, seed: seed.to_string(), agent: policy.name(), fitting: fitting.name(), strategy: strategy.name(), module_salvage,
-        extraction_mode: formed.then_some("gravity_charge"), requested_expeditions: expeditions, max_turns, rounds, final_state, terminal })
+        extraction_mode: Some("gravity_charge"), requested_expeditions: expeditions, max_turns, rounds, final_state, terminal })
 }
 
 #[cfg(test)]
@@ -570,8 +543,8 @@ mod strategic_tests {
     use super::*;
     #[test]
     fn formed_campaign_exercises_charging() {
-        let a=run_formed_campaign(42,1,12,Policy::ExtractionFirst,Fitting::Budget,false,Strategy::Fixed).unwrap();
-        let b=run_formed_campaign(42,1,12,Policy::ExtractionFirst,Fitting::Budget,false,Strategy::Fixed).unwrap();
+        let a=run_strategic_campaign(42,1,12,Policy::ExtractionFirst,Fitting::Budget,false,Strategy::Fixed).unwrap();
+        let b=run_strategic_campaign(42,1,12,Policy::ExtractionFirst,Fitting::Budget,false,Strategy::Fixed).unwrap();
         assert_eq!(serde_json::to_string(&a).unwrap(),serde_json::to_string(&b).unwrap());
         assert_eq!(a.rounds.len(),1);
     }
@@ -604,7 +577,7 @@ mod ecosystem_tests {
             let b = run_ecosystem(42, 60, true, Policy::Opportunist, pop);
             assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap());
             assert_eq!(a.team_policies.len(), a.teams.len());
-            assert!(a.team_policies.values().all(|p| *p != "legacy-ai"));
+            assert!(a.team_policies.values().all(|p| *p != "fleet-ai"));
             assert!(a.turns == 60 || a.teams.iter().all(|t| t.remaining == 0));
             for t in a.teams {
                 assert_eq!(t.initial_units, t.extracted+t.destroyed+t.remaining);
@@ -672,131 +645,6 @@ fn reinvest(campaign: &mut crate::game::campaign::Campaign, strategy: Strategy) 
         }
 
     Ok((repair_cost,replacement_cost,expansion_cost))
-}
-
-#[derive(Debug, Serialize)]
-pub struct RivalReport {
-    pub owner: u8,
-    pub agent: &'static str,
-    pub strategy: &'static str,
-    pub fitting: &'static str,
-    pub rounds: Vec<CampaignRound>,
-    pub final_state: crate::game::campaign::CampaignView,
-}
-
-#[derive(Debug, Serialize)]
-pub struct SharedRound {
-    pub seed: String,
-    pub turns: u32,
-    pub participants: BTreeMap<u8,u8>, // encounter team -> persistent owner
-    pub barbarian_teams: usize,
-}
-
-#[derive(Debug, Serialize)]
-pub struct RivalEcosystemReport {
-    pub schema_version: u32,
-    pub seed: String,
-    pub rival_slots: usize,
-    pub requested_expeditions: u32,
-    pub max_turns: u32,
-    pub encounters: Vec<SharedRound>,
-    pub owners: Vec<RivalReport>,
-}
-
-pub fn run_rival_ecosystem(seed: u64, expeditions: u32, max_turns: u32, rival_slots: usize) -> Result<RivalEcosystemReport, &'static str> {
-    use crate::game::campaign::Campaign;
-    if expeditions == 0 || max_turns == 0 || rival_slots > 4 { return Err("invalid ecosystem bounds"); }
-    seed.checked_add(u64::from(expeditions-1)).ok_or("seed range overflows")?;
-    let profiles = [
-        (Policy::Opportunist, Strategy::Conservative, Fitting::Salvage),
-        (Policy::Opportunist, Strategy::Expansionist, Fitting::Salvage),
-        (Policy::SelectiveHunter, Strategy::Quality, Fitting::Combat),
-        (Policy::Cautious, Strategy::Conservative, Fitting::Survival),
-        (Policy::Greedy, Strategy::Balanced, Fitting::Salvage),
-    ];
-    let mut owners: Vec<_> = (0..profiles.len()).map(|id| Campaign::rival_owner(id as u8)).collect();
-    let mut histories: Vec<Vec<CampaignRound>> = (0..profiles.len()).map(|_| Vec::new()).collect();
-    let mut encounters = Vec::new();
-    for offset in 0..expeditions {
-        if owners[0].view().fleet.is_empty() { break; }
-        let encounter_seed = seed + u64::from(offset);
-        let mut participants = vec![0usize];
-        // Rotate available rivals without consuming tactical RNG. Nonparticipants remain dormant.
-        for index in 0..4 {
-            let id = 1 + ((offset as usize + index) % 4);
-            if participants.len() > rival_slots { break; }
-            if !owners[id].view().fleet.is_empty() { participants.push(id); }
-        }
-        let mut prepared = Vec::new();
-        let mut rosters = BTreeMap::new();
-        let mut mapping = BTreeMap::new();
-        for (team,&id) in participants.iter().enumerate() {
-            let (_,strategy,fitting) = profiles[id];
-            let ids = strategy.select(&owners[id].view());
-            let costs = prepare_fleet(&mut owners[id], &ids, fitting, strategy)?;
-            let before = owners[id].view();
-            rosters.insert(team as u8, owners[id].shared_roster(&ids)?);
-            mapping.insert(team as u8,id as u8);
-            prepared.push((id, ids, costs, before));
-        }
-        // Fixed encounter team count isolates nominal population composition.
-        let mut game = Game::new_shared(encounter_seed,&rosters,5);
-        let initial = game.snapshot();
-        for (team,(id,ids,_,_)) in prepared.iter().enumerate() {
-            owners[*id].begin_shared(encounter_seed,team as u8,ids,&initial)?;
-        }
-        let mut agents: Vec<_> = initial.teams.iter().map(|t| {
-            let policy = participants.get(t.id as usize).map(|&id| profiles[id].0).unwrap_or(Policy::Hunter);
-            (t.id,make_agent(policy))
-        }).collect();
-        let mut turns = 0;
-        for _ in 0..max_turns {
-            if participants.iter().all(|&id| owners[id].ready_to_settle()) { break; }
-            let orders = agents.iter_mut().map(|(team,agent)| {
-                let obs = game.observation(*team).expect("encounter team");
-                (*team,agent.decide(&obs))
-            }).collect();
-            let log = game.step_joint(orders)?;
-            turns = log.turn;
-            for &id in &participants { owners[id].record_shared(&log); }
-        }
-        for (id,_,(equipment_cost,module_repair_cost,fitting_repair_cost),before) in prepared {
-            let settlement = owners[id].settle(true)?;
-            let (repair_cost,replacement_cost,expansion_cost) = reinvest(&mut owners[id],profiles[id].1)?;
-            histories[id].push(CampaignRound { settlement,before,equipment_cost,module_repair_cost,fitting_repair_cost,repair_cost,replacement_cost,expansion_cost,after:owners[id].view() });
-        }
-        // Every module is globally unique across fitted equipment and stashes.
-        let mut module_ids = std::collections::BTreeSet::new();
-        for owner in &owners {
-            let view = owner.view();
-            for module in view.stash.iter().chain(view.fleet.iter().flat_map(|s| s.modules.values())) {
-                assert!(module_ids.insert(module.id), "module duplicated across owners");
-            }
-        }
-        encounters.push(SharedRound { seed: encounter_seed.to_string(), turns, participants:mapping, barbarian_teams:5-participants.len() });
-    }
-    let owners = owners.iter().zip(histories).enumerate().map(|(id,(owner,rounds))| {
-        let (agent,strategy,fitting) = profiles[id];
-        RivalReport { owner:id as u8, agent:agent.name(), strategy:strategy.name(), fitting:fitting.name(), rounds, final_state:owner.view() }
-    }).collect();
-    Ok(RivalEcosystemReport { schema_version:1,seed:seed.to_string(),rival_slots,requested_expeditions:expeditions,max_turns,encounters,owners })
-}
-
-#[cfg(test)]
-mod rival_tests {
-    use super::*;
-    #[test]
-    fn shared_campaign_is_repeatable_and_dormant_owners_unchanged() {
-        let a = run_rival_ecosystem(42,3,10,2).unwrap();
-        let b = run_rival_ecosystem(42,3,10,2).unwrap();
-        assert_eq!(serde_json::to_string(&a).unwrap(),serde_json::to_string(&b).unwrap());
-        assert!(a.encounters.iter().all(|e| e.participants.len()+e.barbarian_teams==5));
-        let c = run_rival_ecosystem(42,3,10,0).unwrap();
-        for owner in &c.owners[1..] {
-            assert!(owner.rounds.is_empty());
-            assert_eq!(owner.final_state.asset_value,460);
-        }
-    }
 }
 
 #[cfg(not(target_arch="wasm32"))]

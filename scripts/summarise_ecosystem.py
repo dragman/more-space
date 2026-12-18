@@ -18,7 +18,7 @@ for path in sorted(root.glob("*.jsonl")):
         assert starts.setdefault(r["seed"], start) == start
         assert len(r["team_policies"]) == len(r["teams"])
         assert r["team_policies"]["0"] == r["agent"]
-        assert "legacy-ai" not in r["team_policies"].values()
+        assert "fleet-ai" not in r["team_policies"].values()
         assert r["turns"] <= r["max_turns"]
         assert r["turns"] == r["max_turns"] or all(t["remaining"] == 0 for t in r["teams"])
         for t in r["teams"]:

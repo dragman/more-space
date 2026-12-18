@@ -16,7 +16,7 @@ def team(r):
     return next(t for t in r["teams"] if t["team_id"] == r["controlled_team"])
 
 baseline = load(root / "runs.jsonl")
-policies = {"legacy-ai": baseline}
+policies = {"fleet-ai": baseline}
 for agent in ("extraction-first", "explorer", "opportunist", "cautious", "greedy", "hunter", "selective-hunter"):
     policies[agent] = load(root / agent / "runs.jsonl")
 for agent, runs in policies.items():

@@ -71,8 +71,7 @@ impl SimState {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn set_experimental_doctrines(
+    pub(super) fn set_fleet_doctrines(
         &mut self,
         doctrines: &std::collections::BTreeMap<TeamId, (bool, f64)>,
     ) {
@@ -93,6 +92,11 @@ impl SimState {
                     rejected: None,
                 },
             );
+        }
+    }
+    pub(super) fn ensure_fleet_brain(&mut self, team:TeamId) {
+        if !self.rival_fleets.contains_key(&team) {
+            self.set_fleet_doctrines(&std::collections::BTreeMap::from([(team,(false,0.0))]));
         }
     }
     pub(super) fn rival_scan_ready(&self, unit: &Unit) -> bool {
@@ -321,7 +325,10 @@ impl SimState {
                 .extraction_zones
                 .iter()
                 .find(|z| Some(z.id) == own_zone);
-            if zone.is_some()
+            if self.environment.is_none() {
+                let target=self.exits.iter().copied().filter(|&p|fits(p)).min_by_key(|p|(cube_distance(p,&anchor),p.x,p.z)).unwrap_or(anchor);
+                goal_at(Goal::Extract,target)
+            } else if zone.is_some()
                 && members
                     .iter()
                     .filter_map(|u| self.zone_at(u.pos))
@@ -740,7 +747,7 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn experimental_roster_sizes_preserve_paired_loot_and_anchors() {
+    fn roster_sizes_preserve_paired_loot_and_anchors() {
         let make = |n: usize| {
             let mut rng = ChaCha8Rng::seed_from_u64(42);
             let cfg = SimConfig {
@@ -755,11 +762,11 @@ mod tests {
             };
             let a = vec![ship.clone(); n];
             let b = vec![ship; 2];
-            SimState::new_experimental_formed(
+            SimState::new_formed(
                 &mut rng,
                 cfg,
                 &std::collections::BTreeMap::from([(0, a.as_slice()), (1, b.as_slice())]),
-                DeploymentEnvironment::for_encounter(42, 42),
+                None, true, DeploymentEnvironment::for_encounter(42, 42),
                 42,
                 &std::collections::BTreeMap::from([(0, (true, 0.0)), (1, (false, 0.0))]),
             )

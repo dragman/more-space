@@ -68,3 +68,21 @@ mod tests {
         assert_eq!(Strategy::Fixed.select(&c.view()).len(), 3);
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fitting { Budget, Combat, Salvage, Survival }
+
+impl Fitting {
+    pub fn name(self) -> &'static str {
+        match self { Self::Budget => "budget", Self::Combat => "combat", Self::Salvage => "salvage", Self::Survival => "survival" }
+    }
+    pub(crate) fn modules(self) -> &'static [crate::game::equipment::ModuleKind] {
+        use crate::game::equipment::ModuleKind::*;
+        match self {
+            Self::Budget => &[],
+            Self::Combat => &[ImprovedWeapon, ReinforcedArmour],
+            Self::Salvage => &[AdvancedSensors, CargoExpansion],
+            Self::Survival => &[ImprovedPropulsion, ReinforcedArmour],
+        }
+    }
+}

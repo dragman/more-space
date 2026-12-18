@@ -4,6 +4,7 @@ pub mod equipment;
 pub mod environment;
 pub mod formation;
 pub mod strategy;
+pub mod rival_economy;
 pub mod agent;
 pub mod hazard;
 pub mod naming;
@@ -23,24 +24,18 @@ pub struct Game {
 
 impl Game {
     pub fn new(seed: u64) -> Self {
-        let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        let config = Self::randomized_config(&mut rng);
-        let sim = SimState::new(&mut rng, config);
-        Self { rng, sim }
+        Self::new_formed(seed,seed,&Default::default(),None,true,&Default::default(),None)
     }
 
-    pub(crate) fn new_with_roster(seed: u64, roster: &[equipment::DeploymentShip], module_salvage: bool) -> Self {
-        let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        let config = Self::randomized_config(&mut rng);
-        let sim = SimState::new_with_roster(&mut rng, config, Some(roster), module_salvage);
-        Self { rng, sim }
-    }
-
-    pub(crate) fn new_formed(seed:u64, roster:&[equipment::DeploymentShip], groups:&[u32], module_salvage:bool, environment:environment::DeploymentEnvironment)->Self {
+    /// One encounter constructor for the playable campaign and all native runners.
+    pub(crate) fn new_formed(seed:u64,galaxy_seed:u64,rosters:&std::collections::BTreeMap<u8,Vec<equipment::DeploymentShip>>,groups:Option<&[u32]>,module_salvage:bool,doctrines:&std::collections::BTreeMap<u8,(bool,f64)>,team_count:Option<usize>)->Self {
         let mut rng=ChaCha8Rng::seed_from_u64(seed);
-        let config=Self::formed_config(&mut rng);
-        let sim=SimState::new_formed(&mut rng,config,roster,groups,module_salvage,environment,seed);
-        Self { rng, sim }
+        let mut config=Self::formed_config(&mut rng);
+        if let Some(count)=team_count {config.team_count=count;}
+        let borrowed=rosters.iter().map(|(&id,ships)|(id,ships.as_slice())).collect();
+        let environment=environment::DeploymentEnvironment::for_encounter(galaxy_seed,seed);
+        let sim=SimState::new_formed(&mut rng,config,&borrowed,groups,module_salvage,environment,seed,doctrines);
+        Self {rng,sim}
     }
 
     pub(crate) fn submit_formed(&mut self,command_id:u64,expected_revision:u64,intent:TeamTurnIntent,moves:Vec<formation::FormationMove>,groups:Vec<Vec<u32>>,extraction:Vec<formation::ExtractionOrder>,loot:Vec<formation::LootOrder>)->CommandReply {
@@ -51,30 +46,13 @@ impl Game {
         self.sim.cargo_action(expected_revision,action)
     }
 
-    pub(crate) fn new_shared(seed: u64, rosters: &std::collections::BTreeMap<u8, Vec<equipment::DeploymentShip>>, team_count: usize) -> Self {
-        let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        let mut config = Self::randomized_config(&mut rng);
-        config.team_count = team_count;
-        let borrowed = rosters.iter().map(|(&id, ships)| (id, ships.as_slice())).collect();
-        let sim = SimState::new_with_rosters(&mut rng, config, &borrowed, true);
-        Self { rng, sim }
+    pub(crate) fn encounter_team_count(seed:u64)->usize {
+        Self::formed_config(&mut ChaCha8Rng::seed_from_u64(seed)).team_count
     }
 
-    #[cfg(not(target_arch="wasm32"))]
-    pub(crate) fn new_experimental_formed(seed:u64,galaxy_seed:u64,rosters:&std::collections::BTreeMap<u8,Vec<equipment::DeploymentShip>>,doctrines:&std::collections::BTreeMap<u8,(bool,f64)>)->Self {
-        let mut rng=ChaCha8Rng::seed_from_u64(seed);
-        let mut config=Self::formed_config(&mut rng);
-        config.team_count=rosters.len();
-        let borrowed=rosters.iter().map(|(&id,ships)|(id,ships.as_slice())).collect();
-        let environment=environment::DeploymentEnvironment::for_encounter(galaxy_seed,seed);
-        let sim=SimState::new_experimental_formed(&mut rng,config,&borrowed,environment,seed,doctrines);
-        Self {rng,sim}
-    }
-    pub fn new_with_config(seed: u64, config: SimConfig) -> Self {
-        let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        let sim = SimState::new(&mut rng, config);
-        Self { rng, sim }
-    }
+    pub(crate) fn identify_faction(&mut self,team:u8,owner:usize){self.sim.identify_faction(team,owner);}
+
+    pub(crate) fn abandon_team(&mut self,team:u8){ self.sim.abandon_team(team); }
 
     fn formed_config<R:Rng>(rng:&mut R)->SimConfig {
         let mut config=Self::randomized_config(rng);
@@ -109,11 +87,11 @@ impl Game {
     }
 
     pub fn tick(&mut self) -> TurnLog {
-        self.sim.tick(&mut self.rng)
+        self.sim.step_fleet_ai(&mut self.rng)
     }
 
-    pub(crate) fn step_legacy_ai(&mut self) -> TurnLog {
-        self.sim.step_legacy_ai(&mut self.rng)
+    pub(crate) fn step_fleet_ai(&mut self) -> TurnLog {
+        self.sim.step_fleet_ai(&mut self.rng)
     }
 
     pub(crate) fn observation(&self, team_id: u8) -> Option<agent::TeamObservation> {

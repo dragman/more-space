@@ -21,7 +21,7 @@ pub use extraction::ExtractionStatus;
 pub use types::*;
 mod ai;
 mod fleet_ai;
-use ai::{GameAi, IntentMeta, MovementDecision, MovementIntent};
+use ai::IntentMeta;
 
 
 #[derive(Debug, Clone)]
@@ -133,7 +133,6 @@ struct Unit {
     pos: CubeCoord,
     heading: HexHeading,
     hp: i32,
-    spawn_turn: u32,
     inventory_used: u32,
     cargo:Vec<CargoItem>,
     fitted_modules: Vec<ModuleCargo>,
@@ -194,7 +193,7 @@ const TEAM_PALETTE: [(&str, TeamColor); 8] = [
 ];
 
 fn build_team_states<R: Rng>(rng: &mut R, config: &SimConfig) -> Vec<TeamState> {
-    let desired = config.team_count.clamp(2, TEAM_PALETTE.len());
+    let desired = config.team_count.clamp(1, TEAM_PALETTE.len());
     let mut pool: Vec<(&str, TeamColor)> = TEAM_PALETTE.to_vec();
     for i in (1..pool.len()).rev() {
         let j = rng.gen_range(0..=i);
@@ -249,9 +248,7 @@ struct TeamState {
 pub struct SimState {
     config: SimConfig,
     module_salvage: bool,
-    joint_turn: bool,
     grid: Grid,
-    ai: GameAi,
     rival_fleets: std::collections::BTreeMap<TeamId, fleet_ai::FleetBrain>,
     units: Vec<Unit>,
     loot: Vec<LootNode>,
@@ -278,35 +275,35 @@ pub struct SimState {
 }
 
 impl SimState {
+    #[cfg(test)]
     pub fn new<R: Rng>(rng: &mut R, config: SimConfig) -> Self {
         Self::new_with_roster(rng, config, None, false)
     }
 
+    #[cfg(test)]
     pub(crate) fn new_with_roster<R: Rng>(rng: &mut R, config: SimConfig, roster: Option<&[DeploymentShip]>, module_salvage: bool) -> Self {
         let rosters = roster.map(|r| std::collections::BTreeMap::from([(0, r)])).unwrap_or_default();
         Self::new_with_rosters(rng, config, &rosters, module_salvage)
     }
 
+    #[cfg(test)]
     pub(crate) fn new_with_rosters<R: Rng>(rng: &mut R, config: SimConfig, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>, module_salvage: bool) -> Self {
         Self::new_with_rosters_and_groups(rng,config,rosters,module_salvage,None,None,None)
     }
-    pub(crate) fn new_formed<R:Rng>(rng:&mut R,config:SimConfig,roster:&[DeploymentShip],groups:&[u32],module_salvage:bool,environment:DeploymentEnvironment,seed:u64)->Self {
-        assert_eq!(roster.len(),groups.len());
-        Self::new_with_rosters_and_groups(rng,config,&std::collections::BTreeMap::from([(0,roster)]),module_salvage,Some(groups),Some((environment,seed)),None)
-    }
-    #[cfg(not(target_arch="wasm32"))]
-    pub(crate) fn new_experimental_formed<R:Rng>(rng:&mut R,config:SimConfig,rosters:&std::collections::BTreeMap<TeamId,&[DeploymentShip]>,environment:DeploymentEnvironment,seed:u64,doctrines:&std::collections::BTreeMap<TeamId,(bool,f64)>)->Self {
-        let groups=vec![1;rosters[&0].len()];
-        let mut state=Self::new_with_rosters_and_groups(rng,config,rosters,true,Some(&groups),Some((environment,seed)),Some(seed));
-        state.set_experimental_doctrines(doctrines);
+    pub(crate) fn new_formed<R:Rng>(rng:&mut R,config:SimConfig,rosters:&std::collections::BTreeMap<TeamId,&[DeploymentShip]>,groups:Option<&[u32]>,module_salvage:bool,environment:DeploymentEnvironment,seed:u64,doctrines:&std::collections::BTreeMap<TeamId,(bool,f64)>)->Self {
+        if let Some(groups)=groups { assert_eq!(rosters[&0].len(),groups.len()); }
+        let mut state=Self::new_with_rosters_and_groups(rng,config,rosters,module_salvage,groups,Some((environment,seed)),Some(seed));
+        state.set_fleet_doctrines(doctrines);
         state
     }
-    fn new_with_rosters_and_groups<R:Rng>(rng:&mut R,config:SimConfig,rosters:&std::collections::BTreeMap<TeamId,&[DeploymentShip]>,module_salvage:bool,groups:Option<&[u32]>,deployment:Option<(DeploymentEnvironment,u64)>,experiment_seed:Option<u64>)->Self {
+    fn new_with_rosters_and_groups<R:Rng>(rng:&mut R,config:SimConfig,rosters:&std::collections::BTreeMap<TeamId,&[DeploymentShip]>,module_salvage:bool,groups:Option<&[u32]>,deployment:Option<(DeploymentEnvironment,u64)>,layout_seed:Option<u64>)->Self {
         let grid = Grid::new(config.grid_radius);
         let mut teams = build_team_states(rng, &config);
         for team in &mut teams {
             if let Some(roster) = rosters.get(&team.view.id) { team.unit_count = roster.len(); }
         }
+        let default_groups=deployment.as_ref().map(|_|vec![1;teams[0].unit_count]);
+        let groups=groups.or(default_groups.as_deref());
         let beliefs = vec![
             CellBelief {
                 enemy: BASE_ENEMY_PRIOR,
@@ -322,9 +319,7 @@ impl SimState {
         let mut state = Self {
             config,
             module_salvage,
-            joint_turn: false,
             grid,
-            ai: GameAi::default(),
             rival_fleets: Default::default(),
             units: Vec::new(),
             loot: Vec::new(),
@@ -349,7 +344,7 @@ impl SimState {
             pending_extraction: None,
             loot_orders:Vec::new(),
         };
-        state.spawn_defaults(rng, rosters, groups,experiment_seed);
+        state.spawn_defaults(rng, rosters, groups,layout_seed);
         if let Some(groups)=groups {
             let mut partition=std::collections::BTreeMap::<u32,Vec<u32>>::new();
             for (unit,&group) in state.units.iter().filter(|u|u.team_id==0).zip(groups) {
@@ -360,10 +355,25 @@ impl SimState {
         if let Some((environment, seed)) = deployment {
             state.spawn_extraction_zones(environment, seed);
             state.initialise_rival_fleets(seed);
+        } else {
+            // Minimal point-map fixtures use the same fleet planner.
+            state.initialise_rival_fleets(0);
         }
         state.initialize_starting_beliefs(rng);
         state.update_contact_memory();
         state
+    }
+
+    pub(crate) fn identify_faction(&mut self,team:TeamId,owner:usize){
+        if let Some(state)=self.teams.iter_mut().find(|t|t.view.id==team){
+            let (name,color)=TEAM_PALETTE[owner%TEAM_PALETTE.len()].clone();
+            state.view.name=name.into();state.view.color=color;
+        }
+    }
+
+    pub(crate) fn abandon_team(&mut self,team:TeamId){
+        self.units.retain(|u|u.team_id!=team);
+        self.rival_fleets.remove(&team);
     }
 
     pub fn revision(&self) -> u64 {
@@ -438,12 +448,45 @@ impl SimState {
         }
 
         self.pending_intents.insert(team_id, intent);
+        if self.pending_extraction.is_none() {self.prepare_unit_orders();}
         let turn_log = self.resolve_turn_with_ai(rng);
         CommandReply::Accepted(AcceptedReply {
             revision: self.revision,
             pending_teams: Vec::new(),
             resolved_turn: Some(turn_log),
         })
+    }
+
+    // Unit-order policy adapters: a hold on an exit means charge; a hold next
+    // to salvage means deliberately open/load. The main campaign sends richer
+    // explicit orders and never enters this adapter.
+    fn prepare_unit_orders(&mut self) {
+        if self.environment.is_none(){return;}
+        let mut groups=self.extraction_groups();
+        let mut extraction=Vec::new();
+        let mut loot=Vec::new();
+        let mut containers=std::collections::BTreeSet::new();
+        for unit in self.units.iter().filter(|u|self.pending_intents.contains_key(&u.team_id)){
+            for group in &mut groups {group.retain(|id|*id!=unit.id);}
+            groups.push(vec![unit.id]);
+            let hold=self.pending_intents[&unit.team_id].unit_intents.iter().any(|a|match a {
+                UnitIntent::Hold{unit_id}=>*unit_id==unit.id,
+                UnitIntent::Move{unit_id,to_cell_id}=>*unit_id==unit.id&&*to_cell_id==pack_id(unit.pos.x,unit.pos.z),
+            });
+            let charge=hold&&self.zone_at(unit.pos).is_some();
+            extraction.push(formation::ExtractionOrder{unit_ids:vec![unit.id],start:charge});
+            if !hold||charge{continue;}
+            if let Some((node,cell))=self.loot.iter().filter(|n|!n.claimed&&cube_distance(&n.pos,&unit.pos)<=1&&!containers.contains(&n.container_id))
+                .find_map(|n|if n.progress<n.required {
+                    (unit.inventory_used<unit.stats.inventory_slots||unit.cargo.iter().any(|i|i.module.is_none())).then_some((n,None))
+                } else {Self::rival_cargo_slot(unit,n).map(|c|(n,Some(c)))}) {
+                containers.insert(node.container_id);
+                loot.push(formation::LootOrder{unit_id:unit.id,loot_id:node.id,cargo_cell:cell});
+            }
+        }
+        groups.retain(|g|!g.is_empty());
+        self.pending_extraction=Some((groups,extraction));
+        self.loot_orders.extend(loot);
     }
 
     /// Atomic joint turn. Every team supplies exactly one complete order set,
@@ -457,14 +500,13 @@ impl SimState {
                 intents.insert(team, intent).is_some() { return Err("invalid joint order"); }
         }
         self.pending_intents = intents;
-        // All teams are present: no legacy movement intent is synthesised.
-        self.joint_turn = true;
-        let log = self.resolve_turn_with_ai(rng);
-        self.joint_turn = false;
-        Ok(log)
+        // All teams supply explicit orders. Native policy orders use singleton
+        // movement, deliberate container opening and explicit warp charge.
+        self.prepare_unit_orders();
+        Ok(self.resolve_turn_with_ai(rng))
     }
 
-    pub(crate) fn step_legacy_ai<R: Rng>(&mut self, rng: &mut R) -> TurnLog {
+    pub(crate) fn step_fleet_ai<R: Rng>(&mut self, rng: &mut R) -> TurnLog {
         self.resolve_turn_with_ai(rng)
     }
 
@@ -482,7 +524,7 @@ impl SimState {
                 let health_band = ((hp * 4 + max_hp - 1) / max_hp).min(4) * 25;
                 super::agent::VisibleContact { id: enemy.id, team_id: enemy.team_id, pos: CellRef::from_coord(&enemy.pos), archetype: enemy.archetype, health_band, attack_range: weapon.range, attack_damage: weapon.damage }
             }).collect(),
-            carried_modules: self.units.iter().filter(|u| u.team_id == team_id).map(|u| (u.id, u.module_cargo.clone())).collect(),
+            carried_modules: self.units.iter().filter(|u| u.team_id == team_id).map(|u| (u.id, if self.environment.is_some(){u.cargo.iter().filter_map(|c|c.module).collect()}else{u.module_cargo.clone()})).collect(),
             known_exits: snapshot.exits,
             extraction_status: snapshot.extraction_status.into_iter().filter(|c|self.units.iter().any(|u|u.id==c.unit_id&&u.team_id==team_id)).collect(),
             beliefs: snapshot.beliefs.into_iter().find(|b| b.team_id == team_id)?.cells,
@@ -497,16 +539,15 @@ impl SimState {
         &self.config
     }
 
-    // Fill only unsubmitted teams: formed campaigns use fleet objectives,
-    // while standalone and legacy native runs retain their original unit AI.
+    // Fill only unsubmitted teams using the common fleet controller.
     fn resolve_turn_with_ai<R: Rng>(&mut self, rng: &mut R) -> TurnLog {
         let mut ai_intent_meta = HashMap::<u32, IntentMeta>::new();
+        for team in self.pending_intents.keys() { self.rival_fleets.remove(team); }
         let team_ids:Vec<_>=self.teams.iter().map(|team|team.view.id).collect();
         for other_team in team_ids {
             if !self.pending_intents.contains_key(&other_team) {
-                let (ai_intent, team_meta) = if self.rival_fleets.contains_key(&other_team) {
-                    self.plan_rival_turn(rng,other_team)
-                } else {self.synthesize_ai_intent(rng, other_team)};
+                self.ensure_fleet_brain(other_team);
+                let (ai_intent, team_meta) = self.plan_rival_turn(rng,other_team);
                 self.pending_intents.insert(other_team, ai_intent);
                 ai_intent_meta.extend(team_meta);
             }
@@ -547,63 +588,6 @@ impl SimState {
             }
         }
         true
-    }
-
-    fn synthesize_ai_intent<R: Rng>(
-        &self,
-        rng: &mut R,
-        team_id: TeamId,
-    ) -> (TeamTurnIntent, HashMap<u32, IntentMeta>) {
-        let mut unit_intents = Vec::new();
-        let mut meta = HashMap::new();
-        for unit in self
-            .units
-            .iter()
-            .filter(|u| u.team_id == team_id && u.hp > 0)
-        {
-            if self.environment.is_some() && team_id!=0 && self.zone_at(unit.pos).is_some() {
-                unit_intents.push(UnitIntent::Hold{unit_id:unit.id});
-                continue;
-            }
-            let decision = self.ai.choose_movement_decision(rng, unit, self);
-            let intent = if self.environment.is_some() && team_id!=0 && unit.inventory_used<unit.stats.inventory_slots &&
-                decision.intent_kind==DecisionIntent::SeekLoot &&
-                self.loot.iter().any(|l|!l.claimed&&cube_distance(&l.pos,&unit.pos)<=1) {
-                UnitIntent::Hold{unit_id:unit.id}
-            }else{self.intent_from_ai_decision(unit,decision.clone())};
-            meta.insert(
-                unit.id,
-                IntentMeta {
-                    intent_kind: decision.intent_kind,
-                    reason: decision.reason,
-                    target: decision.target,
-                },
-            );
-            unit_intents.push(intent);
-        }
-        (TeamTurnIntent { unit_intents }, meta)
-    }
-
-    fn intent_from_ai_decision(&self, unit: &Unit, decision: MovementDecision) -> UnitIntent {
-        let move_target = match decision.intent {
-            MovementIntent::Toward(target) => Some(target),
-            MovementIntent::AwayFrom(threat_pos) => {
-                let mut candidates = self.grid.neighbors(&unit.pos);
-                candidates.retain(|coord| !self.is_occupied_by_unit(coord, Some(unit.id)));
-                candidates.sort_by_key(|coord| std::cmp::Reverse(cube_distance(coord, &threat_pos)));
-                candidates.first().copied()
-            }
-            MovementIntent::Hold => None,
-        };
-
-        if let Some(target) = move_target {
-            UnitIntent::Move {
-                unit_id: unit.id,
-                to_cell_id: pack_id(target.x, target.z),
-            }
-        } else {
-            UnitIntent::Hold { unit_id: unit.id }
-        }
     }
 
     fn action_for_unit(&self, team_id: TeamId, unit_id: u32) -> Option<UnitIntent> {
@@ -665,7 +649,7 @@ impl SimState {
         meta
     }
 
-    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>, groups:Option<&[u32]>,experiment_seed:Option<u64>) {
+    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>, groups:Option<&[u32]>,layout_seed:Option<u64>) {
         self.spawn_exit_points(rng);
         let mut anchors: Vec<CubeCoord> = Vec::new();
         let team_spawns: Vec<(TeamId, usize)> = self
@@ -673,10 +657,10 @@ impl SimState {
             .iter()
             .map(|team| (team.view.id, team.unit_count.max(1)))
             .collect();
-        // In the experiment, pair spawn anchors and loot across economic
+        // Pair spawn anchors and loot across roster configurations and economic
         // policies even when the number of ships in each roster changes.
         use rand::SeedableRng;
-        let paired_anchors=experiment_seed.map(|seed|{
+        let paired_anchors=layout_seed.map(|seed|{
             let mut anchor_rng=rand_chacha::ChaCha8Rng::seed_from_u64(seed^0x8f87_27d3_5612_095b);
             let mut planned=Vec::new();
             for _ in &team_spawns {planned.push(self.pick_team_anchor(&mut anchor_rng,&planned));}
@@ -750,7 +734,7 @@ impl SimState {
             }
         }
 
-        if let Some(seed)=experiment_seed {
+        if let Some(seed)=layout_seed {
             let mut loot_rng=rand_chacha::ChaCha8Rng::seed_from_u64(seed^0xdc11_6d4b_a0eb_33c1);
             for _ in 0..self.config.max_loot {
                 let pos=self.random_cell(&mut loot_rng);
@@ -804,7 +788,6 @@ impl SimState {
             pos,
             heading: HexHeading::at_spawn(id, &pos),
             hp: stats.hp_max,
-            spawn_turn: self.turn,
             inventory_used: 0,
             cargo:Vec::new(),
             fitted_modules: Vec::new(),
@@ -1145,13 +1128,11 @@ impl SimState {
             if unit.hp <= 0 || unit.active_scan_cd > 0 || !unit.stats.has_active_scan {
                 continue;
             }
-            // Joint agents have movement-only commands. Use a common automatic
-            // scan policy based solely on own cooldown, not legacy hidden-state AI.
+            // Explicitly controlled ships scan on cooldown; fleet controllers
+            // may choose to delay emissions according to their objective.
             if self.rival_fleets.contains_key(&unit.team_id) {
                 if !self.rival_scan_ready(&unit){continue;}
                 self.record_rival_scan(unit.team_id);
-            } else if !self.joint_turn && !self.ai.should_active_scan(rng, &unit, self) {
-                continue;
             }
 
             let center = CellRef::from_coord(&unit.pos);
@@ -1239,7 +1220,9 @@ impl SimState {
 
         if self.environment.is_some(){
             if let Some(old)=self.visual_cells.insert(team_id,current.clone()){
-                for id in old.difference(&current){
+                let mut departed:Vec<_>=old.difference(&current).copied().collect();
+                departed.sort_unstable();
+                for id in &departed{
                     let idx=self.grid.cell_index(*id).unwrap();
                     let belief=&mut self.knowledge[team_id as usize].beliefs[idx];
                     update_belief(belief,BASE_ENEMY_PRIOR,BASE_LOOT_PRIOR,&mut updates,*id);
@@ -1409,116 +1392,24 @@ impl SimState {
     }
 
     fn move_units<R: Rng>(&mut self, _rng: &mut R, events: &mut Vec<SimEvent>) {
-        let formation_members=self.move_formations(events);
-        let units_snapshot = self.units.clone();
-        for unit in units_snapshot {
-            if unit.hp <= 0 || formation_members.contains(&unit.id) {
-                continue;
+        // Explicit unit movement is a singleton formation, not a second pathfinder.
+        let already_ordered:std::collections::BTreeSet<_>=self.formation_moves.iter().flat_map(|m|m.unit_ids.iter().copied()).collect();
+        for unit in &self.units {
+            if unit.hp>0 && !already_ordered.contains(&unit.id) {
+                if let Some(UnitIntent::Move{to_cell_id,..})=self.action_for_unit(unit.team_id,unit.id) {
+                    self.formation_moves.push(FormationMove{unit_ids:vec![unit.id],to_cell_id});
+                }
             }
-            let meta = self.intent_meta_for_unit(unit.id);
-            let (intent, intent_kind, reason, target) =
-                if let Some(action) = self.action_for_unit(unit.team_id, unit.id) {
-                    match action {
-                        UnitIntent::Hold { .. } => (
-                            MovementIntent::Hold,
-                            meta.as_ref()
-                                .map(|m| m.intent_kind)
-                                .unwrap_or(DecisionIntent::Wander),
-                            meta.as_ref()
-                                .map(|m| m.reason.clone())
-                                .unwrap_or_else(|| "intent hold".to_string()),
-                            meta.and_then(|m| m.target),
-                        ),
-                        UnitIntent::Move { to_cell_id, .. } => {
-                            if let Some(target_idx) = self.grid.cell_index(to_cell_id) {
-                                let target = self.grid.cells[target_idx].coord;
-                                (
-                                    MovementIntent::Toward(target),
-                                    meta.as_ref()
-                                        .map(|m| m.intent_kind)
-                                        .unwrap_or(DecisionIntent::Advance),
-                                    meta.as_ref()
-                                        .map(|m| m.reason.clone())
-                                        .unwrap_or_else(|| "intent move".to_string()),
-                                    meta.and_then(|m| m.target).or(Some(target)),
-                                )
-                            } else {
-                                (
-                                    MovementIntent::Hold,
-                                    DecisionIntent::Wander,
-                                    "invalid move target; holding".to_string(),
-                                    None,
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    (
-                        MovementIntent::Hold,
-                        DecisionIntent::Wander,
-                        "implicit hold (missing intent)".to_string(),
-                        None,
-                    )
-                };
-            events.push(SimEvent::UnitDecision {
-                unit_id: unit.id,
-                intent: intent_kind,
-                reason,
-                target: target.map(|coord| CellRef::from_coord(&coord)),
+        }
+        let moved=self.move_formations(events);
+        for unit in &self.units {
+            if unit.hp<=0 || moved.contains(&unit.id) {continue;}
+            let meta=self.intent_meta_for_unit(unit.id);
+            events.push(SimEvent::UnitDecision{
+                unit_id:unit.id, intent:meta.as_ref().map_or(DecisionIntent::Wander,|m|m.intent_kind),
+                reason:meta.as_ref().map_or_else(||"intent hold".into(),|m|m.reason.clone()),
+                target:meta.and_then(|m|m.target).map(|p|CellRef::from_coord(&p)),
             });
-            let mut steps = unit.stats.movement_range.max(1);
-            let mut current = unit.pos;
-            let mut heading = unit.heading;
-            while steps > 0 {
-                if let MovementIntent::Toward(target_pos) = intent {
-                    if current == target_pos {
-                        break;
-                    }
-                }
-                let mut candidates = self.grid.neighbors(&current);
-                if candidates.is_empty() {
-                    break;
-                }
-                candidates.retain(|coord| !self.is_occupied_by_unit(coord, Some(unit.id)));
-                if candidates.is_empty() {
-                    break;
-                }
-                let next = match intent {
-                    MovementIntent::Toward(target_pos) => {
-                        candidates.sort_by_key(|coord| cube_distance(coord, &target_pos));
-                        candidates[0]
-                    }
-                    MovementIntent::AwayFrom(threat_pos) => {
-                        candidates.sort_by_key(|coord| {
-                            std::cmp::Reverse(cube_distance(coord, &threat_pos))
-                        });
-                        candidates[0]
-                    }
-                    MovementIntent::Hold => break,
-                };
-                if next == current {
-                    break;
-                }
-                let from = CellRef::from_coord(&current);
-                let to = CellRef::from_coord(&next);
-                let from_heading = heading;
-                heading = HexHeading::from_step(&current, &next)
-                    .expect("movement candidate is an adjacent hex");
-                current = next;
-                if let Some(real_unit) = self.units.iter_mut().find(|u| u.id == unit.id) {
-                    real_unit.pos = current;
-                    real_unit.heading = heading;
-                    events.push(SimEvent::UnitMoved {
-                        unit_id: unit.id,
-                        from,
-                        to,
-                        from_heading,
-                        to_heading: heading,
-                        movement_range: unit.stats.movement_range,
-                    });
-                }
-                steps = steps.saturating_sub(1);
-            }
         }
     }
 
@@ -1730,23 +1621,7 @@ impl SimState {
     }
 
     fn resolve_deliberate_loot(&mut self, events:&mut Vec<SimEvent>) {
-        let mut orders=std::mem::take(&mut self.loot_orders);
-        // AI can loot only while deliberately holding, never while moving.
-        for unit in self.units.iter().filter(|u|u.team_id!=0&&!self.rival_fleets.contains_key(&u.team_id)) {
-            if !matches!(self.action_for_unit(unit.team_id,unit.id),Some(UnitIntent::Hold{..})) ||
-                self.zone_at(unit.pos).is_some(){continue;}
-            if let Some(node)=self.loot.iter().find(|l|!l.claimed&&cube_distance(&l.pos,&unit.pos)<=1 &&
-                !orders.iter().any(|o|self.loot.iter().any(|n|n.id==o.loot_id&&n.container_id==l.container_id))) {
-                let size=if node.module.is_some(){2}else{1};
-                let cargo_cell=if node.progress>=node.required {
-                    let item=CargoItem{loot_id:node.id,cell:0,size,value:node.value,module:node.module};
-                    let Some(cell)=unit.cargo.iter().find(|target|cargo_destination(unit.stats.inventory_slots,&unit.cargo,&item,target.cell).is_ok_and(|stack|stack.is_some())).map(|target|target.cell)
-                        .or_else(||(0..unit.stats.inventory_slots).find(|&c|cargo_fits(unit.stats.inventory_slots,&unit.cargo,c,size)))else{continue;};
-                    Some(cell)
-                }else{None};
-                orders.push(formation::LootOrder{unit_id:unit.id,loot_id:node.id,cargo_cell});
-            }
-        }
+        let orders=std::mem::take(&mut self.loot_orders);
         let mut used=std::collections::HashSet::new();
         for order in orders {
             if events.iter().any(|e|matches!(e,SimEvent::UnitMoved{unit_id,..} if *unit_id==order.unit_id)){continue;}

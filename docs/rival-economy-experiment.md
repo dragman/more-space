@@ -1,6 +1,6 @@
 # Experimental persistent rival economy
 
-**Branch only.** This harness deploys persistent owners through the current formed campaign simulation. It does not enable rival campaign persistence, prices, pressure, or fees in the playable campaign. The existing standalone, joint-agent and browser rules are preserved.
+**Historical experiment and current tuning harness.** The persistent owner and fleet policies are now shared with the live campaign. The live default is the pressure rule (zero launch fees); linear and progressive fees remain optional benchmark configurations. These tables record the original matched runs before the subsequent runtime consolidation.
 
 ## Method
 
@@ -26,7 +26,7 @@ The experimental mass is 1 per scout, 2 per dreadnought plus one per two fitted 
 
 Pressure scales from 0 at 150+ CR to 1 at zero CR. It can lower the required observed power advantage to 1.05× and allows healthy, cash-strapped scavengers to pursue favourable contacts; it does not enable omniscience or suicidal attacks. A normal 2-hull fleet (mass 3) costs 12 CR under progressive fees, versus 207 CR for six fully fitted dreadnoughts (mass 18). These numbers are experimental, not proposals for deployment.
 
-Seeded loot and spawn anchors use separate RNG streams in the experimental mode, so roster size does not inadvertently relocate resources or initial faction anchors for a matched seed. Actual tactical RNG and geometry-dependent extraction zones can still diverge. The experiment assumes no ability to sell stashed modules or hulls; **viable** means able to launch an owned hull or afford a scout and its fee, not a formal insolvency accounting definition.
+Seeded loot and spawn anchors use separate RNG streams in the canonical encounter constructor, so roster size does not inadvertently relocate resources or initial faction anchors for a matched seed. Actual tactical RNG and geometry-dependent extraction zones can still diverge. The experiment assumes no ability to sell stashed modules or hulls; **viable** means able to launch an owned hull or afford a scout and its fee, not a formal insolvency accounting definition.
 
 ## Runs and reproduction
 
