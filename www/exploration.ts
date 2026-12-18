@@ -26,17 +26,18 @@ export function hasWork(routes:readonly GroupQueue[],openingCount:number,chargeC
 }
 export function interruption(before:Snapshot,after:Snapshot,beforeVisible:ReadonlySet<string>,afterVisible:ReadonlySet<string>,events:readonly SimEvent[],oldRoutes:readonly GroupQueue[],remainingRoutes:readonly GroupQueue[],combatObserved:boolean,cells:ReadonlyMap<string,Cell>=new Map(),openingOrders:readonly {unit_id:number;loot_id:number}[]=[]):string|null{
  const own=new Set(before.units.filter(u=>u.team_id===0).map(u=>u.id));
- if(events.some(e=>(e.type==="unit_destroyed"||e.type==="unit_exited")&&own.has(e.unit_id)))return "Fleet outcome";
+ if(events.some(e=>e.type==="unit_destroyed"&&own.has(e.unit_id)))return "Fleet outcome";
  if(combatObserved||events.some(e=>e.type==="attack"&&(own.has(e.attacker_id)||own.has(e.target_id))))return "Combat detected";
  const oldContacts=new Set(before.units.filter(u=>u.hp>0&&u.team_id!==0&&beforeVisible.has(u.pos.id)).map(u=>u.id));
  if(after.units.some(u=>u.hp>0&&u.team_id!==0&&afterVisible.has(u.pos.id)&&!oldContacts.has(u.id)))return "New hostile contact";
  if(engagementShips(after,afterVisible).length)return "Hostiles within tactical range";
- if(after.extraction_status?.some(s=>own.has(s.unit_id)&&s.zone_id!==null&&s.progress>=s.required&&!before.extraction_status?.some(b=>b.unit_id===s.unit_id&&b.zone_id===s.zone_id&&b.progress>=b.required)))return "Drive charged";
  if(openingOrders.some(o=>!events.some(e=>e.type==="loot_progress"&&e.unit_id===o.unit_id&&e.loot_id===(before.loot.find(l=>l.id===o.loot_id)?.container_id??o.loot_id))))return "Opening interrupted";
- for(const route of oldRoutes){
-  const remaining=remainingRoutes.find(r=>r.unitIds.some(id=>route.unitIds.includes(id)));
-  if(!remaining)continue;
-  if(remaining.targets[0]===route.targets[0]&&!events.some(e=>e.type==="unit_moved"&&route.unitIds.includes(e.unit_id)))return "Route blocked";
- }
+
  return null;
+}
+
+// Stop only stalled orders, not the exploration clock. Avoid endlessly spending
+// turns on a route that made no progress; other formations can keep moving.
+export function stalledRoutes(oldRoutes:readonly GroupQueue[],remainingRoutes:readonly GroupQueue[],events:readonly SimEvent[]):GroupQueue[]{
+ return remainingRoutes.filter(remaining=>oldRoutes.some(route=>route.unitIds.some(id=>remaining.unitIds.includes(id))&&remaining.targets[0]===route.targets[0])&&!events.some(e=>e.type==="unit_moved"&&remaining.unitIds.includes(e.unit_id)));
 }
