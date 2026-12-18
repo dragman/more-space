@@ -172,6 +172,7 @@ export class TacticalGridOverlay {
         const mesh=CreateGreasedLine("formation-selection",{points:[...edges.values()]},{color:Color3.FromHexString("#D9F8FF"),width:.16},this.scene);
         mesh.isPickable=false;mesh.applyFog=false;this.selection.push(mesh);
     }
-    beginMovement(){this.clear(this.perception);this.clear(this.occupancy);this.clear(this.selection);}
+    movePerception(offset:Vector3){for(const mesh of this.perception)mesh.position.copyFrom(offset);}
+    beginMovement(preservePerception=false){if(!preservePerception)this.clear(this.perception);this.clear(this.occupancy);this.clear(this.selection);}
     clearAll(){this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
 }

@@ -12,6 +12,7 @@ const HOSTILE = new Color3(1,.32,.27);
 export class MovementOverlay {
     private orders: OverlayLine[] = [];
     private trails: OverlayLine[] = [];
+    private routeSteps = new Map<number,OverlayLine[][]>();
     constructor(private scene: Scene, private world: ToWorld, private hexSize: number) {}
 
     private clear(lines: OverlayLine[]) {
@@ -55,9 +56,10 @@ export class MovementOverlay {
     }
 
     setRoutes(routes: readonly PlannedRoute[]) {
-        this.clear(this.orders);
+        this.clear(this.orders);this.routeSteps.clear();
         for(const {unitIds,route} of routes){
             let from=route.origin,firstTurn=true;
+            const firstLeg:OverlayLine[][]=[];this.routeSteps.set(unitIds[0],firstLeg);
             const name="route-"+unitIds[0],speed=Math.max(1,route.movement_range);
             for(const [legIndex,leg] of route.legs.entries()){
                 const label=name+"-"+legIndex;
@@ -67,6 +69,7 @@ export class MovementOverlay {
                     break;
                 }
                 for(const [i,step] of leg.steps.entries()){
+                    const start=this.orders.length;
                     const to=this.world(step.cell,.18), immediate=firstTurn&&i<speed;
                     const color=step.uncertain?new Color3(.61,.59,.48):AMBER;
                     this.line(label+"-"+i,[this.world(from,.18),to],color,immediate?.17:.10,this.orders,
@@ -74,11 +77,17 @@ export class MovementOverlay {
                     if((i+1)%speed===0||i===leg.steps.length-1){
                         this.line(label+"-turn-"+i,this.ring(to,this.hexSize*(i===leg.steps.length-1?.72:.24),6,Math.PI/6),color,.10,this.orders);
                     }
+                    if(legIndex===0)firstLeg.push(this.orders.slice(start));
                     from=step.cell;
                 }
                 if(leg.steps.length)firstTurn=false;
             }
         }
+    }
+
+    consumeRouteSteps(unitId:number,count:number){
+        const steps=this.routeSteps.get(unitId)??[];
+        for(let i=0;i<Math.min(count,steps.length);i++)for(const mesh of steps[i])if(mesh.isEnabled())mesh.setEnabled(false);
     }
 
     setTrails(trails: readonly MovementTrail[]) {
