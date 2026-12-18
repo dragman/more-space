@@ -32,10 +32,12 @@ export function interruption(before:Snapshot,after:Snapshot,beforeVisible:Readon
  if(after.units.some(u=>u.hp>0&&u.team_id!==0&&afterVisible.has(u.pos.id)&&!oldContacts.has(u.id)))return "New hostile contact";
  if(engagementShips(after,afterVisible).length)return "Hostiles within tactical range";
  if(openingOrders.some(o=>!events.some(e=>e.type==="loot_progress"&&e.unit_id===o.unit_id&&e.loot_id===(before.loot.find(l=>l.id===o.loot_id)?.container_id??o.loot_id))))return "Opening interrupted";
- for(const route of oldRoutes){
-  const remaining=remainingRoutes.find(r=>r.unitIds.some(id=>route.unitIds.includes(id)));
-  if(!remaining)continue;
-  if(remaining.targets[0]===route.targets[0]&&!events.some(e=>e.type==="unit_moved"&&route.unitIds.includes(e.unit_id)))return "Route blocked";
- }
+
  return null;
+}
+
+// Stop only stalled orders, not the exploration clock. Avoid endlessly spending
+// turns on a route that made no progress; other formations can keep moving.
+export function stalledRoutes(oldRoutes:readonly GroupQueue[],remainingRoutes:readonly GroupQueue[],events:readonly SimEvent[]):GroupQueue[]{
+ return remainingRoutes.filter(remaining=>oldRoutes.some(route=>route.unitIds.some(id=>remaining.unitIds.includes(id))&&remaining.targets[0]===route.targets[0])&&!events.some(e=>e.type==="unit_moved"&&remaining.unitIds.includes(e.unit_id)));
 }
