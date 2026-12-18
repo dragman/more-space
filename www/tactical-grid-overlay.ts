@@ -11,6 +11,7 @@ export class TacticalGridOverlay {
     private extraction:Mesh[]=[];
     private occupancy:Mesh[]=[];
     private selection:Mesh[]=[];
+    private perception:Mesh[]=[];
     constructor(private scene:Scene,private world:ToWorld,private size:number){}
     private clear(items:Mesh[]){for(const mesh of items)mesh.dispose(false,true);items.length=0;}
     private ring(c:MovementCell,radius:number,y:number,offset=0){
@@ -57,7 +58,7 @@ export class TacticalGridOverlay {
             mesh.isPickable=false;mesh.applyFog=false;this.extraction.push(mesh);
         }
     }
-    update(snapshot:TacticalSnapshot,visible:ReadonlySet<string>,byId:ReadonlyMap<string,MovementCell>,spatial=false){
+    update(snapshot:TacticalSnapshot,visible:ReadonlySet<string>,byId:ReadonlyMap<string,MovementCell>,spatial=false,exploring=false){
         this.clear(this.layers);this.clear(this.occupancy);
         const data=tacticalGridData(snapshot,visible,byId,spatial);
         // Probability has its own inset channels. Occupancy is a perimeter
@@ -70,17 +71,29 @@ export class TacticalGridOverlay {
             const circle=(c:MovementCell,r:number)=>Array.from({length:49},(_,i)=>{
                 const a=i*Math.PI/24;return this.world(c,.12).add(new Vector3(Math.cos(a)*r,0,Math.sin(a)*r));
             });
-            for(const kind of ["enemy","loot"] as const){
-                const blobs=data.spatialSignals.filter(s=>s.kind===kind);
-                if(blobs.length){
-                    const color=kind==="enemy"?enemySignal:lootSignal;
-                    const lines=blobs.flatMap(s=>[circle(s.center,s.radius*this.size*Math.sqrt(3)),circle(s.center,s.radius*this.size*.65)]);
-                    const m=CreateGreasedLine("sensor-contacts-"+kind,{points:lines},{color,width:.085,useDash:true,dashCount:18,dashRatio:.48},this.scene);
-                    m.isPickable=false;m.applyFog=false;this.layers.push(m);
+            if(!exploring)for(const kind of ["enemy","loot"] as const){
+                const color=kind==="enemy"?enemySignal:lootSignal;
+                const positions:number[]=[],indices:number[]=[],colors:number[]=[];
+                for(const s of data.signals){
+                    const p=s[kind];if(p<.1)continue;
+                    const c=this.world(s.cell,.075),base=positions.length/3;
+                    positions.push(c.x,c.y,c.z);colors.push(1,1,1,p*.45);
+                    for(let i=0;i<24;i++){
+                        const a=i*Math.PI/12;
+                        positions.push(c.x+Math.cos(a)*this.size*1.7,c.y,c.z+Math.sin(a)*this.size*1.7);
+                        colors.push(1,1,1,0);
+                        indices.push(base,base+1+i,base+1+(i+1)%24);
+                    }
                 }
+                if(!indices.length)continue;
+                const mesh=new Mesh("belief-haze-"+kind,this.scene),d=new VertexData();
+                d.positions=positions;d.indices=indices;d.colors=colors;d.applyToMesh(mesh);
+                const mat=new StandardMaterial(mesh.name+"-material",this.scene);
+                mat.disableLighting=true;mat.emissiveColor=color;mat.backFaceCulling=false;mat.disableDepthWrite=true;mat.alpha=.95;
+                mesh.hasVertexAlpha=true;mesh.material=mat;mesh.isPickable=false;mesh.applyFog=false;this.layers.push(mesh);
             }
             const ghosts=data.lastContacts;
-            if(ghosts.length){
+            if(!exploring&&ghosts.length){
                 const lines=ghosts.flatMap(c=>{
                     const age=Math.max(1,(snapshot.turn??0)-c.seen_turn);
                     const center=this.world(c.pos,.13),s=this.size*.45,yaw=headingYaw(c.heading);
@@ -102,6 +115,39 @@ export class TacticalGridOverlay {
         }
         return data;
     }
+    showPerception(snapshot:TacticalSnapshot,visible:ReadonlySet<string>,byId:ReadonlyMap<string,MovementCell>,anchor:MovementCell|undefined){
+        this.clear(this.perception);if(!anchor)return;
+        const center=this.world(anchor,.18),radius=this.size*3.5,n=96;
+        const signals=tacticalGridData(snapshot,visible,byId,true).signals;
+        const point=(i:number,h:number,r:number)=>new Vector3(center.x+Math.cos(i*2*Math.PI/n)*r,center.y+h,center.z+Math.sin(i*2*Math.PI/n)*r);
+        const ring=CreateGreasedLine("perception-ring",{points:[Array.from({length:n+1},(_,i)=>point(i,0,radius))]},{color:Color3.FromHexString("#619BAD"),width:.055},this.scene);
+        ring.isPickable=false;ring.applyFog=false;this.perception.push(ring);
+        for(const kind of ["enemy","loot"] as const){
+            const bins=Array(n).fill(0) as number[];
+            for(const s of signals){
+                const p=s[kind];if(p<.1)continue;
+                const delta=this.world(s.cell).subtract(center),angle=Math.atan2(delta.z,delta.x);
+                for(let i=0;i<n;i++){
+                    const diff=Math.atan2(Math.sin(i*2*Math.PI/n-angle),Math.cos(i*2*Math.PI/n-angle));
+                    bins[i]=Math.max(bins[i],p*Math.exp(-.5*(diff/.16)**2));
+                }
+            }
+            if(!bins.some(p=>p>.1))continue;
+            const r=radius+(kind==="loot"?this.size*.18:0),positions:number[]=[],indices:number[]=[],colors:number[]=[];
+            for(let i=0;i<=n;i++){
+                const h=bins[i%n]*this.size*2.8;
+                for(const [v,alpha] of [[point(i,0,r),.04],[point(i,h,r),.75*bins[i%n]]] as const){
+                    positions.push(v.x,v.y,v.z);colors.push(1,1,1,alpha);
+                }
+                if(i<n){const j=i*2;indices.push(j,j+1,j+2,j+1,j+3,j+2);}
+            }
+            const mesh=new Mesh("perception-"+kind,this.scene),d=new VertexData();
+            d.positions=positions;d.indices=indices;d.colors=colors;d.applyToMesh(mesh);
+            const mat=new StandardMaterial(mesh.name+"-material",this.scene);
+            mat.disableLighting=true;mat.emissiveColor=kind==="enemy"?enemySignal:lootSignal;mat.backFaceCulling=false;mat.disableDepthWrite=true;mat.alpha=.95;
+            mesh.hasVertexAlpha=true;mesh.material=mat;mesh.isPickable=false;mesh.applyFog=false;this.perception.push(mesh);
+        }
+    }
     select(cells:MovementCell[]){
         this.clear(this.selection);
         if(cells.length<=1){this.outlines("selected-cells",cells,this.size*.98,.14,Color3.FromHexString("#D9F8FF"),.16,this.selection);return;}
@@ -117,6 +163,6 @@ export class TacticalGridOverlay {
         const mesh=CreateGreasedLine("formation-selection",{points:[...edges.values()]},{color:Color3.FromHexString("#D9F8FF"),width:.16},this.scene);
         mesh.isPickable=false;mesh.applyFog=false;this.selection.push(mesh);
     }
-    beginMovement(){this.clear(this.occupancy);this.clear(this.selection);}
+    beginMovement(){this.clear(this.perception);this.clear(this.occupancy);this.clear(this.selection);}
     clearAll(){this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
 }

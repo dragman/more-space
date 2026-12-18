@@ -32,18 +32,6 @@ export function interruption(before:Snapshot,after:Snapshot,beforeVisible:Readon
  if(after.units.some(u=>u.hp>0&&u.team_id!==0&&afterVisible.has(u.pos.id)&&!oldContacts.has(u.id)))return "New hostile contact";
  if(engagementShips(after,afterVisible).length)return "Hostiles within tactical range";
  if(after.extraction_status?.some(s=>own.has(s.unit_id)&&s.zone_id!==null&&s.progress>=s.required&&!before.extraction_status?.some(b=>b.unit_id===s.unit_id&&b.zone_id===s.zone_id&&b.progress>=b.required)))return "Drive charged";
- // Only confident hostile beliefs close to a friendly visual envelope matter.
- // Use the same circular axial metric as visual coverage, plus one own move.
- const beliefs=after.beliefs?.find(b=>b.team_id===0)?.cells??[];
- if(beliefs.some(b=>{
-  if(b.enemy<.8||afterVisible.has(b.cell_id))return false;
-  const cell=cells.get(b.cell_id);
-  return cell&&after.units.some(u=>{
-   if(u.team_id!==0||u.hp<=0)return false;
-   const q=cell.q-u.pos.q,r=cell.r-u.pos.r;
-   return q*q+q*r+r*r<=(u.visible_radius+u.movement_range)**2;
-  });
- }))return "Hostile signal nearby";
  if(openingOrders.some(o=>!events.some(e=>e.type==="loot_progress"&&e.unit_id===o.unit_id&&e.loot_id===(before.loot.find(l=>l.id===o.loot_id)?.container_id??o.loot_id))))return "Opening interrupted";
  for(const route of oldRoutes){
   const remaining=remainingRoutes.find(r=>r.unitIds.some(id=>route.unitIds.includes(id)));
