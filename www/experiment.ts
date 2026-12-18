@@ -152,7 +152,7 @@ const tacticalOverlay=new TacticalGridOverlay(scene,world,HEX_SIZE);
 const activityHud=campaign?new ActivityHud(canvas.parentElement!):undefined;
 const combatEffects=new CombatEffects(canvas.parentElement!);
 const audio=new ExpeditionAudio(element("zoomIn")!.parentElement!);
-const audioPan=(cell:CellRef)=>{const rw=engine.getRenderWidth(),rh=engine.getRenderHeight();if(!rw||!rh)return 0;const p=Vector3.Project(world(cell,.55),Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));return p.z<0||p.z>1?0:Math.max(-1,Math.min(1,p.x/rw*2-1));};
+const audioPan=(cell:{q:number;r:number})=>{const rw=engine.getRenderWidth(),rh=engine.getRenderHeight();if(!rw||!rh)return 0;const p=Vector3.Project(world(cell,.55),Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));return p.z<0||p.z>1?0:Math.max(-1,Math.min(1,p.x/rw*2-1));};
 document.addEventListener("visibilitychange",()=>{if(document.hidden)audio.stop();},{signal});
 const plannedActivities=()=>campaign?unitActivities(log,lootOrders,extractionOrders):[];
 function updateActivityHud(){
