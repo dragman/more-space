@@ -407,7 +407,7 @@ function mark(c:Cell|undefined){
 // A projection is only valid for the camera/selection that rendered it.
 function invalidateTestTargets(){
  if(!params.has("test"))return;
- for(const key of ["testTarget","testGroupTarget","testExit","testShipPositions"])delete canvas.dataset[key];
+ for(const key of ["testTarget","testGroupTarget","testExit","testDestination","testShipPositions"])delete canvas.dataset[key];
 }
 function selectMembers(ids:readonly number[],primary?:number){
  if(playback)return;
@@ -907,6 +907,10 @@ engine.runRenderLoop(()=>{
    const anchor=selectedAnchor();
    const groupTarget=anchor&&cells.find(c=>distance(c,anchor)===1&&clickable(c)&&!log.units.some(s=>s.pos.id===c.id)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)));
    if(groupTarget)canvas.dataset.testGroupTarget=JSON.stringify(project(groupTarget));else delete canvas.dataset.testGroupTarget;
+   // A deterministic smoke fixture can specify a more distant grid coordinate;
+   // the harness still has to click the actual rendered/pickable cell.
+   const fixtureDestination=byId.get(params.get("testTargetCell")??"");
+   if(fixtureDestination&&clickable(fixtureDestination))canvas.dataset.testDestination=JSON.stringify(project(fixtureDestination));else delete canvas.dataset.testDestination;
    if(target)canvas.dataset.testTarget=JSON.stringify(project(target));
    else delete canvas.dataset.testTarget;
    const exit=u&&log.exits.map(e=>e.pos).sort((a,b)=>distance(u.pos,a)-distance(u.pos,b)).find(c=>!log.units.some(ship=>ship.pos.id===c.id)&&clickable(c));

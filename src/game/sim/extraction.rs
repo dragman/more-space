@@ -83,7 +83,7 @@ impl SimState {
         }
         // Legacy tactical opponents explicitly commit to a jump once they reach
         // a zone; their movement policy holds while charging.
-        let ai:Vec<_>=self.units.iter().filter(|u|u.team_id!=0)
+        let ai:Vec<_>=self.units.iter().filter(|u|u.team_id!=0&&!self.rival_fleets.contains_key(&u.team_id))
             .filter_map(|u|self.zone_at(u.pos).map(|z|(u.id,z))).collect();
         for (id,zone) in ai {self.charges.entry(id).or_default().zone=Some(zone);}
     }
