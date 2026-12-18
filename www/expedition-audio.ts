@@ -7,6 +7,15 @@ export class ExpeditionAudio {
  private context?:AudioContext;
  private master?:GainNode;
  private noise?:AudioBuffer;
+ private world?:GainNode;
+ private heavy?:GainNode;
+ private music?:GainNode;
+ private worldFilter?:BiquadFilterNode;
+ private heavyFilter?:BiquadFilterNode;
+ private musicVoices:OscillatorNode[]=[];
+ private zoom=0;
+ private nextChord=0;
+ private chordIndex=0;
  private voices=new Set<AudioScheduledSourceNode>();
  private enabled=false;
  private disposed=false;
@@ -26,35 +35,74 @@ export class ExpeditionAudio {
     const c=this.context=new AudioContext();
     const master=this.master=c.createGain();master.gain.value=.22;
     const limiter=c.createDynamicsCompressor();master.connect(limiter);limiter.connect(c.destination);
+    this.world=c.createGain();this.heavy=c.createGain();this.music=c.createGain();
+    this.worldFilter=c.createBiquadFilter();this.heavyFilter=c.createBiquadFilter();
+    for(const [bus,filter] of [[this.world,this.worldFilter],[this.heavy,this.heavyFilter]] as const){
+     filter.type="lowpass";filter.Q.value=.35;bus.connect(filter);filter.connect(master);
+    }
+    this.music.connect(master);this.music.gain.value=0;
+    this.applyMix();
     this.noise=c.createBuffer(1,c.sampleRate*2,c.sampleRate);
     const data=this.noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
    }
    await this.context.resume();
    if(this.disposed)return;
-   this.enabled=this.context.state==="running";this.update();
+   this.enabled=this.context.state==="running";this.applyMix();this.update();
   }catch{this.enabled=false;this.update();}
  }
  private update(){this.button.textContent=this.enabled?"Sound on":"Sound off";this.button.setAttribute("aria-pressed",String(this.enabled));}
  private get active(){return this.enabled&&!document.hidden&&this.context?.state==="running";}
- private voice(source:AudioScheduledSourceNode,tail:AudioNode,start:number,duration:number,gain:number,pan:number,attack:number){
+ // Camera radius 20 is the normal ship-focus view. At overview distance
+ // ordinary effects nearly disappear, but destruction retains a low rumble.
+ updateCamera(radius:number){
+  const z=Math.max(0,Math.min(1,Math.log(Math.max(20,radius)/20)/Math.log(5)));
+  if(Math.abs(z-this.zoom)>.002){this.zoom=z;this.applyMix();}
+  if(this.active&&this.zoom>.03&&this.context!.currentTime>=this.nextChord)this.scheduleChord();
+ }
+ private applyMix(){
+  if(!this.context||!this.world||!this.heavy||!this.music)return;
+  const t=this.context.currentTime,z=this.zoom;
+  this.world.gain.setTargetAtTime(Math.pow(1-z,3)*.98+.02,t,.18);
+  this.heavy.gain.setTargetAtTime(1-.72*z,t,.18);
+  this.worldFilter!.frequency.setTargetAtTime(10000*Math.pow(.035,z),t,.18);
+  this.heavyFilter!.frequency.setTargetAtTime(10000*Math.pow(.018,z),t,.18);
+  this.music.gain.setTargetAtTime(this.enabled ? .65*z:0,t,.45);
+ }
+ private scheduleChord(){
+  const c=this.context!,start=c.currentTime+.025,duration=12;
+  // Original, slowly crossfading open harmonies; no recordings or beat.
+  const chords=[[55,82.407,110,164.814],[49,73.416,110,146.832],[65.406,98,130.813,196],[55,82.407,123.471,164.814]];
+  const notes=chords[this.chordIndex++%chords.length];
+  this.nextChord=start+8;
+  for(const [i,hz] of notes.entries()){
+   const o=c.createOscillator(),v=c.createGain(),p=c.createStereoPanner();
+   o.type="sine";o.frequency.value=hz*(i===2?2:1);o.detune.value=i%2?3:-3;p.pan.value=(i-1.5)*.28;
+   v.gain.setValueAtTime(0,start);v.gain.linearRampToValueAtTime(i===0 ? .11:.065,start+4);
+   v.gain.setValueAtTime(i===0 ? .11:.065,start+8);v.gain.linearRampToValueAtTime(0,start+duration);
+   o.connect(v);v.connect(p);p.connect(this.music!);this.musicVoices.push(o);
+   o.onended=()=>{this.musicVoices=this.musicVoices.filter(n=>n!==o);o.disconnect();v.disconnect();p.disconnect();};
+   o.start(start);o.stop(start+duration);
+  }
+ }
+ private voice(source:AudioScheduledSourceNode,tail:AudioNode,start:number,duration:number,gain:number,pan:number,attack:number,heavy=false){
   const c=this.context!,v=c.createGain(),p=c.createStereoPanner();
   p.pan.value=Math.max(-1,Math.min(1,pan));
   v.gain.setValueAtTime(.0001,start);v.gain.linearRampToValueAtTime(gain,start+Math.min(attack,duration/2));
   v.gain.exponentialRampToValueAtTime(.0001,start+duration);
-  tail.connect(v);v.connect(p);p.connect(this.master!);
+  tail.connect(v);v.connect(p);p.connect(heavy?this.heavy!:this.world!);
   this.voices.add(source);source.onended=()=>{this.voices.delete(source);source.disconnect();tail.disconnect();v.disconnect();p.disconnect();};
   source.start(start);source.stop(start+duration);
  }
- private tone(start:number,duration:number,from:number,to:number,gain:number,pan:number,type:OscillatorType="sine"){
+ private tone(start:number,duration:number,from:number,to:number,gain:number,pan:number,type:OscillatorType="sine",heavy=false){
   if(this.voices.size>=32)return;
   const o=this.context!.createOscillator();o.type=type;o.frequency.setValueAtTime(from,start);o.frequency.exponentialRampToValueAtTime(to,start+duration);
-  this.voice(o,o,start,duration,gain,pan,.008);
+  this.voice(o,o,start,duration,gain,pan,.008,heavy);
  }
- private burst(start:number,duration:number,from:number,to:number,gain:number,pan:number,attack=.008){
+ private burst(start:number,duration:number,from:number,to:number,gain:number,pan:number,attack=.008,heavy=false){
   if(this.voices.size>=32)return;
   const c=this.context!,s=c.createBufferSource(),f=c.createBiquadFilter();s.buffer=this.noise!;s.loop=true;
   f.type="lowpass";f.frequency.setValueAtTime(from,start);f.frequency.exponentialRampToValueAtTime(to,start+duration);s.connect(f);
-  this.voice(s,f,start,duration,gain,pan,attack);
+  this.voice(s,f,start,duration,gain,pan,attack,heavy);
  }
  movement(tracks:readonly MovementTrack[],duration:number,pan:(cell:CellRef)=>number){
   if(!this.active||duration<=0)return;
@@ -79,11 +127,11 @@ export class ExpeditionAudio {
    }
    if(s.to&&s.hit){
     const p=pan(s.to);
-    this.burst(hit,s.destroyed ? .52:.25,s.destroyed?2200:1400,70,s.destroyed ? .65:.32,p);
-    this.tone(hit,s.destroyed ? .48:.18,s.destroyed?80:170,35,.30,p);
+    this.burst(hit,s.destroyed ? .52:.25,s.destroyed?2200:1400,70,s.destroyed ? .65:.32,p,.008,s.destroyed);
+    this.tone(hit,s.destroyed ? .48:.18,s.destroyed?80:170,35,.30,p,"sine",s.destroyed);
    }
   }
  }
- stop(){for(const source of this.voices){try{source.stop();}catch{}}this.voices.clear();}
+ stop(){for(const source of this.voices){try{source.stop();}catch{}}this.voices.clear();for(const o of this.musicVoices){try{o.stop();}catch{}}this.musicVoices=[];this.nextChord=0;this.applyMix();}
  dispose(){this.disposed=true;this.stop();this.button.remove();void this.context?.close().catch(()=>{});}
 }
