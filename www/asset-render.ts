@@ -20,7 +20,7 @@ Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKi
   const key=new DirectionalLight("key",new Vector3(-1,-2,-1),scene);key.intensity=2.6;
   const rim=new DirectionalLight("rim",new Vector3(1,-.5,1),scene);rim.intensity=.9;
   const bounce=new HemisphericLight("bounce",new Vector3(0,-1,0),scene);bounce.intensity=.18;
-  if(equipmentKinds.some(kind=>kind===id)){createEquipmentPreview(scene,id as ModuleKind);}else if(id!=="scout"&&id!=="dreadnaught"){const open=id.endsWith("_open");createSalvagePreview(scene,(open?id.slice(0,-5):id) as LootKind,open);}else{
+  if(equipmentKinds.some(kind=>kind===id)){key.intensity=1.8;fill.intensity=.35;createEquipmentPreview(scene,id as ModuleKind);}else if(id!=="scout"&&id!=="dreadnaught"){const open=id.endsWith("_open");createSalvagePreview(scene,(open?id.slice(0,-5):id) as LootKind,open);}else{
   const asset=await LoadAssetContainerAsync(assets[id],scene);asset.addAllToScene();
   for(const mat of asset.materials)if(mat instanceof PBRMaterial&&mat.name==="FactionAccent"){mat.albedoColor=new Color3(.45,.55,.65);mat.emissiveColor=Color3.Black();}
   }
