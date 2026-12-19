@@ -25,7 +25,7 @@ const assert = require("node:assert/strict");
     const png=await page.evaluate(async ({id,size})=>window.renderAsset(id,size),{id,size});
     const bytes=Buffer.from(png.split(",")[1],"base64");
     assert.equal(bytes.readUInt32BE(16),size);assert.equal(bytes.readUInt32BE(20),size);
-    const out=size===256?"dist/assets/inventory":"asset-previews";
+    const out=size===256?"generated-assets":"asset-previews";
     fs.mkdirSync(out,{recursive:true});fs.writeFileSync(path.join(out,id+".png"),bytes);
    }
   }
