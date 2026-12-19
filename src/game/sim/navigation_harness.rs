@@ -5,7 +5,9 @@ use rand_chacha::ChaCha8Rng;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 
+#[cfg(not(target_arch = "wasm32"))]
 mod captured;
+#[cfg(not(target_arch = "wasm32"))]
 pub use captured::run_navigation_capture;
 
 pub const NAVIGATION_SCENARIOS: &[&str] = &[
