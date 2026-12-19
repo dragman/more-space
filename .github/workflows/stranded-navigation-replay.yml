@@ -1,0 +1,53 @@
+name: Replay stranded fleet on rigid prototype
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/stranded-navigation-replay.yml'
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bff6705cf9077accf9f43ebbc63a02fb5d49494a
+      - name: Apply pinned native harness only
+        run: |
+          git fetch --no-tags origin ec2f97d859c08a378268ab158e01aa2d9fa434d4 665db0d1adb719753b2a307fa855335b44983c13
+          git diff ec2f97d859c08a378268ab158e01aa2d9fa434d4 665db0d1adb719753b2a307fa855335b44983c13 -- src/game/sim.rs src/game/sim/extraction.rs src/game/sim/navigation_harness.rs src/game/sim/navigation_harness/captured.rs src/playtest.rs src/bin/playtest.rs fixtures/navigation/stranded-rivals.json | git apply
+          git diff --check
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: stranded-replay-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}-665db0d1adb719753b2a307fa855335b44983c13
+          restore-keys: |
+            native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
+      - name: Build and reproduce captured geometry
+        run: |
+          cargo build --release --bin playtest
+          mkdir -p replay
+          target/release/playtest navigation --capture fixtures/navigation/stranded-rivals.json > replay/captured.jsonl
+          target/release/playtest navigation --capture fixtures/navigation/stranded-rivals.json > /tmp/captured-repeat.jsonl
+          cmp replay/captured.jsonl /tmp/captured-repeat.jsonl
+          git rev-parse HEAD > replay/source-commit.txt
+          echo 665db0d1adb719753b2a307fa855335b44983c13 > replay/harness-commit.txt
+          python3 - <<'PY'
+          import json,pathlib
+          for line in pathlib.Path('replay/captured.jsonl').read_text().splitlines():
+              r=json.loads(line)
+              out={k:{v:r[k][v] for v in ('candidate_endpoints','reachable_endpoints','initial_pose_fits','direct_steps')} for k in ('known','actual','empty')}
+              out['individuals']=[(i['unit_id'],i['actual']['reachable_endpoints']) for i in r['individuals']]
+              print("CAPTURE_REPLAY",json.dumps(out))
+              assert r['known']['candidate_endpoints']==r['recorded']['unrestricted_count']
+              assert r['known']['reachable_endpoints']==r['recorded']['unrestricted_reachable']
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stranded-navigation-replay
+          path: replay/
