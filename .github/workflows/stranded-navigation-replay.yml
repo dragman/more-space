@@ -15,8 +15,8 @@ jobs:
           ref: bff6705cf9077accf9f43ebbc63a02fb5d49494a
       - name: Apply pinned native harness only
         run: |
-          git fetch --no-tags origin ec2f97d859c08a378268ab158e01aa2d9fa434d4 665db0d1adb719753b2a307fa855335b44983c13
-          git diff ec2f97d859c08a378268ab158e01aa2d9fa434d4 665db0d1adb719753b2a307fa855335b44983c13 -- src/game/sim.rs src/game/sim/extraction.rs src/game/sim/navigation_harness.rs src/game/sim/navigation_harness/captured.rs src/playtest.rs src/bin/playtest.rs fixtures/navigation/stranded-rivals.json | git apply
+          git fetch --no-tags origin ec2f97d859c08a378268ab158e01aa2d9fa434d4 ddabedbec35a3913b46eaf73c14396a2f92fe706
+          git diff ec2f97d859c08a378268ab158e01aa2d9fa434d4 ddabedbec35a3913b46eaf73c14396a2f92fe706 -- src/game/sim.rs src/game/sim/extraction.rs src/game/sim/navigation_harness.rs src/game/sim/navigation_harness/captured.rs src/playtest.rs src/bin/playtest.rs fixtures/navigation/stranded-rivals.json | git apply
           git diff --check
       - uses: actions/cache@v4
         with:
@@ -24,7 +24,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: stranded-replay-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}-665db0d1adb719753b2a307fa855335b44983c13
+          key: stranded-replay-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}-ddabedbec35a3913b46eaf73c14396a2f92fe706
           restore-keys: |
             native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
       - name: Build and reproduce captured geometry
@@ -35,12 +35,12 @@ jobs:
           target/release/playtest navigation --capture fixtures/navigation/stranded-rivals.json > /tmp/captured-repeat.jsonl
           cmp replay/captured.jsonl /tmp/captured-repeat.jsonl
           git rev-parse HEAD > replay/source-commit.txt
-          echo 665db0d1adb719753b2a307fa855335b44983c13 > replay/harness-commit.txt
+          echo ddabedbec35a3913b46eaf73c14396a2f92fe706 > replay/harness-commit.txt
           python3 - <<'PY'
           import json,pathlib
           for line in pathlib.Path('replay/captured.jsonl').read_text().splitlines():
               r=json.loads(line)
-              out={k:{v:r[k][v] for v in ('candidate_endpoints','reachable_endpoints','initial_pose_fits','direct_steps')} for k in ('known','actual','empty')}
+              out={k:{v:r[k][v] for v in ('candidate_endpoints','reachable_endpoints','initial_pose_fits','direct_steps','initial_out_of_bounds','physical_violations')} for k in ('known','actual','empty')}
               out['individuals']=[(i['unit_id'],i['actual']['reachable_endpoints']) for i in r['individuals']]
               print("CAPTURE_REPLAY",json.dumps(out))
               assert r['known']['candidate_endpoints']==r['recorded']['unrestricted_count']
