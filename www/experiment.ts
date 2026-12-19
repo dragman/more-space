@@ -820,7 +820,7 @@ if(cameraPointers){
   const internals=cameraPointers as unknown as Record<string,unknown>;
   const slots=()=>Object.fromEntries(Object.entries(internals).filter(([key])=>/point[ab]|pointerid|buttons|multitouch/i.test(key)).map(([key,value])=>[key,value&&typeof value==="object"?Object.fromEntries(Object.entries(value).filter(([k,v])=>["x","y","pointerId","type","button"].includes(k)&&typeof v!=="object")):value]));
   const observer=scene.onPointerObservable.add(info=>{
-   const e=info.event;
+   const e=info.event as PointerEvent;
    if(e.pointerType==="touch")gestureTrace("babylonPointer",{type:info.type,id:e.pointerId,slots:slots()});
   });
   signal.addEventListener("abort",()=>scene.onPointerObservable.remove(observer),{once:true});
