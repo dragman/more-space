@@ -10,7 +10,7 @@ import { createPreviewEnvironment } from "./preview-environment";
 import { describeCanonicalEnvironment, describeEnvironment, EnvironmentDescriptor, EnvironmentKind, Universe } from "./environment-descriptor";
 import { MovementOverlay } from "./movement-overlay";
 import { collectMovementTrails } from "./movement-trails";
-import { buildMovementTracks, completedRouteSteps, coverageChanges, MOVE_STEP_MS, COVERAGE_FADE_MS, movementDuration, sampleMovement, MovementStep, MovementTrack } from "./movement-playback";
+import { buildMovementTracks, completedRouteSteps, coverageChanges, MOVE_STEP_MS, COVERAGE_FADE_MS, movementDuration, sampleShipMotion, MovementStep, MovementTrack } from "./movement-playback";
 import type { HexHeading } from "./bindings/HexHeading";
 import type { HullDimensions } from "./bindings/HullDimensions";
 import { headingYaw, modelScale } from "./ship-heading";
@@ -365,7 +365,7 @@ function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
   }
   root.setEnabled(true);
   root.position.copyFrom(world(u.pos,.35));
-  root.rotation.y=headingYaw(u.heading);
+  root.rotation.set(0,headingYaw(u.heading),0);
   const scale=modelScale(u.archetype);
   root.scaling.set(scale,scale,scale);
  }
@@ -982,8 +982,8 @@ function tickPlayback(now:number){
    for(const track of p.tracks){
     const root=units.get(track.unitId);if(!root)continue;
     const cruising=p.wasExploring&&p.previousUnits.some(u=>u.id===track.unitId&&u.team_id===0);
-     const pose=sampleMovement(track,elapsed,stepMs,cruising);
-    root.position.copyFrom(world(pose,.35));root.rotation.y=pose.yaw;
+     const pose=sampleShipMotion(track,elapsed,stepMs,cruising);
+    root.position.copyFrom(world(pose,.35+HEX_SIZE*pose.height));root.rotation.set(pose.pitch,pose.yaw,pose.roll);
    }
    if(p.wasExploring&&!tactical){
      // Move the last authorised sensor envelope with the rendered formation.
@@ -991,7 +991,7 @@ function tickPlayback(now:number){
      const members=p.previousUnits.filter(u=>selectedIds.includes(u.id)&&u.team_id===0);
      const offset=Vector3.Zero();
      for(const u of members){const root=units.get(u.id);if(root)offset.addInPlace(root.position.subtract(world(u.pos,.35)));}
-     if(members.length)tacticalOverlay.movePerception(offset.scale(1/members.length));
+     if(members.length){offset.y=0;tacticalOverlay.movePerception(offset.scale(1/members.length));}
      for(const planned of plannedRoutes)movementOverlay.consumeRouteSteps(planned.unitIds[0],completedRouteSteps(planned,p.tracks,elapsed,stepMs));
     }
     if(elapsed<p.duration)return;
@@ -1070,6 +1070,7 @@ function advanceTurn(){
   canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
   canvas.dataset.playing="true";canvas.dataset.playbackPhase="movement";
   canvas.dataset.playbackDuration=String(playback.duration);
+  if(params.has("test"))canvas.dataset.testTrackDurations=JSON.stringify(tracks.map(track=>({id:track.unitId,duration:movementDuration([track],reducedMotion?0:MOVE_STEP_MS)})));
   disable("scout",true);disable("dread",true);
   status.textContent="Resolving movement…";
  }catch(error){if(campaign)setTactical("Turn interrupted");status.textContent="Unable to resolve turn: "+String(error);}

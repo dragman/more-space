@@ -6,7 +6,7 @@ const compile=name=>ts.transpileModule(fs.readFileSync(new URL("../www/"+name+".
 const url=source=>"data:text/javascript;base64,"+Buffer.from(source).toString("base64");
 const headingUrl=url(compile("ship-heading"));
 const {headingYaw}=await import(headingUrl);
-const {buildMovementTracks,movementDuration,sampleMovement,completedRouteSteps,coverageChanges,MOVE_STEP_MS}=await import(url(compile("movement-playback").replace('"./ship-heading"',JSON.stringify(headingUrl))));
+const {buildMovementTracks,movementDuration,movementStepDuration,sampleMovement,sampleShipMotion,completedRouteSteps,coverageChanges,MOVE_STEP_MS}=await import(url(compile("movement-playback").replace('"./ship-heading"',JSON.stringify(headingUrl))));
 const cell=(q,r)=>({id:q+","+r,q,r});
 const near=(a,b,tolerance=1e-8)=>assert.ok(Math.abs(a-b)<tolerance,`${a} != ${b}`);
 const a=cell(0,0),b=cell(0,-1),c=cell(1,-2);
@@ -73,16 +73,18 @@ const earlySmall=sampleMovement(small,MOVE_STEP_MS*.2);
 assert.ok(earlyLarge.r!==0||earlyLarge.q!==0,"no rotation-only pause");
 assert.notDeepEqual(earlyLarge,earlySmall,"archetypes have different animation curves");
 assert.ok(Math.abs(earlySmall.yaw-headingYaw(first.from_heading))>Math.abs(earlyLarge.yaw-headingYaw(first.from_heading)),"scout reorients faster");
-assert.deepEqual(sampleMovement(large,MOVE_STEP_MS),sampleMovement(small,MOVE_STEP_MS));
+assert.ok(movementDuration([large])>movementDuration([small]));
+assert.deepEqual(sampleMovement(large,movementDuration([large])),sampleMovement(small,movementDuration([small])));
 
-// Formation members arrive at the canonical destinations together, but take
-// independent routes. Pivot metadata is for route retirement only.
+// Formation members arrive independently on their own clocks. Pivot metadata
+// is for route retirement only.
 const pivotFrom=cell(0,0),pivotTo=cell(1,-1);
 const motion={pivot_from:pivotFrom,pivot_to:pivotTo,aligned_heading:"east",assemble:true};
 const leader={type:"unit_moved",unit_id:1,from:pivotFrom,to:pivotTo,from_heading:"east",to_heading:"south_east",formation_motion:motion};
 const wing={...leader,unit_id:2,from:cell(0,2),to:cell(3,-1),from_heading:"west"};
 const bodyTracks=[leader,wing].map((s,i)=>({unitId:s.unit_id,steps:[s],archetype:i?"scout":"dreadnaught"}));
-const at=f=>bodyTracks.map(t=>sampleMovement(t,f*MOVE_STEP_MS));
+const bodyDuration=movementDuration(bodyTracks);
+const at=f=>bodyTracks.map(t=>sampleMovement(t,f*bodyDuration));
 const [leadEarly,wingEarly]=at(.2);
 assert.ok(leadEarly.q!==0||leadEarly.r!==0,"leader must move during the turn");
 assert.ok(wingEarly.q!==0||wingEarly.r!==2,"wing must move during the turn");
@@ -90,23 +92,24 @@ assert.notEqual(leadEarly.yaw,headingYaw(leader.from_heading));
 assert.notEqual(wingEarly.yaw,headingYaw(wing.from_heading));
 assert.deepEqual(at(1),[leader,wing].map(s=>({q:s.to.q,r:s.to.r,yaw:headingYaw(s.to_heading)})));
 const bodyPlan={unitIds:[1,2],route:{origin:pivotFrom,movement_range:1,legs:[{target:pivotTo,steps:[{cell:pivotTo}]}]}};
-assert.equal(completedRouteSteps(bodyPlan,bodyTracks,MOVE_STEP_MS),1);
-assert.equal(completedRouteSteps(bodyPlan,[bodyTracks[0],{unitId:2,steps:[{...wing,formation_motion:{...motion,pivot_to:cell(0,1)}}]}],MOVE_STEP_MS),0);
+assert.equal(completedRouteSteps(bodyPlan,bodyTracks,bodyDuration-1),0);
+assert.equal(completedRouteSteps(bodyPlan,bodyTracks,bodyDuration),1);
+assert.equal(completedRouteSteps(bodyPlan,[bodyTracks[0],{unitId:2,steps:[{...wing,formation_motion:{...motion,pivot_to:cell(0,1)}} ]}],bodyDuration),0);
 
 // No velocity discontinuity or forced stop at an intermediate waypoint.
 // A finite difference in axial space suffices: the world transform is linear.
 for(const archetype of ["scout","dreadnaught"])for(const cruising of [true,false]){
- const multi={unitId:1,steps:[first,second],archetype};
- const dt=.001;
- const left=sampleMovement(multi,MOVE_STEP_MS-dt,MOVE_STEP_MS,cruising);
- const centre=sampleMovement(multi,MOVE_STEP_MS,MOVE_STEP_MS,cruising);
- const right=sampleMovement(multi,MOVE_STEP_MS+dt,MOVE_STEP_MS,cruising);
+ const multi={unitId:1,steps:[first,{...second,to:cell(2,-3)}],archetype};
+ const dt=.001, boundary=movementStepDuration(multi,0);
+ const left=sampleMovement(multi,boundary-dt,MOVE_STEP_MS,cruising);
+ const centre=sampleMovement(multi,boundary,MOVE_STEP_MS,cruising);
+ const right=sampleMovement(multi,boundary+dt,MOVE_STEP_MS,cruising);
  const velocityBefore=[(centre.q-left.q)/dt,(centre.r-left.r)/dt];
  const velocityAfter=[(right.q-centre.q)/dt,(right.r-centre.r)/dt];
  assert.ok(Math.hypot(...velocityBefore)>.001);
  velocityBefore.forEach((v,i)=>near(v,velocityAfter[i],1e-6));
  for(const f of [.999,1.001]){
-   const p=sampleMovement(multi,f*MOVE_STEP_MS);
+   const p=sampleMovement(multi,f*boundary);
    near(Math.cos(p.yaw-centre.yaw),1,1e-5);
  }
 }
@@ -120,12 +123,34 @@ for(let from=0;from<6;from++)for(let to=0;to<6;to++){
  const step={...leader,from:origin,to:target,from_heading:headings[from],to_heading:headings[to]};
  for(const archetype of ["scout","dreadnaught"])for(const end of [target,origin]){
    const track={unitId:1,steps:[{...step,to:end}],archetype};
+   const duration=movementDuration([track]);
    for(let i=0;i<=100;i++){
-     const p=sampleMovement(track,i*MOVE_STEP_MS/100);
+     const p=sampleMovement(track,i*duration/100);
      assert.ok([p.q,p.r,p.yaw].every(Number.isFinite));
      if(end===origin){near(p.q,origin.q);near(p.r,origin.r);}
    }
-   assert.deepEqual(sampleMovement(track,MOVE_STEP_MS),{q:end.q,r:end.r,yaw:headingYaw(headings[to])});
+   assert.deepEqual(sampleMovement(track,duration),{q:end.q,r:end.r,yaw:headingYaw(headings[to])});
  }
 }
 console.log("Independent curves, archetype profiles, continuous waypoint velocity and canonical arrivals passed");
+
+// Outside dreadnaughts have more time in proportion to their actual chord.
+const outerDread={...bodyTracks[1],archetype:"dreadnaught"};
+assert.ok(movementDuration([outerDread])>movementDuration([bodyTracks[0]])*2);
+const mixed=[bodyTracks[0],outerDread],mixedDuration=movementDuration(mixed);
+assert.equal(completedRouteSteps(bodyPlan,mixed,movementDuration([bodyTracks[0]])),0);
+assert.equal(completedRouteSteps(bodyPlan,mixed,mixedDuration),1);
+assert.deepEqual(sampleShipMotion(outerDread,mixedDuration),{q:wing.to.q,r:wing.to.r,yaw:headingYaw(wing.to_heading),height:0,pitch:0,roll:0});
+
+// The scout climbs above and dips below the plane; the heavy ship banks
+// much less. Both return to the exact, level, canonical resolved pose.
+const scoutTrack=bodyTracks[1];
+const scoutTime=movementDuration([scoutTrack]),heavyTime=movementDuration([outerDread]);
+const up=sampleShipMotion(scoutTrack,scoutTime*.25),down=sampleShipMotion(scoutTrack,scoutTime*.75);
+const heavy=sampleShipMotion(outerDread,heavyTime*.25);
+assert.ok(up.height>.4&&down.height<-.4);
+assert.ok(Math.abs(heavy.height)<.03&&Math.abs(heavy.roll)<.2);
+assert.ok(Math.abs(sampleShipMotion(scoutTrack,scoutTime*.5).roll)>3);
+assert.deepEqual(sampleShipMotion(scoutTrack,scoutTime),{q:wing.to.q,r:wing.to.r,yaw:headingYaw(wing.to_heading),height:0,pitch:0,roll:0});
+assert.deepEqual(sampleShipMotion(scoutTrack,0,0),sampleShipMotion(scoutTrack,scoutTime));
+console.log("Class-specific travel time, heavy banking, scout verticality and flips passed");
