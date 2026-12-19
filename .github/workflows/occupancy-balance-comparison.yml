@@ -14,10 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: overlap
-            ref: a3e48f9d5a8ac7a9a94c6954c97c73449defca78
-          - variant: shared
-            ref: 02b68718aee63f2d2c52919660db57e35f1f8493
+          - variant: baseline
+            ref: 489f02d7c1439e358b2d463215b7191e601e19f5
+          - variant: oriented
+            ref: b89d960efcf30d3963332e366019d3683661a14f
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
