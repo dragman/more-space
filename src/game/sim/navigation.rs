@@ -154,6 +154,28 @@ impl SimState {
         let movement_range = members.iter().map(|u| u.stats.movement_range).min().unwrap_or(0);
         let visible = |p: CubeCoord| self.is_directly_visible(team, p);
         let occupied = self.movement_blockers(&request.unit_ids, BlockerKnowledge::Preview(team));
+        if members.len()>1 {
+            use super::formation_body::FormationBody;
+            let mut body=FormationBody::join(&self.grid,&members,&occupied)?;
+            let origin=body.pose().anchor();
+            let mut legs=Vec::new();
+            let mut failed=false;
+            for &id in &request.targets {
+                let target=self.grid.cells[self.grid.cell_index(id).ok_or("invalid route target")?].coord;
+                let steps=if failed {None} else {
+                    let (arrivals,previous)=body.search(&self.grid,&occupied,&[target]);
+                    body.route_from_search(target,&arrivals,&previous).map(|route|route.into_iter().map(|pose|{
+                        let cells:Vec<_>=body.member_cells(pose).into_iter().flat_map(|(_,_,cells)|cells).collect();
+                        let uncertain=cells.iter().any(|&p|!visible(p));
+                        assert!(body.advance(&self.grid,pose,&occupied));
+                        RouteStep{cell:CellRef::from_coord(&pose.anchor()),uncertain,heading:Some(pose.heading),occupied_cells:Some(cells.iter().map(CellRef::from_coord).collect()),turn_after_move:None}
+                    }).collect())
+                };
+                failed|=steps.is_none();
+                legs.push(RouteLeg{target:CellRef::from_coord(&target),steps});
+            }
+            return Ok(RoutePreview{origin:CellRef::from_coord(&origin),movement_range,legs});
+        }
         let footprint = FormationFootprint::new(origin, members.iter().copied());
         let mut start = origin;
         let mut pose=INITIAL_POSE;
