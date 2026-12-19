@@ -245,6 +245,16 @@ pub struct ExitPointView {
     pub pos: CellRef,
 }
 
+// Render-only description of the already resolved formation step.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct FormationMotion {
+    pub pivot_from: CellRef,
+    pub pivot_to: CellRef,
+    pub aligned_heading: HexHeading,
+    pub assemble: bool,
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export, export_to = "../www/bindings/")]
@@ -274,6 +284,9 @@ pub enum SimEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         formation_turn_after_move: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        formation_motion: Option<FormationMotion>,
     },
     Attack {
         attacker_id: u32,

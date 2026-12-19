@@ -1433,12 +1433,15 @@ impl SimState {
                     let Some(heading)=step.heading else {break;};
                     let anchor=CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r);
                     let next=formation_body::BodyPose::at(anchor,heading);
+                    let from_pose=body.pose();
+                    let assemble=members.iter().any(|&i|self.units[i].heading!=from_pose.heading);
                     if !body.advance(&self.grid,next,&blocked){break;}
+                    let motion=FormationMotion{pivot_from:CellRef::from_coord(&from_pose.anchor()),pivot_to:CellRef::from_coord(&next.anchor()),aligned_heading:from_pose.heading,assemble};
                     for (id,at,_) in body.member_cells(next) {
                         let unit=self.units.iter_mut().find(|u|u.id==id).unwrap();
                         let from=unit.pos;let from_heading=unit.heading;
                         unit.pos=at;unit.heading=next.heading;
-                        events.push(SimEvent::UnitMoved{unit_id:id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&at),from_heading,to_heading:next.heading,movement_range:unit.stats.movement_range,formation_turn_after_move:Some(false)});
+                        events.push(SimEvent::UnitMoved{unit_id:id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&at),from_heading,to_heading:next.heading,movement_range:unit.stats.movement_range,formation_turn_after_move:Some(false),formation_motion:Some(motion.clone())});
                     }
                 }
                 continue;
@@ -1468,7 +1471,7 @@ impl SimState {
                     let from=unit.pos;let from_heading=unit.heading;
                     unit.heading=HexHeading::from_step(&from,&next).expect("adjacent formation step");
                     unit.pos=next;
-                    events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range,formation_turn_after_move:shared_turn});
+                    events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range,formation_turn_after_move:shared_turn,formation_motion:None});
                 }
             }
         }

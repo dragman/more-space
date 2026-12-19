@@ -1,3 +1,4 @@
+import type { FormationMotion } from "./bindings/FormationMotion";
 import type { HexHeading } from "./bindings/HexHeading";
 import { headingYaw } from "./ship-heading";
 import type { MovementCell, MovementUnit } from "./movement-trails";
@@ -9,6 +10,7 @@ export type MovementStep = {
     type: "unit_moved"; unit_id: number; from: MovementCell; to: MovementCell;
     from_heading: HexHeading; to_heading: HexHeading;
     formation_turn_after_move?: boolean;
+    formation_motion?: FormationMotion;
 };
 export type PlaybackUnit = MovementUnit & { heading: HexHeading };
 export type MovementTrack = { unitId: number; steps: MovementStep[]; extended?:boolean };
@@ -50,6 +52,39 @@ export function movementDuration(tracks: readonly MovementTrack[], stepMs=MOVE_S
 
 function smooth(t:number):number { return t*t*(3-2*t); }
 
+// Same clockwise tie-break as the canonical 60° rotation.
+function yawDelta(a:number,b:number):number {
+    const d=Math.atan2(Math.sin(b-a),Math.cos(b-a));
+    return Math.abs(Math.abs(d)-Math.PI)<1e-8?Math.PI:d;
+}
+function sampleFormation(step:MovementStep,motion:FormationMotion,fraction:number,cruising:boolean):PlaybackPose {
+    const a=headingYaw(step.from_heading),aligned=headingYaw(motion.aligned_heading),b=headingYaw(step.to_heading);
+    const angle=yawDelta(aligned,b);
+    const assembly=motion.assemble ? (Math.abs(angle)>1e-8 ? .25 : .4) : 0;
+    const rotation=Math.abs(angle)>1e-8 ? (assembly ? .35 : .4) : 0;
+    if(fraction===0)return {q:step.from.q,r:step.from.r,yaw:a};
+    // Joining ships freely align at their resolved initial centres. No
+    // member pathfinder or collision checks are involved in playback.
+    if(fraction<assembly)return {q:step.from.q,r:step.from.r,yaw:a+yawDelta(a,aligned)*smooth(fraction/assembly)};
+    if(fraction<assembly+rotation){
+        const theta=angle*smooth((fraction-assembly)/rotation);
+        // Rotate the local offset in world XZ, never independently lerp
+        // members along chords (which would shrink the formation).
+        const dq=step.from.q-motion.pivot_from.q,dr=step.from.r-motion.pivot_from.r;
+        const x=Math.sqrt(3)*(dq+dr/2),z=1.5*dr;
+        const rx=x*Math.cos(theta)+z*Math.sin(theta);
+        const rz=-x*Math.sin(theta)+z*Math.cos(theta);
+        const r=rz/1.5,q=rx/Math.sqrt(3)-r/2;
+        return {q:motion.pivot_from.q+q,r:motion.pivot_from.r+r,yaw:aligned+theta};
+    }
+    const travel=(fraction-assembly-rotation)/(1-assembly-rotation);
+    const t=cruising?travel:smooth(travel);
+    // Rotated source is exactly the canonical destination minus the pivot
+    // translation. Using it avoids numerical drift at resolved endpoints.
+    const dq=motion.pivot_to.q-motion.pivot_from.q,dr=motion.pivot_to.r-motion.pivot_from.r;
+    return {q:step.to.q-dq*(1-t),r:step.to.r-dr*(1-t),yaw:b};
+}
+
 export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=MOVE_STEP_MS, cruising=false): PlaybackPose {
     const count=track.steps.length;
     if (!count) throw new Error("Empty movement track");
@@ -61,6 +96,7 @@ export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=M
     const index=Math.min(count-1,Math.floor(elapsed/stepMs));
     const step=track.steps[index];
     const fraction=(elapsed-index*stepMs)/stepMs;
+    if(step.formation_motion)return sampleFormation(step,step.formation_motion,fraction,cruising);
     const a=headingYaw(step.from_heading),b=headingYaw(step.to_heading);
     let angle=Math.atan2(Math.sin(b-a),Math.cos(b-a));
     // Match Rust's clockwise tie-break for a half turn. Rotate at the
@@ -86,7 +122,13 @@ export function completedRouteSteps(planned: PlannedRoute, tracks: readonly Move
     for(const {cell} of leg.steps){
         if(stepMs>0 && elapsed<(completed+1)*stepMs)break;
         const dq=cell.q-from.q, dr=cell.r-from.r;
-        if(!moving.every(t=>{const s=t?.steps[completed];return s&&s.to.q-s.from.q===dq&&s.to.r-s.from.r===dr;}))break;
+        const steps=moving.map(t=>t?.steps[completed]);
+        if(!steps.every(s=>s))break;
+        // Individual orbital displacements differ. Validate the shared
+        // route pivot instead of comparing each ship's movement delta.
+        if(steps.some(s=>s?.formation_motion)){
+            if(!steps.every(s=>{const m=s?.formation_motion;return m&&m.pivot_from.q===from.q&&m.pivot_from.r===from.r&&m.pivot_to.q===cell.q&&m.pivot_to.r===cell.r;}))break;
+        }else if(!steps.every(s=>s&&s.to.q-s.from.q===dq&&s.to.r-s.from.r===dr))break;
         completed++;from=cell;
     }
     return completed;

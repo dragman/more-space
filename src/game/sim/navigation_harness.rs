@@ -263,6 +263,17 @@ mod tests{
                         sim.formation_moves=vec![FormationMove{unit_ids:order.ids.clone(),to_cell_id:pack_id(target.x,target.z)}];
                         let mut events=Vec::new();
                         sim.move_formations(&mut events);
+                        let movement:Vec<_>=events.iter().filter_map(|event|match event {
+                            SimEvent::UnitMoved{formation_motion:Some(motion),..}=>Some(motion),
+                            _=>None,
+                        }).collect();
+                        assert_eq!(movement.len(),2);
+                        for motion in movement {
+                            assert_eq!(coord(&motion.pivot_from),origin);
+                            assert_eq!(coord(&motion.pivot_to),target);
+                            assert_eq!(motion.aligned_heading,body.pose().heading);
+                            assert_eq!(motion.assemble,dread_heading!=body.pose().heading||scout_heading!=body.pose().heading);
+                        }
                         let moved=sim.units[0].pos!=dread.pos;
                         if !moved{
                             *counts.entry("no_movement").or_default()+=1;

@@ -88,3 +88,58 @@ assert.deepEqual(sampleMovement(large,MOVE_STEP_MS),{q:b.q,r:b.r,yaw:headingYaw(
    else{assert.equal(mid.r,0);}
  }
  console.log("Shared formation phase timing preserves relative positions");
+
+// Follow the canonical common pose, not the individual displacement chords.
+// East -> south_east rotates axial (q,r) to (q+r,-q).
+const pivotFrom=cell(0,0),pivotTo=cell(1,-1);
+const motion={pivot_from:pivotFrom,pivot_to:pivotTo,aligned_heading:"east",assemble:true};
+const leader={type:"unit_moved",unit_id:1,from:pivotFrom,to:pivotTo,from_heading:"east",to_heading:"south_east",formation_motion:motion};
+const wing={...leader,unit_id:2,from:cell(0,2),to:cell(3,-1),from_heading:"west"};
+const bodyTracks=[leader,wing].map(s=>({unitId:s.unit_id,steps:[s]}));
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} != ${b}`);
+const at=f=>bodyTracks.map(t=>sampleMovement(t,f*MOVE_STEP_MS));
+const distanceSquared=([a,b])=>{const q=b.q-a.q,r=b.r-a.r;return q*q+q*r+r*r;};
+const [leadAlign,wingAlign]=at(.125);
+near(leadAlign.q,0);near(wingAlign.r,2);
+assert.notEqual(wingAlign.yaw,headingYaw("east"));
+for(let i=0;i<=100;i++){
+ const f=i/100, poses=at(f);
+ near(distanceSquared(poses),4);
+ if(f>=.25)near(Math.cos(poses[0].yaw-poses[1].yaw),1);
+}
+const [leadOrbit,wingOrbit]=at(.425);
+near(leadOrbit.q,0);near(leadOrbit.r,0);
+assert.ok(wingOrbit.q>0&&wingOrbit.r>0,"wing must orbit, not translate");
+const [leadTravel,wingTravel]=at(.8);
+near(wingTravel.q-leadTravel.q,2);near(wingTravel.r-leadTravel.r,0);
+assert.deepEqual(at(1),[leader,wing].map(s=>({q:s.to.q,r:s.to.r,yaw:headingYaw(s.to_heading)})));
+const bodyPlan={unitIds:[1,2],route:{origin:pivotFrom,movement_range:1,legs:[{target:pivotTo,steps:[{cell:pivotTo}]}]}};
+assert.equal(completedRouteSteps(bodyPlan,bodyTracks,MOVE_STEP_MS),1);
+assert.equal(completedRouteSteps(bodyPlan,[bodyTracks[0],{unitId:2,steps:[{...wing,formation_motion:{...motion,pivot_to:cell(0,1)}}]}],MOVE_STEP_MS),0);
+
+// An already aligned, straight formation step cruises from the first frame.
+const straightBody={...leader,from:pivotTo,to:cell(2,-2),from_heading:"south_east",formation_motion:{pivot_from:pivotTo,pivot_to:cell(2,-2),aligned_heading:"south_east",assemble:false}};
+near(sampleMovement({unitId:1,steps:[straightBody]},MOVE_STEP_MS/4,MOVE_STEP_MS,true).q,1.25);
+
+// Check every canonical heading pair, including the clockwise 180° tie.
+const headings=["north_east","east","south_east","south_west","west","north_west"];
+const dirs=[[0,1],[1,0],[1,-1],[0,-1],[-1,0],[-1,1]];
+for(let from=0;from<6;from++)for(let to=0;to<6;to++){
+ const origin=cell(2,-3),target=cell(origin.q+dirs[to][0],origin.r+dirs[to][1]);
+ let q=1,r=2;for(let n=0;n<(to-from+6)%6;n++)[q,r]=[q+r,-q];
+ const fm={pivot_from:origin,pivot_to:target,aligned_heading:headings[from],assemble:false};
+ const l={...leader,from:origin,to:target,from_heading:headings[from],to_heading:headings[to],formation_motion:fm};
+ const w={...l,unit_id:2,from:cell(origin.q+1,origin.r+2),to:cell(target.q+q,target.r+r)};
+ const tracks=[l,w].map(s=>({unitId:s.unit_id,steps:[s]}));
+ for(let i=0;i<=100;i++){
+   const p=tracks.map(t=>sampleMovement(t,i*MOVE_STEP_MS/100));
+   near(distanceSquared(p),7);
+   near(Math.cos(p[0].yaw-p[1].yaw),1);
+ }
+ // Both sides of the rotation/translation boundary must agree.
+ if(from!==to){
+   const p=sampleMovement(tracks[1],MOVE_STEP_MS*.4-1e-5);
+   near(p.q,origin.q+q);near(p.r,origin.r+r);
+ }
+}
+console.log("Canonical assembly, shared pivot orbit, rigid spacing and route retirement passed");

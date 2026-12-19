@@ -324,7 +324,7 @@ mod tests {
         let from=state.units[1].pos;let to=CubeCoord::new(3,-3,0);
         state.units[1].pos=to;
         let mut events=vec![SimEvent::UnitMoved{unit_id:2,from:CellRef::from_coord(&from),
-            to:CellRef::from_coord(&to),from_heading:HexHeading::East,to_heading:HexHeading::East,movement_range:1,formation_turn_after_move:None}];
+            to:CellRef::from_coord(&to),from_heading:HexHeading::East,to_heading:HexHeading::East,movement_range:1,formation_turn_after_move:None,formation_motion:None}];
         state.resolve_charging(&mut rng,&mut events);
         assert_eq!(state.charges[&2].zone,None);
         assert_eq!(state.charges[&2].progress,1);
@@ -391,7 +391,7 @@ mod tests {
         state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![2],start:true}]);
         state.resolve_charging(&mut rng,&mut Vec::new());
         let moved=|from,to| SimEvent::UnitMoved{unit_id:2,from:CellRef::from_coord(&at(from)),
-            to:CellRef::from_coord(&at(to)),from_heading:HexHeading::East,to_heading:HexHeading::East,movement_range:1,formation_turn_after_move:None};
+            to:CellRef::from_coord(&at(to)),from_heading:HexHeading::East,to_heading:HexHeading::East,movement_range:1,formation_turn_after_move:None,formation_motion:None};
         state.units[0].pos=at(2);
         state.resolve_charging(&mut rng,&mut vec![moved(1,2)]);
         assert_eq!(state.charges[&2].zone,Some(1));
@@ -420,7 +420,7 @@ mod tests {
         assert_eq!(state.unit_zone_at(&state.units[0],destination),Some(1));
         let moved=SimEvent::UnitMoved{unit_id:2,from:CellRef::from_coord(&origin),
             to:CellRef::from_coord(&destination),from_heading:HexHeading::East,
-            to_heading:HexHeading::NorthEast,movement_range:1,formation_turn_after_move:Some(true)};
+            to_heading:HexHeading::NorthEast,movement_range:1,formation_turn_after_move:Some(true),formation_motion:None};
         state.resolve_charging(&mut rng,&mut vec![moved]);
         assert_eq!(state.charges[&2].zone,None);
         assert_eq!(state.charges[&2].progress,0);
