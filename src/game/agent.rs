@@ -26,6 +26,7 @@ pub struct TeamObservation {
     pub visible_contacts: Vec<VisibleContact>,
     pub carried_modules: BTreeMap<u32, Vec<super::equipment::ModuleCargo>>,
     pub known_exits: Vec<ExitPointView>,
+    pub extraction_targets: BTreeMap<u32, Vec<CellRef>>,
     pub extraction_status: Vec<super::sim::ExtractionStatus>,
     pub beliefs: Vec<TeamBeliefCell>,
 }
@@ -37,6 +38,7 @@ pub trait Agent {
 #[derive(Default)]
 pub struct ExtractionFirst {
     destinations: BTreeMap<u32, u32>,
+    navigation: BTreeMap<u32,(super::sim::DestinationMemory,Option<crate::hex::CubeCoord>)>,
 }
 
 fn distance(a: &CellRef, b: &CellRef) -> u32 {
@@ -51,12 +53,27 @@ fn within_attack_range(a: &CellRef, b: &CellRef, range: u32) -> bool {
     crate::hex::cell_steps_to_ticks(distance(a, b)) <= crate::hex::reference_ticks(range)
 }
 
-impl Agent for ExtractionFirst {
-    fn decide(&mut self, observation: &TeamObservation) -> TeamTurnIntent {
-        self.destinations.retain(|id, _| observation.own_units.iter().any(|u| u.id == *id));
-        let unit_intents = observation.own_units.iter().map(|unit| {
-            let charge=observation.extraction_status.iter().find(|c|c.unit_id==unit.id);
-            if charge.is_some_and(|c|c.zone_id.is_some()) {return UnitIntent::Hold{unit_id:unit.id};}
+impl ExtractionFirst {
+    fn retain_live(&mut self,obs:&TeamObservation) {
+        self.destinations.retain(|id,_|obs.own_units.iter().any(|u|u.id==*id));
+        self.navigation.retain(|id,_|obs.own_units.iter().any(|u|u.id==*id));
+    }
+    fn order_for(&mut self,observation:&TeamObservation,unit:&UnitView)->UnitIntent {
+        let charge=observation.extraction_status.iter().find(|c|c.unit_id==unit.id);
+        if charge.is_some_and(|c|c.zone_id.is_some()){return UnitIntent::Hold{unit_id:unit.id};}
+        if let Some(targets)=observation.extraction_targets.get(&unit.id) {
+            let coord=|p:&CellRef|crate::hex::CubeCoord::new(p.q,-p.q-p.r,p.r);
+            let here=coord(&unit.pos);
+            let (memory,last)=self.navigation.entry(unit.id).or_default();
+            memory.observe(here,*last,observation.turn,true);
+            let target=targets.iter().map(coord).find(|&p|p==here||memory.not_rejected(p,observation.turn));
+            *last=target;
+            return match target {
+                Some(p) if p!=here=>UnitIntent::Move{unit_id:unit.id,to_cell_id:crate::hex::pack_id(p.x,p.z)},
+                _=>UnitIntent::Hold{unit_id:unit.id},
+            };
+        }
+        // Preserve the legacy point-exit behaviour on non-campaign maps.
             let existing = self.destinations.get(&unit.id).copied();
             let exit = existing.and_then(|id| observation.known_exits.iter().find(|e| e.id == id))
                 .or_else(|| observation.known_exits.iter().min_by_key(|e| {
@@ -72,8 +89,13 @@ impl Agent for ExtractionFirst {
             } else {
                 UnitIntent::Hold { unit_id: unit.id }
             }
-        }).collect();
-        TeamTurnIntent { unit_intents }
+
+    }
+}
+impl Agent for ExtractionFirst {
+    fn decide(&mut self,observation:&TeamObservation)->TeamTurnIntent {
+        self.retain_live(observation);
+        TeamTurnIntent{unit_intents:observation.own_units.iter().map(|u|self.order_for(observation,u)).collect()}
     }
 }
 
@@ -136,7 +158,8 @@ impl Agent for ExpeditionAgent {
     fn decide(&mut self, obs: &TeamObservation) -> TeamTurnIntent {
         self.plans.retain(|id, _| obs.own_units.iter().any(|u| u.id == *id));
         let profile = self.style.personality();
-        let exit_orders = self.extraction.decide(obs);
+        self.extraction.retain_live(obs);
+        let exit_orders = obs.extraction_targets.is_empty().then(||self.extraction.decide(obs));
         let mut reserved = std::collections::BTreeSet::new();
         let mut orders = Vec::new();
         for unit in &obs.own_units {
@@ -204,10 +227,12 @@ impl Agent for ExpeditionAgent {
                     continue;
                 }
             }
-            let order = exit_orders.unit_intents.iter().find(|order| match order {
-                UnitIntent::Move { unit_id, .. } | UnitIntent::Hold { unit_id } => *unit_id == unit.id,
-            }).expect("exit policy covers own units");
-            orders.push(order.clone());
+            let order=if let Some(exits)=&exit_orders {
+                exits.unit_intents.iter().find(|order|match order {
+                    UnitIntent::Move{unit_id,..}|UnitIntent::Hold{unit_id}=>*unit_id==unit.id,
+                }).expect("exit policy covers own units").clone()
+            }else{self.extraction.order_for(obs,unit)};
+            orders.push(order);
         }
         TeamTurnIntent { unit_intents: orders }
     }
@@ -254,7 +279,8 @@ fn engagement_score(unit: &UnitView, target: &VisibleContact, contacts: &[Visibl
 
 impl Agent for SelectiveHunter {
     fn decide(&mut self, obs: &TeamObservation) -> TeamTurnIntent {
-        let exits = self.extraction.decide(obs);
+        self.extraction.retain_live(obs);
+        let exits=obs.extraction_targets.is_empty().then(||self.extraction.decide(obs));
         let mut reserved = std::collections::BTreeSet::new();
         let mut orders = Vec::new();
         for unit in &obs.own_units {
@@ -305,9 +331,11 @@ impl Agent for SelectiveHunter {
                 }
                 self.extracting.insert(unit.id);
             }
-            orders.push(exits.unit_intents.iter().find(|o| match o {
-                UnitIntent::Move {unit_id,..} | UnitIntent::Hold {unit_id} => *unit_id == unit.id
-            }).expect("exit order for own unit").clone());
+            orders.push(if let Some(exits)=&exits {
+                exits.unit_intents.iter().find(|o|match o {
+                    UnitIntent::Move{unit_id,..}|UnitIntent::Hold{unit_id}=>*unit_id==unit.id,
+                }).expect("exit policy covers own unit").clone()
+            }else{self.extraction.order_for(obs,unit)});
         }
         TeamTurnIntent { unit_intents: orders }
     }

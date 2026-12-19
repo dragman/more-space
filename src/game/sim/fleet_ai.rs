@@ -29,11 +29,8 @@ pub(super) struct FleetBrain {
     role: Role,
     pressure: f64,
     goal: Option<Objective>,
-    last_anchor: Option<CubeCoord>,
-    stalled: u32,
+    navigation: DestinationMemory,
     last_scan: Option<u32>,
-    // After a false signal or blocked path, avoid immediately revisiting it.
-    rejected: Option<(CubeCoord, u32)>,
 }
 
 fn translated(p: CubeCoord, from: CubeCoord, to: CubeCoord) -> CubeCoord {
@@ -62,10 +59,8 @@ impl SimState {
                     role,
                     pressure: 0.0,
                     goal: None,
-                    last_anchor: None,
-                    stalled: 0,
+                    navigation: DestinationMemory::default(),
                     last_scan: None,
-                    rejected: None,
                 },
             );
         }
@@ -86,10 +81,8 @@ impl SimState {
                     },
                     pressure: pressure.clamp(0.0, 1.0),
                     goal: None,
-                    last_anchor: None,
-                    stalled: 0,
+                    navigation: DestinationMemory::default(),
                     last_scan: None,
-                    rejected: None,
                 },
             );
         }
@@ -233,29 +226,12 @@ impl SimState {
         let avoid = current_danger && !can_hunt && !extracting;
 
         // Only moving objectives can stall. Holding to unlock or charge is intentional.
-        if brain.last_anchor == Some(anchor)
-            && brain.goal.is_some_and(|g| g.target != anchor)
-            && !avoid
-        {
-            brain.stalled += 1;
-        } else {
-            brain.stalled = 0;
-        }
-        if brain.stalled >= 2 {
-            if let Some(g) = brain.goal.take() {
-                brain.rejected = Some((g.target, self.turn + 5));
-                if g.kind == Goal::Extract {
-                    brain.goal = Some(g);
-                }
+        if brain.navigation.observe(anchor,brain.goal.map(|g|g.target),self.turn,!avoid) {
+            if let Some(g)=brain.goal.take() {
+                if g.kind==Goal::Extract {brain.goal=Some(g);}
             }
-            brain.stalled = 0;
         }
-        brain.last_anchor = Some(anchor);
-        let not_rejected = |p: CubeCoord| {
-            !brain
-                .rejected
-                .is_some_and(|(old, until)| self.turn < until && cube_distance(&p, &old) <= 2)
-        };
+        let not_rejected=|p:CubeCoord|brain.navigation.not_rejected(p,self.turn);
         let valid = |p: CubeCoord| fits(p) && not_rejected(p);
         let goal_at = |kind, target| Objective {
             kind,
@@ -328,46 +304,8 @@ impl SimState {
                 charge = true;
                 goal_at(Goal::Extract, anchor)
             } else {
-                // Prefer coverage of the full formation, accepting partial
-                // overlap when geography requires it, just like player orders.
-                let occupied: Vec<_> = members.iter().flat_map(|u| u.occupied_cells()).collect();
-                let candidates: HashSet<_> = self
-                    .extraction_zones
-                    .iter()
-                    .flat_map(|z| z.cells.iter())
-                    .flat_map(|c| {
-                        occupied.iter().map(move |&p| {
-                            translated(anchor, p, CubeCoord::new(c.q, -c.q - c.r, c.r))
-                        })
-                    })
-                    .collect();
-                let target = candidates
-                    .into_iter()
-                    .filter(|&p| valid(p))
-                    .filter_map(|p| {
-                        let zones: Vec<_> = members
-                            .iter()
-                            .filter_map(|u| self.unit_zone_at(u,translated(u.pos, anchor, p)))
-                            .collect();
-                        let z = *zones.first()?;
-                        if zones.iter().any(|&other| other != z) {
-                            return None;
-                        }
-                        Some((p, zones.len()))
-                    })
-                    .min_by_key(|(p, n)| {
-                        (
-                            // Prefer safer arrivals, but never wait indefinitely
-                            // just because all reachable exits are threatened.
-                            cube_distance(p, &anchor) + 2 * (ids.len() - n) as u32
-                                + if safe(*p) { 0 } else { 8 },
-                            std::cmp::Reverse(*n),
-                            p.x,
-                            p.z,
-                        )
-                    })
-                    .map(|(p, _)| p)
-                    .unwrap_or(anchor);
+                let target=self.ranked_extraction_targets(anchor,&members,&valid,&safe)
+                    .into_iter().next().unwrap_or(anchor);
                 goal_at(Goal::Extract, target)
             }
         } else if can_hunt {

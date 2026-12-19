@@ -29,7 +29,71 @@ fn required(kind: EnvironmentKind, hull: AiArchetype, cargo: u32, fitted: usize,
     mass.saturating_sub(if improved_drive { 1 } else { 0 }).max(1)
 }
 
+/// Shared stall recovery for fleet and singleton movement objectives.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct DestinationMemory {
+    last_anchor: Option<CubeCoord>,
+    stalled: u32,
+    rejected: Option<(CubeCoord,u32)>,
+}
+impl DestinationMemory {
+    pub(crate) fn observe(&mut self, anchor: CubeCoord, target: Option<CubeCoord>, turn: u32, allow_stall: bool) -> bool {
+        if self.last_anchor == Some(anchor) && target.is_some_and(|p|p!=anchor) && allow_stall { self.stalled += 1; }
+        else { self.stalled=0; }
+        self.last_anchor=Some(anchor);
+        if self.stalled>=2 {
+            self.rejected=target.map(|p|(p,turn+5));
+            self.stalled=0;
+            true
+        } else {false}
+    }
+    pub(crate) fn not_rejected(&self,p:CubeCoord,turn:u32)->bool {
+        !self.rejected.is_some_and(|(old,until)|turn<until&&cube_distance(&p,&old)<=2)
+    }
+}
+fn translated(p:CubeCoord,from:CubeCoord,to:CubeCoord)->CubeCoord {
+    CubeCoord::new(p.x+to.x-from.x,p.y+to.y-from.y,p.z+to.z-from.z)
+}
+
 impl SimState {
+    /// Shared ranking: full formation coverage preferred, partial accepted.
+    /// Callers provide knowledge-limited fit and safety predicates.
+    pub(super) fn ranked_extraction_targets(&self,anchor:CubeCoord,members:&[&Unit],
+        valid:impl Fn(CubeCoord)->bool,safe:impl Fn(CubeCoord)->bool)->Vec<CubeCoord> {
+        let occupied:Vec<_>=members.iter().flat_map(|u|u.occupied_cells()).collect();
+        let candidates:std::collections::HashSet<_>=self.extraction_zones.iter()
+            .flat_map(|z|z.cells.iter()).flat_map(|c|occupied.iter().map(move |&p|
+                translated(anchor,p,CubeCoord::new(c.q,-c.q-c.r,c.r)))).collect();
+        let mut ranked:Vec<_>=candidates.into_iter().filter(|&p|valid(p)).filter_map(|p|{
+            let zones:Vec<_>=members.iter().filter_map(|u|self.unit_zone_at(u,translated(u.pos,anchor,p))).collect();
+            let z=*zones.first()?;
+            if zones.iter().any(|&other|other!=z){return None;}
+            let n=zones.len();
+            Some((p,(cube_distance(&p,&anchor)+2*(members.len()-n) as u32+if safe(p){0}else{8},std::cmp::Reverse(n),p.x,p.z)))
+        }).collect();
+        ranked.sort_by_key(|(_,key)|*key);
+        ranked.into_iter().map(|(p,_)|p).collect()
+    }
+
+    /// Singleton arrivals use the same physical hull and preview knowledge
+    /// as explicit orders. Unknown enemies and salvage never filter options.
+    pub(super) fn scripted_extraction_targets(&self,team:TeamId)->std::collections::BTreeMap<u32,Vec<CellRef>> {
+        if self.environment.is_none(){return Default::default();}
+        let visible=|p|self.is_directly_visible(team,p);
+        let contacts:Vec<_>=self.units.iter().filter(|u|u.team_id!=team&&u.hp>0&&visible(u.pos)).map(|u|u.pos).collect();
+        self.units.iter().filter(|u|u.team_id==team&&u.hp>0).map(|u|{
+            let targets=if self.unit_zone_at(u,u.pos).is_some(){vec![CellRef::from_coord(&u.pos)]}else{
+                let blocked=self.movement_blockers(&[u.id],BlockerKnowledge::Preview(team));
+                let fits=|p|u.footprint.fits(&self.grid,p,&blocked);
+                let safe=|p|contacts.iter().all(|e|cube_distance(&p,e)>3);
+                self.ranked_extraction_targets(u.pos,&[u],&fits,safe).into_iter()
+                    .filter(|&p|super::navigation::path(&self.grid,u.pos,p,&fits).is_some())
+                    .map(|p|CellRef::from_coord(&p)).collect()
+            };
+            (u.id,targets)
+        }).collect()
+    }
+
     pub(super) fn extraction_groups(&self) -> Vec<Vec<u32>> {
         let mut groups: Vec<Vec<u32>> = self.extraction_groups.iter().map(|g|
             g.iter().copied().filter(|id| self.units.iter().any(|u| u.id==*id)).collect())
@@ -307,5 +371,37 @@ mod tests {
         state.units[1].pos=CubeCoord::new(4,-4,0);
         assert_eq!(state.group_zone(&[1,2]),Some(1));
         assert_eq!(state.requirement(&state.units[1],&[1,2],Some(1)),8);
+    }
+
+    #[test]
+    fn shared_destination_memory_rejects_and_expires_stalled_goals() {
+        let a=CubeCoord::new(0,0,0);
+        let target=CubeCoord::new(5,-5,0);
+        let mut m=DestinationMemory::default();
+        assert!(!m.observe(a,Some(target),1,true));
+        assert!(!m.observe(a,Some(target),2,true));
+        assert!(m.observe(a,Some(target),3,true));
+        assert!(!m.not_rejected(target,7));
+        assert!(m.not_rejected(target,8));
+        assert!(!m.observe(a,Some(a),9,true));
+    }
+
+    #[test]
+    fn scripted_arrival_uses_body_overlap_and_known_occupancy() {
+        let (mut state,_)=fixture();
+        state.units.retain(|u|u.id==2);
+        state.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        let at=|x|CubeCoord::new(x,-x,0);
+        state.extraction_zones[0].cells=vec![CellRef::from_coord(&at(5))];
+        let candidates=state.scripted_extraction_targets(0);
+        assert_eq!(candidates[&2][0].q,4);
+        state.spawn_unit(0,AiArchetype::Scout,at(4),unit_stats_for(AiArchetype::Scout,4));
+        let candidates=state.scripted_extraction_targets(0);
+        assert!(candidates[&2].iter().all(|p|p.q!=4&&p.q!=5));
+        state.units.retain(|u|u.id==2);
+        state.units[0].pos=at(4);
+        let candidates=state.scripted_extraction_targets(0);
+        assert_eq!(candidates[&2].len(),1);
+        assert_eq!(candidates[&2][0].q,4);
     }
 }
