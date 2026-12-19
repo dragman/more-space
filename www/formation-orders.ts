@@ -31,14 +31,10 @@ export function findFormation(ids:readonly number[],formations:readonly Formatio
 export function groupAnchor(ids:readonly number[],units:readonly MovementUnit[],formations:readonly FormationView[]):MovementCell|undefined{
  const existing=findFormation(ids,formations);if(existing)return existing.anchor;
  const members=units.filter(u=>ids.includes(u.id));if(!members.length)return;
- // Only an order-line origin for newly selected groups, not path prediction.
- if(members.length===1)return members[0].pos;
- const n=members.length,sums=[0,0,0];
- for(const u of members){sums[0]+=u.pos.q;sums[1]-=u.pos.q+u.pos.r;sums[2]+=u.pos.r;}
- const rounded=sums.map(s=>Math.floor(s/n+.5)),errors=rounded.map((r,i)=>Math.abs(r*n-sums[i]));
- const i=errors.indexOf(Math.max(...errors));rounded[i]=-rounded[(i+1)%3]-rounded[(i+2)%3];
- const zig=(v:number)=>BigInt(v>=0?v*2:-v*2-1);
- return {q:rounded[0],r:rounded[2],id:String((zig(rounded[0])<<32n)|zig(rounded[2]))};
+ // Match the canonical nearest-member pivot, including deterministic ties.
+ const n=members.length,sq=members.reduce((s,u)=>s+u.pos.q,0),sr=members.reduce((s,u)=>s+u.pos.r,0);
+ const distance=(u:MovementUnit)=>{const q=n*u.pos.q-sq,r=n*u.pos.r-sr;return q*q+q*r+r*r;};
+ return [...members].sort((a,b)=>distance(a)-distance(b)||a.id-b.id)[0].pos;
 }
 export class FormationOrders {
  private groups=new Map<string,GroupQueue>();
@@ -90,23 +86,18 @@ export type CargoAction =
 
 
 
-// Find a reachable formation anchor that brings a selected member within
-// interaction range. The canonical preview validates the entire footprint.
-export function lootApproach(members:readonly MovementUnit[],target:MovementCell,cells:ReadonlyMap<string,MovementCell>,preview:(group:GroupQueue)=>RoutePreview){
- const unitIds=members.map(u=>u.id);
- if(!unitIds.length)return;
- const adjacent=members.find(u=>cellDistance(u.pos,target)<=1);
- if(adjacent)return {unitId:adjacent.id,target:undefined};
- const origin=preview({unitIds,targets:[]}).origin;
- const candidates=new Map<string,{unitId:number;target:string}>();
- for(const u of members)for(const [dq,dr] of [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]]){
-  const c=cells.get((target.q+dq+origin.q-u.pos.q)+","+(target.r+dr+origin.r-u.pos.r));
-  if(c&&!candidates.has(c.id))candidates.set(c.id,{unitId:u.id,target:c.id});
- }
- let best:{unitId:number;target:string;steps:number}|undefined;
- for(const c of candidates.values()){
-  const route=routeSummary(preview({unitIds,targets:[c.target]}));
-  if(!route.blocked&&(!best||route.steps<best.steps))best={...c,steps:route.steps};
- }
- return best;
+// A formation's reach is independent of the hold that receives salvage.
+export function interactionMembers(id:number,units:readonly MovementUnit[],formations:readonly FormationView[]){
+ const group=formations.find(f=>f.unit_ids.includes(id));
+ const ids=group?.unit_ids??[id];
+ return units.filter(u=>u.hp>0&&ids.includes(u.id));
+}
+export function formationCanReach(id:number,target:MovementCell,units:readonly MovementUnit[],formations:readonly FormationView[]){
+ return interactionMembers(id,units,formations).some(u=>cellDistance(u.pos,target)<=1);
+}
+export type SalvageApproach={unit_id:number;target:MovementCell|null};
+export function lootApproach(members:readonly MovementUnit[],target:MovementCell,preview:(ids:number[],target:string)=>SalvageApproach|null){
+ if(!members.length)return;
+ const plan=preview(members.map(u=>u.id),target.id);
+ return plan?{unitId:plan.unit_id,target:plan.target?.id}:undefined;
 }

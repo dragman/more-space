@@ -170,6 +170,14 @@ pub fn campaign_preview_route(request_json:&str)->String{
 }
 
 #[wasm_bindgen]
+pub fn campaign_preview_salvage_approach(request_json:&str)->String{
+    campaign_json(|c|{
+        let request=serde_json::from_str::<game::sim::SalvageApproachRequest>(request_json).map_err(|_|"invalid salvage approach request")?;
+        c.preview_salvage_approach(&request)
+    })
+}
+
+#[wasm_bindgen]
 pub fn campaign_snapshot() -> String {
     campaign_json(|c| c.snapshot().ok_or("no active expedition"))
 }

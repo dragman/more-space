@@ -114,6 +114,8 @@ impl Game {
 
     pub(crate) fn preview_route(&self, request:&sim::RouteRequest)->Result<sim::RoutePreview, &'static str>{self.sim.preview_route(request)}
 
+    pub(crate) fn preview_salvage_approach(&self,request:&sim::SalvageApproachRequest)->Result<Option<sim::SalvageApproach>,&'static str>{self.sim.preview_salvage_approach(request)}
+
     pub fn snapshot(&self) -> TurnLog {
         self.sim.snapshot()
     }

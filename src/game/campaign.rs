@@ -409,6 +409,11 @@ impl Campaign {
         if active.formations.is_none(){return Err("no formations in this expedition");}
         active.game.as_ref().ok_or("shared expedition")?.preview_route(request)
     }
+    pub fn preview_salvage_approach(&self,request:&super::sim::SalvageApproachRequest)->Result<Option<super::sim::SalvageApproach>,&'static str>{
+        let active=self.active.as_ref().ok_or("no active expedition")?;
+        if active.formations.is_none(){return Err("no formations in this expedition");}
+        active.game.as_ref().ok_or("shared expedition")?.preview_salvage_approach(request)
+    }
     pub fn snapshot(&self) -> Option<TurnLog> {
         self.active.as_ref()?.game.as_ref().map(Game::snapshot)
     }
@@ -464,18 +469,19 @@ impl Campaign {
         for order in &turn.loot {
             let unit=snapshot.units.iter().find(|u|u.id==order.unit_id&&active.ships.contains_key(&u.id)).ok_or("invalid looting ship")?;
             let node=snapshot.loot.iter().find(|l|l.id==order.loot_id&&!l.claimed).ok_or("salvage unavailable")?;
-            if !looters.insert(unit.id)||!containers.insert(node.container_id)||targets.contains_key(&unit.id)||
-                turn.extraction.iter().any(|e|e.start&&e.unit_ids.contains(&unit.id))||
-                snapshot.extraction_status.iter().any(|e|e.unit_id==unit.id&&e.zone_id.is_some()&&!turn.extraction.iter().any(|o|!o.start&&o.unit_ids.contains(&unit.id))) {
+            let group=proposed.partitions().into_iter().find(|g|g.contains(&unit.id)).ok_or("invalid loot formation")?;
+            if group.iter().any(|id|!looters.insert(*id))||!containers.insert(node.container_id)||group.iter().any(|id|targets.contains_key(id))||
+                turn.extraction.iter().any(|e|e.start&&e.unit_ids.iter().any(|id|group.contains(id)))||
+                snapshot.extraction_status.iter().any(|e|group.contains(&e.unit_id)&&e.zone_id.is_some()&&!turn.extraction.iter().any(|o|!o.start&&o.unit_ids.contains(&e.unit_id))) {
                 return Err("looting conflicts with another order");
             }
-            if (unit.pos.q-node.pos.q).abs().max((unit.pos.r-node.pos.r).abs()).max((unit.pos.q+unit.pos.r-node.pos.q-node.pos.r).abs())>1 {return Err("salvage out of reach");}
+            if !snapshot.units.iter().any(|u|group.contains(&u.id)&&u.hp>0&&
+                (u.pos.q-node.pos.q).abs().max((u.pos.r-node.pos.r).abs()).max((u.pos.q+u.pos.r-node.pos.q-node.pos.r).abs())<=1) {return Err("salvage out of reach");}
             match order.cargo_cell {
                 Some(_) => return Err("use immediate cargo actions"),
                 None if node.progress<node.required => {},
                 _ => return Err("invalid loot action or cargo placement"),
             }
-            proposed.regroup(&[unit.id])?;
         }
         let intent=TeamTurnIntent{unit_intents:active.ships.keys().map(|&id|match targets.get(&id){
             Some(&to_cell_id)=>UnitIntent::Move{unit_id:id,to_cell_id},

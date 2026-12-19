@@ -81,12 +81,8 @@ impl FormationBody {
         if sorted.iter().any(|u|u.hp<=0||u.team_id!=sorted[0].team_id){return Err("invalid member");}
         // Closest actual member to the exact centroid; tie by stable ID.
         // Keep the pivot for the body's lifetime, including across rotations.
-        let n=sorted.len() as i128;
-        let sum=sorted.iter().fold((0i128,0i128),|(q,r),u|(q+i128::from(u.pos.x),r+i128::from(u.pos.z)));
-        let pivot=sorted.iter().min_by_key(|u|{
-            let q=i128::from(u.pos.x)*n-sum.0;let r=i128::from(u.pos.z)*n-sum.1;
-            (q*q+q*r+r*r,u.id)
-        }).expect("nonempty formation");
+        let pivot_id=super::formation::navigation_pivot(&sorted.iter().map(|u|(u.id,u.pos)).collect::<Vec<_>>());
+        let pivot=sorted.iter().find(|u|u.id==pivot_id).expect("nonempty formation");
         let base=heading_index(pivot.heading);
         let origin=WorldTicks::from_cell(pivot.pos);
         // Nearest orientation first. No per-member hex rotation or internal

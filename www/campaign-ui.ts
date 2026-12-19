@@ -1,11 +1,11 @@
 import {
     init_campaign, campaign_state, campaign_deploy_formed, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
     campaign_repair, campaign_buy, campaign_hull_catalogue, equipment_catalogue,
-    campaign_deployment_status, campaign_revision, campaign_preview_route, campaign_cargo_action,
+    campaign_deployment_status, campaign_revision, campaign_preview_route, campaign_preview_salvage_approach, campaign_cargo_action,
     campaign_fit, campaign_unfit, campaign_repair_module
 } from "../pkg/more_space.js";
 import type { TurnLog } from "./bindings/TurnLog";
-import type { ExtractionOrder, LootOrder, CargoAction, FormationMove, FormationView, GroupQueue, RoutePreview } from "./formation-orders";
+import type { ExtractionOrder, LootOrder, CargoAction, FormationMove, FormationView, GroupQueue, RoutePreview, SalvageApproach } from "./formation-orders";
 import type { CommandReply } from "./bindings/CommandReply";
 
 import { equipmentName, definition, fittingBudget, fittingProblem, hullHardpoints, moduleRepairCost, moduleBonuses,
@@ -177,6 +177,9 @@ export class CampaignUI {
     }
     previewRoute(group:GroupQueue):RoutePreview {
         return unwrap<RoutePreview>(campaign_preview_route(JSON.stringify({unit_ids:group.unitIds,targets:group.targets.map(Number)})));
+    }
+    previewSalvageApproach(ids:number[],target:string):SalvageApproach|null {
+        return unwrap<SalvageApproach|null>(campaign_preview_salvage_approach(JSON.stringify({unit_ids:ids,target_cell_id:Number(target)})));
     }
     revision():bigint { return BigInt(unwrap<string>(campaign_revision())); }
     submitFormations(id:bigint,orders:FormationMove[],extraction:ExtractionOrder[],loot:LootOrder[]=[]):CommandReply {
