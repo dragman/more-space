@@ -110,6 +110,8 @@ impl Game {
         self.sim.config()
     }
 
+    pub(crate) fn extraction_zone(&self, ids:&[u32])->Option<u32>{self.sim.group_zone(ids)}
+
     pub(crate) fn preview_route(&self, request:&sim::RouteRequest)->Result<sim::RoutePreview, &'static str>{self.sim.preview_route(request)}
 
     pub fn snapshot(&self) -> TurnLog {

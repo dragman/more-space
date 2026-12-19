@@ -118,7 +118,7 @@ impl SimState {
         ).map(|z| z.id)
     }
 
-    fn group_zone(&self, group: &[u32]) -> Option<u32> {
+    pub(crate) fn group_zone(&self, group: &[u32]) -> Option<u32> {
         let mut zones = group.iter().filter_map(|id|self.units.iter().find(|u|u.id==*id))
             .filter_map(|u|self.unit_zone_at(u,u.pos));
         let first = zones.next()?;
