@@ -19,6 +19,8 @@ mod navigation;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod navigation_harness;
 mod occupancy;
+#[cfg(not(target_arch = "wasm32"))]
+mod formation_body;
 use occupancy::{BlockerKnowledge, Footprint, FormationFootprint};
 pub use navigation::{RouteRequest, RoutePreview};
 pub use extraction::ExtractionStatus;

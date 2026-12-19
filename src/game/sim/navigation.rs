@@ -78,12 +78,14 @@ pub(super) fn path(grid: &Grid, origin: CubeCoord, target: CubeCoord, fits: impl
 /// A deterministic shortest-path traversal of (anchor, arrival heading).
 /// All steps cost the same. Target-independent ordering lets extraction
 /// evaluate multiple destinations with the same traversal that movement uses.
-type Pose=(CubeCoord,usize);
-fn search_poses(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCoord>,
-    origin:CubeCoord,start_pose:usize,targets:&[CubeCoord])
+pub(super) type Pose=(CubeCoord,usize);
+// The search depends on a geometry adapter, not a particular footprint.
+// Keep ordering and travel-heading semantics identical for the live resolver.
+pub(super) fn search_poses_with(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:&[CubeCoord],
+    fits_any:impl Fn(CubeCoord)->bool,transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)
     ->(HashMap<CubeCoord,usize>,HashMap<Pose,Pose>){
     let mut remaining:HashSet<_>=targets.iter().copied()
-        .filter(|&p|p==origin||footprint.fits_any(grid,p,blocked)).collect();
+        .filter(|&p|p==origin||fits_any(p)).collect();
     let start=(origin,start_pose);
     let mut visited=HashSet::from([start]);
     let mut queue=std::collections::VecDeque::from([start]);
@@ -101,13 +103,20 @@ fn search_poses(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCo
             let next_pose=FormationFootprint::step_pose(current,next);
             let node=(next,next_pose);
             if visited.contains(&node)
-                ||!footprint.transition_fits(grid,current,pose,next,next_pose,blocked){continue;}
+                ||!transition_fits(current,pose,next,next_pose){continue;}
             visited.insert(node);
             previous.insert(node,(current,pose));
             queue.push_back(node);
         }
     }
     (arrivals,previous)
+}
+
+fn search_poses(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCoord>,
+    origin:CubeCoord,start_pose:usize,targets:&[CubeCoord])
+    ->(HashMap<CubeCoord,usize>,HashMap<Pose,Pose>){
+    search_poses_with(grid,origin,start_pose,targets,|p|footprint.fits_any(grid,p,blocked),
+        |a,pose,b,next|footprint.transition_fits(grid,a,pose,b,next,blocked))
 }
 
 pub(super) fn pose_arrivals(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCoord>,

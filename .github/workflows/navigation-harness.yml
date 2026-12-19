@@ -35,8 +35,8 @@ jobs:
             native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
       - name: Native harness regression
         run: |
-          cargo test navigation_traces_are_repeatable_and_safe
-          cargo test stranded_capture_replay_is_deterministic
+          cargo test navigation_traces_are_repeatable_and_safe -- --nocapture
+          cargo test stranded_capture_replay_is_deterministic -- --nocapture
       - name: Build canonical native resolver
         run: cargo build --release --bin playtest
       - name: Run matched scenarios and verify repeatability
@@ -83,6 +83,7 @@ jobs:
               out={k:{v:r[k][v] for v in ('candidate_endpoints','reachable_endpoints','initial_pose_fits','direct_steps','initial_out_of_bounds','physical_violations')} for k in ('known','actual','empty')}
               out['individuals']=[(i['unit_id'],i['actual']['reachable_endpoints']) for i in r['individuals']]
               print("CAPTURE_REPLAY",json.dumps(out))
+              print("RIGID_BODY_CAPTURE",json.dumps({k:v["reachable_endpoints"] for k,v in r["rigid_body_prototype"].items()}))
           PY
       - uses: actions/upload-artifact@v4
         if: always()

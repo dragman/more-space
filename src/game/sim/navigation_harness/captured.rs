@@ -60,6 +60,43 @@ fn probe(sim:&SimState,origin:CubeCoord,members:&[&Unit],footprint:&FormationFoo
         "direct_steps":direct_steps,"first_route":first})
 }
 
+
+fn rigid_body_probe(sim:&SimState,members:&[&Unit],blocked:&HashSet<CubeCoord>)->Value{
+    use super::super::formation_body::{BodyPose,FormationBody};
+    let body=match FormationBody::join(&sim.grid,members,blocked){
+        Ok(body)=>body,Err(reason)=>return json!({"joined":false,"reason":reason,"reachable_endpoints":0}),
+    };
+    let zone_at=|p:CubeCoord|sim.extraction_zones.iter().find(|z|z.cells.iter().any(|c|coord(c)==p)).map(|z|z.id);
+    let zone=|pose:BodyPose| {
+        let zones:Vec<_>=body.member_cells(pose).into_iter().filter_map(|(_,at,cells)|
+            zone_at(at).or_else(||sim.extraction_zones.iter().find(|z|z.cells.iter().any(|c|cells.contains(&coord(c)))).map(|z|z.id))).collect();
+        zones.first().copied().filter(|z|zones.iter().all(|other|other==z))
+    };
+    let mut candidates:Vec<_>=sim.grid.cells.iter().map(|c|c.coord).filter(|&at|HexHeading::ALL.into_iter().any(|h|{
+        let pose=BodyPose::at(at,h);
+        zone(pose).is_some()&&body.fits(&sim.grid,pose,blocked)
+    })).collect();
+    candidates.sort_by_key(|p|(p.x,p.z));
+    let (arrivals,previous)=body.search(&sim.grid,blocked,&candidates);
+    let mut reachable=0usize;
+    let mut first=None;
+    for target in &candidates {
+        let Some(route)=body.route_from_search(*target,&arrivals,&previous) else {continue;};
+        if zone(route.last().copied().unwrap_or(body.pose())).is_none(){continue;}
+        let mut replay=body.clone();
+        if route.iter().all(|&p|replay.advance(&sim.grid,p,blocked)){
+            reachable+=1;
+            if first.is_none(){
+                first=Some(json!({"target":CellRef::from_coord(target),"steps":route.iter().map(|p|json!({
+                    "cell":CellRef::from_coord(&p.anchor()),"heading":p.heading,
+                })).collect::<Vec<_>>() }));
+            }
+        }
+    }
+    json!({"joined":true,"initial_anchor":CellRef::from_coord(&body.pose().anchor()),
+        "initial_heading":body.pose().heading,"candidate_endpoints":candidates.len(),"reachable_endpoints":reachable,"first_route":first})
+}
+
 fn replay(capture:&Capture)->Result<Value,&'static str>{
     if !(1..=32).contains(&capture.grid_radius)||capture.members.is_empty()||capture.members.len()>16
         ||capture.team>=16||capture.terminal_turn<capture.turn{return Err("invalid capture bounds");}
@@ -115,6 +152,8 @@ fn replay(capture:&Capture)->Result<Value,&'static str>{
         "recorded":{"category":capture.category,"ranked_count":capture.ranked_count,
             "reachable_count":capture.reachable_count,"unrestricted_count":capture.unrestricted_count,
             "unrestricted_reachable":capture.unrestricted_reachable},
+        "rigid_body_prototype":{"known":rigid_body_probe(&sim,&members,&known),
+            "actual":rigid_body_probe(&sim,&members,&actual),"empty":rigid_body_probe(&sim,&members,&HashSet::new())},
         "known":probe(&sim,origin,&members,&footprint,&known),
         "actual":probe(&sim,origin,&members,&footprint,&actual),
         "empty":probe(&sim,origin,&members,&footprint,&HashSet::new())}))
@@ -138,9 +177,13 @@ mod tests{
         for report in a{
             assert_eq!(report["terminal_turn"],60);
             assert_eq!(report["empty"]["physical_violations"],0);
+            println!("RIGID_BODY_CAPTURE {}",report["rigid_body_prototype"]);
             for mask in ["known","actual","empty"] {
                 assert!(report[mask]["reachable_endpoints"].as_u64().unwrap()>0,
                     "captured stranded fleet must retain an extraction route with {mask} blockers");
+                assert_eq!(report["rigid_body_prototype"][mask]["joined"],true,"rigid join should be legal: {mask}");
+                assert!(report["rigid_body_prototype"][mask]["reachable_endpoints"].as_u64().unwrap()>0,
+                    "rigid body must retain an extraction route with {mask} blockers");
             }
         }
     }
