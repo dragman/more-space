@@ -18,17 +18,26 @@ mod native {
     const USAGE: &str = "playtest run|batch|campaign|economy|navigation [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--cash-only] [--strategy fixed|conservative|expansionist|quality|balanced] [--max-turns N] [--agent fleet-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--population mixed|salvagers|predators|cautious] [--scenario equal|wealthy|heavy|underdog|predation|wealthy-scavenger|heavy-scavenger] [--rule baseline|pressure|linear|progressive] [--format json] [--timeline]";
 
     fn navigation(mut args:impl Iterator<Item=String>)->Result<(),Box<dyn std::error::Error>> {
+        let mut capture=None;
         let(mut scenario,mut seed,mut seeds,mut max_turns)=("all".to_string(),0u64,1u64,12u32);
         while let Some(arg)=args.next(){
             if arg=="--suite" {scenario="all".into();continue;}
             let value=args.next().ok_or_else(||format!("missing value for {arg}"))?;
             match arg.as_str(){
+                "--capture"=>capture=Some(value),
                 "--scenario"=>scenario=value,
                 "--seed"=>seed=value.parse()?,
                 "--seeds"=>seeds=value.parse()?,
                 "--max-turns"=>max_turns=value.parse()?,
                 _=>return Err(format!("unsupported navigation option {arg}").into())
             }
+        }
+        if let Some(path)=capture{
+            let data=std::fs::read_to_string(path)?;
+            for report in playtest::run_navigation_capture(&data)? {
+                println!("{}",serde_json::to_string(&report)?);
+            }
+            return Ok(());
         }
         if seeds==0||seeds>1000||seed.checked_add(seeds-1).is_none(){return Err("invalid navigation seed range".into());}
         let cases=if scenario=="all"{playtest::NAVIGATION_SCENARIOS.to_vec()}else{vec![scenario.as_str()]};
@@ -46,7 +55,7 @@ mod native {
         let mut args = std::env::args().skip(1);
         let mode = args.next().unwrap_or_else(|| "--help".into());
         if mode == "--help" || mode == "-h" {
-            println!("{USAGE}\nplaytest navigation [--scenario NAME | --suite] [--seed N] [--seeds N] [--max-turns N]");
+            println!("{USAGE}\nplaytest navigation [--scenario NAME | --suite | --capture FILE] [--seed N] [--seeds N] [--max-turns N]");
             return Ok(());
         }
         if mode=="navigation" {return navigation(args);}

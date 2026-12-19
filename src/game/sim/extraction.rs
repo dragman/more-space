@@ -82,6 +82,13 @@ impl SimState {
         ranked.sort_by_key(|(_,key)|*key);
         ranked.into_iter().map(|(p,_)|p).collect()
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn navigation_capture_targets(&self,anchor:CubeCoord,members:&[&Unit],
+        footprint:&FormationFootprint,blocked:&std::collections::HashSet<CubeCoord>)->Vec<CubeCoord>{
+        self.ranked_extraction_targets(anchor,members,footprint,blocked,
+            |p|footprint.fits_any(&self.grid,p,blocked),|_|true)
+    }
+
     pub(super) fn reachable_extraction_targets(&self,anchor:CubeCoord,members:&[&Unit],footprint:&FormationFootprint,
         blocked:&std::collections::HashSet<CubeCoord>,ranked:Vec<CubeCoord>)->Vec<CubeCoord>{
         if !footprint.is_extended(){

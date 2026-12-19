@@ -7,6 +7,7 @@ on:
       - 'src/game/sim/**'
       - 'src/game/formation.rs'
       - 'src/hex.rs'
+      - 'fixtures/navigation/**'
       - 'src/playtest.rs'
       - 'src/bin/playtest.rs'
       - 'scripts/navigation-replay.html'
@@ -33,7 +34,9 @@ jobs:
             navigation-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
             native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
       - name: Native harness regression
-        run: cargo test navigation_traces_are_repeatable_and_safe
+        run: |
+          cargo test navigation_traces_are_repeatable_and_safe
+          cargo test stranded_capture_replay_is_deterministic
       - name: Build canonical native resolver
         run: cargo build --release --bin playtest
       - name: Run matched scenarios and verify repeatability
@@ -42,6 +45,9 @@ jobs:
           /usr/bin/time -p -o navigation-artifacts/runtime.txt target/release/playtest navigation --suite --seeds 12 > navigation-artifacts/traces.jsonl
           target/release/playtest navigation --suite --seeds 12 > /tmp/navigation-repeat.jsonl
           cmp navigation-artifacts/traces.jsonl /tmp/navigation-repeat.jsonl
+          target/release/playtest navigation --capture fixtures/navigation/stranded-rivals.json > navigation-artifacts/captured.jsonl
+          target/release/playtest navigation --capture fixtures/navigation/stranded-rivals.json > /tmp/captured-repeat.jsonl
+          cmp navigation-artifacts/captured.jsonl /tmp/captured-repeat.jsonl
           git rev-parse HEAD > navigation-artifacts/commit.txt
           cp scripts/navigation-replay.html navigation-artifacts/
       - name: Summarise safety and reachability
@@ -66,6 +72,16 @@ jobs:
           assert all(not any(t['metrics'][k] for k in ('collision_violations','deformation_violations','replay_violations')) for t in traces)
           assert all(t['metrics']['all_arrived'] for t in traces if t['scenario'] in ('open','extraction'))
           assert all(not t['metrics']['all_arrived'] for t in traces if t['scenario'] in ('blocked','hidden-contact'))
+          PY
+      - name: Report captured fleet route availability
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          for line in pathlib.Path('navigation-artifacts/captured.jsonl').read_text().splitlines():
+              r=json.loads(line)
+              out={k:{v:r[k][v] for v in ('candidate_endpoints','reachable_endpoints','initial_pose_fits','direct_steps','initial_out_of_bounds','physical_violations')} for k in ('known','actual','empty')}
+              out['individuals']=[(i['unit_id'],i['actual']['reachable_endpoints']) for i in r['individuals']]
+              print("CAPTURE_REPLAY",json.dumps(out))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
