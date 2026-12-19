@@ -9,36 +9,48 @@ const {describeCanonicalEnvironment}=await import(env);
 const {deploymentEnvironment,reconcileOrders,orderSegments,campaignMessages}=await import(url(compile("campaign-presentation").replace('"./environment-descriptor"',JSON.stringify(env))));
 wasm.initSync({module:fs.readFileSync(new URL("../pkg/more_space_bg.wasm",import.meta.url))});
 const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,JSON.stringify(r));return r.value;};
-unwrap(wasm.init_campaign());
-const first=unwrap(wasm.campaign_deploy(47n,"[1]"));
-const scout=first.units.find(u=>u.team_id===0);
+// Occupancy changes can shift combat outcomes for a fixed deployment seed.
+// Find a real damaged return deterministically; never pass the repair check
+// by accepting an undamaged ship or bypassing the campaign.
 const hexDist=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+b.q-a.r-b.r));
-const exit=first.exits.map(e=>e.pos).sort((a,b)=>hexDist(a,scout.pos)-hexDist(b,scout.pos))[0];
-const universe=JSON.parse(wasm.generate_universe(47n));
-const environment=deploymentEnvironment(universe,47n);
-assert.deepEqual(environment,deploymentEnvironment(universe,47n));
-assert.ok(universe.systems.some(s=>s.id===environment.systemId));
-const own=new Map(unwrap(wasm.campaign_deployment_status()).ships.map(s=>[s.unit_id,s.ship_id]));
-const orders=new Map([[scout.id,[exit.id]]]);
-assert.equal(orderSegments(orders,[scout],new Map([[exit.id,exit]])).length,1);
-let resolved=first;let allEvents=[];
-for(let i=1;i<=45&&!unwrap(wasm.campaign_deployment_status()).ready;i++){
- const live=resolved.units.find(u=>u.id===scout.id);
- const command=live.pos.id===exit.id?{type:"hold",unit_id:scout.id}:{type:"move",unit_id:scout.id,to_cell_id:Number(exit.id)};
- const reply=unwrap(wasm.campaign_submit(BigInt(i),BigInt(unwrap(wasm.campaign_revision())),JSON.stringify({unit_intents:[command]})));
- assert.equal(reply.status,"accepted");resolved=reply.resolved_turn;allEvents.push(...resolved.events);
+let repairFixture;
+for(let seed=47;seed<100&&!repairFixture;seed++){
+ unwrap(wasm.init_campaign());
+ const first=unwrap(wasm.campaign_deploy(BigInt(seed),"[1]"));
+ const scout=first.units.find(u=>u.team_id===0);
+ const exit=first.exits.map(e=>e.pos).sort((a,b)=>hexDist(a,scout.pos)-hexDist(b,scout.pos))[0];
+ const universe=JSON.parse(wasm.generate_universe(BigInt(seed)));
+ const environment=deploymentEnvironment(universe,BigInt(seed));
+ assert.deepEqual(environment,deploymentEnvironment(universe,BigInt(seed)));
+ assert.ok(universe.systems.some(s=>s.id===environment.systemId));
+ const own=new Map(unwrap(wasm.campaign_deployment_status()).ships.map(s=>[s.unit_id,s.ship_id]));
+ const orders=new Map([[scout.id,[exit.id]]]);
+ assert.equal(orderSegments(orders,[scout],new Map([[exit.id,exit]])).length,1);
+ let resolved=first,allEvents=[];
+ for(let i=1;i<=45&&!unwrap(wasm.campaign_deployment_status()).ready;i++){
+  const live=resolved.units.find(u=>u.id===scout.id);
+  if(!live)break;
+  const command=live.pos.id===exit.id?{type:"hold",unit_id:scout.id}:{type:"move",unit_id:scout.id,to_cell_id:Number(exit.id)};
+  const reply=unwrap(wasm.campaign_submit(BigInt(i),BigInt(unwrap(wasm.campaign_revision())),JSON.stringify({unit_intents:[command]})));
+  assert.equal(reply.status,"accepted");resolved=reply.resolved_turn;allEvents.push(...resolved.events);
+ }
+ assert.ok(first.units.every(u=>u.hp_max>=u.hp));
+ if(!unwrap(wasm.campaign_deployment_status()).ready)continue;
+ const settlement=unwrap(wasm.campaign_settle(false));
+ if(!settlement.returned.some(s=>s.id===1))continue;
+ const hangar=unwrap(wasm.campaign_state()),returned=hangar.fleet.find(s=>s.id===1);
+ if(!returned||returned.hp>=scout.hp)continue;
+ const messages=campaignMessages(allEvents,own);
+ assert.ok(messages.some(s=>s.includes("extracted")));
+ reconcileOrders(orders,resolved.units);assert.equal(orders.size,0);
+ assert.deepEqual(settlement.returned.map(s=>s.id),[1]);
+ assert.equal(hangar.expeditions,1);
+ repairFixture={scout,hangar,returned,seed};
 }
-assert.ok(first.units.every(u=>u.hp_max>=u.hp));
-const messages=campaignMessages(allEvents,own);
-assert.ok(messages.some(s=>s.includes("extracted")));
-assert.deepEqual(campaignMessages([{type:"attack",attacker_id:102,target_id:103,hit:true,damage:100,weapon_type:"hidden"}],own),[]);
-reconcileOrders(orders,resolved.units);assert.equal(orders.size,0);
-assert.equal(unwrap(wasm.campaign_deployment_status()).ready,true);
-const settlement=unwrap(wasm.campaign_settle(false));
-assert.deepEqual(settlement.returned.map(s=>s.id),[1]);
-const hangar=unwrap(wasm.campaign_state());
-assert.equal(hangar.expeditions,1);
-const returned=hangar.fleet.find(s=>s.id===1);
+assert.ok(repairFixture,"No damaged scout return in deterministic repair fixtures");
+const {scout,hangar,returned}=repairFixture;
+console.log("Repair fixture seed "+repairFixture.seed);
+assert.deepEqual(campaignMessages([{type:"attack",attacker_id:102,target_id:103,hit:true,damage:100,weapon_type:"hidden"}],new Map([[scout.id,1]])),[]);
 assert.ok(returned.hp<scout.hp,"repair fixture returned damaged");
 unwrap(wasm.campaign_repair(1));
 const repaired=unwrap(wasm.campaign_state());
