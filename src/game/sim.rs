@@ -766,30 +766,52 @@ impl SimState {
             }
         }
 
+        // Salvage must not begin inside a formation's navigation envelope.
+        // Otherwise its initial clearance test fails even though no ship
+        // overlaps the loot itself. Keep the sampled seed and nearest-cell
+        // fallback unchanged; only the reserved cells increase.
+        let reserved=if campaign{self.deployment_reserved_cells(groups)}else{Default::default()};
         if let Some(seed)=layout_seed {
             let mut loot_rng=rand_chacha::ChaCha8Rng::seed_from_u64(seed^0xdc11_6d4b_a0eb_33c1);
             for _ in 0..self.config.max_loot {
                 let pos=self.random_cell(&mut loot_rng);
-                let pos=if campaign { self.free_loot_spawn(pos) } else { Some(pos) };
+                let pos=if campaign { self.free_loot_spawn(pos,&reserved) } else { Some(pos) };
                 let Some(pos)=pos else {break;};
                 self.spawn_loot(&mut loot_rng,pos,groups.is_some());
             }
         } else {
             for _ in 0..self.config.max_loot {
                 let pos = self.random_cell(rng);
-                let pos=if campaign { self.free_loot_spawn(pos) } else { Some(pos) };
+                let pos=if campaign { self.free_loot_spawn(pos,&reserved) } else { Some(pos) };
                 let Some(pos)=pos else {break;};
                 self.spawn_loot(rng, pos, groups.is_some());
             }
         }
     }
 
-    // Salvage cannot be generated inside a physical hull. Reuse the sampled
-    // position where possible and use a stable nearest-cell fallback.
-    fn free_loot_spawn(&self, preferred: CubeCoord) -> Option<CubeCoord> {
-        if !self.is_occupied_by_unit(&preferred, None) { return Some(preferred); }
+    fn deployment_reserved_cells(&self,groups:Option<&[u32]>)->std::collections::HashSet<CubeCoord>{
+        let mut reserved:std::collections::HashSet<_>=self.units.iter().flat_map(Unit::occupied_cells).collect();
+        let mut formations=std::collections::BTreeMap::<(TeamId,u32),Vec<&Unit>>::new();
+        for (i,u) in self.units.iter().filter(|u|u.team_id==0).enumerate(){
+            if let Some(group)=groups.and_then(|g|g.get(i)){
+                formations.entry((0,*group)).or_default().push(u);
+            }
+        }
+        for u in self.units.iter().filter(|u|u.team_id!=0){
+            formations.entry((u.team_id,0)).or_default().push(u);
+        }
+        for members in formations.values(){
+            reserved.extend(FormationFootprint::initial_cells(members));
+        }
+        reserved
+    }
+
+    // Reuse the sampled position where possible and use a stable nearest-cell
+    // fallback otherwise. Reservations include physical hulls and their gaps.
+    fn free_loot_spawn(&self, preferred: CubeCoord,reserved:&std::collections::HashSet<CubeCoord>) -> Option<CubeCoord> {
+        if !reserved.contains(&preferred) { return Some(preferred); }
         self.grid.cells.iter().map(|c| c.coord)
-            .filter(|c| !self.is_occupied_by_unit(c, None))
+            .filter(|c| !reserved.contains(c))
             .min_by_key(|c| (cube_distance(c, &preferred), c.x, c.z))
     }
 

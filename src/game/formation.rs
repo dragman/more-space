@@ -147,6 +147,16 @@ mod tests {
         assert!(book.regroup(&[99]).is_err());
     }
     #[test]
+    fn pivot_is_central_and_stable_under_rotations() {
+        let members=[(1,CubeCoord::new(-2,2,0)),(2,CubeCoord::new(0,0,0)),(3,CubeCoord::new(2,-2,0))];
+        assert_eq!(pivot_id(members),2);
+        let mut rotated=members;
+        for _ in 0..6 {
+            rotated=rotated.map(|(id,p)|(id,CubeCoord::new(-p.y,-p.z,-p.x)));
+            assert_eq!(pivot_id(rotated),2);
+        }
+    }
+    #[test]
     fn anchor_moves_with_formation_at_rounding_ties() {
         let a=[CubeCoord::new(-2,1,1),CubeCoord::new(-1,0,1)];
         let b=a.map(|p|CubeCoord::new(p.x+1,p.y-1,p.z));

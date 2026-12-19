@@ -1090,3 +1090,23 @@ fn formation_envelope_blocks_gap_and_rotational_clearance() {
     assert!(footprint.fits_pose(&sim.grid,target,pose,&blocked));
     assert!(!footprint.transition_fits(&sim.grid,origin,occupancy::INITIAL_POSE,target,pose,&blocked));
 }
+
+#[test]
+fn deployment_salvage_cannot_start_inside_a_formation_gap() {
+    let mut sim=make_test_state();
+    sim.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Scout);
+    sim.units[1].pos=CubeCoord::new(-4,4,0);
+    let mut wing=sim.units[0].clone();
+    wing.id=3;
+    wing.pos=CubeCoord::new(3,-3,0);
+    sim.units.push(wing);
+    let gap=CubeCoord::new(1,-1,0);
+    assert!(!sim.units.iter().any(|u|u.occupies(gap)));
+    let reserved=sim.deployment_reserved_cells(Some(&[1,1]));
+    assert!(reserved.contains(&gap));
+    let placed=sim.free_loot_spawn(gap,&reserved).expect("free cell");
+    assert_ne!(placed,gap);
+    assert!(!reserved.contains(&placed));
+    let split=sim.deployment_reserved_cells(Some(&[1,2]));
+    assert!(!split.contains(&gap));
+}

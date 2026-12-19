@@ -312,6 +312,11 @@ impl FormationFootprint {
         let pivot=super::formation::pivot_id(members.iter().map(|u|(u.id,u.pos)));
         members.iter().find(|u|u.id==pivot).expect("nonempty formation").pos
     }
+    pub(super) fn initial_cells(members:&[&Unit])->Vec<CubeCoord>{
+        if members.len()<2{return members.iter().flat_map(|u|u.occupied_cells()).collect();}
+        let origin=Self::anchor(members.iter().copied());
+        convex::formation_masks(origin,members,false).0.into_iter().map(|p|add(origin,p)).collect()
+    }
     pub(super) fn new<'a>(origin:CubeCoord,members:impl IntoIterator<Item=&'a Unit>)->Self{
         let mut members:Vec<_>=members.into_iter().collect();
         members.sort_by_key(|u|u.id);
@@ -434,9 +439,7 @@ impl SimState {
         for group in groups {
             let members:Vec<_>=self.units.iter().filter(|u|group.contains(&u.id)&&known(u)).collect();
             if members.len()>1 {
-                let origin=FormationFootprint::anchor(members.iter().copied());
-                let (cells,_)=convex::formation_masks(origin,&members,false);
-                blocked.extend(cells.into_iter().map(|p|add(origin,p)));
+                blocked.extend(FormationFootprint::initial_cells(&members));
             }
         }
 

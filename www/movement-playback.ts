@@ -32,7 +32,7 @@ export function buildMovementTracks(
         if (!steps?.length || unit.hp<=0) return [];
         // Only animate a contact when its complete route was observable. Do
         // not interpolate through an unseen segment or reveal a hidden ship.
-        if (unit.team_id!==0 && !steps.every(step=>[step.from.id,step.to.id].every(id=>beforeVisible.has(id)&&afterVisible.has(id)))) return [];
+        if (unit.team_id!==0 && !steps.every(step=>[step.from,step.to,step.formation_from,step.formation_to].every(cell=>!cell||(beforeVisible.has(cell.id)&&afterVisible.has(cell.id))))) return [];
         // A discontinuity cannot be animated faithfully; the final snapshot
         // will still be applied by the caller.
         let last=unit.pos, heading=unit.heading;
