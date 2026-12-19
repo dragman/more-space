@@ -143,6 +143,31 @@ pub fn run_navigation(scenario:&str,seed:u64,max_turns:u32)->Result<Value,&'stat
         if rotated.len()==2 && !u.occupies(rotated[1]) {u.pos=rotated[1];}
     }
     for order in &mut orders {order.target=rotate(order.target,rotation);}
+    if scenario=="extraction" {
+        // Rotate the whole destination hull, not merely its reference cell.
+        // Opposing axes rebase from the old rear to the other occupied cell.
+        let arrival=sim.units[0].heading;
+        if occupancy::axis_heading(arrival)!=arrival {
+            orders[0].target=rotate(c(5,0),rotation);
+        }
+    }
+    if scenario=="hidden-contact" {
+        // The obstacle must be in a swept intermediate pose, not a fixed
+        // offset from the old rear anchor. Keep the same 120-degree turn.
+        let origin=sim.units[0].pos;
+        let d=rotate(c(0,-1),rotation);
+        let target=c(origin.x+d.x,origin.z+d.z);
+        orders[0].target=target;
+        let u=&sim.units[0];
+        let heading=HexHeading::from_step(&origin,&target).unwrap();
+        let initial:HashSet<_>=u.occupied_cells().collect();
+        let dest:HashSet<_>=u.footprint.cells_at(target,heading).collect();
+        let blocker=occupancy::rotation_path(u.heading,heading).into_iter()
+            .flat_map(|h|u.footprint.cells_at(origin,h))
+            .find(|p|!initial.contains(p)&&!dest.contains(p))
+            .expect("intermediate turn cell");
+        sim.units[1].pos=blocker;
+    }
     for zone in &mut sim.extraction_zones {
         zone.cells=zone.cells.iter().map(|p|CellRef::from_coord(&rotate(coord(p),rotation))).collect();
     }

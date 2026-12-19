@@ -685,11 +685,15 @@ mod tests {
         assert_eq!(c.view().formation_groups,BTreeMap::from([(1,1),(2,1)]));
         let snapshot=c.deploy_formed(42,&[1,2]).unwrap();
         let own:Vec<_>=snapshot.units.iter().filter(|u|u.team_id==0).collect();
-        let dq=(own[0].pos.q-own[1].pos.q).abs();
-        let dr=(own[0].pos.r-own[1].pos.r).abs();
-        let ds=(own[0].pos.q+own[0].pos.r-own[1].pos.q-own[1].pos.r).abs();
-        // The scout and three-cell hull need two-hex anchor spacing to pivot.
-        assert_eq!(dq.max(dr).max(ds),2);
+        // Actual occupied cells should be adjacent and disjoint, not
+        // separated by an artificial two-anchor turning-clearance gap.
+        let a=own[0].occupied_cells.clone().unwrap_or_else(||vec![own[0].pos.clone()]);
+        let b=own[1].occupied_cells.clone().unwrap_or_else(||vec![own[1].pos.clone()]);
+        assert!(a.iter().all(|p|b.iter().all(|q|p.id!=q.id)));
+        assert!(a.iter().any(|p|b.iter().any(|q|{
+            let dq=p.q-q.q;let dr=p.r-q.r;
+            dq.abs().max(dr.abs()).max((dq+dr).abs())==1
+        })));
         let status=c.deployment_status().unwrap();
         assert_eq!(status["formations"].as_array().unwrap().len(),1);
         assert_eq!(status["formations"][0]["movement_range"],1);
