@@ -14,12 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: baseline
-            ref: 489f02d7c1439e358b2d463215b7191e601e19f5
-          - variant: oriented
-            ref: 5d7fbe174f4e82531f1f82340ca44ef607142e98
-          - variant: physical-hull
-            ref: 63eaccca3e090322f33d7090c38244a7fbaeb304
+          - variant: oriented-control
+            ref: ec2f97d859c08a378268ab158e01aa2d9fa434d4
+          - variant: rigid-formations
+            ref: 342aa260d7173959b98a70aa00a1eefbfbe970b7
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -71,10 +69,12 @@ jobs:
       - name: Persistent campaigns and rival economies (10 matched starts, 10 expeditions each)
         run: |
           mkdir -p balance-artifacts/campaign balance-artifacts/economy
+          SECONDS=0
           for seed in 0 10 20 30 40 50 60 70 80 90; do
             EXTRACTION_TRACE=1 target/release/playtest campaign --seed "$seed" --expeditions 10 --max-turns 60 --agent opportunist --strategy fixed --module-salvage > "balance-artifacts/campaign/$seed.json" 2> "balance-artifacts/campaign/$seed.trace.jsonl"
             target/release/playtest economy --seed "$seed" --expeditions 10 --max-turns 60 --scenario equal --rule pressure > "balance-artifacts/economy/$seed.json"
           done
+          echo "Simulation wall seconds: $SECONDS" | tee balance-artifacts/runtime.txt
       - name: Summarise matched results
         run: |
           python3 - <<'PY'
