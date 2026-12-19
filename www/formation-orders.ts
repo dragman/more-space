@@ -3,6 +3,15 @@ import type { MovementCell, MovementUnit } from "./movement-trails";
 export type FormationView={id:number;unit_ids:number[];anchor:MovementCell;movement_range:number};
 export type FormationMove={unit_ids:number[];to_cell_id:number};
 export type ExtractionOrder={unit_ids:number[];start:boolean};
+// Match canonical Rust: prefer the anchor zone, then canonical zone order.
+// Outside members may participate in a partially overlapping formation.
+export function extractionGroupZone(units:readonly Pick<MovementUnit,"pos"|"occupied_cells">[],zones:readonly {id:number;cells:readonly MovementCell[]}[]):number|undefined{
+ const zoneAt=(u:Pick<MovementUnit,"pos"|"occupied_cells">)=>
+  zones.find(z=>z.cells.some(c=>c.id===u.pos.id))?.id??
+  zones.find(z=>z.cells.some(c=>u.occupied_cells?.some(p=>p.id===c.id)))?.id;
+ const touched=new Set(units.map(zoneAt).filter(z=>z!==undefined));
+ return touched.size===1?[...touched][0]:undefined;
+}
 export type RouteStep={cell:MovementCell;uncertain:boolean};
 export type RoutePreview={origin:MovementCell;movement_range:number;legs:{target:MovementCell;steps:RouteStep[]|null}[]};
 export type PlannedRoute={unitIds:number[];route:RoutePreview};

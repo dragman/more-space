@@ -33,7 +33,7 @@ pub struct RoutePreview {
     pub legs: Vec<RouteLeg>,
 }
 
-fn path(grid: &Grid, origin: CubeCoord, target: CubeCoord, fits: impl Fn(CubeCoord) -> bool) -> Option<Vec<CubeCoord>> {
+pub(super) fn path(grid: &Grid, origin: CubeCoord, target: CubeCoord, fits: impl Fn(CubeCoord) -> bool) -> Option<Vec<CubeCoord>> {
     if origin == target { return Some(Vec::new()); }
     if !fits(target) { return None; }
     let mut open = BinaryHeap::new();

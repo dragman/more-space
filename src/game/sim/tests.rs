@@ -895,3 +895,49 @@ fn rigid_formation_rejects_overlapping_member_footprints() {
     let preview=sim.preview_route(&RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(1,0)]}).unwrap();
     assert!(preview.legs[0].steps.is_none());
 }
+
+#[test]
+fn campaign_dreadnaughts_deploy_with_clear_fixed_footprints() {
+    use std::collections::BTreeMap;
+    for seed in 0..24 {
+        let mut rng=ChaCha8Rng::seed_from_u64(seed);
+        let sim=SimState::new_formed(&mut rng,SimConfig::default(),&BTreeMap::new(),None,true,
+            DeploymentEnvironment::for_encounter(seed,seed),seed,&BTreeMap::new());
+        let mut occupied=HashSet::new();
+        assert!(sim.units.iter().any(|u|u.archetype==AiArchetype::Dreadnaught));
+        for unit in &sim.units {
+            let count=if unit.archetype==AiArchetype::Dreadnaught {3} else {1};
+            assert_eq!(unit.occupied_cells().count(),count);
+            for cell in unit.occupied_cells() {
+                assert!(sim.grid.in_bounds(&cell));
+                assert!(occupied.insert(cell),"overlapping hulls at seed {seed}");
+            }
+        }
+        assert!(sim.loot.iter().all(|l|!occupied.contains(&l.pos)));
+        assert!(sim.exits.iter().all(|p|!occupied.contains(p)));
+        for view in sim.snapshot().units {
+            let unit=sim.units.iter().find(|u|u.id==view.id).unwrap();
+            if unit.archetype==AiArchetype::Dreadnaught {
+                let expected:Vec<_>=unit.occupied_cells().map(|p|CellRef::from_coord(&p).id).collect();
+                assert_eq!(view.occupied_cells.unwrap().iter().map(|c|c.id.clone()).collect::<Vec<_>>(),expected);
+            } else {assert!(view.occupied_cells.is_none());}
+        }
+    }
+}
+
+#[test]
+fn fixed_campaign_dreadnaught_moves_without_rotating_its_footprint() {
+    let mut sim=make_test_state();
+    sim.units[0].archetype=AiArchetype::Dreadnaught;
+    sim.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+    sim.units[0].stats=unit_stats_for(AiArchetype::Dreadnaught,3);
+    let dest=CubeCoord::new(0,-1,1);
+    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(dest.x,dest.z)]};
+    assert_eq!(sim.preview_route(&request).unwrap().legs[0].steps.as_ref().unwrap().len(),1);
+    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
+    let mut events=Vec::new();
+    sim.move_formations(&mut events);
+    assert_eq!(sim.units[0].pos,dest);
+    let cells:HashSet<_>=sim.units[0].occupied_cells().collect();
+    assert_eq!(cells,HashSet::from([dest,CubeCoord::new(-1,0,1),CubeCoord::new(1,-2,1)]));
+}

@@ -25,7 +25,7 @@ import { buildCombatPlan, combatPositions, combatTargetState, REDUCED_COMBAT_MS,
 import type { SimEvent } from "./bindings/SimEvent";
 import { unitActivities, type UnitActivity } from "./unit-activities";
 import { edgeIndicator, withinSensorRange, type LastContact } from "./tactical-grid-data";
-import { FormationOrders, findFormation, groupAnchor, groupKey, routeSummary, lootApproach, type PlannedRoute, type ExtractionOrder } from "./formation-orders";
+import { FormationOrders, findFormation, groupAnchor, groupKey, routeSummary, lootApproach, extractionGroupZone, type PlannedRoute, type ExtractionOrder } from "./formation-orders";
 import type { CargoItem } from "./bindings/CargoItem";
 import type { LootView } from "./bindings/LootView";
 import type { LootOrder, CargoAction } from "./formation-orders";
@@ -35,7 +35,7 @@ import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
 import type { CommandReply } from "./bindings/CommandReply";
 
 type Cell = { id:string; q:number; r:number };
-type Unit = {id:number; team_id:number; archetype:string; hp:number; hp_max:number; movement_range:number; attack_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell};
+type Unit = {id:number; team_id:number; archetype:string; hp:number; hp_max:number; movement_range:number; attack_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell; occupied_cells?:Cell[]};
 type Log = {last_contacts?:LastContact[];extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|SimEvent)[];turn:number; grid_radius:number; units:Unit[]; loot:LootView[]; exits:{pos:Cell}[]};
 
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -270,9 +270,9 @@ function updateOrders(){
  disable("queueBtn",!!playback||!friendly().length);disable("multiSelect",!!playback);
  disable("abandonBtn",!!playback);
  if(campaign){
-  const touched=new Set(selectedUnits().map(u=>zoneByCell.get(u.pos.id)).filter(z=>z!==undefined));
+  const touched=extractionGroupZone(selectedUnits(),zones);
   const pending=extractionOrders.find(o=>groupKey(o.unit_ids)===groupKey(selectedIds));
-  disable("chargeBtn",!!playback||touched.size!==1);
+  disable("chargeBtn",!!playback||touched===undefined);
   const ready=new Set(log.loot.filter(l=>!l.claimed&&l.progress>=l.required&&friendly().some(u=>distance(u.pos,l.pos)<=1)).map(l=>l.container_id)).size;
   disable("lootBtn",!!playback||!friendly().length);
   setText("lootBtn",ready?"Loot ready · "+ready:lootOrders.some(o=>selectedIds.includes(o.unit_id))?"Opening salvage":"Cargo / loot");

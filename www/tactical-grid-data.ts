@@ -29,7 +29,7 @@ export type TacticalSnapshot={units:readonly MovementUnit[];teams?:readonly Team
 export function tacticalGridData(snapshot:TacticalSnapshot, visible:ReadonlySet<string>, byId:ReadonlyMap<string,MovementCell>,spatial=false){
     const contacts=snapshot.units.filter(u=>u.hp>0&&(u.team_id===0||visible.has(u.pos.id)));
     const teams=new Map((snapshot.teams??[]).map(t=>[t.id,t]));
-    const occupancy=contacts.map(u=>({unitId:u.id,teamId:u.team_id,cell:u.pos,team:teams.get(u.team_id)}));
+    const occupancy=contacts.flatMap(u=>(u.occupied_cells??[u.pos]).map(cell=>({unitId:u.id,teamId:u.team_id,cell,team:teams.get(u.team_id)})));
     // Only our own belief distribution. Elevated signals, not the omniscient
     // unit positions, can be displayed outside visual coverage.
     const signals=(snapshot.beliefs?.find(b=>b.team_id===0)?.cells??[]).flatMap(b=>{

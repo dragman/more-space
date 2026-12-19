@@ -46,3 +46,17 @@ for(let q=-30;q<=30;q++)for(let r=-30;r<=30;r++){
 for(let budget=0;budget<=30;budget++)assert.equal(spatialConversions.movementSteps(budget),budget);
 assert.equal(spatialConversions.referenceToWorld(7),7*2.3*Math.sqrt(3));
 console.log("Spatial conversions preserve reference-grid projection, travel costs and circular sensor thresholds");
+
+const extended=tacticalGridData({
+ units:[
+  {id:1,team_id:0,hp:10,pos:a,occupied_cells:[a,b,c]},
+  {id:2,team_id:1,hp:10,pos:d,occupied_cells:[d,cell("e",4),cell("f",5)]},
+  {id:3,team_id:1,hp:0,pos:c,occupied_cells:[c,d]},
+ ],
+},new Set(["b","c"]),new Map([a,b,c,d].map(c=>[c.id,c])));
+assert.deepEqual(extended.occupancy.map(o=>[o.unitId,o.cell.id]),[[1,"a"],[1,"b"],[1,"c"]]);
+const revealed=tacticalGridData({
+ units:[{id:2,team_id:1,hp:10,pos:d,occupied_cells:[d,cell("e",4),cell("f",5)]}],
+},new Set(["d"]),new Map());
+assert.deepEqual(revealed.occupancy.map(o=>o.cell.id),["d","e","f"]);
+console.log("Extended hull occupancy visible only for identified live contacts");

@@ -445,9 +445,9 @@ impl Campaign {
                 return Err("invalid extraction membership");
             }
             if order.start {
-                let touched:BTreeSet<_>=snapshot.extraction_zones.iter().filter(|z|z.cells.iter().any(|c|
-                    snapshot.units.iter().any(|u|order.unit_ids.contains(&u.id)&&u.pos.id==c.id))).map(|z|z.id).collect();
-                if touched.len()!=1 {return Err("formation must overlap exactly one extraction zone");}
+                if active.game.as_ref().ok_or("shared expedition")?.extraction_zone(&order.unit_ids).is_none() {
+                    return Err("formation must overlap exactly one extraction zone");
+                }
                 let selected:BTreeSet<_>=order.unit_ids.iter().copied().collect();
                 if orders.iter().any(|m|m.unit_ids.iter().any(|id|selected.contains(id))
                     &&m.unit_ids.iter().copied().collect::<BTreeSet<_>>()!=selected) {
@@ -516,7 +516,7 @@ impl Campaign {
                 UnitIntent::Move{unit_id,to_cell_id} if snapshot.units.iter().any(|u|u.id==*unit_id&&u.pos.id==to_cell_id.to_string())=>*unit_id,
                 _=>continue};
             let Some(unit)=snapshot.units.iter().find(|u|u.id==id&&u.team_id==0)else{continue;};
-            if snapshot.exits.iter().any(|e|e.pos.id==unit.pos.id){continue;}
+            if self.active.as_ref().and_then(|a|a.game.as_ref()).and_then(|g|g.extraction_zone(&[id])).is_some(){continue;}
             let dist=|n:&super::sim::LootView|{let q=n.pos.q-unit.pos.q;let r=n.pos.r-unit.pos.r;q.abs().max(r.abs()).max((q+r).abs())};
             for node in snapshot.loot.iter().filter(|n|!n.claimed&&dist(n)<=1){
                 if containers.contains(&node.container_id){continue;}
@@ -556,7 +556,7 @@ impl Campaign {
             let unit=snapshot.units.iter().find(|u|u.id==id&&u.team_id==0).ok_or("unknown agent unit")?;
             if target.is_some_and(|cell|cell.to_string()!=unit.pos.id) {
                 orders.moves.push(FormationMove{unit_ids:vec![id],to_cell_id:target.unwrap()});
-            } else if snapshot.extraction_zones.iter().any(|z|z.cells.iter().any(|c|c.id==unit.pos.id)) {
+            } else if self.active.as_ref().and_then(|a|a.game.as_ref()).and_then(|g|g.extraction_zone(&[id])).is_some() {
                 orders.extraction.push(super::formation::ExtractionOrder{unit_ids:vec![id],start:true});
             }
         }
@@ -832,6 +832,39 @@ mod tests {
         assert!(c.view().stash.is_empty());
         assert_eq!(c.view().fleet[0].modules[&Slot::Weapon].integrity, 100);
         assert!(c.settle(true).is_err());
+    }
+
+    #[test]
+    fn scripted_campaign_starts_charge_at_body_only_overlap() {
+        use crate::game::agent::{Agent,ExpeditionAgent,ExpeditionStyle};
+        let mut c=Campaign::default();
+        c.deploy_formed(0,&[1,2]).unwrap();
+        let mut agent=ExpeditionAgent::new(ExpeditionStyle::Opportunist);
+        let mut checked=false;
+        for _ in 0..60 {
+            if c.ready_to_settle(){break;}
+            let obs=c.observation().unwrap();
+            let snapshot=c.snapshot().unwrap();
+            let body_only=obs.own_units.iter().find(|u|
+                u.archetype==AiArchetype::Dreadnaught
+                && !snapshot.extraction_zones.iter().any(|z|z.cells.iter().any(|p|p.id==u.pos.id))
+                && obs.extraction_targets.get(&u.id).is_some_and(|targets|targets.iter().any(|p|p.id==u.pos.id))
+            ).map(|u|u.id);
+            let orders=agent.decide(&obs);
+            if let Some(id)=body_only {
+                if orders.unit_intents.iter().any(|o|matches!(o,UnitIntent::Hold{unit_id} if *unit_id==id)) {
+                    let reply=c.step_agent(orders).unwrap();
+                    let CommandReply::Accepted(r)=reply else {panic!("body overlap charge rejected")};
+                    let log=r.resolved_turn.unwrap();
+                    assert!(log.extraction_status.iter().any(|s|s.unit_id==id&&s.zone_id.is_some()&&s.progress>0)
+                        ||log.events.iter().any(|e|matches!(e,SimEvent::UnitExited{unit_id,..} if *unit_id==id)));
+                    checked=true;
+                    break;
+                }
+            }
+            assert!(matches!(c.step_agent(orders).unwrap(),CommandReply::Accepted(_)));
+        }
+        assert!(checked,"seed must exercise body-only campaign charge");
     }
 
     #[test]
