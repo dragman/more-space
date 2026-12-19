@@ -93,7 +93,7 @@ impl SimState {
             return ranked.into_iter().filter(|&p|navigation::pose_path(&self.grid,footprint,blocked,anchor,occupancy::INITIAL_POSE,p).is_some()).collect();
         }
         let arrivals=navigation::pose_arrivals(&self.grid,footprint,blocked,anchor,&ranked);
-        ranked.into_iter().filter(|p|arrivals.get(p).is_some_and(|&pose|self.arrival_coverage(anchor,members,*p,pose).is_some())).collect()
+        ranked.into_iter().filter(|p|arrivals.get(p).is_some_and(|&pose|self.arrival_coverage(footprint,members,*p,pose).is_some())).collect()
     }
 
     pub(super) fn scripted_extraction_targets(&self,team:TeamId)->std::collections::BTreeMap<u32,Vec<CellRef>> {
