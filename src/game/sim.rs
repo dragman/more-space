@@ -21,7 +21,7 @@ pub(crate) mod navigation_harness;
 mod occupancy;
 mod formation_body;
 use occupancy::{BlockerKnowledge, Footprint, FormationFootprint};
-pub use navigation::{RouteRequest, RoutePreview};
+pub use navigation::{RouteRequest, RoutePreview, SalvageApproachRequest, SalvageApproach};
 pub use extraction::ExtractionStatus;
 pub(crate) use extraction::DestinationMemory;
 pub use types::*;
@@ -1624,9 +1624,9 @@ impl SimState {
         }
     }
 
+    // Callers validate group reach before allocating cargo to a specific hold.
     fn take_cargo(unit:&mut Unit,node:&mut LootNode,cell:u32,events:&mut Vec<SimEvent>)->Result<(),&'static str>{
         if node.claimed||node.progress<node.required{return Err("salvage is not open or already taken");}
-        if cube_distance(&unit.pos,&node.pos)>1{return Err("salvage out of reach");}
         let size=if node.module.is_some(){2}else{1};
         let item=CargoItem{loot_id:node.id,cell,size,value:node.value,module:node.module};
         let stack=cargo_destination(unit.stats.inventory_slots,&unit.cargo,&item,cell)?;
@@ -1640,6 +1640,13 @@ impl SimState {
         Ok(())
     }
 
+    fn interaction_group(&self,id:u32)->Vec<u32>{
+        self.extraction_groups().into_iter().find(|g|g.contains(&id)).unwrap_or_else(||vec![id])
+    }
+    fn group_in_loot_range(&self,group:&[u32],at:CubeCoord)->bool{
+        self.units.iter().any(|u|group.contains(&u.id)&&u.hp>0&&cube_distance(&u.pos,&at)<=1)
+    }
+
     /// Apply a single validated action during the planning phase. No tactical
     /// simulation, turn counter, RNG, or formation membership changes.
     pub(crate) fn cargo_action(&mut self,expected_revision:u64,action:formation::CargoAction)->Result<TurnLog,&'static str>{
@@ -1650,6 +1657,8 @@ impl SimState {
         let mut events=Vec::new();
         match action {
             CargoAction::Take{unit_id,loot_id,cell}=>{
+                let at=self.loot.iter().find(|l|l.id==loot_id).ok_or("salvage unavailable")?.pos;
+                if !self.group_in_loot_range(&self.interaction_group(unit_id),at){return Err("salvage out of reach");}
                 let unit=self.units.iter_mut().find(|u|owned(u,unit_id)).ok_or("invalid cargo ship")?;
                 let node=self.loot.iter_mut().find(|l|l.id==loot_id).ok_or("salvage unavailable")?;
                 Self::take_cargo(unit,node,cell,&mut events)?;
@@ -1679,7 +1688,7 @@ impl SimState {
                 let from=self.units.iter().position(|u|owned(u,from_unit)).ok_or("invalid source ship")?;
                 let to=self.units.iter().position(|u|owned(u,to_unit)).ok_or("invalid destination ship")?;
                 let item=self.units[from].cargo.iter().find(|i|i.loot_id==loot_id).ok_or("cargo unavailable")?;
-                if cube_distance(&self.units[from].pos,&self.units[to].pos)>1{return Err("ships not adjacent");}
+                if !self.interaction_group(from_unit).contains(&to_unit)&&cube_distance(&self.units[from].pos,&self.units[to].pos)>1{return Err("ships not adjacent");}
                 let stack=cargo_destination(self.units[to].stats.inventory_slots,&self.units[to].cargo,item,cell)?;
                 let item=Self::remove_cargo(&mut self.units[from],loot_id).unwrap();
                 events.push(SimEvent::CargoRelocated{unit_id:from_unit,destination:Some(to_unit),loot_id,value:item.value,module:item.module});
@@ -1696,11 +1705,13 @@ impl SimState {
             .or_else(||(0..unit.stats.inventory_slots).find(|&c|cargo_fits(unit.stats.inventory_slots,&unit.cargo,c,item.size)))
     }
 
-    // Revealed items can be loaded immediately by any adjacent fleet member.
+    // A fleet in reach can load revealed items into any member's hold.
     // Opening costs turns; sorting the container's contents does not.
     fn load_rival_container(&mut self,team:TeamId,container:u32,events:&mut Vec<SimEvent>) {
+        let Some(at)=self.loot.iter().find(|l|l.container_id==container).map(|l|l.pos)else{return;};
+        if !self.units.iter().any(|u|u.team_id==team&&u.hp>0&&cube_distance(&u.pos,&at)<=1){return;}
         for node in self.loot.iter_mut().filter(|l|l.container_id==container&&!l.claimed&&l.progress>=l.required) {
-            if let Some((unit,cell))=self.units.iter_mut().filter(|u|u.team_id==team&&u.hp>0&&cube_distance(&u.pos,&node.pos)<=1)
+            if let Some((unit,cell))=self.units.iter_mut().filter(|u|u.team_id==team&&u.hp>0)
                 .find_map(|u|Self::rival_cargo_slot(u,node).map(|cell|(u,cell))){
                 let _=Self::take_cargo(unit,node,cell,events);
             }
@@ -1711,9 +1722,11 @@ impl SimState {
         let orders=std::mem::take(&mut self.loot_orders);
         let mut used=std::collections::HashSet::new();
         for order in orders {
-            if events.iter().any(|e|matches!(e,SimEvent::UnitMoved{unit_id,..} if *unit_id==order.unit_id)){continue;}
+            let group=self.interaction_group(order.unit_id);
+            if events.iter().any(|e|matches!(e,SimEvent::UnitMoved{unit_id,..} if group.contains(unit_id))){continue;}
+            let Some(index)=self.loot.iter().position(|l|l.id==order.loot_id&&!l.claimed)else{continue;};
+            if !self.group_in_loot_range(&group,self.loot[index].pos){continue;}
             let Some(unit)=self.units.iter_mut().find(|u|u.id==order.unit_id&&u.hp>0)else{continue;};
-            let Some(index)=self.loot.iter().position(|l|l.id==order.loot_id&&!l.claimed&&cube_distance(&l.pos,&unit.pos)<=1)else{continue;};
             let node=&mut self.loot[index];
             let container=node.container_id;
             if !used.insert(container){continue;}

@@ -1079,3 +1079,53 @@ fn formation_rotates_around_shared_pivot_and_detours_when_blocked(){
     assert_eq!(replay.pose().anchor(),target);
     assert_eq!(replay.separation_signature(replay.pose()),body.separation_signature(body.pose()));
 }
+
+#[test]
+fn formation_salvage_uses_group_reach_without_splitting() {
+    use formation::{CargoAction,LootOrder};
+    let mut sim=make_test_state();
+    sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
+    let mut remote=sim.units[0].clone();
+    remote.id=3;
+    remote.pos=CubeCoord::new(4,-4,0);
+    remote.stats.inventory_slots=4;
+    sim.units.push(remote);
+    let loot=sim.spawn_loot_with_value(CubeCoord::new(1,-1,0),42);
+    sim.loot[0].required=1;
+    sim.loot_orders=vec![LootOrder{unit_id:3,loot_id:loot,cargo_cell:None}];
+    sim.resolve_deliberate_loot(&mut Vec::new());
+    assert_eq!(sim.loot[0].progress,0);
+    sim.extraction_groups=vec![vec![1,3]];
+    sim.loot_orders=vec![LootOrder{unit_id:3,loot_id:loot,cargo_cell:None}];
+    sim.resolve_deliberate_loot(&mut Vec::new());
+    assert_eq!(sim.loot[0].progress,1);
+    sim.cargo_action(0,CargoAction::Take{unit_id:3,loot_id:loot,cell:0}).unwrap();
+    assert_eq!(sim.units[2].inventory_used,1);
+    assert_eq!(sim.units[0].inventory_used,0);
+    assert_eq!(sim.interaction_group(3),vec![1,3]);
+    sim.units[0].stats.inventory_slots=4;
+    sim.cargo_action(1,CargoAction::Transfer{from_unit:3,to_unit:1,loot_id:loot,cell:0}).unwrap();
+    assert_eq!(sim.units[0].inventory_used,1);
+    assert_eq!(sim.units[2].inventory_used,0);
+}
+
+#[test]
+fn formation_salvage_approach_reaches_loot_in_actual_arrival_pose() {
+    use super::formation_body::{FormationBody,BodyPose};
+    let mut sim=make_test_state();
+    sim.units[1].pos=CubeCoord::new(-4,4,0);
+    let mut second=sim.units[0].clone();
+    second.id=3;
+    second.pos=CubeCoord::new(1,-1,0);
+    sim.units.push(second);
+    let ids=vec![1,3];
+    let target=CubeCoord::new(2,-4,2);
+    let occupied=sim.movement_blockers(&ids,BlockerKnowledge::Actual);
+    let members=[&sim.units[0],&sim.units[2]];
+    let body=FormationBody::join(&sim.grid,&members,&occupied).unwrap();
+    let (_,anchor)=navigation::approach(&sim.grid,&members,Some(&body),&occupied,target,1,|_|true).unwrap();
+    let (arrivals,previous)=body.search(&sim.grid,&occupied,&[anchor]);
+    let route=body.route_from_search(anchor,&arrivals,&previous).unwrap();
+    let pose=route.last().copied().unwrap_or_else(||body.pose());
+    assert!(body.member_cells(BodyPose::at(anchor,pose.heading)).iter().any(|(_,p,_)|cube_distance(p,&target)<=1));
+}

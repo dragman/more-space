@@ -98,6 +98,34 @@ impl SimState {
         ranked.into_iter().filter(|p|arrivals.get(p).is_some_and(|&pose|self.arrival_coverage(anchor,members,*p,pose).is_some())).collect()
     }
 
+    /// Rank reachable rigid-body arrivals, rather than translating the old
+    /// member offsets or assuming a different orientation at the goal.
+    pub(super) fn rigid_extraction_targets(&self,body:&super::formation_body::FormationBody,members:&[&Unit],
+        blocked:&std::collections::HashSet<CubeCoord>,valid:impl Fn(CubeCoord)->bool,safe:impl Fn(CubeCoord)->bool)->Vec<CubeCoord>{
+        use super::formation_body::BodyPose;
+        let origin=body.pose().anchor();
+        let offsets:Vec<_>=HexHeading::ALL.into_iter().flat_map(|heading|
+            body.member_cells(BodyPose::at(origin,heading)).into_iter().flat_map(|(_,_,cells)|cells)).collect();
+        let candidates:std::collections::HashSet<_>=self.extraction_zones.iter()
+            .flat_map(|z|z.cells.iter()).flat_map(|c|offsets.iter().map(move |&p|
+                translated(origin,p,CubeCoord::new(c.q,-c.q-c.r,c.r)))).filter(|&p|valid(p)).collect();
+        let targets:Vec<_>=candidates.into_iter().collect();
+        let (arrivals,_)=body.search(&self.grid,blocked,&targets);
+        let mut ranked:Vec<_>=targets.into_iter().filter_map(|p|{
+            let heading=HexHeading::ALL[*arrivals.get(&p)?];
+            let zones:Vec<_>=body.member_cells(BodyPose::at(p,heading)).into_iter().filter_map(|(id,at,_)|{
+                let u=members.iter().find(|u|u.id==id)?;
+                self.unit_zone_at_pose(u,at,heading)
+            }).collect();
+            let z=*zones.first()?;
+            if zones.iter().any(|&other|other!=z){return None;}
+            let n=zones.len();
+            Some((p,(cube_distance(&p,&origin)+2*(members.len()-n) as u32+if safe(p){0}else{8},std::cmp::Reverse(n),p.x,p.z)))
+        }).collect();
+        ranked.sort_by_key(|(_,key)|*key);
+        ranked.into_iter().map(|(p,_)|p).collect()
+    }
+
     pub(super) fn scripted_extraction_targets(&self,team:TeamId)->std::collections::BTreeMap<u32,Vec<CellRef>> {
         if self.environment.is_none(){return Default::default();}
         let visible=|p|self.is_directly_visible(team,p);

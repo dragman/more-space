@@ -26,7 +26,7 @@ import { buildCombatPlan, combatPositions, combatTargetState, REDUCED_COMBAT_MS,
 import type { SimEvent } from "./bindings/SimEvent";
 import { unitActivities, type UnitActivity } from "./unit-activities";
 import { edgeIndicator, withinSensorRange, type LastContact } from "./tactical-grid-data";
-import { FormationOrders, findFormation, groupAnchor, groupKey, routeSummary, lootApproach, extractionGroupZone, type PlannedRoute, type ExtractionOrder } from "./formation-orders";
+import { FormationOrders, findFormation, groupAnchor, groupKey, routeSummary, lootApproach, interactionMembers, formationCanReach, extractionGroupZone, type PlannedRoute, type ExtractionOrder } from "./formation-orders";
 import type { CargoItem } from "./bindings/CargoItem";
 import type { LootView } from "./bindings/LootView";
 import type { LootOrder, CargoAction } from "./formation-orders";
@@ -58,7 +58,7 @@ const deploymentNames=new Map(campaign?.deployment?.ships.map(s=>[s.unit_id,s.sh
 let queueMode=false;
 let extractionOrders:ExtractionOrder[]=[];
 let lootOrders:LootOrder[]=[];
-type LootApproach={unitIds:number[];unitId:number;containerId:number;cellId:string};
+type LootApproach={unitIds:number[];unitId:number;containerId:number;cellId:string;failedTarget?:string};
 let lootApproaches:LootApproach[]=[];
 let lootNotice="";
 hover.textContent="";
@@ -106,6 +106,8 @@ let selected=0;let selectedIds:number[]=[];let multiSelect=false;const groupOrde
 let sensorGrid:Mesh|null=null,planningGrid:Mesh|null=null,highlight:Mesh|null=null,signatureGrid:Mesh|null=null,chargingGrid:Mesh|null=null;let extras:Mesh[]=[];let cargoRoots:Mesh[]=[];let lastHover="";
 const friendly=()=>log.units.filter(u=>u.hp>0&&u.team_id===0);
 const formations=()=>campaign?.deployment?.formations??[];
+const interactionGroup=(id:number)=>interactionMembers(id,friendly(),formations());
+const canReachLoot=(id:number,cell:Cell)=>formationCanReach(id,cell,friendly(),formations());
 const selectedUnits=()=>friendly().filter(u=>selectedIds.includes(u.id));
 const selectedAnchor=()=>groupAnchor(selectedIds,friendly(),formations());
 const currentQueue=()=>campaign?groupOrders.get(selectedIds)?.targets:orders.get(selected);
@@ -507,10 +509,11 @@ const lootDialog=element("lootDialog") as HTMLDialogElement|null;
 type CargoSource={kind:"loot";item:LootView}|{kind:"cargo";item:CargoItem;unitId:number};
 function queueOpening(item:LootView,unit:Unit){
  for(const a of [...lootApproaches])if(a.containerId===item.container_id)cancelLootApproaches(a.unitIds);
- groupOrders.cancel([unit.id]);
- extractionOrders=extractionOrders.flatMap(o=>{const ids=o.unit_ids.filter(id=>id!==unit.id);return ids.length?[{...o,unit_ids:ids}]:[];});
- if(chargeState(unit.id)?.zone_id!=null)extractionOrders.push({unit_ids:[unit.id],start:false});
- lootOrders=lootOrders.filter(o=>o.unit_id!==unit.id&&!log.loot.some(l=>l.id===o.loot_id&&l.container_id===item.container_id));
+ const ids=interactionGroup(unit.id).map(u=>u.id);
+ groupOrders.cancel(ids);
+ extractionOrders=extractionOrders.flatMap(o=>{const rest=o.unit_ids.filter(id=>!ids.includes(id));return rest.length?[{...o,unit_ids:rest}]:[];});
+ if(ids.some(id=>chargeState(id)?.zone_id!=null))extractionOrders.push({unit_ids:ids,start:false});
+ lootOrders=lootOrders.filter(o=>!ids.includes(o.unit_id)&&!log.loot.some(l=>l.id===o.loot_id&&l.container_id===item.container_id));
  lootOrders.push({unit_id:unit.id,loot_id:item.id,cargo_cell:null});
 }
 function queueSalvage(cell:Cell){
@@ -519,7 +522,7 @@ function queueSalvage(cell:Cell){
  if(!item)return false;
  const members=selectedUnits();
  if(!members.length){status.textContent="Select a ship or formation to collect salvage";return true;}
- const plan=lootApproach(members,cell,byCoord,g=>campaign.previewRoute(g));
+ const plan=lootApproach(members,cell,(ids,target)=>campaign.previewSalvageApproach(ids,target));
  if(!plan){status.textContent="No reachable approach to salvage";return true;}
  const ids=members.map(u=>u.id);
  cancelLootApproaches(ids);
@@ -546,11 +549,22 @@ function progressLootApproaches(allowDialog:boolean){
  let ready:{cellId:string;unitId:number}|undefined;
  for(const a of [...lootApproaches]){
   const item=log.loot.find(l=>!l.claimed&&l.container_id===a.containerId);
-  const unit=friendly().find(u=>u.id===a.unitId);
+  const members=friendly().filter(u=>a.unitIds.includes(u.id));
   const remove=()=>{lootApproaches=lootApproaches.filter(x=>x!==a);groupOrders.cancel(a.unitIds);};
-  if(!unit||a.unitIds.some(id=>!friendly().some(u=>u.id===id))||(!item&&visible.has(a.cellId))){remove();lootNotice="Salvage approach interrupted";continue;}
-  if(groupOrders.forUnit(a.unitId))continue;
-  if(!item||distance(unit.pos,item.pos)>1){remove();lootNotice="Salvage approach interrupted";continue;}
+  if(!campaign||members.length!==a.unitIds.length||(!item&&visible.has(a.cellId))){remove();lootNotice="Salvage approach interrupted";continue;}
+  const unit=item&&members.find(u=>distance(u.pos,item.pos)<=1);
+  if(!item||!unit){
+   if(groupOrders.get(a.unitIds))continue;
+   // A changed pose or obstruction can invalidate the previous berth.
+   // Replan once the canonical movement has finished; avoid repeating a
+   // stalled destination and spending turns indefinitely.
+   const plan=item&&lootApproach(members,item.pos,(ids,target)=>campaign.previewSalvageApproach(ids,target));
+   if(plan?.target&&plan.target!==a.failedTarget){
+    a.unitId=plan.unitId;groupOrders.issue(a.unitIds,plan.target,false);continue;
+   }
+   remove();lootNotice="No reachable approach to salvage";continue;
+  }
+  groupOrders.cancel(a.unitIds);
   if(item.progress>=item.required){
    if(!allowDialog||ready)continue;
    remove();ready={cellId:item.pos.id,unitId:unit.id};
@@ -601,11 +615,11 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
      if(overlaps.length!==1||source.item.module||stack.module||source.item.size!==1||stack.size!==1||stack.cell!==cell||stack.value+source.item.value>0xffffffff)return;
    }
    if(source.kind==="loot"){
-     if(distance(to.pos,source.item.pos)>1)return;
+     if(!canReachLoot(to.id,source.item.pos))return;
      return {type:"take",unit_id:to.id,loot_id:id,cell};
    }
    const from=friendly().find(u=>u.id===source.unitId);
-   if(!from||distance(to.pos,from.pos)>1)return;
+   if(!from||(!interactionGroup(from.id).some(u=>u.id===to.id)&&distance(to.pos,from.pos)>1))return;
    return own?{type:"move",unit_id:from.id,loot_id:id,cell}:{type:"transfer",from_unit:from.id,to_unit:to.id,loot_id:id,cell};
  };
  const targetAt=(x:number,y:number)=>document.elementFromPoint(x,y)?.closest<HTMLElement>("[data-cargo-unit],[data-jettison]");
@@ -657,7 +671,7 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
       if(action){apply(action);return;}
     }
     choose(source);
-    info.textContent="No valid space or compatible stack on an adjacent ship.";
+    info.textContent="No valid space or compatible stack in reach.";
   };
   const attachSource=(b:HTMLButtonElement,source:CargoSource)=>{
    b.dataset.source=sourceKey(source);b.classList.add("cargo-draggable");
@@ -719,7 +733,7 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
    element("primaryCargoTitle")!.textContent=label(current)+" · "+current.inventory_used+"/"+current.inventory_slots;
    renderHold(current,grid);nearbyGrid.replaceChildren();
    const items=accessible();
-   const others=friendly().filter(u=>u.id!==current.id&&(selectedIds.includes(u.id)||distance(u.pos,current.pos)<=1||items.some(l=>distance(u.pos,l.pos)<=1)));
+   const others=friendly().filter(u=>u.id!==current.id&&(selectedIds.includes(u.id)||interactionGroup(current.id).some(m=>m.id===u.id)||distance(u.pos,current.pos)<=1||items.some(l=>canReachLoot(u.id,l.pos))));
    for(const other of others){
      const section=document.createElement("section"),heading=document.createElement("h3"),hold=document.createElement("div");
      heading.textContent=label(other)+" · "+other.inventory_used+"/"+other.inventory_slots;hold.className="cargo-grid";
@@ -947,7 +961,9 @@ function finishPlayback(p:Playback){
    const reason=interruption(p.before,p.resolved,p.beforeVisible,p.afterVisible,p.resolved.events as SimEvent[],p.oldRoutes,groupOrders.values(),p.combat.shots.length>0,byId,p.openingOrders);
    if(reason)setTactical(reason);
    for(const route of stalledRoutes(p.oldRoutes,groupOrders.values(),p.resolved.events as SimEvent[])){
-    cancelLootApproaches(route.unitIds);
+    const approach=lootApproaches.find(a=>groupKey(a.unitIds)===groupKey(route.unitIds));
+    if(approach)approach.failedTarget=route.targets[0];
+    else cancelLootApproaches(route.unitIds);
     groupOrders.cancel(route.unitIds);
    }
   }
@@ -962,7 +978,7 @@ function finishPlayback(p:Playback){
     const previous=p.before.loot.find(l=>l.id===order.loot_id);
     const item=previous&&log.loot.find(l=>l.container_id===previous.container_id&&!l.claimed&&l.progress>=l.required);
     const unit=friendly().find(u=>u.id===order.unit_id);
-    if(item&&unit&&distance(unit.pos,item.pos)<=1){readyLoot={cellId:item.pos.id,unitId:unit.id};break;}
+    if(item&&unit&&canReachLoot(unit.id,item.pos)){readyLoot={cellId:item.pos.id,unitId:unit.id};break;}
    }
   }
  }

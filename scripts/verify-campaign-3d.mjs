@@ -122,14 +122,17 @@ const salvageDistance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.a
   unwrap(wasm.init_campaign());
   let log=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
   const scout=log.units.find(u=>u.team_id===0&&u.archetype==="scout");
-  const cells=new Map(JSON.parse(wasm.hex_window(0,0,log.grid_radius)).cells.map(c=>[c.q+","+c.r,c]));
-  const preview=g=>unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:g.unitIds,targets:g.targets.map(Number)})));
+  const preview=(ids,target)=>unwrap(wasm.campaign_preview_salvage_approach(JSON.stringify({unit_ids:ids,target_cell_id:Number(target)})));
   const candidates=log.loot.filter(l=>!l.claimed&&l.id===l.container_id&&salvageDistance(l.pos,scout.pos)>1);
   if(!candidates.length)continue;
   searched.visible++;
-  const planned=candidates.map(item=>({item,plan:lootApproach([scout],item.pos,cells,preview)}))
-    .filter(x=>x.plan?.target&&x.plan.steps<=scout.movement_range*2)
-    .sort((a,b)=>a.plan.steps-b.plan.steps);
+  const planned=candidates.flatMap(item=>{
+   const plan=lootApproach([scout],item.pos,preview);
+   if(!plan?.target)return [];
+   const route=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[scout.id],targets:[Number(plan.target)]})));
+   const steps=route.legs[0].steps?.length;
+   return steps>0&&steps<=scout.movement_range*2?[{item,plan,steps}]:[];
+  }).sort((a,b)=>a.steps-b.steps);
   if(!planned.length)continue;
   searched.reachable++;
   const {item,plan}=planned[0];

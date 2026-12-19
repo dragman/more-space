@@ -1,7 +1,8 @@
 //! Deterministic routing over formation anchors and extended hull poses. A node is traversable only if
 //! every member's translated footprint fits. Planning never consults hidden
 //! contacts; execution checks actual occupancy before committing each step.
-use super::{formation, BlockerKnowledge, CellRef, CubeCoord, FormationFootprint, Grid, HexHeading, SimState};
+use super::{formation, BlockerKnowledge, CellRef, CubeCoord, FormationFootprint, Grid, HexHeading, SimState, Unit, cube_distance};
+use super::formation_body::{BodyPose,FormationBody};
 use crate::hex::{travel_ticks, CELL_STEP_TICKS};
 use super::occupancy::INITIAL_POSE;
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,16 @@ pub struct RouteRequest {
     pub targets: Vec<u64>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SalvageApproachRequest {
+    pub unit_ids: Vec<u32>,
+    pub target_cell_id: u64,
+}
+#[derive(Debug, Serialize)]
+pub struct SalvageApproach {
+    pub unit_id: u32,
+    pub target: Option<CellRef>,
+}
 #[derive(Debug, Serialize)]
 pub struct RouteStep {
     pub cell: CellRef,
@@ -138,7 +149,59 @@ pub(super) fn pose_path(grid:&Grid, footprint:&FormationFootprint, blocked:&Hash
     route.reverse();Some(route)
 }
 
+// Shared interaction planner. Reach is a property of the resolved group
+// pose, not of the member chosen to open a container or store cargo.
+pub(super) fn approach(grid:&Grid,members:&[&Unit],body:Option<&FormationBody>,
+    blocked:&HashSet<CubeCoord>,target:CubeCoord,reach:u32,valid:impl Fn(CubeCoord)->bool)
+    ->Option<(u32,CubeCoord)> {
+    let anchor=body.map_or_else(||members.first().expect("nonempty approach").pos,|b|b.pose().anchor());
+    if valid(anchor) {
+        if let Some(unit)=members.iter().filter(|u|cube_distance(&u.pos,&target)<=reach).min_by_key(|u|u.id) {
+            return Some((unit.id,anchor));
+        }
+    }
+    let berths:Vec<_>=grid.cells.iter().map(|c|c.coord).filter(|p|cube_distance(p,&target)<=reach).collect();
+    if let Some(b)=body {
+        let mut candidates=HashSet::new();
+        for heading in HexHeading::ALL {
+            for (_,at,_) in b.member_cells(BodyPose::at(anchor,heading)) {
+                candidates.extend(berths.iter().map(|&p|CubeCoord::new(p.x+anchor.x-at.x,p.y+anchor.y-at.y,p.z+anchor.z-at.z)));
+            }
+        }
+        let targets:Vec<_>=candidates.into_iter().filter(|&p|valid(p)).collect();
+        let (arrivals,_)=b.search(grid,blocked,&targets);
+        targets.into_iter().filter_map(|p|{
+            let heading=HexHeading::ALL[*arrivals.get(&p)?];
+            let id=b.member_cells(BodyPose::at(p,heading)).iter().filter(|(_,at,_)|cube_distance(at,&target)<=reach)
+                .map(|(id,_,_)|*id).min()?;
+            Some((id,p))
+        }).min_by_key(|(_,p)|(cube_distance(p,&anchor),cube_distance(p,&target),p.x,p.z))
+    } else if members.len()==1 {
+        let footprint=FormationFootprint::new(anchor,members.iter().copied());
+        let targets:Vec<_>=berths.into_iter().filter(|&p|valid(p)&&footprint.fits_any(grid,p,blocked)).collect();
+        let arrivals=pose_arrivals(grid,&footprint,blocked,anchor,&targets);
+        targets.into_iter().filter(|p|arrivals.contains_key(p)).min_by_key(|p|(cube_distance(p,&anchor),cube_distance(p,&target),p.x,p.z))
+            .map(|p|(members[0].id,p))
+    } else {None}
+}
+
 impl SimState {
+    pub(crate) fn preview_salvage_approach(&self,request:&SalvageApproachRequest)->Result<Option<SalvageApproach>,&'static str>{
+        let ids:HashSet<_>=request.unit_ids.iter().copied().collect();
+        let members:Vec<_>=self.units.iter().filter(|u|ids.contains(&u.id)&&u.team_id==0&&u.hp>0).collect();
+        if ids.is_empty()||ids.len()!=request.unit_ids.len()||members.len()!=ids.len(){return Err("invalid route members");}
+        let target=self.grid.cells[self.grid.cell_index(request.target_cell_id).ok_or("invalid route target")?].coord;
+        if !self.is_directly_visible(0,target)||!self.loot.iter().any(|l|!l.claimed&&l.pos==target){return Ok(None);}
+        // Immediate interaction does not require a movement/assembly step.
+        if let Some(u)=members.iter().filter(|u|cube_distance(&u.pos,&target)<=1).min_by_key(|u|u.id){
+            return Ok(Some(SalvageApproach{unit_id:u.id,target:None}));
+        }
+        let occupied=self.movement_blockers(&request.unit_ids,BlockerKnowledge::Preview(0));
+        let body=if members.len()>1 {FormationBody::join(&self.grid,&members,&occupied).ok()}else{None};
+        Ok(approach(&self.grid,&members,body.as_ref(),&occupied,target,1,|_|true)
+            .map(|(unit_id,p)|SalvageApproach{unit_id,target:Some(CellRef::from_coord(&p))}))
+    }
+
     pub(crate) fn preview_route(&self, request: &RouteRequest) -> Result<RoutePreview, &'static str> {
         self.preview_route_for_team(request, 0)
     }
