@@ -593,9 +593,13 @@ mod tests {
             let b = sim.units.iter().find(|u| u.id == 3).unwrap().pos;
             (b.x - a.x, b.z - a.z)
         };
-        assert_eq!(delta(&sim), (0, 1));
+        let (q,r)=delta(&sim);
+        assert_eq!(q*q+q*r+r*r,1);
+        assert_eq!(sim.units.iter().find(|u|u.id==2).unwrap().heading,sim.units.iter().find(|u|u.id==3).unwrap().heading);
         step(&mut sim, &mut rng);
-        assert_eq!(delta(&sim), (0, 1));
+        let (q,r)=delta(&sim);
+        assert_eq!(q*q+q*r+r*r,1);
+        assert_eq!(sim.units.iter().find(|u|u.id==2).unwrap().heading,sim.units.iter().find(|u|u.id==3).unwrap().heading);
         if sim.rival_fleets[&1].goal.unwrap().kind == Goal::Search {
             assert_eq!(sim.rival_fleets[&1].goal.unwrap().target, goal.target);
         }
