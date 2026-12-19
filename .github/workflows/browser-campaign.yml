@@ -140,9 +140,8 @@ jobs:
             sleep 1
           done
           node scripts/control-smoke.cjs
-      - name: Mobile control smoke (diagnostic)
+      - name: Mobile control smoke
         if: success() || failure()
-        continue-on-error: true
         timeout-minutes: 2
         run: |
           npm run preview -- --host 127.0.0.1 --port 4173 > browser-artifacts/control-server.log 2>&1 &
