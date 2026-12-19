@@ -16,8 +16,10 @@ and obstacle checks. Tactical occupancy overlays show the absolute footprint
 for extended hulls, but only for friendly or identified visible contacts.
 Hidden contacts do not enter route previews.
 
-Sensor truth, weapon reach, salvage interactions, evacuation eligibility and
-movement costs still use anchor coordinates. In particular, charging does not
-require the entire hull to be in the extraction zone. This is intentional:
-full-body contact and extraction rules, swept collision checks, heading-based
-rotation, model scaling and a finer grid are separate follow-ups.
+Sensor truth, weapon reach, salvage interactions and movement costs still use
+anchor coordinates. Extraction eligibility now requires any occupied hull cell
+to overlap a zone. The anchor's zone takes precedence, then canonical zone order.
+Formation charge penalties still apply when a member has no overlap; moving
+out of the chosen zone interrupts charge even if the ship returns that turn.
+Zone size, mass and charging rates are unchanged. Swept collision checks,
+heading-based rotation, model scaling and a finer grid remain separate follow-ups.

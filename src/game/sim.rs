@@ -476,7 +476,7 @@ impl SimState {
                 UnitIntent::Hold{unit_id}=>*unit_id==unit.id,
                 UnitIntent::Move{unit_id,to_cell_id}=>*unit_id==unit.id&&*to_cell_id==pack_id(unit.pos.x,unit.pos.z),
             });
-            let charge=hold&&self.zone_at(unit.pos).is_some();
+            let charge=hold&&self.unit_zone_at(unit,unit.pos).is_some();
             extraction.push(formation::ExtractionOrder{unit_ids:vec![unit.id],start:charge});
             if !hold||charge{continue;}
             if let Some((node,cell))=self.loot.iter().filter(|n|!n.claimed&&cube_distance(&n.pos,&unit.pos)<=1&&!containers.contains(&n.container_id))

@@ -291,7 +291,7 @@ impl SimState {
                     )
                 })
         };
-        let own_zone = members.iter().find_map(|u| self.zone_at(u.pos));
+        let own_zone = members.iter().find_map(|u| self.unit_zone_at(u,u.pos));
         let goal = if avoid {
             // Evade a directly observed danger, not an unseen ship. Choose a
             // nearby displacement that maximises separation from all contacts.
@@ -322,7 +322,7 @@ impl SimState {
             } else if zone.is_some()
                 && members
                     .iter()
-                    .filter_map(|u| self.zone_at(u.pos))
+                    .filter_map(|u| self.unit_zone_at(u,u.pos))
                     .all(|z| Some(z) == own_zone)
             {
                 charge = true;
@@ -330,12 +330,13 @@ impl SimState {
             } else {
                 // Prefer coverage of the full formation, accepting partial
                 // overlap when geography requires it, just like player orders.
+                let occupied: Vec<_> = members.iter().flat_map(|u| u.occupied_cells()).collect();
                 let candidates: HashSet<_> = self
                     .extraction_zones
                     .iter()
                     .flat_map(|z| z.cells.iter())
                     .flat_map(|c| {
-                        positions.iter().map(move |&p| {
+                        occupied.iter().map(move |&p| {
                             translated(anchor, p, CubeCoord::new(c.q, -c.q - c.r, c.r))
                         })
                     })
@@ -344,9 +345,9 @@ impl SimState {
                     .into_iter()
                     .filter(|&p| valid(p))
                     .filter_map(|p| {
-                        let zones: Vec<_> = positions
+                        let zones: Vec<_> = members
                             .iter()
-                            .filter_map(|&v| self.zone_at(translated(v, anchor, p)))
+                            .filter_map(|u| self.unit_zone_at(u,translated(u.pos, anchor, p)))
                             .collect();
                         let z = *zones.first()?;
                         if zones.iter().any(|&other| other != z) {
@@ -853,6 +854,26 @@ mod tests {
         let goal = sim.rival_fleets[&1].goal.unwrap();
         assert_eq!(goal.kind, Goal::Extract);
         assert!(goal.target.x >= 8, "must aim for an extraction zone");
+    }
+
+    #[test]
+    fn extracting_fleet_targets_body_overlap_and_charges_with_anchor_outside() {
+        let (mut sim, mut rng) = fixture(Role::Scavenger);
+        sim.turn = 30;
+        sim.units[1].archetype=AiArchetype::Dreadnaught;
+        sim.units[1].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        sim.units[1].pos=c(5,0);
+        sim.units[2].pos=c(5,1);
+        sim.extraction_zones[0].cells=vec![CellRef::from_coord(&c(8,0))];
+        sim.plan_rival_turn(&mut rng,1);
+        let goal=sim.rival_fleets[&1].goal.unwrap();
+        assert_eq!(goal.kind,Goal::Extract);
+        let anchor=formation::anchor(&[sim.units[1].pos,sim.units[2].pos]);
+        assert_eq!(translated(sim.units[1].pos,anchor,goal.target),c(7,0));
+        sim.units[1].pos=c(7,0);
+        sim.units[2].pos=c(7,1);
+        let next=step(&mut sim,&mut rng);
+        assert!(next.extraction_status.iter().any(|s|s.unit_id==2&&s.zone_id==Some(1)&&s.progress>0));
     }
 
     #[test]

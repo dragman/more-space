@@ -44,16 +44,26 @@ impl SimState {
         self.extraction_zones.iter().find(|z| z.cells.iter().any(|c| c.q==pos.x && c.r==pos.z)).map(|z|z.id)
     }
 
+    // Prefer an anchor's existing zone when present, otherwise the first
+    // overlapping zone in canonical order. A singleton is unchanged.
+    pub(super) fn unit_zone_at(&self, unit: &Unit, anchor: CubeCoord) -> Option<u32> {
+        let anchor_zone=self.zone_at(anchor);
+        if anchor_zone.is_some() || !unit.footprint.is_extended() {return anchor_zone;}
+        self.extraction_zones.iter().find(|zone|
+            unit.footprint.cells_at(anchor).any(|p| zone.cells.iter().any(|c| c.q==p.x && c.r==p.z))
+        ).map(|z| z.id)
+    }
+
     fn group_zone(&self, group: &[u32]) -> Option<u32> {
         let mut zones = group.iter().filter_map(|id|self.units.iter().find(|u|u.id==*id))
-            .filter_map(|u|self.zone_at(u.pos));
+            .filter_map(|u|self.unit_zone_at(u,u.pos));
         let first = zones.next()?;
         zones.all(|z|z==first).then_some(first)
     }
 
     fn requirement(&self, unit: &Unit, group: &[u32], zone: Option<u32>) -> u32 {
         let partial = zone.is_some() && group.iter().any(|id|self.units.iter()
-            .find(|u|u.id==*id).is_some_and(|u|self.zone_at(u.pos)!=zone));
+            .find(|u|u.id==*id).is_some_and(|u|self.unit_zone_at(u,u.pos)!=zone));
         required(self.environment.as_ref().expect("canonical environment").kind,
             unit.archetype, unit.inventory_used, unit.fitted_modules.len(),
             unit.fitted_modules.iter().any(|m|m.kind==equipment::ModuleKind::ImprovedPropulsion && m.integrity>0),
@@ -91,13 +101,14 @@ impl SimState {
         for group in groups {
             let zone=self.group_zone(&group);
             // Check the complete recorded route, not merely the final tile.
-            // A singleton or any ship which starts inside and crosses the
-            // boundary interrupts its own charge, even if it returns this turn.
+            // Losing hull overlap with the active zone interrupts the ship's
+            // charge, even if it returns this turn.
             let left:std::collections::BTreeSet<_>=events.iter().filter_map(|e|match e {
                 SimEvent::UnitMoved{unit_id,from,to,..} if group.contains(unit_id) => {
                     let active=self.charges.get(unit_id).and_then(|c|c.zone)?;
-                    let from_zone=self.zone_at(CubeCoord::new(from.q,-from.q-from.r,from.r));
-                    let to_zone=self.zone_at(CubeCoord::new(to.q,-to.q-to.r,to.r));
+                    let unit=self.units.iter().find(|u|u.id==*unit_id)?;
+                    let from_zone=self.unit_zone_at(unit,CubeCoord::new(from.q,-from.q-from.r,from.r));
+                    let to_zone=self.unit_zone_at(unit,CubeCoord::new(to.q,-to.q-to.r,to.r));
                     (from_zone==Some(active)&&to_zone!=Some(active)).then_some(*unit_id)
                 },_=>None
             }).collect();
@@ -247,13 +258,15 @@ mod tests {
         assert_eq!(required(EnvironmentKind::Orbit,AiArchetype::Scout,0,1,true,1,false),1);
     }
     #[test]
-    fn extended_hull_extracts_by_anchor_not_full_coverage() {
+    fn extended_hull_extracts_with_only_a_body_cell_in_zone() {
         let (mut state,mut rng)=fixture();
         state.units.retain(|u|u.id==2);
         state.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
         state.extraction_groups=vec![vec![2]];
         let anchor=state.units[0].pos;
-        state.extraction_zones[0].cells=vec![CellRef::from_coord(&anchor)];
+        state.extraction_zones[0].cells=vec![CellRef::from_coord(&CubeCoord::new(anchor.x+1,anchor.y-1,anchor.z))];
+        assert_eq!(state.zone_at(anchor),None);
+        assert_eq!(state.unit_zone_at(&state.units[0],anchor),Some(1));
         assert_eq!(state.units[0].occupied_cells().filter(|&p|state.zone_at(p)==Some(1)).count(),1);
         state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![2],start:true}]);
         let required=state.extraction_status()[0].required;
@@ -263,4 +276,36 @@ mod tests {
         assert!(events.iter().any(|e|matches!(e,SimEvent::UnitExited{unit_id:2,exit_id:1})));
     }
 
+    #[test]
+    fn extended_charge_continues_until_last_overlapping_cell_leaves_even_if_returning() {
+        let (mut state,mut rng)=fixture();
+        state.units.retain(|u|u.id==2);
+        state.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        state.extraction_groups=vec![vec![2]];
+        let at=|x| CubeCoord::new(x,-x,0);
+        state.extraction_zones[0].cells=vec![CellRef::from_coord(&at(1))];
+        state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![2],start:true}]);
+        state.resolve_charging(&mut rng,&mut Vec::new());
+        let moved=|from,to| SimEvent::UnitMoved{unit_id:2,from:CellRef::from_coord(&at(from)),
+            to:CellRef::from_coord(&at(to)),from_heading:HexHeading::East,to_heading:HexHeading::East,movement_range:1};
+        state.units[0].pos=at(2);
+        state.resolve_charging(&mut rng,&mut vec![moved(1,2)]);
+        assert_eq!(state.charges[&2].zone,Some(1));
+        assert_eq!(state.charges[&2].progress,2);
+        state.resolve_charging(&mut rng,&mut vec![moved(2,3),moved(3,2)]);
+        assert_eq!(state.charges[&2].zone,None);
+        assert_eq!(state.charges[&2].progress,1);
+    }
+
+    #[test]
+    fn group_overlap_counts_each_ship_once_and_preserves_partial_penalty() {
+        let (mut state,_)=fixture();
+        state.units[1].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        state.units[1].pos=CubeCoord::new(3,-3,0);
+        assert_eq!(state.group_zone(&[1,2]),Some(1));
+        assert_eq!(state.requirement(&state.units[1],&[1,2],Some(1)),6);
+        state.units[1].pos=CubeCoord::new(4,-4,0);
+        assert_eq!(state.group_zone(&[1,2]),Some(1));
+        assert_eq!(state.requirement(&state.units[1],&[1,2],Some(1)),8);
+    }
 }
