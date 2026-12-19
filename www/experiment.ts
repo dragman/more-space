@@ -131,7 +131,7 @@ function updateMode(){
  const engaged=tactical&&engagementShips(log,visible).length>0;
  disable("modeBtn",ready||!!playback||engaged);
  button("modeBtn").dataset.resumeReady=String(tactical&&!engaged&&!ready&&!playback);
- button("modeBtn").title=engaged?"Move beyond hostile tactical range before resuming exploration":tactical?"Resume exploration":"Tactical mode";
+ button("modeBtn").title=engaged?"Move beyond hostile tactical range before resuming exploration":tactical?"Resume exploration (Tab)":"Tactical mode (Tab)";
  if(engaged&&!modeReason){modeReason="Hostiles within tactical range";setText("modeReason",modeReason);}
  setText("endTurn",tactical?"End turn":busy?"Pause":"Wait 1 turn");
  disable("endTurn",ready||(tactical&&!!playback));
@@ -156,7 +156,7 @@ const movementOverlay=new MovementOverlay(scene,world,HEX_SIZE);
 const tacticalOverlay=new TacticalGridOverlay(scene,world,HEX_SIZE);
 const activityHud=campaign?new ActivityHud(canvas.parentElement!):undefined;
 const combatEffects=new CombatEffects(canvas.parentElement!);
-const audio=new ExpeditionAudio(element("zoomIn")!.parentElement!);
+const audio=new ExpeditionAudio(element("overview")!.parentElement!);
 const audioPan=(cell:{q:number;r:number})=>{const rw=engine.getRenderWidth(),rh=engine.getRenderHeight();if(!rw||!rh)return 0;const p=Vector3.Project(world(cell,.55),Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));return p.z<0||p.z>1?0:Math.max(-1,Math.min(1,p.x/rw*2-1));};
 document.addEventListener("visibilitychange",()=>{if(document.hidden)audio.stop();},{signal});
 const plannedActivities=()=>campaign?unitActivities(log,lootOrders,extractionOrders):[];
@@ -810,14 +810,34 @@ const translateTouch=(previous:{x:number;y:number},next:{x:number;y:number},twis
  const to=mapPoint(next.x,next.y);
  if(from&&to){cam.target.addInPlace(from.subtract(to));cam.getViewMatrix(true);}
 };
+const traceGesture=new URLSearchParams(location.search).has("test");
+const gestureTrace=(event:string,details:unknown)=>{if(traceGesture)console.log("[gesture] "+JSON.stringify({event,details,radius:cam.radius,inertialRadius:cam.inertialRadiusOffset}));};
+if(traceGesture)for(const type of ["pointerdown","pointermove","pointerup","pointercancel"] as const)canvas.addEventListener(type,e=>{if(e.pointerType==="touch")gestureTrace(type,{id:e.pointerId,x:e.clientX,y:e.clientY});},{capture:true,signal});
 const cameraPointers=cam.inputs.attached.pointers as ArcRotateCameraPointersInput|undefined;
 if(cameraPointers){
+ if(traceGesture){
+  // Diagnostic only: inspect Babylon's internal pointer slots without mutating them.
+  const internals=cameraPointers as unknown as Record<string,unknown>;
+  const slots=()=>Object.fromEntries(Object.entries(internals).filter(([key])=>/point[ab]|pointerid|buttons|multitouch/i.test(key)).map(([key,value])=>[key,value&&typeof value==="object"?Object.fromEntries(Object.entries(value).filter(([k,v])=>["x","y","pointerId","type","button"].includes(k)&&typeof v!=="object")):value]));
+  const observer=scene.onPointerObservable.add(info=>{
+   const e=info.event as PointerEvent;
+   if(e.pointerType==="touch")gestureTrace("babylonPointer",{type:info.type,id:e.pointerId,slots:slots()});
+  });
+  signal.addEventListener("abort",()=>scene.onPointerObservable.remove(observer),{once:true});
+  for(const type of ["pointerdown","pointermove","pointerup","pointercancel","gotpointercapture","lostpointercapture"] as const){
+   canvas.addEventListener(type,e=>{
+    if(e.pointerType==="touch")gestureTrace("afterCanvasPointer",{type,id:e.pointerId,captured:canvas.hasPointerCapture(e.pointerId),focused:document.activeElement===canvas,slots:slots()});
+   },{signal});
+  }
+  gestureTrace("pointerInputFields",{keys:Object.keys(internals),slots:slots()});
+ }
  const originalTouch=cameraPointers.onTouch.bind(cameraPointers);
  const originalMultiTouch=cameraPointers.onMultiTouch.bind(cameraPointers);
  let angle:number|undefined;
  cameraPointers.multiTouchPanAndZoom=false;
  cameraPointers.multiTouchPanning=false;
  cameraPointers.onTouch=(point,dx,dy)=>{
+  gestureTrace("onTouch",{point,dx,dy});
   angle=undefined;
   if(point?.type!=="touch"){originalTouch(point,dx,dy);return;}
   if(down&&Math.hypot(point.x-down.x,point.y-down.y)<=6)return;
@@ -825,6 +845,7 @@ if(cameraPointers){
   translateTouch({x:point.x-dx,y:point.y-dy},point);
  };
  cameraPointers.onMultiTouch=(a,b,previousDistance,distance,previousCentre,centre)=>{
+  gestureTrace("onMultiTouch",{a,b,previousDistance,distance,previousCentre,centre,pinchZoom:cameraPointers.pinchZoom,multiTouchPanning:cameraPointers.multiTouchPanning,multiTouchPanAndZoom:cameraPointers.multiTouchPanAndZoom});
   // Babylon sends a zero-distance/null-centre sentinel at gesture boundaries.
   if(!a||!b||!centre||!previousCentre||!previousDistance||!distance){
    angle=a&&b&&centre&&distance>=144?Math.atan2(b.y-a.y,b.x-a.x):undefined;
@@ -837,6 +858,7 @@ if(cameraPointers){
   translateTouch(previousCentre,centre,Math.atan2(Math.sin(delta),Math.cos(delta)));
   // With native multi-touch panning disabled, this retains only native pinch.
   originalMultiTouch(a,b,previousDistance,distance,previousCentre,centre);
+  gestureTrace("afterNativePinch",{});
  };
 }
 canvas.addEventListener("pointermove",e=>{if(e.pointerType!=="touch")mark(pick(e.clientX,e.clientY));},{signal});
@@ -850,12 +872,42 @@ canvas.addEventListener("pointerup",e=>{
  if(queueSalvage(c))return;
  issueDestination(c,queueMode||e.shiftKey);
 },{signal});
+const cameraKeys=new Set<string>();
+const movementKeys=new Set(["w","a","s","d","q","e"]);
+canvas.addEventListener("pointerdown",()=>canvas.focus({preventScroll:true}),{capture:true,signal});
+canvas.addEventListener("blur",()=>cameraKeys.clear(),{signal});
+window.addEventListener("blur",()=>cameraKeys.clear(),{signal});
+document.addEventListener("visibilitychange",()=>cameraKeys.clear(),{signal});
+window.addEventListener("keyup",e=>cameraKeys.delete(e.key.toLowerCase()),{signal});
 window.addEventListener("keydown",e=>{
- if(playback||lootDialog?.open)return;
- if(e.key.toLowerCase()==="h"||(e.key==="Escape"&&(campaign?selectedIds.some(id=>groupOrders.forUnit(id)):orders.has(selected)))){cancelSelectionOrders();}
- else if(e.key==="Escape"){clearDrill();selectMembers([]);}
+ const dialog=document.querySelector<HTMLDialogElement>("dialog[open]");
+ if(dialog){cameraKeys.clear();if(e.key==="Escape"){e.preventDefault();dialog.close();}return;}
+ if(document.activeElement!==canvas||e.ctrlKey||e.metaKey||e.altKey)return;
+ const key=e.key.toLowerCase();
+ if(movementKeys.has(key)){e.preventDefault();cameraKeys.add(key);return;}
+ if(playback)return;
+ if(key==="tab"&&!e.shiftKey&&element("modeBtn")){e.preventDefault();if(!e.repeat)button("modeBtn").click();return;}
+ if(key===" "){e.preventDefault();if(!e.repeat&&tactical&&!button("endTurn").disabled)button("endTurn").click();return;}
+ if(e.repeat)return;
+ if(key==="f"){e.preventDefault();focusSelection();}
+ else if(key==="h"||(key==="escape"&&(campaign?selectedIds.some(id=>groupOrders.forUnit(id)):orders.has(selected)))){e.preventDefault();cancelSelectionOrders();}
+ else if(key==="escape"){e.preventDefault();clearDrill();selectMembers([]);}
 },{signal});
-canvas.addEventListener("wheel",e=>{e.preventDefault();if(e.ctrlKey||e.metaKey){cam.radius=Math.max(7,Math.min(maxZoom,cam.radius*Math.exp(e.deltaY*.003)));return;}const dx=cam.getDirection(Axis.X);dx.y=0;dx.normalize();const dz=cam.getDirection(Axis.Z);dz.y=0;dz.normalize();cam.target.addInPlace(dx.scale(e.deltaX*cam.radius*.001)).addInPlace(dz.scale(-e.deltaY*cam.radius*.001));},{passive:false,signal});
+function tickKeyboardCamera(){
+ if(!cameraKeys.size||document.activeElement!==canvas||document.querySelector("dialog[open]"))return;
+ const dt=Math.min(.05,engine.getDeltaTime()/1000);
+ const x=Number(cameraKeys.has("d"))-Number(cameraKeys.has("a"));
+ const z=Number(cameraKeys.has("w"))-Number(cameraKeys.has("s"));
+ const rotation=Number(cameraKeys.has("e"))-Number(cameraKeys.has("q"));
+ if(rotation)cam.alpha+=rotation*dt*1.5;
+ if(x||z){
+  const right=cam.getDirection(Axis.X);right.y=0;right.normalize();
+  const forward=cam.getDirection(Axis.Z);forward.y=0;forward.normalize();
+  const speed=cam.radius*dt*.8/Math.hypot(x,z);
+  cam.target.addInPlace(right.scale(x*speed)).addInPlace(forward.scale(z*speed));
+ }
+}
+canvas.addEventListener("wheel",e=>{e.preventDefault();if(!e.shiftKey||e.ctrlKey||e.metaKey){cam.radius=Math.max(7,Math.min(maxZoom,cam.radius*Math.exp(e.deltaY*.003)));return;}const dx=cam.getDirection(Axis.X);dx.y=0;dx.normalize();const dz=cam.getDirection(Axis.Z);dz.y=0;dz.normalize();cam.target.addInPlace(dx.scale(e.deltaX*cam.radius*.001)).addInPlace(dz.scale(-e.deltaY*cam.radius*.001));},{passive:false,signal});
 if(element("focusSelection"))button("focusSelection").onclick=()=>focusSelection();
 if(element("multiSelect"))button("multiSelect").onclick=()=>{clearDrill();multiSelect=!multiSelect;button("multiSelect").setAttribute("aria-pressed",String(multiSelect));if(multiSelect)selectMembers([]);};
 if(element("scout"))button("scout").onclick=()=>focus(1);
@@ -865,7 +917,7 @@ if(element("queueBtn"))button("queueBtn").onclick=()=>{if(!playback){queueMode=!
 if(element("fleetToggleBtn"))button("fleetToggleBtn").onclick=()=>setFleetOpen(!!fleetPanel?.hidden);
 if(campaign)setFleetOpen(false);
 button("overview").onclick=()=>{cam.target.set(0,0,0);cam.radius=campaign?maxZoom:100;};
-button("zoomIn").onclick=()=>{cam.radius=Math.max(7,cam.radius/1.6);};button("zoomOut").onclick=()=>{cam.radius=Math.min(maxZoom,cam.radius*1.6);};
+
 function setResolvedTrails(p:Playback){
  const trails=collectMovementTrails(p.resolved.events??[],p.previousUnits,p.beforeVisible,p.afterVisible);
  movementOverlay.setTrails(trails);
@@ -1037,6 +1089,7 @@ void shipModels.load().then(count=>{
 });
 let ready=false;
 engine.runRenderLoop(()=>{
+ tickKeyboardCamera();
  try{tickPlayback(performance.now());}
  catch(error){
   console.error("Turn playback failed",error);
@@ -1081,6 +1134,11 @@ engine.runRenderLoop(()=>{
    canvas.dataset.error=String(error);
   }
  }
+ if(params.has("test")&&canvas.dataset.testCameraRadius!==undefined){
+  const radius=Number(canvas.dataset.testCameraRadius);
+  delete canvas.dataset.testCameraRadius;
+  if(Number.isFinite(radius)){cam.inertialRadiusOffset=0;cam.radius=Math.max(7,Math.min(maxZoom,radius));cam.getViewMatrix(true);}
+ }
  canvas.dataset.camera=[cam.alpha,cam.beta,cam.radius,cam.target.x,cam.target.z].join(":");
  if(!ready&&modelsSettled&&scene.isReady()){ready=true;canvas.dataset.ready="true";}
  // Expose a projected, adjacent destination only in the test harness.
@@ -1121,7 +1179,7 @@ engine.runRenderLoop(()=>{
 window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
  clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();activityHud?.dispose();combatEffects.dispose();audio.dispose();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
- for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","queueBtn","chargeBtn","cancelChargeBtn","fleetToggleBtn","overview","zoomIn","zoomOut","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
+ for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","queueBtn","chargeBtn","cancelChargeBtn","fleetToggleBtn","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
 async function boot(){

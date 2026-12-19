@@ -122,7 +122,7 @@ async function shortExtractionSeed(){
   assert.equal(await canvas.getAttribute("data-selected"),"2");
   assert.equal(await canvas.getAttribute("data-camera"),beforeSelect);
   // Pan deliberately away; the deployment can put both ships in the initial frustum.
-  await canvas.dispatchEvent("wheel",{deltaX:4000,deltaY:0,deltaMode:0});
+  await canvas.dispatchEvent("wheel",{deltaX:4000,deltaY:0,deltaMode:0,shiftKey:true});
   await page.waitForFunction(()=>!document.querySelector(".selection-edge").hidden);
   await page.screenshot({path:"browser-artifacts/tactical-offscreen.png"});
   await page.locator(".selection-edge").click();

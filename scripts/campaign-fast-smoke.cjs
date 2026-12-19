@@ -82,6 +82,23 @@ async function projectedTarget(page,key) {
  },key,{timeout,polling:100});
  try { return await handle.jsonValue(); } finally { await handle.dispose(); }
 }
+// Camera gestures belong in a separate control-scheme smoke suite.
+async function positionCampaignCamera(page,canvas){
+ const before=Number((await canvas.getAttribute("data-camera")).split(":")[2]);
+ await canvas.evaluate((c,radius)=>{c.dataset.testCameraRadius=String(radius);},before*1.6**3);
+ await page.waitForFunction(before=>{
+  const d=document.querySelector("#scene").dataset;
+  return d.testCameraRadius===undefined&&Number(d.camera.split(":")[2])>before+.01;
+ },before,{timeout,polling:100});
+}
+async function wheelZoom(page,canvas,delta){
+ const r=await canvas.boundingBox();assert.ok(r);
+ const before=Number((await canvas.getAttribute("data-camera")).split(":")[2]);
+ await page.mouse.move(r.x+r.width/2,r.y+r.height/2);
+ await page.mouse.wheel(0,delta);
+ await page.waitForFunction(({before,delta})=>(Number(document.querySelector("#scene").dataset.camera.split(":")[2])-before)*Math.sign(delta)>.01,{before,delta},{timeout,polling:100});
+}
+
 async function waitOrder(page,id) {
  await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,id,{timeout,polling:100});
 }
@@ -154,8 +171,19 @@ async function waitTurn(page,turn) {
    await page.locator("#lootBtn").click();
    assert.equal(await page.locator("#lootDialog").isVisible(),true);
    assert.equal(await page.locator("#cargoGrid .cargo-cell").count(),4);
-   await page.locator("#closeLoot").click();
+   await page.keyboard.press("Escape");
+   assert.equal(await page.locator("#lootDialog").isVisible(),false);
+   await canvas.focus();
+   await page.keyboard.press("Tab");
+   assert.equal(await canvas.getAttribute("data-mode"),"tactical");
+   await page.keyboard.press("Tab");
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
+   const beforePan=await canvas.getAttribute("data-camera");
+   await page.keyboard.down("d");
+   try{await page.waitForFunction(before=>document.querySelector("#scene").dataset.camera!==before,beforePan,{timeout});}finally{await page.keyboard.up("d");}
+   await page.keyboard.press("f");
+   await wheelZoom(page,canvas,120);
+   await wheelZoom(page,canvas,-120);
    const target=await projectedTarget(page,"testExit");
    await page.mouse.click(target.x,target.y);
    await waitTurn(page,1);
@@ -190,11 +218,7 @@ async function waitTurn(page,turn) {
    await page.locator("#deployBtn").tap();
    const canvas=await ready(page);
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
-   for(let i=0;i<3;i++){
-    const camera=await canvas.getAttribute("data-camera");
-    await page.locator("#zoomOut").tap();
-    await page.waitForFunction(previous=>document.querySelector("#scene").dataset.camera.split(":")[2]!==previous.split(":")[2],camera,{timeout,polling:100});
-   }
+   await positionCampaignCamera(page,canvas);
    const target=await projectedTarget(page,"testDestination");
    await page.touchscreen.tap(target.x,target.y);
    await page.waitForFunction(()=>{
@@ -227,15 +251,8 @@ async function waitTurn(page,turn) {
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
    // One real touchscreen order, then the persistent route flies five turns.
    // Reduced motion avoids adding animation time to the CI browser gate.
-   // Wait for each zoom to reach the rendered scene before issuing another.
-   for(let i=0;i<3;i++){
-    const camera=await canvas.getAttribute("data-camera");
-    await page.locator("#zoomOut").tap();
-    await page.waitForFunction(previous=>{
-     const current=document.querySelector("#scene").dataset.camera;
-     return current&&current.split(":")[2]!==previous.split(":")[2];
-    },camera,{timeout,polling:100});
-   }
+   // Position the camera independently of gesture recognition.
+   await positionCampaignCamera(page,canvas);
    const before=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    // Camera and layout can update on different frames. Require a stable,
    // hittable projection before sending the actual touchscreen input.

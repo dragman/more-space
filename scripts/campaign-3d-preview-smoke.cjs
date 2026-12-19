@@ -1,5 +1,14 @@
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
+const timeout=45000;
+async function wheelZoom(page,canvas,delta){
+ const r=await canvas.boundingBox();assert.ok(r);
+ const before=Number((await canvas.getAttribute("data-camera")).split(":")[2]);
+ await page.mouse.move(r.x+r.width/2,r.y+r.height/2);
+ await page.mouse.wheel(0,delta);
+ await page.waitForFunction(({before,delta})=>(Number(document.querySelector("#scene").dataset.camera.split(":")[2])-before)*Math.sign(delta)>.01,{before,delta},{timeout,polling:100});
+}
+
 async function projectedTarget(page,key){
  const handle=await page.waitForFunction(key=>{
   const canvas=document.querySelector("#scene"),raw=canvas.dataset[key];
@@ -34,7 +43,7 @@ async function projectedTarget(page,key){
   assert.ok(aligned(spawnHeadings["1"],forward["1"]));
   assert.ok(aligned(spawnHeadings["2"],forward["2"]));
   await page.screenshot({path:"browser-artifacts/3d-preview-dreadnought.png"});
-  await page.locator("#zoomIn").click();await page.locator("#zoomIn").click();
+  await wheelZoom(page,canvas,-300);
   await page.waitForTimeout(300);
   await page.screenshot({path:"browser-artifacts/majadroid-dreadnought.png"});
   assert.ok(Number(await canvas.getAttribute("data-occupancy-count"))>=2);
@@ -53,12 +62,12 @@ async function projectedTarget(page,key){
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.selected==="1");
   await page.waitForTimeout(300);
   await page.screenshot({path:"browser-artifacts/3d-preview-scout.png"});
-  await page.locator("#zoomIn").click();await page.locator("#zoomIn").click();
+  await wheelZoom(page,canvas,-300);
   await page.waitForTimeout(300);
   await page.screenshot({path:"browser-artifacts/majadroid-scout.png"});
   await page.locator("#scout").click();
   const before=await canvas.getAttribute("data-camera");
-  await canvas.dispatchEvent("wheel",{deltaX:30,deltaY:20,deltaMode:0});
+  await canvas.dispatchEvent("wheel",{deltaX:30,deltaY:20,deltaMode:0,shiftKey:true});
   await page.waitForFunction(before=>document.querySelector("#scene").dataset.camera!==before,before);
   await page.locator("#scout").click();
   await page.waitForTimeout(300);
