@@ -148,9 +148,33 @@ const scoutTrack=bodyTracks[1];
 const scoutTime=movementDuration([scoutTrack]),heavyTime=movementDuration([outerDread]);
 const up=sampleShipMotion(scoutTrack,scoutTime*.25),down=sampleShipMotion(scoutTrack,scoutTime*.75);
 const heavy=sampleShipMotion(outerDread,heavyTime*.25);
-assert.ok(up.height>.4&&down.height<-.4);
+assert.ok(up.height>.15&&up.height<.3&&down.height<-.15&&down.height>-.3);
 assert.ok(Math.abs(heavy.height)<.03&&Math.abs(heavy.roll)<.2);
-assert.ok(Math.abs(sampleShipMotion(scoutTrack,scoutTime*.5).roll)>3);
+assert.ok(Math.abs(sampleShipMotion(scoutTrack,scoutTime*.5).roll)<=.4);
 assert.deepEqual(sampleShipMotion(scoutTrack,scoutTime),{q:wing.to.q,r:wing.to.r,yaw:headingYaw(wing.to_heading),height:0,pitch:0,roll:0});
 assert.deepEqual(sampleShipMotion(scoutTrack,0,0),sampleShipMotion(scoutTrack,scoutTime));
-console.log("Class-specific travel time, heavy banking, scout verticality and flips passed");
+console.log("Class-specific travel time, heavy banking and bounded scout vertical motion passed");
+
+// A formation scout does not chase intermediate orbital positions, reverse
+// its yaw or restart a roll at each hex. One animation reaches the final berth.
+const zig={...scoutTrack,steps:[
+ {...wing,from:cell(0,0),to:cell(0,3),from_heading:"east",to_heading:"north_west"},
+ {...wing,from:cell(0,3),to:cell(2,0),from_heading:"north_west",to_heading:"south_east"}
+]};
+const zigTime=movementDuration([zig]);
+const intermediate=sampleShipMotion(zig,movementStepDuration(zig,0));
+assert.ok(intermediate.r<1,"scout must not chase orbital waypoint");
+let previousQ=-Infinity,previousYaw=headingYaw("east"),heightCrossings=0,previousSign=0;
+for(let i=0;i<=200;i++){
+ const p=sampleShipMotion(zig,zigTime*i/200);
+ assert.ok(p.q>=previousQ-1e-8,"no backtracking along the destination chord");
+ assert.ok(p.yaw>=previousYaw-1e-8,"no intermediate heading reversal");
+ assert.ok(Math.abs(p.roll)<=.4&&Math.abs(p.pitch)<=.24+1e-8);
+ const sign=Math.abs(p.height)<1e-8?0:Math.sign(p.height);
+ if(sign&&previousSign&&sign!==previousSign)heightCrossings++;
+ if(sign)previousSign=sign;
+ previousQ=p.q;previousYaw=p.yaw;
+}
+assert.equal(heightCrossings,1);
+assert.deepEqual(sampleShipMotion(zig,zigTime),{q:2,r:0,yaw:headingYaw("south_east"),height:0,pitch:0,roll:0});
+console.log("Formation scout flies one bounded continuous arc to its final berth");
