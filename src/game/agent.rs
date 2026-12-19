@@ -45,6 +45,12 @@ fn distance(a: &CellRef, b: &CellRef) -> u32 {
     q.abs().max(r.abs()).max((q+r).abs()) as u32
 }
 
+// Observation positions are still cell coordinates; published attack ranges
+// are reference distances. Keep the agent's ranking metric unchanged.
+fn within_attack_range(a: &CellRef, b: &CellRef, range: u32) -> bool {
+    crate::hex::cell_steps_to_ticks(distance(a, b)) <= crate::hex::reference_ticks(range)
+}
+
 impl Agent for ExtractionFirst {
     fn decide(&mut self, observation: &TeamObservation) -> TeamTurnIntent {
         self.destinations.retain(|id, _| observation.own_units.iter().any(|u| u.id == *id));
@@ -233,8 +239,8 @@ fn engagement_score(unit: &UnitView, target: &VisibleContact, contacts: &[Visibl
     // All visible nearby enemies are potential threats, regardless of team.
     // Do not count friendly ships as support: they may have other objectives.
     let opposition: f64 = contacts.iter().filter(|c| c.id == target.id ||
-        distance(&c.pos, &target.pos) <= c.attack_range.saturating_add(2) ||
-        distance(&c.pos, &unit.pos) <= c.attack_range.saturating_add(1))
+        within_attack_range(&c.pos, &target.pos, c.attack_range.saturating_add(2)) ||
+        within_attack_range(&c.pos, &unit.pos, c.attack_range.saturating_add(1)))
         .map(contact_power).sum();
     let ratio = own_power(unit) / opposition.max(1.0);
     if ratio < 1.5 { return None; }
@@ -274,7 +280,7 @@ impl Agent for SelectiveHunter {
                 if let Some((contact,_)) = target {
                     reserved.insert(contact.id);
                     // Hold within weapon range; automatic combat chooses actual target.
-                    orders.push(if distance(&unit.pos,&contact.pos) <= unit.attack_range {
+                    orders.push(if within_attack_range(&unit.pos,&contact.pos,unit.attack_range) {
                         UnitIntent::Hold { unit_id: unit.id }
                     } else {
                         UnitIntent::Move { unit_id: unit.id, to_cell_id: crate::hex::pack_id(contact.pos.q,contact.pos.r) }

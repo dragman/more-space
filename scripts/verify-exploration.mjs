@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import ts from "typescript";
+const spatialSource=fs.readFileSync(new URL("../www/spatial.ts",import.meta.url),"utf8");
+const spatialUrl="data:text/javascript;base64,"+Buffer.from(ts.transpileModule(spatialSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString("base64");
 const source=fs.readFileSync(new URL("../www/exploration.ts",import.meta.url),"utf8");
-const {engagementShips,interruption,hasWork,stalledRoutes}=await import("data:text/javascript;base64,"+Buffer.from(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString("base64"));
+const {engagementShips,interruption,hasWork,stalledRoutes}=await import("data:text/javascript;base64,"+Buffer.from(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace('"./spatial"',JSON.stringify(spatialUrl))).toString("base64"));
 const cell=(q,r=0)=>({id:String(q)+","+r,q,r});
 const ship=(id,team,q)=>({id,team_id:team,hp:10,pos:cell(q),attack_range:2,movement_range:2,visible_radius:4});
 const own=ship(1,0,0),remote=ship(2,0,20),enemy=ship(3,1,5);

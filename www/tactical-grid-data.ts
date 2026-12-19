@@ -3,12 +3,7 @@ import type { HexHeading } from "./bindings/HexHeading";
 import type { TeamView } from "./bindings/TeamView";
 import type { MovementCell, MovementUnit } from "./movement-trails";
 
-// Same physical metric as the Rust campaign simulator. Movement costs
-// still use hex distance; a sensor's radius is a world-space circle.
-export function withinSensorRange(a:Pick<MovementCell,"q"|"r">, b:Pick<MovementCell,"q"|"r">, radius:number){
- const q=a.q-b.q,r=a.r-b.r;
- return q*q+q*r+r*r<=radius*radius;
-}
+export { withinSensorRange } from "./spatial";
 export type LastContact={unit_id:number;team_id:number;pos:MovementCell;seen_turn:number;heading:HexHeading};
 export type Signal={cell:MovementCell;enemy:number;loot:number};
 export type SpatialSignal={center:MovementCell;radius:number;strength:number;kind:"enemy"|"loot"};

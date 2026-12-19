@@ -1,3 +1,4 @@
+import { HEX_SIZE, axialToWorld as projectAxial, worldToAxial } from "./spatial";
 import {
     AbstractMesh,
     ArcRotateCamera,
@@ -60,7 +61,6 @@ const rebuildBtn = document.getElementById("buildGrid") as HTMLButtonElement;
 const infoPanel = document.getElementById("hexInfo") as HTMLDivElement;
 const planetCountInput = document.getElementById("planetCount") as HTMLInputElement;
 
-const HEX_SIZE = 2.3;
 const HEX_HEIGHT = 0.02; // effectively flat grid tiles
 const DEFAULT_RADIUS = 3; // cells around the focus to render
 const DEFAULT_PLANET_COUNT = 6;
@@ -107,8 +107,7 @@ function ensureEngine(): void {
 
 function axialToWorld(q: number, r: number): Vector3 {
     // Pointy-top axial projection to 3D world coordinates.
-    const x = HEX_SIZE * (Math.sqrt(3) * q + (Math.sqrt(3) / 2) * r);
-    const z = HEX_SIZE * (1.5 * r);
+    const {x,z} = projectAxial({q,r});
     return new Vector3(x, 0, z);
 }
 
@@ -177,8 +176,7 @@ function cubeRound(x: number, y: number, z: number): { x: number; y: number; z: 
 
 function worldToCell(pos: Vector3): HexCell | null {
     // Inverse of axialToWorld for pointy-top orientation.
-    const q = ((Math.sqrt(3) / 3) * pos.x - (1.0 / 3.0) * pos.z) / HEX_SIZE;
-    const r = ((2.0 / 3.0) * pos.z) / HEX_SIZE;
+    const {q,r} = worldToAxial(pos);
     const x = q;
     const z = r;
     const y = -x - z;

@@ -206,7 +206,7 @@ impl SimState {
         };
         let current_danger = contacts.iter().any(|e| {
             positions.iter().any(|p| {
-                cube_distance(p, &e.pos) <= e.weapon_profile().range + e.stats.movement_range
+                within_travel_range(p, &e.pos, e.weapon_profile().range + e.stats.movement_range)
             })
         });
         let own_power: f64 = members.iter().map(|u| strength(u)).sum();
@@ -310,7 +310,7 @@ impl SimState {
                 .cells
                 .iter()
                 .map(|c| c.coord)
-                .filter(|&p| fits(p) && cube_distance(&p, &anchor) <= range.max(1) * 2)
+                .filter(|&p| fits(p) && within_travel_range(&p, &anchor, range.max(1) * 2))
                 .max_by_key(|p| {
                     (
                         separation(*p),

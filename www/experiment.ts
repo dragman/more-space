@@ -1,3 +1,4 @@
+import { HEX_SIZE, axialToWorld, worldToAxial, roundAxial, cellDistance as distance, travelDistance } from "./spatial";
 import { createSalvageMaterials } from "./assets/procedural/materials";
 import { buildSalvage } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
@@ -36,14 +37,13 @@ import type { CommandReply } from "./bindings/CommandReply";
 type Cell = { id:string; q:number; r:number };
 type Unit = {id:number; team_id:number; archetype:string; hp:number; hp_max:number; movement_range:number; attack_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell};
 type Log = {last_contacts?:LastContact[];extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|SimEvent)[];turn:number; grid_radius:number; units:Unit[]; loot:LootView[]; exits:{pos:Cell}[]};
-const HEX_SIZE=2.3;
+
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
 const status=document.querySelector<HTMLElement>("#status")!;
 const hover=document.querySelector<HTMLElement>("#hover")!;
 const button=(id:string)=>document.querySelector<HTMLButtonElement>("#"+id)!;
 const unwrap=<T,>(json:string):T=>{const r=JSON.parse(json);if(!r.ok)throw Error(JSON.stringify(r));return r.value;};
-const world=(p:Pick<Cell,"q"|"r">,y=0)=>new Vector3(HEX_SIZE*Math.sqrt(3)*(p.q+p.r/2),y,HEX_SIZE*1.5*p.r);
-const distance=(a:Cell,b:Cell)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
+const world=(p:Pick<Cell,"q"|"r">,y=0)=>{const {x,z}=axialToWorld(p);return new Vector3(x,y,z);};
 const key=(q:number,r:number)=>q+","+r;
 
 function startScene(initial:Log,deploymentSeed:bigint,env:EnvironmentDescriptor,campaign?:CampaignUI):()=>void {
@@ -112,7 +112,7 @@ const chargeState=(id:number)=>log.extraction_status?.find(s=>s.unit_id===id);
 const selectedFormation=()=>findFormation(selectedIds,formations());
 const selectedLabel=()=>selectedIds.length>1?(selectedFormation()?"Formation "+selectedFormation()!.id:"Selected group")+" · "+selectedIds.length+" ships":(selectedUnits()[0]?.archetype??"No ship");
 
-const coverage=(snapshot:Log)=>new Set(cells.filter(c=>snapshot.units.some(u=>u.hp>0&&u.team_id===0&&(snapshot.environment?withinSensorRange(c,u.pos,u.visible_radius):distance(c,u.pos)<=u.visible_radius))).map(c=>c.id));
+const coverage=(snapshot:Log)=>new Set(cells.filter(c=>snapshot.units.some(u=>u.hp>0&&u.team_id===0&&(snapshot.environment?withinSensorRange(c,u.pos,u.visible_radius):travelDistance(c,u.pos)<=u.visible_radius))).map(c=>c.id));
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
 type GridFade={common:Mesh|null;leaving:Mesh|null;entering:Mesh|null;start:number};
 type Playback={resolved:Log;before:Log;oldRoutes:ReturnType<FormationOrders["values"]>;wasExploring:boolean;openingOrders:LootOrder[];activities:UnitActivity[];previousUnits:Unit[];beforeVisible:Set<string>;afterVisible:Set<string>;tracks:MovementTrack[];start:number;duration:number;combat:CombatPlan;combatUnits:Unit[];combatVisible:Set<string>;combatStart?:number;reconciled?:boolean;fade?:GridFade};
@@ -347,7 +347,7 @@ const makeGrid=(name:string,locations:Cell[],color:Color3,width:number)=>{if(!lo
 const coverageMesh=(name:string,ids:ReadonlySet<string>)=>{
  if(!tactical)return null;
  const engaged=campaign?engagementZones(log,visible):[];
- return makeGrid(name,cells.filter(c=>ids.has(c.id)&&(!engaged.length||engaged.some(z=>distance(c,z.ship.pos)<=z.radius))),new Color3(.17,.40,.58),.038);
+ return makeGrid(name,cells.filter(c=>ids.has(c.id)&&(!engaged.length||engaged.some(z=>travelDistance(c,z.ship.pos)<=z.radius))),new Color3(.17,.40,.58),.038);
 };
 function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
  for(const [id,u] of units){if(!ships.some(s=>s.id===id&&s.hp>0&&(s.team_id===0||observed.has(s.pos.id)))){u.dispose();units.delete(id);}}
@@ -400,9 +400,8 @@ const recalc=(rebuildGrid=true)=>{
 };
 function pick(x:number,y:number):Cell|undefined{
  const rect=canvas.getBoundingClientRect();const ray=scene.createPickingRay(x-rect.left,y-rect.top,Matrix.Identity(),cam);const t=ray.intersectsPlane(new Plane(0,1,0,0));
- if(t===null||t<0)return;const p=ray.origin.add(ray.direction.scale(t));const q=(Math.sqrt(3)/3*p.x-p.z/3)/HEX_SIZE,r=(2/3*p.z)/HEX_SIZE,s=-q-r;
- let a=Math.round(q),b=Math.round(r),c=Math.round(s);const dq=Math.abs(a-q),dr=Math.abs(b-r),ds=Math.abs(c-s);if(dq>dr&&dq>ds)a=-b-c;else if(dr>ds)b=-a-c;
- return byCoord.get(key(a,b));
+ if(t===null||t<0)return;const p=ray.origin.add(ray.direction.scale(t));const {q,r}=roundAxial(worldToAxial(p));
+ return byCoord.get(key(q,r));
 }
 function mark(c:Cell|undefined){
  if(playback&&c)return;
@@ -1082,7 +1081,7 @@ engine.runRenderLoop(()=>{
  const engineWeight=engineWeights.reduce((a,b)=>a+b,0);
  const movingIds=new Set(playback&&!playback.reconciled&&playback.combatStart===undefined&&!reducedMotion?playback.tracks.filter(t=>performance.now()-playback!.start<t.steps.length*MOVE_STEP_MS).map(t=>t.unitId):[]);
  const engineLoad=engineWeight?engineShips.reduce((sum,s,i)=>sum+(movingIds.has(s.id)?engineWeights[i]:0),0)/engineWeight:0;
- const enginePan=engineWeight?engineShips.reduce((sum,s,i)=>{const v=s.root.position;return sum+engineWeights[i]*audioPan({r:v.z/(HEX_SIZE*1.5),q:v.x/(HEX_SIZE*Math.sqrt(3))-v.z/(HEX_SIZE*3)});},0)/engineWeight:0;
+ const enginePan=engineWeight?engineShips.reduce((sum,s,i)=>{const v=s.root.position;return sum+engineWeights[i]*audioPan(worldToAxial(v));},0)/engineWeight:0;
  audio.updateEngines(Math.min(1,engineWeight),engineLoad,enginePan);
  updateEdgeIndicator();projectActivities();
  if(playback?.combatStart!==undefined&&!playback.reconciled){

@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import ts from "typescript";
+const spatialSource=fs.readFileSync(new URL("../www/spatial.ts",import.meta.url),"utf8");
+const spatialUrl="data:text/javascript;base64,"+Buffer.from(ts.transpileModule(spatialSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString("base64");
 const source=fs.readFileSync(new URL("../www/formation-orders.ts",import.meta.url),"utf8");
-const {FormationOrders,groupAnchor,routeSummary,lootApproach}=await import("data:text/javascript;base64,"+Buffer.from(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString("base64"));
+const {FormationOrders,groupAnchor,routeSummary,lootApproach}=await import("data:text/javascript;base64,"+Buffer.from(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace('"./spatial"',JSON.stringify(spatialUrl))).toString("base64"));
 const cell=(q,r)=>{const z=v=>BigInt(v>=0?v*2:-v*2-1);return{q,r,id:String((z(q)<<32n)|z(r))};};
 const units=[{id:1,team_id:0,hp:10,pos:cell(0,0)},{id:2,team_id:0,hp:10,pos:cell(1,0)},{id:3,team_id:0,hp:10,pos:cell(2,0)}];
 const groups=[{id:1,unit_ids:[1,2,3],anchor:cell(1,0),movement_range:1}];

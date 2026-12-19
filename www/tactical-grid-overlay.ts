@@ -1,3 +1,4 @@
+import { referenceToWorld } from "./spatial";
 import { Color3, Mesh, Scene, StandardMaterial, Vector3, VertexData } from "@babylonjs/core";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder.js";
 import { headingYaw } from "./ship-heading";
@@ -118,7 +119,7 @@ export class TacticalGridOverlay {
     showPerception(snapshot:TacticalSnapshot,visible:ReadonlySet<string>,byId:ReadonlyMap<string,MovementCell>,anchor:MovementCell|undefined,members:readonly {pos:MovementCell;visible_radius:number}[]){
         this.clear(this.perception);if(!anchor||!members.length)return;
         const center=this.world(anchor,.18),n=192;
-        const sensors=members.map(u=>({offset:this.world(u.pos,.18).subtract(center),radius:u.visible_radius*this.size*Math.sqrt(3)}));
+        const sensors=members.map(u=>({offset:this.world(u.pos,.18).subtract(center),radius:referenceToWorld(u.visible_radius)}));
         // Outer visual envelope along each bearing from the formation anchor.
         const radii=Array.from({length:n},(_,i)=>{
             const a=i*2*Math.PI/n,x=Math.cos(a),z=Math.sin(a);

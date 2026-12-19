@@ -103,7 +103,7 @@ const salvageDistance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.a
 // Exercise the same approach selector used by the click handler against
 // real WASM routes, then open from the adjacent cell without taking cargo.
 {
- const {lootApproach}=await import(url(compile("formation-orders")));
+ const {lootApproach}=await import(url(compile("formation-orders").replace('"./spatial"',JSON.stringify(url(compile("spatial"))))));
  let checked=false;
  const searched={visible:0,reachable:0,arrived:0};
  for(let seed=42;seed<1000&&!checked;seed++){

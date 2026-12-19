@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import ts from "typescript";
+const spatialSource=fs.readFileSync(new URL("../www/spatial.ts",import.meta.url),"utf8");
+const spatialUrl="data:text/javascript;base64,"+Buffer.from(ts.transpileModule(spatialSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString("base64");
 const source=fs.readFileSync(new URL("../www/tactical-grid-data.ts",import.meta.url),"utf8");
-const {withinSensorRange,tacticalGridData,edgeIndicator}=await import("data:text/javascript;base64,"+Buffer.from(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString("base64"));
+const {withinSensorRange,tacticalGridData,edgeIndicator}=await import("data:text/javascript;base64,"+Buffer.from(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace('"./spatial"',JSON.stringify(spatialUrl))).toString("base64"));
 const cell=(id,q)=>({id,q,r:0});
 const a=cell("a",0),b=cell("b",1),c=cell("c",2),d=cell("d",3);
 const snapshot={
@@ -32,3 +34,15 @@ console.log("Spatial sensors: direct observations excluded, neighbouring signals
 
 assert.equal(withinSensorRange({q:0,r:0},{q:4,r:4},7),true);
 assert.equal(withinSensorRange({q:0,r:0},{q:8,r:0},7),false);
+
+const spatialConversions=await import(spatialUrl);
+for(let q=-30;q<=30;q++)for(let r=-30;r<=30;r++){
+ const p={q,r},origin={q:0,r:0};
+ const round=spatialConversions.roundAxial(spatialConversions.worldToAxial(spatialConversions.axialToWorld(p)));
+ assert.equal(round.q||0,q||0);assert.equal(round.r||0,r||0);
+ assert.equal(spatialConversions.travelDistance(origin,p),Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r)));
+ for(let range=0;range<=8;range++)assert.equal(spatialConversions.withinSensorRange(origin,p,range),q*q+q*r+r*r<=range*range);
+}
+for(let budget=0;budget<=30;budget++)assert.equal(spatialConversions.movementSteps(budget),budget);
+assert.equal(spatialConversions.referenceToWorld(7),7*2.3*Math.sqrt(3));
+console.log("Spatial conversions preserve reference-grid projection, travel costs and circular sensor thresholds");
