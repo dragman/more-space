@@ -6,7 +6,6 @@ const mobile=process.argv.includes("--mobile");
  const browser=await chromium.launch({headless:true,args:["--enable-webgl","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
  try{
   const page=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:960,height:720},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
-  page.on("console",m=>{if(m.text().startsWith("[gesture]"))console.log(m.text());});
   // Babylon sizes its touch slots from navigator.maxTouchPoints at startup.
   const emulation=mobile?await page.context().newCDPSession(page):null;
   if(emulation)await emulation.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:5});
@@ -32,6 +31,19 @@ const mobile=process.argv.includes("--mobile");
    const cdp=emulation;
    try{
     const touch=(type,touchPoints)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints});
+    const pan=await state();
+    await touch("touchStart",[{x,y,id:1}]);
+    for(let i=1;i<=8;i++){await touch("touchMove",[{x:x+i*8,y,id:1}]);await page.waitForTimeout(35);}
+    await touch("touchEnd",[]);
+    await changed(pan,3);
+    console.log("Single-finger pan passed");
+    const twist=await state();
+    const pair=a=>[{x:x-80*Math.cos(a),y:y-80*Math.sin(a),id:1},{x:x+80*Math.cos(a),y:y+80*Math.sin(a),id:2}];
+    await touch("touchStart",pair(0));
+    for(let i=1;i<=10;i++){await touch("touchMove",pair(i*Math.PI/40));await page.waitForTimeout(35);}
+    await touch("touchEnd",[]);
+    await changed(twist,0,-1);
+    console.log("Two-finger twist passed");
     const b=await state();
     await touch("touchStart",[{x:x-100,y,id:1}]);
     await page.waitForTimeout(100);
@@ -39,6 +51,7 @@ const mobile=process.argv.includes("--mobile");
     for(let i=1;i<=10;i++){await touch("touchMove",[{x:x-100+i*6,y,id:1},{x:x+100-i*6,y,id:2}]);await page.waitForTimeout(35);}
     await touch("touchEnd",[]);
     await changed(b,2,1);
+    console.log("Pinch zoom passed");
    }finally{await cdp.detach();}
   }
   console.log("Control smoke passed",mobile?"mobile":"desktop");
