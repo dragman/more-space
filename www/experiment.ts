@@ -1134,6 +1134,11 @@ engine.runRenderLoop(()=>{
    canvas.dataset.error=String(error);
   }
  }
+ if(params.has("test")&&canvas.dataset.testCameraRadius!==undefined){
+  const radius=Number(canvas.dataset.testCameraRadius);
+  delete canvas.dataset.testCameraRadius;
+  if(Number.isFinite(radius)){cam.inertialRadiusOffset=0;cam.radius=Math.max(7,Math.min(maxZoom,radius));cam.getViewMatrix(true);}
+ }
  canvas.dataset.camera=[cam.alpha,cam.beta,cam.radius,cam.target.x,cam.target.z].join(":");
  if(!ready&&modelsSettled&&scene.isReady()){ready=true;canvas.dataset.ready="true";}
  // Expose a projected, adjacent destination only in the test harness.
