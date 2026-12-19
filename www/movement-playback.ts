@@ -72,8 +72,8 @@ export function movementDuration(tracks: readonly MovementTrack[], stepMs=MOVE_S
 // these parameters. Scouts can settle their heading earlier; larger ships
 // carry a broader arc and take longer to reorient.
 export const MOTION_STYLE = {
-    scout: { curve: 1.25, corner: .75, turn: .2, pace: 1, height: .45, bank: .55, pitch: .24 },
-    dreadnaught: { curve: 1.85, corner: 1, turn: 0, pace: 1.55, height: .04, bank: .28, pitch: .06 },
+    scout: { curve: 1.25, corner: .75, turn: .2, pace: 1, bank: .55 },
+    dreadnaught: { curve: 1.85, corner: 1, turn: 0, pace: 1.55, bank: .28 },
 } as const;
 
 type Vec = { x:number; z:number };
@@ -218,22 +218,11 @@ export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=M
     return sampleFlight(track,elapsedMs,stepMs,cruising).pose;
 }
 
-// Vertical motion is a single modest manoeuvre over the visual track. Roll
-// comes from the curve itself, not from an independent scripted animation.
+// Flight stays on the navigation plane. Roll comes from the curve itself.
 export type ShipMotionPose=PlaybackPose & {height:number;pitch:number;roll:number};
 export function sampleShipMotion(track:MovementTrack,elapsedMs:number,stepMs=MOVE_STEP_MS,cruising=false):ShipMotionPose {
     const {pose,bank}=sampleFlight(track,elapsedMs,stepMs,cruising);
-    const duration=trackDuration(track,stepMs);
-    if(duration<=0||elapsedMs>=duration)return {...pose,height:0,pitch:0,roll:0};
-    const style=styleFor(track),first=track.steps[0],last=track.steps[track.steps.length-1];
-    const t=Math.max(0,elapsedMs)/duration;
-    const delta=yawDelta(headingYaw(first.from_heading),headingYaw(last.to_heading));
-    const turn=Math.min(1,Math.abs(delta)/(Math.PI/2));
-    const envelope=Math.sin(Math.PI*t)**2;
-    const phase=2*Math.PI*t;
-    return {...pose,height:style.height*turn*Math.sin(phase)*envelope,
-        pitch:-style.pitch*turn*(Math.cos(phase)*envelope+.5*Math.sin(phase)**2),
-        roll:bank};
+    return {...pose,height:0,pitch:0,roll:bank};
 }
 
 // Retire only the executed prefix of the current preview leg. A canonical

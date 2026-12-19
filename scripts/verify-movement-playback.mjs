@@ -145,18 +145,21 @@ assert.equal(completedRouteSteps(bodyPlan,mixed,movementDuration([bodyTracks[0]]
 assert.equal(completedRouteSteps(bodyPlan,mixed,mixedDuration),1);
 assert.deepEqual(sampleShipMotion(outerDread,mixedDuration),{q:wing.to.q,r:wing.to.r,yaw:headingYaw(wing.to_heading),height:0,pitch:0,roll:0});
 
-// The scout climbs above and dips below the plane; the heavy ship banks
-// much less. Both return to the exact, level, canonical resolved pose.
+// Both ships stay level in the navigation plane throughout their flight.
+// Class-specific banking is retained, with exact canonical arrivals.
 const scoutTrack=bodyTracks[1];
 const scoutTime=movementDuration([scoutTrack]),heavyTime=movementDuration([outerDread]);
-const up=sampleShipMotion(scoutTrack,scoutTime*.25),down=sampleShipMotion(scoutTrack,scoutTime*.75);
-const heavy=sampleShipMotion(outerDread,heavyTime*.25);
-assert.ok(up.height>.15&&up.height<.3&&down.height<-.15&&down.height>-.3);
-assert.ok(Math.abs(heavy.height)<.03&&Math.abs(heavy.roll)<=.28);
-assert.ok(Math.abs(sampleShipMotion(scoutTrack,scoutTime*.5).roll)<=.55);
+for(const [track,duration,maxBank] of [[scoutTrack,scoutTime,.55],[outerDread,heavyTime,.28]]){
+ for(let i=0;i<=200;i++){
+   const p=sampleShipMotion(track,duration*i/200);
+   assert.equal(p.height,0);
+   assert.equal(p.pitch,0);
+   assert.ok(Math.abs(p.roll)<=maxBank);
+ }
+}
 assert.deepEqual(sampleShipMotion(scoutTrack,scoutTime),{q:wing.to.q,r:wing.to.r,yaw:headingYaw(wing.to_heading),height:0,pitch:0,roll:0});
 assert.deepEqual(sampleShipMotion(scoutTrack,0,0),sampleShipMotion(scoutTrack,scoutTime));
-console.log("Class-specific travel time, heavy banking and bounded scout vertical motion passed");
+console.log("Class-specific travel time, banking and planar flight passed");
 
 // A formation scout does not chase intermediate orbital positions, reverse
 // its yaw or restart a roll at each hex. One animation reaches the final berth.
@@ -167,20 +170,18 @@ const zig={...scoutTrack,steps:[
 const zigTime=movementDuration([zig]);
 const intermediate=sampleShipMotion(zig,movementStepDuration(zig,0));
 assert.ok(intermediate.r<1,"scout must not chase orbital waypoint");
-let previous=null,heightCrossings=0,previousSign=0;
+let previous=null;
 for(let i=0;i<=200;i++){
  const p=sampleShipMotion(zig,zigTime*i/200);
  if(previous){
    const yawChange=Math.atan2(Math.sin(p.yaw-previous.yaw),Math.cos(p.yaw-previous.yaw));
    assert.ok(Math.abs(yawChange)<.2,"heading must not jump between frames");
  }
- assert.ok(Math.abs(p.roll)<=.55&&Math.abs(p.pitch)<=.24+1e-8);
- const sign=Math.abs(p.height)<1e-8?0:Math.sign(p.height);
- if(sign&&previousSign&&sign!==previousSign)heightCrossings++;
- if(sign)previousSign=sign;
+ assert.ok(Math.abs(p.roll)<=.55);
+ assert.equal(p.height,0);
+ assert.equal(p.pitch,0);
  previous=p;
 }
-assert.equal(heightCrossings,1);
 assert.deepEqual(sampleShipMotion(zig,zigTime),{q:2,r:0,yaw:headingYaw("south_east"),height:0,pitch:0,roll:0});
 console.log("Formation scout flies one bounded continuous arc to its final berth");
 
