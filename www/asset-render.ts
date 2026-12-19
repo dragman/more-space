@@ -1,3 +1,5 @@
+import { createEquipmentPreview, equipmentKinds } from "./assets/procedural/equipment-kit";
+import type { ModuleKind } from "./bindings/ModuleKind";
 import { createSalvagePreview } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
 import { Engine, Scene, ArcRotateCamera, Camera, Vector3, Color3, Color4, HemisphericLight, DirectionalLight, ShadowGenerator, LoadAssetContainerAsync, PBRMaterial } from "@babylonjs/core";
@@ -7,7 +9,7 @@ import dreadnaught from "./assets/ships/dreadnought.glb?url";
 const assets = { scout, dreadnaught };
 const canvas = document.querySelector<HTMLCanvasElement>("#asset")!;
 const engine = new Engine(canvas,true,{preserveDrawingBuffer:true,alpha:true,premultipliedAlpha:false});
-Object.assign(window,{renderAsset:async(id:keyof typeof assets|LootKind|`${LootKind}_open`,size:number)=>{
+Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKind|`${LootKind}_open`,size:number)=>{
  const scene=new Scene(engine);
  try {
   canvas.width=size;canvas.height=size;engine.setSize(size,size);
@@ -18,7 +20,7 @@ Object.assign(window,{renderAsset:async(id:keyof typeof assets|LootKind|`${LootK
   const key=new DirectionalLight("key",new Vector3(-1,-2,-1),scene);key.intensity=2.6;
   const rim=new DirectionalLight("rim",new Vector3(1,-.5,1),scene);rim.intensity=.9;
   const bounce=new HemisphericLight("bounce",new Vector3(0,-1,0),scene);bounce.intensity=.18;
-  if(id!=="scout"&&id!=="dreadnaught"){const open=id.endsWith("_open");createSalvagePreview(scene,(open?id.slice(0,-5):id) as LootKind,open);}else{
+  if(equipmentKinds.some(kind=>kind===id)){createEquipmentPreview(scene,id as ModuleKind);}else if(id!=="scout"&&id!=="dreadnaught"){const open=id.endsWith("_open");createSalvagePreview(scene,(open?id.slice(0,-5):id) as LootKind,open);}else{
   const asset=await LoadAssetContainerAsync(assets[id],scene);asset.addAllToScene();
   for(const mat of asset.materials)if(mat instanceof PBRMaterial&&mat.name==="FactionAccent"){mat.albedoColor=new Color3(.45,.55,.65);mat.emissiveColor=Color3.Black();}
   }
