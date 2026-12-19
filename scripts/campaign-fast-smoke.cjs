@@ -183,6 +183,7 @@ async function waitTurn(page,turn) {
    // Actual loaded model transform must match the canonical body axis.
    const dread=log.units.find(u=>u.team_id===0&&u.archetype==="dreadnaught");
    const occupancy=JSON.parse(await canvas.getAttribute("data-test-occupancy")).filter(o=>o.id===dread.id);
+   assert.equal(dread.occupied_cells.length,2);
    assert.deepEqual(new Set(occupancy.map(o=>o.cell)),new Set(dread.occupied_cells.map(c=>c.id)));
    const scale=JSON.parse(await canvas.getAttribute("data-test-model-scales"))[dread.id];
    assert.deepEqual(dread.hull_dimensions,{length:2,width:1});
@@ -197,7 +198,7 @@ async function waitTurn(page,turn) {
     const x=Math.sqrt(3)*(q+r/2),z=1.5*r,n=Math.hypot(x,z);
     return (x*forward.x+z*forward.z)/n;
    });
-   assert.ok(Math.max(...axis)>.999);
+   assert.ok(Math.max(...axis.map(Math.abs))>.999);
    const cells=JSON.parse(wasm.hex_window(0,0,log.grid_radius)).cells;
    const visible=cells.filter(c=>log.units.some(u=>{
     if(u.team_id!==0||u.hp<=0)return false;
@@ -332,9 +333,11 @@ async function waitTurn(page,turn) {
     console.error("[smoke] mobile destination",JSON.stringify({target,actual:await canvas.getAttribute("data-order"),camera:await canvas.getAttribute("data-camera"),projection:await canvas.getAttribute("data-test-destination")}));
     throw error;
    }
+   let aligned;
    for(let turn=1;turn<=combat.combatTurn;turn++){
     await page.locator("#endTurn").tap();
     await waitTurn(page,turn);
+    if(turn===1)aligned=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    }
    // The same browser session exercises the real combat renderer.
    assert.ok(Number(await canvas.getAttribute("data-combat-shot-count"))>0);
@@ -342,7 +345,17 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator(".combat-effects").isVisible(),false);
    const after=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    const delta=id=>[after[id].to.q-before[id].to.q,after[id].to.r-before[id].to.r];
-   assert.deepEqual(delta("1"),delta("2"));
+   // Initial alignment may reposition physical centres; subsequent rigid
+   // rotations preserve their relative centre vector up to 60-degree turns.
+    const relative=positions=>[positions["2"].centre.q-positions["1"].centre.q,positions["2"].centre.r-positions["1"].centre.r];
+    let offset=relative(aligned);
+    const finalOffset=relative(after);
+    const rotations=[];
+    for(let i=0;i<6;i++){
+      rotations.push(offset);
+      offset=[offset[0]+offset[1],-offset[0]];
+    }
+    assert.ok(rotations.some(([q,r])=>q===finalOffset[0]&&r===finalOffset[1]),"formation geometry changed");
    assert.notDeepEqual(delta("1"),[0,0]);
    await page.locator("#fleetToggleBtn").tap();
    assert.equal(await page.locator("#unitList .fleet-row").count(),2);

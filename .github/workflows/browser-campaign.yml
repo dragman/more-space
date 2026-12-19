@@ -13,6 +13,7 @@ on:
       - 'tsconfig.json'
       - '.nvmrc'
       - 'scripts/**.cjs'
+      - 'scripts/**.mjs'
       - '.github/workflows/browser-campaign.yml'
       - '.github/workflows/deploy-pages.yml'
   push:
@@ -29,6 +30,7 @@ on:
       - 'tsconfig.json'
       - '.nvmrc'
       - 'scripts/**.cjs'
+      - 'scripts/**.mjs'
       - '.github/workflows/browser-campaign.yml'
       - '.github/workflows/deploy-pages.yml'
   workflow_dispatch:
@@ -100,6 +102,7 @@ jobs:
           path: ~/.cache/ms-playwright
           key: chromium-ubuntu-24.04-playwright-1.51.1
       - name: Install browser test tooling
+        id: browser-tooling
         run: |
           npm install --no-save --package-lock=false playwright@1.51.1
           npx playwright install --with-deps chromium
@@ -170,7 +173,7 @@ jobs:
           done
           node scripts/control-smoke.cjs
       - name: Mobile control smoke
-        if: success() || failure()
+        if: steps.browser-tooling.outcome == 'success' && (success() || failure())
         timeout-minutes: 2
         run: |
           npm run preview -- --host 127.0.0.1 --port 4173 > browser-artifacts/control-server.log 2>&1 &

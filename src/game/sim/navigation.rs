@@ -23,6 +23,8 @@ pub struct RouteStep {
     pub heading: Option<HexHeading>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub occupied_cells: Option<Vec<CellRef>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_after_move: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -76,12 +78,14 @@ pub(super) fn path(grid: &Grid, origin: CubeCoord, target: CubeCoord, fits: impl
 /// A deterministic shortest-path traversal of (anchor, arrival heading).
 /// All steps cost the same. Target-independent ordering lets extraction
 /// evaluate multiple destinations with the same traversal that movement uses.
-type Pose=(CubeCoord,usize);
-fn search_poses(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCoord>,
-    origin:CubeCoord,start_pose:usize,targets:&[CubeCoord])
+pub(super) type Pose=(CubeCoord,usize);
+// The search depends on a geometry adapter, not a particular footprint.
+// Keep ordering and travel-heading semantics identical for the live resolver.
+pub(super) fn search_poses_with(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:&[CubeCoord],
+    fits_any:impl Fn(CubeCoord)->bool,transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)
     ->(HashMap<CubeCoord,usize>,HashMap<Pose,Pose>){
     let mut remaining:HashSet<_>=targets.iter().copied()
-        .filter(|&p|p==origin||footprint.fits_any(grid,p,blocked)).collect();
+        .filter(|&p|p==origin||fits_any(p)).collect();
     let start=(origin,start_pose);
     let mut visited=HashSet::from([start]);
     let mut queue=std::collections::VecDeque::from([start]);
@@ -99,13 +103,20 @@ fn search_poses(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCo
             let next_pose=FormationFootprint::step_pose(current,next);
             let node=(next,next_pose);
             if visited.contains(&node)
-                ||!footprint.transition_fits(grid,current,pose,next,next_pose,blocked){continue;}
+                ||!transition_fits(current,pose,next,next_pose){continue;}
             visited.insert(node);
             previous.insert(node,(current,pose));
             queue.push_back(node);
         }
     }
     (arrivals,previous)
+}
+
+fn search_poses(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCoord>,
+    origin:CubeCoord,start_pose:usize,targets:&[CubeCoord])
+    ->(HashMap<CubeCoord,usize>,HashMap<Pose,Pose>){
+    search_poses_with(grid,origin,start_pose,targets,|p|footprint.fits_any(grid,p,blocked),
+        |a,pose,b,next|footprint.transition_fits(grid,a,pose,b,next,blocked))
 }
 
 pub(super) fn pose_arrivals(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCoord>,
@@ -143,6 +154,28 @@ impl SimState {
         let movement_range = members.iter().map(|u| u.stats.movement_range).min().unwrap_or(0);
         let visible = |p: CubeCoord| self.is_directly_visible(team, p);
         let occupied = self.movement_blockers(&request.unit_ids, BlockerKnowledge::Preview(team));
+        if members.len()>1 {
+            use super::formation_body::FormationBody;
+            let mut body=FormationBody::join(&self.grid,&members,&occupied)?;
+            let origin=body.pose().anchor();
+            let mut legs=Vec::new();
+            let mut failed=false;
+            for &id in &request.targets {
+                let target=self.grid.cells[self.grid.cell_index(id).ok_or("invalid route target")?].coord;
+                let steps=if failed {None} else {
+                    let (arrivals,previous)=body.search(&self.grid,&occupied,&[target]);
+                    body.route_from_search(target,&arrivals,&previous).map(|route|route.into_iter().map(|pose|{
+                        let cells:Vec<_>=body.member_cells(pose).into_iter().flat_map(|(_,_,cells)|cells).collect();
+                        let uncertain=cells.iter().any(|&p|!visible(p));
+                        assert!(body.advance(&self.grid,pose,&occupied));
+                        RouteStep{cell:CellRef::from_coord(&pose.anchor()),uncertain,heading:Some(pose.heading),occupied_cells:Some(cells.iter().map(CellRef::from_coord).collect()),turn_after_move:None}
+                    }).collect())
+                };
+                failed|=steps.is_none();
+                legs.push(RouteLeg{target:CellRef::from_coord(&target),steps});
+            }
+            return Ok(RoutePreview{origin:CellRef::from_coord(&origin),movement_range,legs});
+        }
         let footprint = FormationFootprint::new(origin, members.iter().copied());
         let mut start = origin;
         let mut pose=INITIAL_POSE;
@@ -153,11 +186,13 @@ impl SimState {
             let route=if blocked{None}else{pose_path(&self.grid,&footprint,&occupied,start,pose,target)};
             let mut from=start;
             let steps=route.map(|route|route.into_iter().map(|(anchor,next)|{
-                let uncertain=!footprint.transition_visible(from,pose,anchor,next,&visible);
+                let after=footprint.transition_order(&self.grid,from,pose,anchor,next,&occupied).expect("validated route");
+                let uncertain=!footprint.transition_visible(from,pose,anchor,next,after,&visible);
                 from=anchor;pose=next;
                 RouteStep{cell:CellRef::from_coord(&anchor),uncertain,
                     heading:footprint.is_extended().then(||HexHeading::ALL[next]),
-                    occupied_cells:footprint.is_extended().then(||footprint.cells_at(anchor,next).map(|p|CellRef::from_coord(&p)).collect())}
+                    occupied_cells:footprint.is_extended().then(||footprint.cells_at(anchor,next).map(|p|CellRef::from_coord(&p)).collect()),
+                    turn_after_move:after.then_some(true)}
             }).collect());
             blocked |= steps.is_none();
             legs.push(RouteLeg { target: CellRef::from_coord(&target), steps });

@@ -80,13 +80,16 @@ async function shortExtractionSeed(){
   assert.equal(started.playing,"true");
   assert.equal(started.locked,true);
   assert.equal(started.turn,"0");
-  // Playback is 250 ms per hex on the longest visible track. Extraction
-  // geography can change the scout's distance; other contacts may animate too.
+  // The longest visible ship animation controls the turn boundary, not a
+  // fixed time per hex. Extraction geography can vary the scout route.
   const dq=target.to.q-target.from.q,dr=target.to.r-target.from.r;
   const distance=Math.max(Math.abs(dq),Math.abs(dr),Math.abs(dq+dr));
   assert.ok(distance>0&&distance<=2,"fixture extraction is within scout movement range");
   const duration=Number(started.playbackDuration);
-  assert.ok(duration>=distance*250&&duration%250===0,"playback duration matches movement steps");
+  const times=JSON.parse(started.testTrackDurations);
+  assert.ok(times.some(t=>t.id===1&&t.duration>0),"scout has a visible movement track");
+  assert.ok(Number.isFinite(duration)&&duration>0);
+  assert.equal(duration,Math.max(...times.map(t=>t.duration)),"playback waits for the longest ship animation");
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="1"&&document.querySelector("#scene").dataset.playing==="false",null,{timeout:45000});
   assert.equal(await page.locator("#settleBtn").isVisible(),false);
   assert.equal(await page.locator("#chargeBtn").isEnabled(),true);
@@ -141,7 +144,16 @@ async function shortExtractionSeed(){
   assert.equal(await canvas.getAttribute("data-error"),null);
   const afterGroup=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
   const delta=id=>[afterGroup[id].to.q-beforeGroup[id].to.q,afterGroup[id].to.r-beforeGroup[id].to.r];
-  assert.deepEqual(delta("1"),delta("2"));
+  // A rigid rotation preserves the axial offset up to a 60-degree rotation.
+    const relative=positions=>[positions["2"].to.q-positions["1"].to.q,positions["2"].to.r-positions["1"].to.r];
+    let offset=relative(beforeGroup);
+    const finalOffset=relative(afterGroup);
+    const rotations=[];
+    for(let i=0;i<6;i++){
+      rotations.push(offset);
+      offset=[offset[0]+offset[1],-offset[0]];
+    }
+    assert.ok(rotations.some(([q,r])=>q===finalOffset[0]&&r===finalOffset[1]),"formation geometry changed");
   assert.notDeepEqual(delta("1"),[0,0]);
   assert.equal(await canvas.getAttribute("data-formation-count"),"1");
   await page.screenshot({path:"browser-artifacts/native-3d-redeployed.png"});

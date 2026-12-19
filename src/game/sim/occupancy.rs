@@ -15,11 +15,12 @@ fn add(p: CubeCoord, delta: CubeCoord) -> CubeCoord {
 #[derive(Debug, Clone)]
 pub(super) struct Footprint {
     offsets: Vec<CubeCoord>,
+    undirected_axis: bool,
 }
 
 impl Default for Footprint {
     fn default() -> Self {
-        Self { offsets: vec![CubeCoord::new(0, 0, 0)] }
+        Self { offsets: vec![CubeCoord::new(0, 0, 0)], undirected_axis: false }
     }
 }
 
@@ -31,14 +32,14 @@ impl Footprint {
             offsets.iter().copied().collect::<HashSet<_>>().len() != offsets.len() {
             return None;
         }
-        Some(Self { offsets })
+        Some(Self { offsets, undirected_axis: false })
     }
 
     pub(super) fn for_campaign_hull(archetype: AiArchetype) -> Self {
         Self::from_dimensions(archetype.hull_dimensions(), CELL_STEP_TICKS)
     }
 
-    /// Rasterise a centred east-facing physical rectangle against pointy hexes.
+    /// Rasterise an east-facing physical rectangle from its axis reference cell against pointy hexes.
     /// The cell circumradius is cell_ticks / TICKS_PER_REFERENCE world units.
     /// Positive-area overlap counts; mere edge/corner contact does not.
     pub(super) fn from_dimensions(dimensions: HullDimensions, cell_ticks: u64) -> Self {
@@ -46,8 +47,9 @@ impl Footprint {
         let cell = i128::from(cell_ticks);
         let length = i128::from(dimensions.length) * i128::from(TICKS_PER_REFERENCE);
         let width = i128::from(dimensions.width) * i128::from(TICKS_PER_REFERENCE);
+        let centre = 2 * i128::from(dimensions.centre_offset_ticks());
         // Conservative candidate bounds, independent of lattice resolution.
-        let bound = i32::try_from((length.max(width) + cell - 1) / cell + 2)
+        let bound = i32::try_from((length.max(width) + centre + cell - 1) / cell + 2)
             .expect("footprint too large");
 
         // Compare sqrt(3)*a < b exactly, without floating-point rounding.
@@ -58,7 +60,7 @@ impl Footprint {
                 // Hex centre: (sqrt(3)*(2q+r)*cell/2, 3*r*cell/2).
                 // Separating axes are the rectangle X/Y and the two
                 // remaining hex face normals (60 and 120 degrees).
-                let x = (2*i128::from(q) + i128::from(r))*cell;
+                let x = (2*i128::from(q) + i128::from(r))*cell - centre;
                 let y = 3*i128::from(r)*cell;
                 if within(x.abs()-cell, length)
                     && y.abs() < width + 2*cell
@@ -69,13 +71,13 @@ impl Footprint {
                 }
             }
         }
-        // Preserve the original anchor/rear/front order at reference scale.
+        // Stable anchor-first order at reference scale.
         offsets.sort_by_key(|p| (p.distance_from_origin(), p.x, p.z));
-        Self::from_offsets(offsets).expect("valid rasterised footprint")
+        Self { undirected_axis: true, ..Self::from_offsets(offsets).expect("valid rasterised footprint") }
     }
     pub(super) fn is_extended(&self)->bool {self.offsets.len()>1}
     pub(super) fn cells_at(&self,anchor:CubeCoord,heading:HexHeading)->impl Iterator<Item=CubeCoord>+'_ {
-        let turns=(heading_index(heading)+5)%6;
+        let turns=(heading_index(if self.undirected_axis {axis_heading(heading)} else {heading})+5)%6;
         self.offsets.iter().map(move |&delta|{
             let mut p=delta;
             for _ in 0..turns {p=CubeCoord::new(-p.y,-p.z,-p.x);}
@@ -89,6 +91,16 @@ impl Footprint {
 
 pub(super) fn heading_index(h:HexHeading)->usize {
     HexHeading::ALL.iter().position(|&v|v==h).expect("canonical heading")
+}
+// An elongated symmetric hull has three undirected axes, not six distinct
+// footprints. Its reference cell is the same for both opposing headings.
+pub(super) fn axis_heading(h:HexHeading)->HexHeading {
+    match h {
+        HexHeading::West=>HexHeading::East,
+        HexHeading::NorthWest=>HexHeading::SouthEast,
+        HexHeading::SouthWest=>HexHeading::NorthEast,
+        _=>h,
+    }
 }
 pub(super) fn rotation_path(from:HexHeading,to:HexHeading)->Vec<HexHeading>{
     let a=heading_index(from) as i32;
@@ -114,6 +126,7 @@ pub(super) struct FormationFootprint {
     disjoint: Vec<bool>,
     swept: Vec<Vec<Option<Vec<CubeCoord>>>>,
     extended: bool,
+    formation: bool,
 }
 impl FormationFootprint {
     pub(super) fn new<'a>(origin:CubeCoord,members:impl IntoIterator<Item=&'a Unit>)->Self{
@@ -141,7 +154,7 @@ impl FormationFootprint {
             }
             Some(all.into_iter().collect())
         }).collect()).collect()}else{Vec::new()};
-        Self{poses,disjoint,swept,extended}
+        Self{poses,disjoint,swept,extended,formation:members.len()>1}
     }
     pub(super) fn is_extended(&self)->bool{self.extended}
     pub(super) fn cells_at(&self,anchor:CubeCoord,pose:usize)->impl Iterator<Item=CubeCoord>+'_ {
@@ -160,16 +173,31 @@ impl FormationFootprint {
         heading_index(HexHeading::from_step(&from,&to).expect("adjacent formation step"))
     }
     pub(super) fn transition_fits(&self,grid:&Grid,from:CubeCoord,pose:usize,to:CubeCoord,next:usize,blocked:&HashSet<CubeCoord>)->bool{
+        self.transition_order(grid,from,pose,to,next,blocked).is_some()
+    }
+    // Keep the existing heading/anchor search. Prefer the normal turn-before
+    // step; only formations may instead translate at the original headings
+    // and turn locally at the destination. Both poses must fit actual hulls.
+    pub(super) fn transition_order(&self,grid:&Grid,from:CubeCoord,pose:usize,to:CubeCoord,next:usize,blocked:&HashSet<CubeCoord>)->Option<bool>{
+        if self.transition_fits_order(grid,from,pose,to,next,blocked,false){Some(false)}
+        else if self.formation&&self.transition_fits_order(grid,from,pose,to,next,blocked,true){Some(true)}
+        else{None}
+    }
+    pub(super) fn transition_fits_order(&self,grid:&Grid,from:CubeCoord,pose:usize,to:CubeCoord,next:usize,blocked:&HashSet<CubeCoord>,after:bool)->bool{
         if !self.fits_pose(grid,to,next,blocked){return false;}
-        if !self.extended{return true;}
+        if !self.extended{return !after;}
+        if after&&(!self.formation||!self.fits_pose(grid,from,pose,blocked)||!self.fits_pose(grid,to,pose,blocked)){return false;}
+        let pivot=if after{to}else{from};
         self.swept[pose][next].as_ref().is_some_and(|cells|cells.iter().all(|&d|{
-            let p=add(from,d);
+            let p=add(pivot,d);
             grid.in_bounds(&p)&&!blocked.contains(&p)
         }))
     }
-    pub(super) fn transition_visible(&self,from:CubeCoord,pose:usize,to:CubeCoord,next:usize,visible:impl Fn(CubeCoord)->bool)->bool{
-        self.cells_at(to,next).all(&visible)&&(!self.extended||self.swept[pose][next].as_ref()
-            .is_some_and(|cells|cells.iter().all(|&d|visible(add(from,d)))))
+    pub(super) fn transition_visible(&self,from:CubeCoord,pose:usize,to:CubeCoord,next:usize,after:bool,visible:impl Fn(CubeCoord)->bool)->bool{
+        let pivot=if after{to}else{from};
+        self.cells_at(to,next).all(&visible)&&(!after||self.cells_at(to,pose).all(&visible))
+            &&(!self.extended||self.swept[pose][next].as_ref()
+            .is_some_and(|cells|cells.iter().all(|&d|visible(add(pivot,d)))))
     }
 }
 

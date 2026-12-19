@@ -91,6 +91,13 @@ pub struct HullDimensions {
     pub width: u32,
 }
 
+impl HullDimensions {
+    // Axis-reference navigation anchor; independent of grid resolution.
+    pub(super) fn centre_offset_ticks(self) -> i64 {
+        i64::from(self.length.saturating_sub(1)) * crate::hex::TICKS_PER_REFERENCE as i64 / 2
+    }
+}
+
 impl AiArchetype {
     pub fn hull_dimensions(self) -> HullDimensions {
         match self {
@@ -245,6 +252,16 @@ pub struct ExitPointView {
     pub pos: CellRef,
 }
 
+// Render-only description of the already resolved formation step.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct FormationMotion {
+    pub pivot_from: CellRef,
+    pub pivot_to: CellRef,
+    pub aligned_heading: HexHeading,
+    pub assemble: bool,
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export, export_to = "../www/bindings/")]
@@ -270,6 +287,13 @@ pub enum SimEvent {
         from_heading: HexHeading,
         to_heading: HexHeading,
         movement_range: u32,
+        // Present on all members of a formation executing a shared pivot phase.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        formation_turn_after_move: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        formation_motion: Option<FormationMotion>,
     },
     Attack {
         attacker_id: u32,

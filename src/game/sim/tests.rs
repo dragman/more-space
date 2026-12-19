@@ -395,7 +395,7 @@ fn hold_preserves_heading_and_attack_event_carries_authoritative_pose() {
 fn formation_translation_is_atomic_and_uses_slowest_members_speed() {
     let mut sim=make_test_state();
     let mut second=sim.units[0].clone();
-    second.id=3;second.archetype=AiArchetype::Dreadnaught;
+    second.id=3;
     second.pos=CubeCoord::new(1,-1,0);
     second.stats=unit_stats_for(AiArchetype::Dreadnaught,3);
     sim.units.push(second);
@@ -403,19 +403,25 @@ fn formation_translation_is_atomic_and_uses_slowest_members_speed() {
     // The anchor is at q=0 (centroid tie); aiming it at q=2 puts the
     // front ship at q=3, clear of the contact at q=4.
     sim.formation_moves=vec![FormationMove{unit_ids:vec![1,3],to_cell_id:pack_id(2,0)}];
+    let body=super::formation_body::FormationBody::join(&sim.grid,&[&sim.units[0],&sim.units[2]],&sim.movement_blockers(&[1,3],BlockerKnowledge::Actual)).unwrap();
+    let preview=sim.preview_route(&RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(2,0)]}).unwrap();
+    let steps=preview.legs[0].steps.as_ref().unwrap();
+    assert!(steps.len()>1);
+    let step=&steps[0];
+    let expected=body.member_cells(super::formation_body::BodyPose::at(CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r),step.heading.unwrap()));
     let mut events=Vec::new();
     let moved=sim.move_formations(&mut events);
     assert_eq!(moved,std::collections::BTreeSet::from([1,3]));
     assert_eq!(sim.units[0].pos,CubeCoord::new(1,-1,0));
-    assert_eq!(sim.units[2].pos,CubeCoord::new(2,-2,0));
+    assert_eq!(sim.units[2].pos,expected.iter().find(|(id,_,_)|*id==3).unwrap().1);
     assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::UnitMoved{..})).count(),2);
-    // The front ship's destination is occupied; neither member may move.
-    sim.units[1].pos=CubeCoord::new(3,-3,0);
+    // The pivot destination is occupied; neither member may move.
+    sim.units[1].pos=CubeCoord::new(2,-2,0);
     let blocked=sim.preview_route(&RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(2,0)]}).unwrap();
     assert!(blocked.legs[0].steps.is_none());
     events.clear();sim.move_formations(&mut events);
     assert_eq!(sim.units[0].pos,CubeCoord::new(1,-1,0));
-    assert_eq!(sim.units[2].pos,CubeCoord::new(2,-2,0));
+    assert_eq!(sim.units[2].pos,expected.iter().find(|(id,_,_)|*id==3).unwrap().1);
     assert!(!events.iter().any(|e|matches!(e,SimEvent::UnitMoved{..})));
 }
 
@@ -435,14 +441,18 @@ fn formation_detours_around_intermediate_contact_without_splitting() {
     assert!(steps.len()>3);
     for step in steps {
         assert_ne!((step.cell.q,step.cell.r),(contact.x,contact.z));
-        assert_ne!((step.cell.q+1,step.cell.r),(contact.x,contact.z));
+        assert!(step.occupied_cells.as_ref().unwrap().iter().all(|p|(p.q,p.r)!=(contact.x,contact.z)));
     }
     let expected=steps[0].cell.clone();
+    let expected_heading=steps[0].heading.unwrap();
+    let body=super::formation_body::FormationBody::join(&sim.grid,&[&sim.units[0],&sim.units[2]],&sim.movement_blockers(&[1,3],BlockerKnowledge::Actual)).unwrap();
+    let expected_members=body.member_cells(super::formation_body::BodyPose::at(CubeCoord::new(expected.q,-expected.q-expected.r,expected.r),expected_heading));
     sim.formation_moves=vec![FormationMove{unit_ids:vec![1,3],to_cell_id:request.targets[0]}];
     let mut events=Vec::new();
     sim.move_formations(&mut events);
     assert_eq!((sim.units[0].pos.x,sim.units[0].pos.z),(expected.q,expected.r));
-    assert_eq!((sim.units[2].pos.x,sim.units[2].pos.z),(expected.q+1,expected.r));
+    assert_eq!(sim.units[2].pos,expected_members.iter().find(|(id,_,_)|*id==3).unwrap().1);
+    assert_eq!(sim.units[2].heading,expected_heading);
     assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::UnitMoved{..})).count(),2);
 }
 
@@ -887,16 +897,15 @@ fn hidden_body_blocks_execution_without_leaking_into_preview() {
 }
 
 #[test]
-fn rigid_formation_rejects_overlapping_member_footprints() {
+fn rigid_formation_rejects_overlapping_physical_hulls() {
     let mut sim=make_test_state();
     let mut second=sim.units[0].clone();
     second.id=3;
-    second.pos=CubeCoord::new(1,-1,0);
-    sim.units[0].footprint=footprint_at(&[(0,0),(1,0)]);
+    second.pos=sim.units[0].pos;
+    sim.units[0].footprint=Footprint::for_campaign_hull(sim.units[0].archetype);
     sim.units[0].heading=HexHeading::East;
     sim.units.push(second);
-    let preview=sim.preview_route(&RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(1,0)]}).unwrap();
-    assert!(preview.legs[0].steps.is_none());
+    assert!(sim.preview_route(&RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(1,0)]}).is_err());
 }
 
 #[test]
@@ -910,7 +919,7 @@ fn campaign_dreadnaughts_deploy_with_clear_oriented_footprints() {
         let mut clearance=HashSet::new();
         assert!(sim.units.iter().any(|u|u.archetype==AiArchetype::Dreadnaught));
         for unit in &sim.units {
-            let count=if unit.archetype==AiArchetype::Dreadnaught {3} else {1};
+            let count=if unit.archetype==AiArchetype::Dreadnaught {2} else {1};
             assert_eq!(unit.occupied_cells().count(),count);
             let local:HashSet<_>=HexHeading::ALL.into_iter().flat_map(|h|unit.footprint.cells_at(unit.pos,h)).collect();
             for cell in local {
@@ -949,20 +958,20 @@ fn campaign_dreadnaught_rotates_its_footprint_with_movement() {
     sim.move_formations(&mut events);
     assert_eq!(sim.units[0].pos,dest);
     let cells:HashSet<_>=sim.units[0].occupied_cells().collect();
-    assert_eq!(cells,HashSet::from([dest,CubeCoord::new(0,0,0),CubeCoord::new(0,-2,2)]));
+    assert_eq!(cells,HashSet::from([dest,CubeCoord::new(0,-2,2)]));
 }
 
 #[test]
-fn all_six_headings_align_dreadnaught_with_forward_axis(){
+fn opposing_headings_share_exact_dreadnaught_occupancy(){
     let hull=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
     let at=CubeCoord::new(0,0,0);
     for h in HexHeading::ALL{
         let cells:Vec<_>=hull.cells_at(at,h).collect();
-        assert_eq!(cells.len(),3);
-        assert!(cells.contains(&at));
-        let a=cells[1];let b=cells[2];
-        assert_eq!(CubeCoord::new(-a.x,-a.y,-a.z),b);
-        assert_eq!(HexHeading::from_step(&at,&b),Some(h));
+        assert_eq!(cells.len(),2);
+        assert_eq!(cells[0],at);
+        assert_eq!(HexHeading::from_step(&at,&cells[1]),Some(occupancy::axis_heading(h)));
+        let opposite=HexHeading::ALL[(occupancy::heading_index(h)+3)%6];
+        assert_eq!(cells,hull.cells_at(at,opposite).collect::<Vec<_>>());
     }
 }
 
@@ -1018,7 +1027,7 @@ fn physical_hull_dimensions_rasterise_independently_of_grid_resolution() {
     assert_eq!(Footprint::from_dimensions(scout, TICKS_PER_REFERENCE)
         .cells_at(origin, HexHeading::East).collect::<Vec<_>>(), vec![origin]);
     assert_eq!(coarse.cells_at(origin, HexHeading::East).collect::<Vec<_>>(),
-        vec![origin, CubeCoord::new(-1, 1, 0), CubeCoord::new(1, -1, 0)]);
+        vec![origin, CubeCoord::new(1, -1, 0)]);
     let fine = Footprint::from_dimensions(dread, TICKS_PER_REFERENCE / 2);
     let fine_scout = Footprint::from_dimensions(scout, TICKS_PER_REFERENCE / 2);
     assert!(fine_scout.cells_at(origin, HexHeading::East).count() > 1);
@@ -1028,6 +1037,45 @@ fn physical_hull_dimensions_rasterise_independently_of_grid_resolution() {
         let cells: HashSet<_> = fine.cells_at(origin, heading).collect();
         assert_eq!(cells.len(), fine.cells_at(origin, HexHeading::East).count());
         assert!(cells.contains(&origin));
-        assert!(cells.iter().all(|p| cells.contains(&CubeCoord::new(-p.x, -p.y, -p.z))));
+        let centre_forward=coarse.cells_at(origin,heading).nth(1).unwrap();
+        // Fine-grid physical midpoint is one fine cell along the undirected axis.
+        assert!(cells.iter().all(|p|cells.contains(&CubeCoord::new(2*centre_forward.x-p.x,2*centre_forward.y-p.y,2*centre_forward.z-p.z))));
     }
+}
+
+#[test]
+fn formation_rotates_around_shared_pivot_and_detours_when_blocked(){
+    use super::formation_body::{FormationBody,BodyPose};
+    let mut sim=make_test_state();
+    sim.units[0].archetype=AiArchetype::Dreadnaught;
+    sim.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+    sim.units[0].heading=HexHeading::East;
+    sim.units[0].stats.scan_range=5;
+    let mut wing=sim.units[0].clone();
+    wing.id=3;wing.archetype=AiArchetype::Scout;
+    wing.footprint=Footprint::for_campaign_hull(AiArchetype::Scout);
+    wing.pos=CubeCoord::new(3,-3,0);
+    sim.units.push(wing);
+    sim.units[1].pos=CubeCoord::new(0,-3,3);
+    let blocked=sim.movement_blockers(&[1,3],BlockerKnowledge::Actual);
+    let body=FormationBody::join(&sim.grid,&[&sim.units[0],&sim.units[2]],&blocked).unwrap();
+    let origin=body.pose().anchor();
+    let target=CubeCoord::new(origin.x,origin.y-1,origin.z+1);
+    let next=BodyPose::at(target,HexHeading::NorthEast);
+    let mut direct=body.clone();
+    assert!(direct.advance(&sim.grid,next,&HashSet::new()));
+    let mut obstructed=body.clone();
+    assert!(!obstructed.advance(&sim.grid,next,&blocked));
+    assert_eq!(obstructed.pose(),body.pose());
+    let request=RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(target.x,target.z)]};
+    let route=sim.preview_route(&request).unwrap();
+    let steps=route.legs[0].steps.as_ref().unwrap();
+    assert!(steps.len()>1);
+    let mut replay=body.clone();
+    for step in steps {
+        let pose=BodyPose::at(CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r),step.heading.unwrap());
+        assert!(replay.advance(&sim.grid,pose,&blocked));
+    }
+    assert_eq!(replay.pose().anchor(),target);
+    assert_eq!(replay.separation_signature(replay.pose()),body.separation_signature(body.pose()));
 }

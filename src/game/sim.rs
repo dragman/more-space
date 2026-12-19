@@ -19,6 +19,7 @@ mod navigation;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod navigation_harness;
 mod occupancy;
+mod formation_body;
 use occupancy::{BlockerKnowledge, Footprint, FormationFootprint};
 pub use navigation::{RouteRequest, RoutePreview};
 pub use extraction::ExtractionStatus;
@@ -1421,6 +1422,30 @@ impl SimState {
                 events.push(SimEvent::UnitDecision{unit_id:self.units[i].id,intent:meta.as_ref().map_or(DecisionIntent::Advance,|m|m.intent_kind),reason:meta.map_or_else(||"formation move".to_string(),|m|m.reason),target:Some(CellRef::from_coord(&target))});
             }
             let budget=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
+            if members.len()>1 {
+                let blocked=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Actual);
+                let known=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Preview(self.units[members[0]].team_id));
+                let refs:Vec<_>=members.iter().map(|&i|&self.units[i]).collect();
+                let Ok(mut body)=formation_body::FormationBody::join(&self.grid,&refs,&known) else {continue;};
+                if !body.fits(&self.grid,body.pose(),&blocked){continue;}
+                let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {continue;};
+                for step in route.into_iter().take(movement_steps(budget)) {
+                    let Some(heading)=step.heading else {break;};
+                    let anchor=CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r);
+                    let next=formation_body::BodyPose::at(anchor,heading);
+                    let from_pose=body.pose();
+                    let assemble=members.iter().any(|&i|self.units[i].heading!=from_pose.heading);
+                    if !body.advance(&self.grid,next,&blocked){break;}
+                    let motion=FormationMotion{pivot_from:CellRef::from_coord(&from_pose.anchor()),pivot_to:CellRef::from_coord(&next.anchor()),aligned_heading:from_pose.heading,assemble};
+                    for (id,at,_) in body.member_cells(next) {
+                        let unit=self.units.iter_mut().find(|u|u.id==id).unwrap();
+                        let from=unit.pos;let from_heading=unit.heading;
+                        unit.pos=at;unit.heading=next.heading;
+                        events.push(SimEvent::UnitMoved{unit_id:id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&at),from_heading,to_heading:next.heading,movement_range:unit.stats.movement_range,formation_turn_after_move:Some(false),formation_motion:Some(motion.clone())});
+                    }
+                }
+                continue;
+            }
             let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {continue;};
             let origin=formation::anchor(&members.iter().map(|&i|self.units[i].pos).collect::<Vec<_>>());
             let footprint=FormationFootprint::new(origin,members.iter().map(|&i| &self.units[i]));
@@ -1431,7 +1456,12 @@ impl SimState {
                 let positions:Vec<_>=members.iter().map(|&i|self.units[i].pos).collect();
                 let anchor=formation::anchor(&positions);
                 let next_pose=FormationFootprint::step_pose(anchor,target_anchor);
-                if !footprint.transition_fits(&self.grid,anchor,pose,target_anchor,next_pose,&blocked){break;}
+                let after=step.turn_after_move.unwrap_or(false);
+                if !footprint.transition_fits_order(&self.grid,anchor,pose,target_anchor,next_pose,&blocked,after){break;}
+                // All formation members use the same phase timing, including
+                // scouts and members already facing the travel heading.
+                let shared_turn=(members.len()>1&&footprint.is_extended()
+                    &&members.iter().any(|&i|self.units[i].heading!=HexHeading::ALL[next_pose])).then_some(after);
                 pose=next_pose;
                 let delta=(step.cell.q-anchor.x,-step.cell.q-step.cell.r-anchor.y,step.cell.r-anchor.z);
                 let destinations:Vec<_>=positions.iter().map(|c|CubeCoord::new(c.x+delta.0,c.y+delta.1,c.z+delta.2)).collect();
@@ -1441,7 +1471,7 @@ impl SimState {
                     let from=unit.pos;let from_heading=unit.heading;
                     unit.heading=HexHeading::from_step(&from,&next).expect("adjacent formation step");
                     unit.pos=next;
-                    events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range});
+                    events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range,formation_turn_after_move:shared_turn,formation_motion:None});
                 }
             }
         }

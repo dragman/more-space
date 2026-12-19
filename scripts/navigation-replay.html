@@ -7,25 +7,44 @@
 </style>
 <h1>Navigation replay</h1>
 <header><label>Trace <input id="file" type="file" accept=".json,.jsonl"></label><label>Scenario <select id="scenario" disabled></select></label></header>
-<div class="controls"><button id="prev" disabled>Previous</button><input id="frame" type="range" min="0" max="0" value="0" disabled><button id="next" disabled>Next</button><span id="step">Initial state</span></div>
+<div class="controls"><button id="prev" disabled>Previous</button><button id="play" disabled>Play</button><input id="frame" type="range" min="0" max="0" value="0" disabled><button id="next" disabled>Next</button><span id="step">Initial state</span></div>
 <p id="legend">Green: team 0 · orange: team 1 · grey: fixed obstacles · purple: extraction · dashed: planned routes</p>
 <canvas id="map" width="1000" height="720" aria-label="Canonical occupied hexes and route preview"></canvas>
 <pre id="status">Load a traces.jsonl file from the navigation workflow.</pre>
 <script type="module">
 const $=id=>document.getElementById(id);
 const canvas=$("map"),ctx=canvas.getContext("2d");
-let traces=[],trace=null,frames=[];
+let traces=[],trace=null,frames=[],timer=null;
+function stop(){clearInterval(timer);timer=null;$("play").textContent="Play"}
 function load(index){
-  trace=traces[index];frames=[{label:"Initial state",units:trace.initial,plans:trace.frames[0]?.plans??[]}];
+  stop();trace=traces[index];
+  if(trace.schema===2){frames=trace.frames;$("frame").max=frames.length-1;$("frame").value=0;render();return;}
+  frames=[{label:"Initial state",units:trace.initial,plans:trace.frames[0]?.plans??[]}];
   for(const turn of trace.frames){
     turn.poses.forEach((units,i)=>frames.push({label:"Turn "+turn.turn+" · step "+(i+1),units,plans:turn.plans}));
     frames.push({label:"Turn "+turn.turn+" · resolved",units:turn.units,plans:turn.plans});
   }
   $("frame").max=frames.length-1;$("frame").value=0;render();
 }
+function renderPhysical(f,index){
+  $("step").textContent=f.phase+" · "+(index+1)+"/"+frames.length;
+  $("prev").disabled=index===0;$("next").disabled=index===frames.length-1;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const scale=canvas.height/13,xy=p=>[canvas.width/2+p[0]*scale,canvas.height/2+p[1]*scale];
+  for(const polygon of trace.blockers){ctx.beginPath();polygon.forEach((p,i)=>i?ctx.lineTo(...xy(p)):ctx.moveTo(...xy(p)));ctx.closePath();ctx.fillStyle="#646e7b";ctx.fill();}
+  for(const h of f.hulls){
+    const [x,y]=xy(h.centre);ctx.save();ctx.translate(x,y);ctx.rotate(h.angle);
+    ctx.fillStyle=f.internal_overlap||f.external_overlap?"#e95e56":h.id===1?"#36d39d":"#69a9f5";
+    ctx.fillRect(-h.length*scale/2,-h.width*scale/2,h.length*scale,h.width*scale);
+    ctx.beginPath();ctx.moveTo(h.length*scale/2,0);ctx.lineTo(h.length*scale/5,-h.width*scale/4);ctx.lineTo(h.length*scale/5,h.width*scale/4);ctx.closePath();ctx.fillStyle="#0c1117";ctx.fill();ctx.restore();
+    ctx.fillStyle="#e4eaf0";ctx.fillText(String(h.id),x+5,y-8);
+  }
+  $("status").textContent=JSON.stringify({phase:f.phase,internal_overlap:f.internal_overlap,external_overlap:f.external_overlap},null,2);
+}
 function render(){
   if(!trace)return;
   const index=Number($("frame").value),f=frames[index],radius=trace.grid_radius;
+  if(trace.schema===2){renderPhysical(f,index);return;}
   $("step").textContent=f.label;$("prev").disabled=index===0;$("next").disabled=index===frames.length-1;
   ctx.clearRect(0,0,canvas.width,canvas.height);
   const scale=Math.min(canvas.width/(Math.sqrt(3)*(2*radius+2)),canvas.height/(3*radius+3));
@@ -62,12 +81,13 @@ $("file").onchange=async()=>{
   try{
     const file=$("file").files[0];if(!file)return;
     const data=await file.text();try{const parsed=JSON.parse(data);traces=Array.isArray(parsed)?parsed:[parsed]}catch{traces=data.trim().split(/\r?\n/).filter(Boolean).map(JSON.parse)}
-    if(!traces.length||traces.some(t=>t.schema!==1||!Array.isArray(t.frames)))throw Error("Unsupported trace schema");
+    if(!traces.length||traces.some(t=>![1,2].includes(t.schema)||!Array.isArray(t.frames)))throw Error("Unsupported trace schema");
     $("scenario").replaceChildren(...traces.map((t,i)=>new Option(t.scenario+" · seed "+t.seed,i)));
-    $("scenario").disabled=false;$("frame").disabled=false;load(0);
+    $("scenario").disabled=false;$("frame").disabled=false;$("play").disabled=false;load(0);
   }catch(e){$("status").textContent=String(e);}
 };
 $("scenario").onchange=()=>load(Number($("scenario").value));$("frame").oninput=render;
+$("play").onclick=()=>{if(timer){stop();return;}if(Number($("frame").value)===frames.length-1)$("frame").value=0;render();$("play").textContent="Pause";timer=setInterval(()=>{if(Number($("frame").value)>=frames.length-1){stop();return;}$("frame").value=Number($("frame").value)+1;render();},trace.schema===2?35:350);};
 $("prev").onclick=()=>{$("frame").value=Number($("frame").value)-1;render()};
 $("next").onclick=()=>{$("frame").value=Number($("frame").value)+1;render()};
 </script>

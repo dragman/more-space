@@ -5,11 +5,15 @@ use rand_chacha::ChaCha8Rng;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 
+#[cfg(not(target_arch = "wasm32"))]
 mod captured;
+#[cfg(test)]
+mod maneuvers;
+#[cfg(not(target_arch = "wasm32"))]
 pub use captured::run_navigation_capture;
 
 pub const NAVIGATION_SCENARIOS: &[&str] = &[
-    "open", "mixed-heading", "narrow", "crossing", "extraction", "blocked", "hidden-contact",
+    "open", "mixed-heading", "narrow", "crossing", "extraction", "blocked", "hidden-contact", "turn-clearance",
 ];
 
 fn c(q:i32,r:i32)->CubeCoord { CubeCoord::new(q,-q-r,r) }
@@ -57,7 +61,13 @@ fn spacings(units:&[Unit],orders:&[Order])->Vec<i64> {
             let a=units.iter().find(|u|u.id==*id).unwrap();
             for other in &order.ids[i+1..] {
                 let b=units.iter().find(|u|u.id==*other).unwrap();
-                out.push(squared_spacing(a.pos,b.pos));
+                // Double the physical centres to retain exact integer half-cell spacing.
+                let centre=|u:&Unit| {
+                    let cells:Vec<_>=u.occupied_cells().collect();
+                    if cells.len()==2 {c(cells[0].x+cells[1].x,cells[0].z+cells[1].z)}
+                    else {c(2*u.pos.x,2*u.pos.z)}
+                };
+                out.push(squared_spacing(centre(a),centre(b)));
             }
         }
     }
@@ -94,6 +104,11 @@ pub fn run_navigation(scenario:&str,seed:u64,max_turns:u32)->Result<Value,&'stat
             sim.units[1].heading=HexHeading::ALL[((seed/6)%6) as usize];
             orders[0].target=c(2,-3);
         },
+        "turn-clearance"=>{
+            sim.units=vec![unit(1,0,dread,c(0,0),east),unit(2,0,scout,c(4,0),east)];
+            orders[0].target=c(0,1);
+            // Unobstructed shared-pivot turn; blocked turns are tested separately.
+        },
         "narrow"|"blocked"=>{
             // Divide the board at q=0. The narrow case has a two-cell gap;
             // blocked has no gap. All obstacles are static one-cell scouts.
@@ -121,11 +136,38 @@ pub fn run_navigation(scenario:&str,seed:u64,max_turns:u32)->Result<Value,&'stat
     for (i,p) in walls.into_iter().enumerate(){sim.units.push(unit(100+i as u32,0,scout,p,east));}
     let rotation=(seed%6) as usize;
     for u in &mut sim.units {
+        let rotated:Vec<_>=u.occupied_cells().map(|p|rotate(p,rotation)).collect();
         u.pos=rotate(u.pos,rotation);
         let h=HexHeading::ALL.iter().position(|&h|h==u.heading).unwrap();
         u.heading=HexHeading::ALL[(h+rotation)%6];
+        if rotated.len()==2 && !u.occupies(rotated[1]) {u.pos=rotated[1];}
     }
     for order in &mut orders {order.target=rotate(order.target,rotation);}
+    if scenario=="extraction" {
+        // Rotate the whole destination hull, not merely its reference cell.
+        // Opposing axes rebase from the old rear to the other occupied cell.
+        let arrival=sim.units[0].heading;
+        if occupancy::axis_heading(arrival)!=arrival {
+            orders[0].target=rotate(c(5,0),rotation);
+        }
+    }
+    if scenario=="hidden-contact" {
+        // The obstacle must be in a swept intermediate pose, not a fixed
+        // offset from the old rear anchor. Keep the same 120-degree turn.
+        let origin=sim.units[0].pos;
+        let d=rotate(c(0,-1),rotation);
+        let target=c(origin.x+d.x,origin.z+d.z);
+        orders[0].target=target;
+        let u=&sim.units[0];
+        let heading=HexHeading::from_step(&origin,&target).unwrap();
+        let initial:HashSet<_>=u.occupied_cells().collect();
+        let dest:HashSet<_>=u.footprint.cells_at(target,heading).collect();
+        let blocker=occupancy::rotation_path(u.heading,heading).into_iter()
+            .flat_map(|h|u.footprint.cells_at(origin,h))
+            .find(|p|!initial.contains(p)&&!dest.contains(p))
+            .expect("intermediate turn cell");
+        sim.units[1].pos=blocker;
+    }
     for zone in &mut sim.extraction_zones {
         zone.cells=zone.cells.iter().map(|p|CellRef::from_coord(&rotate(coord(p),rotation))).collect();
     }
@@ -214,8 +256,183 @@ mod tests{
             for key in ["collision_violations","deformation_violations","replay_violations"] {
                 assert_eq!(a["metrics"][key],0,"{scenario}: {key}");
             }
-            if ["open","extraction"].contains(&scenario){assert_eq!(a["metrics"]["all_arrived"],true,"{scenario}");}
+            if ["open","extraction","turn-clearance"].contains(&scenario){assert_eq!(a["metrics"]["all_arrived"],true,"{scenario}");}
             if ["blocked","hidden-contact"].contains(&scenario){assert_eq!(a["metrics"]["all_arrived"],false,"{scenario}");}
         }
     }
+
+    // Exercise live preview and execution against the rigid-body geometry.
+    #[test]
+    fn navigation_traces_are_repeatable_and_safe_tight_pair_matrix(){
+        let config=SimConfig{grid_radius:8,team_count:2,min_units_per_team:1,max_units_per_team:1,max_loot:0,..SimConfig::default()};
+        let mut rng=ChaCha8Rng::seed_from_u64(0);
+        let mut sim=SimState::new_with_rosters_and_groups(&mut rng,config,&BTreeMap::new(),false,None,None,None);
+        sim.loot.clear();sim.exits.clear();sim.rival_fleets.clear();
+        let mut counts=BTreeMap::<&str,usize>::new();
+        let mut failures=Vec::new();
+        let dirs=[c(1,0),c(0,1),c(-1,1),c(-1,0),c(0,-1),c(1,-1)];
+        for dread_heading in HexHeading::ALL {
+            let dread=unit(1,0,AiArchetype::Dreadnaught,c(0,0),dread_heading);
+            let hull:HashSet<_>=dread.occupied_cells().collect();
+            let mut perimeter:Vec<_>=hull.iter().flat_map(|p|sim.grid.neighbors(p)).filter(|p|!hull.contains(p)).collect::<HashSet<_>>().into_iter().collect();
+            perimeter.sort_by_key(|p|(p.x,p.z));
+            for scout_pos in perimeter {
+                for scout_heading in HexHeading::ALL {
+                    for delta in dirs {
+                        sim.units=vec![dread.clone(),unit(2,0,AiArchetype::Scout,scout_pos,scout_heading)];
+                        let body=super::super::formation_body::FormationBody::join(&sim.grid,&[&sim.units[0],&sim.units[1]],&HashSet::new()).unwrap();
+                        let origin=body.pose().anchor();
+                        let target=c(origin.x+delta.x,origin.z+delta.z);
+                        let heading=HexHeading::from_step(&origin,&target).unwrap();
+                        let ahead=heading==body.pose().heading;
+                        let expected=body.member_cells(super::super::formation_body::BodyPose::at(target,heading));
+                        let order=Order{ids:vec![1,2],target,extraction:false};
+                        let plan=preview(&sim,&order);
+                        *counts.entry("cases").or_default()+=1;
+                        if ahead{*counts.entry("forward_cases").or_default()+=1;}
+                        let length=plan.legs[0].steps.as_ref().map(Vec::len);
+                        if length.is_none(){*counts.entry("no_route").or_default()+=1;}
+                        if length.is_some_and(|n|n>1){*counts.entry("detour").or_default()+=1;}
+                        sim.formation_moves=vec![FormationMove{unit_ids:order.ids.clone(),to_cell_id:pack_id(target.x,target.z)}];
+                        let mut events=Vec::new();
+                        sim.move_formations(&mut events);
+                        let movement:Vec<_>=events.iter().filter_map(|event|match event {
+                            SimEvent::UnitMoved{formation_motion:Some(motion),..}=>Some(motion),
+                            _=>None,
+                        }).collect();
+                        assert_eq!(movement.len(),2);
+                        for motion in movement {
+                            assert_eq!(coord(&motion.pivot_from),origin);
+                            assert_eq!(coord(&motion.pivot_to),target);
+                            assert_eq!(motion.aligned_heading,body.pose().heading);
+                            assert_eq!(motion.assemble,dread_heading!=body.pose().heading||scout_heading!=body.pose().heading);
+                        }
+                        let moved=sim.units[0].pos!=dread.pos;
+                        if !moved{
+                            *counts.entry("no_movement").or_default()+=1;
+                            if ahead{*counts.entry("forward_no_movement").or_default()+=1;}
+                        }
+                        let at_target=sim.units.iter().find(|u|u.id==body.pivot_id()).unwrap().pos==target;
+                        if !at_target{*counts.entry("not_at_target").or_default()+=1;}
+                        if length!=Some(1)&&failures.len()<12{
+                            failures.push(json!({"dread_heading":dread_heading,"scout_heading":scout_heading,"scout":CellRef::from_coord(&scout_pos),
+                                "origin":CellRef::from_coord(&origin),"target":CellRef::from_coord(&target),"route_length":length,"moved":moved}));
+                        }
+                        assert_eq!(collisions(&sim.grid,&sim.units),0);
+                        assert_eq!(length,Some(1),"direct route in empty space");
+                        assert_eq!(coord(&plan.origin),origin);
+                        for (id,position,_) in expected {
+                            let actual=sim.units.iter().find(|u|u.id==id).unwrap();
+                            assert_eq!(actual.pos,position,"shared pivot rotation");
+                            assert_eq!(actual.heading,heading,"forward movement");
+                        }
+                    }
+                }
+            }
+        }
+        println!("TIGHT_PAIR_MATRIX {}",json!({"counts":counts,"examples":failures}));
+        assert_eq!(counts.get("cases").copied(),Some(1728));
+        assert_eq!(counts.get("not_at_target").copied().unwrap_or(0),0);
+        assert_eq!(counts.get("forward_no_movement").copied().unwrap_or(0),0,"aligned direct translation must work");
+        assert_eq!(counts.get("no_movement").copied().unwrap_or(0),0,"tight formations must not deadlock in empty space");
+    }
+
+    #[test]
+    fn navigation_traces_are_repeatable_and_safe_rigid_body_tight_pair_matrix(){
+        use super::super::formation_body::{FormationBody,BodyPose};
+        let grid=Grid::new(8);
+        let blocked=HashSet::new();
+        let dirs=[c(1,0),c(0,1),c(-1,1),c(-1,0),c(0,-1),c(1,-1)];
+        let mut cases=0usize;
+        let mut rotations=0usize;
+        for dread_heading in HexHeading::ALL {
+            let dread=unit(1,0,AiArchetype::Dreadnaught,c(0,0),dread_heading);
+            let hull:HashSet<_>=dread.occupied_cells().collect();
+            let mut perimeter:Vec<_>=hull.iter().flat_map(|p|grid.neighbors(p)).filter(|p|!hull.contains(p)).collect::<HashSet<_>>().into_iter().collect();
+            perimeter.sort_by_key(|p|(p.x,p.z));
+            for scout_pos in perimeter {
+                for scout_heading in HexHeading::ALL {
+                    let scout=unit(2,0,AiArchetype::Scout,scout_pos,scout_heading);
+                    let initial=FormationBody::join(&grid,&[&dread,&scout],&blocked).expect("legal tight pair resolves alignment");
+                    let reversed=FormationBody::join(&grid,&[&scout,&dread],&blocked).unwrap();
+                    assert_eq!(initial.pose(),reversed.pose());
+                    assert_eq!(initial.pivot_id(),reversed.pivot_id());
+                    assert_eq!(initial.member_positions(initial.pose()),reversed.member_positions(reversed.pose()));
+                    let origin=initial.pose().anchor();
+                    let signature=initial.separation_signature(initial.pose());
+                    let positions=initial.member_cells(initial.pose());
+                    assert_eq!(positions[0].1,dread.pos);
+                    assert_eq!(positions[1].1,scout.pos);
+                    for delta in dirs {
+                        let target=c(origin.x+delta.x,origin.z+delta.z);
+                        let mut body=initial.clone();
+                        let (arrivals,previous)=body.search(&grid,&blocked,&[target]);
+                        let route=body.route_from_search(target,&arrivals,&previous).expect("no deadlock in empty space");
+                        assert_eq!(route.len(),1,"no detour in open space");
+                        let next=route[0];
+                        assert_eq!(next.heading,HexHeading::from_step(&origin,&target).unwrap(),"never crab walk");
+                        if next.heading!=initial.pose().heading{rotations+=1;}
+                        // A destination-only obstacle must stop the prototype atomically.
+                        let before:HashSet<_>=body.member_cells(body.pose()).into_iter().flat_map(|(_,_,v)|v).collect();
+                        if let Some(obstacle)=body.member_cells(next).into_iter().flat_map(|(_,_,v)|v).find(|p|!before.contains(p)){
+                            let mut obstructed=body.clone();
+                            assert!(!obstructed.advance(&grid,next,&HashSet::from([obstacle])));
+                            assert_eq!(obstructed.pose(),body.pose());
+                        }
+                        assert!(body.advance(&grid,next,&blocked));
+                        assert_eq!(body.pose().anchor(),target);
+                        assert_eq!(body.pivot_id(),initial.pivot_id());
+                        // Membership and physical centre separation remain rigid;
+                        // non-pivot reference cells may rebase on reversal.
+                        for ((id,_,_),(next_id,_,_)) in positions.iter().zip(body.member_cells(body.pose())) {
+                            assert_eq!(*id,next_id);
+                        }
+                        assert_eq!(body.separation_signature(body.pose()),signature);
+                        assert!(body.physically_disjoint());
+                        // The next route must use the same resolved body, not reconstruct it.
+                        let back=BodyPose::at(origin,HexHeading::from_step(&target,&origin).unwrap());
+                        assert!(body.advance(&grid,back,&blocked));
+                        assert_eq!(body.separation_signature(body.pose()),signature);
+                        cases+=1;
+                    }
+                }
+            }
+        }
+        assert_eq!(cases,1728);
+        println!("RIGID_BODY_TIGHT_MATRIX {}",json!({"cases":cases,"rotations":rotations,"failures":0}));
+    }
+    #[test]
+    fn navigation_traces_are_repeatable_and_safe_pivot_reversal_keeps_dread_hull_centre(){
+        use super::super::formation_body::{FormationBody,BodyPose};
+        let grid=Grid::new(8);
+        for heading in HexHeading::ALL {
+            let dread=unit(1,0,AiArchetype::Dreadnaught,c(0,0),heading);
+            let scout=unit(2,0,AiArchetype::Scout,c(3,0),heading);
+            let body=FormationBody::join(&grid,&[&dread,&scout],&HashSet::new()).unwrap();
+            assert_eq!(body.pose().heading,heading);
+            assert_eq!(body.pivot_id(),1);
+            let opposite=HexHeading::ALL[(occupancy::heading_index(heading)+3)%6];
+            let reversed=BodyPose::at(body.pose().anchor(),opposite);
+            let before=body.member_cells(body.pose());
+            let after=body.member_cells(reversed);
+            assert_eq!(before[0],after[0],"pivot dread retains both occupied cells");
+            assert_eq!(body.separation_signature(body.pose()),body.separation_signature(reversed));
+        }
+    }
+    #[test]
+    fn navigation_traces_are_repeatable_and_safe_rigid_body_join_rejects_overlap(){
+        use super::super::formation_body::FormationBody;
+        let grid=Grid::new(8);
+        let a=unit(1,0,AiArchetype::Dreadnaught,c(0,0),HexHeading::East);
+        let b=unit(2,0,AiArchetype::Scout,c(0,0),HexHeading::East);
+        assert!(FormationBody::join(&grid,&[&a,&b],&HashSet::new()).is_err());
+        // The scout is in the forward cell: a different common heading
+        // is needed to make the axis-anchored hull physically disjoint.
+        let touching=unit(2,0,AiArchetype::Scout,c(1,0),HexHeading::East);
+        assert!(a.occupies(touching.pos));
+        let body=FormationBody::join(&grid,&[&a,&touching],&HashSet::new()).unwrap();
+        assert_ne!(body.pose().heading,HexHeading::East);
+        assert!(body.physically_disjoint());
+    }
 }
+

@@ -35,8 +35,11 @@ jobs:
             native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
       - name: Native harness regression
         run: |
-          cargo test navigation_traces_are_repeatable_and_safe
-          cargo test stranded_capture_replay_is_deterministic
+          mkdir -p navigation-artifacts
+          NAVIGATION_MANOEUVRE_TRACE=navigation-artifacts/manoeuvres.jsonl cargo test navigation_traces_are_repeatable_and_safe -- --nocapture
+          cat navigation-artifacts/manoeuvres.jsonl.disband.jsonl >> navigation-artifacts/manoeuvres.jsonl
+          rm navigation-artifacts/manoeuvres.jsonl.disband.jsonl
+          cargo test stranded_capture_replay_is_deterministic -- --nocapture
       - name: Build canonical native resolver
         run: cargo build --release --bin playtest
       - name: Run matched scenarios and verify repeatability
@@ -55,7 +58,7 @@ jobs:
           python3 - <<'PY'
           import collections, json, pathlib, os
           traces=[json.loads(l) for l in pathlib.Path('navigation-artifacts/traces.jsonl').read_text().splitlines()]
-          assert len(traces)==84
+          assert len(traces)==96
           by_case=collections.defaultdict(list)
           for t in traces: by_case[t['scenario']].append(t['metrics'])
           print('| Scenario | Arrived | Deadlock | Collision | Deformation | Replay errors | Off-heading steps |')
@@ -70,8 +73,9 @@ jobs:
           pathlib.Path('navigation-artifacts/summary.md').write_text(report)
           with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f: f.write(report)
           assert all(not any(t['metrics'][k] for k in ('collision_violations','deformation_violations','replay_violations')) for t in traces)
-          assert all(t['metrics']['all_arrived'] for t in traces if t['scenario'] in ('open','extraction'))
+          assert all(t['metrics']['all_arrived'] for t in traces if t['scenario'] in ('open','extraction','turn-clearance'))
           assert all(not t['metrics']['all_arrived'] for t in traces if t['scenario'] in ('blocked','hidden-contact'))
+          assert all(t['groups'][0]['steps']==1 for t in traces if t['scenario']=='turn-clearance')
           PY
       - name: Report captured fleet route availability
         run: |
@@ -82,6 +86,7 @@ jobs:
               out={k:{v:r[k][v] for v in ('candidate_endpoints','reachable_endpoints','initial_pose_fits','direct_steps','initial_out_of_bounds','physical_violations')} for k in ('known','actual','empty')}
               out['individuals']=[(i['unit_id'],i['actual']['reachable_endpoints']) for i in r['individuals']]
               print("CAPTURE_REPLAY",json.dumps(out))
+              print("RIGID_BODY_CAPTURE",json.dumps({k:v["reachable_endpoints"] for k,v in r["rigid_body_prototype"].items()}))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
