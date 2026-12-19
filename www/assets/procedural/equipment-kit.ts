@@ -1,4 +1,5 @@
 import { Mesh, MeshBuilder, Scene, TransformNode, Material } from "@babylonjs/core";
+import { chamferedBox, hollowTube } from "./geometry";
 import type { ModuleKind } from "../../bindings/ModuleKind";
 import { createSalvageMaterials } from "./materials";
 
@@ -13,10 +14,11 @@ export function buildEquipment(scene:Scene,kind:ModuleKind,materials:EquipmentMa
  const part=(m:Mesh,x:number,y:number,z:number,mat:Material)=>{
   m.parent=root;m.position.set(x,y,z);m.material=mat;m.isPickable=false;return m;
  };
- const box=(n:string,w:number,h:number,d:number,x:number,y:number,z:number,m:Material)=>part(MeshBuilder.CreateBox(n,{width:w,height:h,depth:d},scene),x,y,z,m);
+ const box=(n:string,w:number,h:number,d:number,x:number,y:number,z:number,m:Material)=>part(chamferedBox(n,scene,w,h,d),x,y,z,m);
  const tube=(n:string,l:number,a:number,b:number,x:number,y:number,z:number,m:Material)=>{
-  const mesh=part(MeshBuilder.CreateCylinder(n,{height:l,diameterTop:a,diameterBottom:b,tessellation:16},scene),x,y,z,m);mesh.rotation.z=-Math.PI/2;return mesh;
+  const mesh=part(MeshBuilder.CreateCylinder(n,{height:l,diameterTop:a,diameterBottom:b,tessellation:32},scene),x,y,z,m);mesh.rotation.z=-Math.PI/2;return mesh;
  };
+ const bore=(n:string,l:number,a:number,b:number,wall:number,x:number,y:number,z:number,m:Material)=>part(hollowTube(n,scene,l,a,b,wall),x,y,z,m);
  const socket=(name:string,x:number,y:number,z:number)=>{
   const node=new TransformNode(name,scene);node.parent=root;node.position.set(x,y,z);return node;
  };
@@ -30,8 +32,8 @@ export function buildEquipment(scene:Scene,kind:ModuleKind,materials:EquipmentMa
   for(const z of [-.24,.24]){
    box("capacitor",.38,.20,.12,-.23,.25,z,frame);
    box("charge-indicator",.16,.045,.025,-.23,.29,z*1.28,open);
-   tube("barrel",.75,.105,.15,.43,.25,z*.55,frame);
-   tube("muzzle-collar",.12,.18,.18,.79,.25,z*.55,hull);
+   bore("barrel",.75,.105,.15,.018,.43,.25,z*.55,frame);
+   bore("muzzle-collar",.12,.18,.18,.037,.79,.25,z*.55,hull);
   }
   functional=socket("muzzle",.85,.25,0);break;
  case "reinforced_armour":
@@ -62,9 +64,9 @@ export function buildEquipment(scene:Scene,kind:ModuleKind,materials:EquipmentMa
   tube("drive-core",.66,.42,.42,.04,.33,0,hull);
   for(const x of [-.20,.20])tube("retaining-ring",.09,.48,.48,x,.33,0,frame);
   for(const z of [-.25,.25])tube("feed-line",.52,.075,.075,.03,.33,z,frame);
-  tube("nozzle",.28,.28,.52,-.42,.33,0,frame);
-  tube("nozzle-rim",.07,.53,.53,-.58,.33,0,hull);
-  tube("recessed-throat",.025,.29,.29,-.62,.33,0,open);
+  bore("nozzle",.28,.28,.52,.035,-.42,.33,0,frame);
+  bore("nozzle-rim",.07,.53,.53,.045,-.58,.33,0,hull);
+  tube("recessed-throat",.025,.21,.21,-.30,.33,0,open);
   functional=socket("exhaust",-.64,.33,0);break;
  default: {const exhaustive:never=kind;throw new Error("Unknown equipment "+exhaustive);}
  }
@@ -72,5 +74,8 @@ export function buildEquipment(scene:Scene,kind:ModuleKind,materials:EquipmentMa
 }
 
 export function createEquipmentPreview(scene:Scene,kind:ModuleKind){
- return buildEquipment(scene,kind,createSalvageMaterials(scene)).root;
+ const materials=createSalvageMaterials(scene);
+ // Equipment finishes use uniform roughness to avoid noisy small-scale detail.
+ for(const surface of [materials.hull,materials.frame])surface.metallicTexture=null;
+ return buildEquipment(scene,kind,materials).root;
 }
