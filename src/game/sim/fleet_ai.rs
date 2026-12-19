@@ -304,8 +304,9 @@ impl SimState {
                 charge = true;
                 goal_at(Goal::Extract, anchor)
             } else {
-                let target=self.ranked_extraction_targets(anchor,&members,&footprint,&occupied,&valid,&safe)
-                    .into_iter().find(|&p|!footprint.is_extended()||self.extraction_route_fits(anchor,&members,&footprint,&occupied,p)).unwrap_or(anchor);
+                let ranked=self.ranked_extraction_targets(anchor,&members,&footprint,&occupied,&valid,&safe);
+                let reachable=if footprint.is_extended(){self.reachable_extraction_targets(anchor,&members,&footprint,&occupied,ranked)}else{ranked};
+                let target=reachable.into_iter().next().unwrap_or(anchor);
                 goal_at(Goal::Extract, target)
             }
         } else if can_hunt {

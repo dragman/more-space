@@ -82,11 +82,13 @@ impl SimState {
         ranked.sort_by_key(|(_,key)|*key);
         ranked.into_iter().map(|(p,_)|p).collect()
     }
-    pub(super) fn extraction_route_fits(&self,anchor:CubeCoord,members:&[&Unit],footprint:&FormationFootprint,
-        blocked:&std::collections::HashSet<CubeCoord>,target:CubeCoord)->bool{
-        let Some(route)=navigation::pose_path(&self.grid,footprint,blocked,anchor,occupancy::INITIAL_POSE,target) else{return false;};
-        let pose=route.last().map_or(occupancy::INITIAL_POSE,|&(_,h)|h);
-        self.arrival_coverage(anchor,members,target,pose).is_some()
+    pub(super) fn reachable_extraction_targets(&self,anchor:CubeCoord,members:&[&Unit],footprint:&FormationFootprint,
+        blocked:&std::collections::HashSet<CubeCoord>,ranked:Vec<CubeCoord>)->Vec<CubeCoord>{
+        if !footprint.is_extended(){
+            return ranked.into_iter().filter(|&p|navigation::pose_path(&self.grid,footprint,blocked,anchor,occupancy::INITIAL_POSE,p).is_some()).collect();
+        }
+        let arrivals=navigation::pose_arrivals(&self.grid,footprint,blocked,anchor,&ranked);
+        ranked.into_iter().filter(|p|arrivals.get(p).is_some_and(|&pose|self.arrival_coverage(anchor,members,*p,pose).is_some())).collect()
     }
 
     pub(super) fn scripted_extraction_targets(&self,team:TeamId)->std::collections::BTreeMap<u32,Vec<CellRef>> {
@@ -99,8 +101,8 @@ impl SimState {
                 let footprint=FormationFootprint::new(u.pos,[u]);
                 let fits=|p|footprint.fits_any(&self.grid,p,&blocked);
                 let safe=|p|contacts.iter().all(|e|cube_distance(&p,e)>3);
-                self.ranked_extraction_targets(u.pos,&[u],&footprint,&blocked,&fits,safe).into_iter()
-                    .filter(|&p|self.extraction_route_fits(u.pos,&[u],&footprint,&blocked,p))
+                let ranked=self.ranked_extraction_targets(u.pos,&[u],&footprint,&blocked,&fits,safe);
+                self.reachable_extraction_targets(u.pos,&[u],&footprint,&blocked,ranked).into_iter()
                     .map(|p|CellRef::from_coord(&p)).collect()
             };
             (u.id,targets)

@@ -1,4 +1,4 @@
-//! Deterministic A* over formation anchors. A node is traversable only if
+//! Deterministic routing over formation anchors and extended hull poses. A node is traversable only if
 //! every member's translated footprint fits. Planning never consults hidden
 //! contacts; execution checks actual occupancy before committing each step.
 use super::{formation, BlockerKnowledge, CellRef, CubeCoord, FormationFootprint, Grid, HexHeading, SimState};
@@ -73,8 +73,46 @@ pub(super) fn path(grid: &Grid, origin: CubeCoord, target: CubeCoord, fits: impl
     None
 }
 
-/// A* over (anchor, arrival heading). Singleton formations retain the
-/// existing anchor-only route and its exact deterministic tie-break.
+/// A deterministic shortest-path traversal of (anchor, arrival heading).
+/// All steps cost the same. Target-independent ordering lets extraction
+/// evaluate multiple destinations with the same traversal that movement uses.
+type Pose=(CubeCoord,usize);
+fn search_poses(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCoord>,
+    origin:CubeCoord,start_pose:usize,targets:&[CubeCoord])
+    ->(HashMap<CubeCoord,usize>,HashMap<Pose,Pose>){
+    let mut remaining:HashSet<_>=targets.iter().copied()
+        .filter(|&p|p==origin||footprint.fits_any(grid,p,blocked)).collect();
+    let start=(origin,start_pose);
+    let mut visited=HashSet::from([start]);
+    let mut queue=std::collections::VecDeque::from([start]);
+    let mut arrivals=HashMap::new();
+    let mut previous=HashMap::new();
+    while !remaining.is_empty(){
+        let Some((current,pose))=queue.pop_front() else{break;};
+        if remaining.remove(&current){
+            arrivals.insert(current,pose);
+            if remaining.is_empty(){break;}
+        }
+        let mut neighbors=grid.neighbors(&current);
+        neighbors.sort_by_key(|p|(p.x,p.z));
+        for next in neighbors{
+            let next_pose=FormationFootprint::step_pose(current,next);
+            let node=(next,next_pose);
+            if visited.contains(&node)
+                ||!footprint.transition_fits(grid,current,pose,next,next_pose,blocked){continue;}
+            visited.insert(node);
+            previous.insert(node,(current,pose));
+            queue.push_back(node);
+        }
+    }
+    (arrivals,previous)
+}
+
+pub(super) fn pose_arrivals(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCoord>,
+    origin:CubeCoord,targets:&[CubeCoord])->HashMap<CubeCoord,usize>{
+    search_poses(grid,footprint,blocked,origin,INITIAL_POSE,targets).0
+}
+
 pub(super) fn pose_path(grid:&Grid, footprint:&FormationFootprint, blocked:&HashSet<CubeCoord>,
     origin:CubeCoord, start_pose:usize,target:CubeCoord)->Option<Vec<(CubeCoord,usize)>>{
     if !footprint.is_extended(){
@@ -82,35 +120,11 @@ pub(super) fn pose_path(grid:&Grid, footprint:&FormationFootprint, blocked:&Hash
         let mut from=origin;
         return Some(route.into_iter().map(|p|{let h=FormationFootprint::step_pose(from,p);from=p;(p,h)}).collect());
     }
-    if origin==target{return Some(Vec::new());}
-    if !footprint.fits_any(grid,target,blocked){return None;}
-    let mut open=BinaryHeap::new();
-    let start=(origin,start_pose);
-    let mut costs=HashMap::from([(start,0u64)]);
-    let mut previous=HashMap::new();
-    let h=travel_ticks(&origin,&target);
-    open.push(Reverse((h,h,origin.x,origin.z,start_pose,0u64)));
-    while let Some(Reverse((_,_,x,z,pose,cost)))=open.pop(){
-        let current=CubeCoord::new(x,-x-z,z);
-        let state=(current,pose);
-        if costs.get(&state)!=Some(&cost){continue;}
-        if current==target{
-            let mut route=Vec::new();let mut node=state;
-            while node!=start{route.push(node);node=previous[&node];}
-            route.reverse();return Some(route);
-        }
-        for next in grid.neighbors(&current){
-            let next_pose=FormationFootprint::step_pose(current,next);
-            let node=(next,next_pose);
-            let g=cost+CELL_STEP_TICKS;
-            if costs.get(&node).is_some_and(|old|*old<=g)
-                ||!footprint.transition_fits(grid,current,pose,next,next_pose,blocked){continue;}
-            costs.insert(node,g);previous.insert(node,state);
-            let h=travel_ticks(&next,&target);
-            open.push(Reverse((g+h,h,next.x,next.z,next_pose,g)));
-        }
-    }
-    None
+    let (arrivals,previous)=search_poses(grid,footprint,blocked,origin,start_pose,&[target]);
+    let mut node=(target,*arrivals.get(&target)?);
+    let mut route=Vec::new();
+    while node!=(origin,start_pose){route.push(node);node=previous[&node];}
+    route.reverse();Some(route)
 }
 
 impl SimState {
