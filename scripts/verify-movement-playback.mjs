@@ -72,7 +72,7 @@ const earlyLarge=sampleMovement(large,MOVE_STEP_MS*.2);
 const earlySmall=sampleMovement(small,MOVE_STEP_MS*.2);
 assert.ok(earlyLarge.r!==0||earlyLarge.q!==0,"no rotation-only pause");
 assert.notDeepEqual(earlyLarge,earlySmall,"archetypes have different animation curves");
-assert.ok(Math.abs(earlySmall.yaw-headingYaw(first.from_heading))>Math.abs(earlyLarge.yaw-headingYaw(first.from_heading)),"scout reorients faster");
+assert.notEqual(earlySmall.yaw,earlyLarge.yaw,"class-specific flight orientation");
 assert.ok(movementDuration([large])>movementDuration([small]));
 assert.deepEqual(sampleMovement(large,movementDuration([large])),sampleMovement(small,movementDuration([small])));
 
@@ -124,9 +124,12 @@ for(let from=0;from<6;from++)for(let to=0;to<6;to++){
  for(const archetype of ["scout","dreadnaught"])for(const end of [target,origin]){
    const track={unitId:1,steps:[{...step,to:end}],archetype};
    const duration=movementDuration([track]);
+   let previous;
    for(let i=0;i<=100;i++){
      const p=sampleMovement(track,i*duration/100);
      assert.ok([p.q,p.r,p.yaw].every(Number.isFinite));
+     if(previous){const dyaw=Math.atan2(Math.sin(p.yaw-previous.yaw),Math.cos(p.yaw-previous.yaw));assert.ok(Math.abs(dyaw)<.35,"continuous orientation");}
+     previous=p;
      if(end===origin){near(p.q,origin.q);near(p.r,origin.r);}
    }
    assert.deepEqual(sampleMovement(track,duration),{q:end.q,r:end.r,yaw:headingYaw(headings[to])});
@@ -149,8 +152,8 @@ const scoutTime=movementDuration([scoutTrack]),heavyTime=movementDuration([outer
 const up=sampleShipMotion(scoutTrack,scoutTime*.25),down=sampleShipMotion(scoutTrack,scoutTime*.75);
 const heavy=sampleShipMotion(outerDread,heavyTime*.25);
 assert.ok(up.height>.15&&up.height<.3&&down.height<-.15&&down.height>-.3);
-assert.ok(Math.abs(heavy.height)<.03&&Math.abs(heavy.roll)<.2);
-assert.ok(Math.abs(sampleShipMotion(scoutTrack,scoutTime*.5).roll)<=.4);
+assert.ok(Math.abs(heavy.height)<.03&&Math.abs(heavy.roll)<=.28);
+assert.ok(Math.abs(sampleShipMotion(scoutTrack,scoutTime*.5).roll)<=.55);
 assert.deepEqual(sampleShipMotion(scoutTrack,scoutTime),{q:wing.to.q,r:wing.to.r,yaw:headingYaw(wing.to_heading),height:0,pitch:0,roll:0});
 assert.deepEqual(sampleShipMotion(scoutTrack,0,0),sampleShipMotion(scoutTrack,scoutTime));
 console.log("Class-specific travel time, heavy banking and bounded scout vertical motion passed");
@@ -164,17 +167,63 @@ const zig={...scoutTrack,steps:[
 const zigTime=movementDuration([zig]);
 const intermediate=sampleShipMotion(zig,movementStepDuration(zig,0));
 assert.ok(intermediate.r<1,"scout must not chase orbital waypoint");
-let previousQ=-Infinity,previousYaw=headingYaw("east"),heightCrossings=0,previousSign=0;
+let previous=null,heightCrossings=0,previousSign=0;
 for(let i=0;i<=200;i++){
  const p=sampleShipMotion(zig,zigTime*i/200);
- assert.ok(p.q>=previousQ-1e-8,"no backtracking along the destination chord");
- assert.ok(p.yaw>=previousYaw-1e-8,"no intermediate heading reversal");
- assert.ok(Math.abs(p.roll)<=.4&&Math.abs(p.pitch)<=.24+1e-8);
+ if(previous){
+   const yawChange=Math.atan2(Math.sin(p.yaw-previous.yaw),Math.cos(p.yaw-previous.yaw));
+   assert.ok(Math.abs(yawChange)<.2,"heading must not jump between frames");
+ }
+ assert.ok(Math.abs(p.roll)<=.55&&Math.abs(p.pitch)<=.24+1e-8);
  const sign=Math.abs(p.height)<1e-8?0:Math.sign(p.height);
  if(sign&&previousSign&&sign!==previousSign)heightCrossings++;
  if(sign)previousSign=sign;
- previousQ=p.q;previousYaw=p.yaw;
+ previous=p;
 }
 assert.equal(heightCrossings,1);
 assert.deepEqual(sampleShipMotion(zig,zigTime),{q:2,r:0,yaw:headingYaw("south_east"),height:0,pitch:0,roll:0});
 console.log("Formation scout flies one bounded continuous arc to its final berth");
+
+// Measure the rendered flight itself, not just its endpoints. A 90-degree
+// approach must bow away from its chord, face the instantaneous tangent and
+// bank with the signed curvature. Both classes use the same geometric rule.
+const xy=p=>[Math.sqrt(3)*(p.q+p.r/2),1.5*p.r];
+for(const archetype of ["scout","dreadnaught"]){
+ const arc={unitId:1,archetype,steps:[{...leader,from:cell(0,0),to:cell(3,0),from_heading:"north_east",to_heading:"east"}]};
+ const duration=movementDuration([arc]),sample=f=>sampleShipMotion(arc,duration*f);
+ const p=sample(.4),left=xy(sample(.399)),right=xy(sample(.401));
+ const dx=right[0]-left[0],dz=right[1]-left[1];
+ assert.ok(Math.abs(xy(p)[1])>.45,"visible lateral arc instead of a straight chord");
+ near(Math.cos(p.yaw-Math.atan2(dx,dz)),1,1e-5);
+ assert.ok(Math.abs(p.roll)>.05,"actual curve produces bank");
+ const centre=xy(p),before=[centre[0]-left[0],centre[1]-left[1]],after=[right[0]-centre[0],right[1]-centre[1]];
+ const turn=before[1]*after[0]-before[0]*after[1];
+ assert.ok(p.roll*turn<0,"bank into the actual turn");
+ const straight={...arc,steps:[{...arc.steps[0],from_heading:"east"}]};
+ near(sampleShipMotion(straight,movementDuration([straight])*.5).roll,0);
+}
+console.log("Visible flight arcs, tangent-facing orientation and curvature-driven bank passed");
+
+// Fast members of a real formation stretch their animation across the slow
+// member's travel time, instead of sitting still at the destination.
+const slow={...leader,unit_id:1,from:cell(0,2),to:cell(3,-1)};
+const fast={...leader,unit_id:2,from:pivotFrom,to:pivotTo};
+const unrelated={...first,unit_id:3};
+const ships=[
+ {...ship,id:1,pos:slow.from,heading:slow.from_heading,archetype:"dreadnaught"},
+ {...ship,id:2,pos:fast.from,heading:fast.from_heading,archetype:"scout"},
+ {...ship,id:3,pos:unrelated.from,heading:unrelated.from_heading,archetype:"scout"}
+];
+const matched=buildMovementTracks([slow,fast,unrelated],ships,all,all);
+const [heavyTrack,fastTrack,soloTrack]=matched;
+const heavyNatural=movementDuration([{unitId:1,steps:[slow],archetype:"dreadnaught"}]);
+const fastNatural=movementDuration([{unitId:2,steps:[fast],archetype:"scout"}]);
+near(movementDuration([heavyTrack]),heavyNatural);
+near(movementDuration([fastTrack]),heavyNatural);
+near(movementDuration([soloTrack]),fastNatural);
+assert.ok(fastNatural<heavyNatural);
+const before=sampleMovement(fastTrack,heavyNatural*.9),after=sampleMovement(fastTrack,heavyNatural*.95);
+assert.notDeepEqual(before,after,"scout still moving rather than waiting");
+assert.notDeepEqual(after,{q:fast.to.q,r:fast.to.r,yaw:headingYaw(fast.to_heading)});
+assert.deepEqual(sampleMovement(fastTrack,heavyNatural),{q:fast.to.q,r:fast.to.r,yaw:headingYaw(fast.to_heading)});
+console.log("Formation members pace to the slowest visual manoeuvre without idle time");

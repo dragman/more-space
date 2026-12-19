@@ -13,7 +13,7 @@ export type MovementStep = {
     formation_motion?: FormationMotion;
 };
 export type PlaybackUnit = MovementUnit & { heading: HexHeading; archetype?: string };
-export type MovementTrack = { unitId: number; steps: MovementStep[]; archetype?: string; extended?:boolean };
+export type MovementTrack = { unitId: number; steps: MovementStep[]; archetype?: string; extended?:boolean; paceScale?:number };
 export type PlaybackPose = { q: number; r: number; yaw: number };
 
 export function buildMovementTracks(
@@ -29,7 +29,7 @@ export function buildMovementTracks(
         steps.push(event);
         tracks.set(event.unit_id,steps);
     }
-    return previousUnits.flatMap(unit=>{
+    const built:MovementTrack[]=previousUnits.flatMap(unit=>{
         const steps=tracks.get(unit.id);
         if (!steps?.length || unit.hp<=0) return [];
         // Only animate a contact when its complete route was observable. Do
@@ -44,6 +44,24 @@ export function buildMovementTracks(
         }
         return [{unitId:unit.id,steps,archetype:unit.archetype,...((unit.occupied_cells?.length??1)>1?{extended:true}:{})}];
     });
+    // A formation has one arrival time. Stretch faster visual tracks to
+    // the slowest member; never accelerate a heavy ship to meet a scout.
+    // The canonical pivot sequence identifies members of the same order.
+    const teams=new Map(previousUnits.map(u=>[u.id,u.team_id]));
+    const groups=new Map<string,MovementTrack[]>();
+    for(const track of built){
+        if(!track.steps.every(s=>s.formation_motion))continue;
+        const key=JSON.stringify([teams.get(track.unitId),track.steps.map(s=>[s.formation_motion!.pivot_from.id,s.formation_motion!.pivot_to.id,s.to_heading])]);
+        const members=groups.get(key)??[];
+        members.push(track);groups.set(key,members);
+    }
+    for(const members of groups.values()){
+        if(members.length<2)continue;
+        const times=members.map(t=>trackDuration(t,MOVE_STEP_MS));
+        const longest=Math.max(...times);
+        members.forEach((track,i)=>{if(times[i]>0)track.paceScale=longest/times[i];});
+    }
+    return built;
 }
 
 export function movementDuration(tracks: readonly MovementTrack[], stepMs=MOVE_STEP_MS): number {
@@ -54,8 +72,8 @@ export function movementDuration(tracks: readonly MovementTrack[], stepMs=MOVE_S
 // these parameters. Scouts can settle their heading earlier; larger ships
 // carry a broader arc and take longer to reorient.
 export const MOTION_STYLE = {
-    scout: { curve: .22, corner: .75, turn: .2, pace: 1, height: .45, bank: .4, pitch: .24, wholeManoeuvre: true },
-    dreadnaught: { curve: .65, corner: 1, turn: 0, pace: 1.55, height: .04, bank: .16, pitch: .06, wholeManoeuvre: false },
+    scout: { curve: 1.25, corner: .75, turn: .2, pace: 1, height: .45, bank: .55, pitch: .24 },
+    dreadnaught: { curve: 1.85, corner: 1, turn: 0, pace: 1.55, height: .04, bank: .28, pitch: .06 },
 } as const;
 
 type Vec = { x:number; z:number };
@@ -82,10 +100,10 @@ function styleFor(track:MovementTrack):Style {
 // scout moving one cell. Unknown archetypes keep the nominal timing.
 export function movementStepDuration(track:MovementTrack,index:number,stepMs=MOVE_STEP_MS):number {
     if(stepMs<=0)return 0;
-    if(!track.archetype)return stepMs;
+    if(!track.archetype)return stepMs*(track.paceScale??1);
     const step=track.steps[index];
     const turn=Math.abs(yawDelta(headingYaw(step.from_heading),headingYaw(step.to_heading)));
-    return stepMs*styleFor(track).pace*Math.max(1,length(chord(step))/Math.sqrt(3),turn/(Math.PI/2));
+    return stepMs*styleFor(track).pace*(track.paceScale??1)*Math.max(1,length(chord(step))/Math.sqrt(3),turn/(Math.PI/2));
 }
 function trackDuration(track:MovementTrack,stepMs:number,steps=track.steps.length):number {
     let total=0;
@@ -123,14 +141,20 @@ function endpoint(step:MovementStep,heading:HexHeading,style:Style):Vec {
     // Add a heading-dependent lateral component, but never force a ship
     // backwards along its chord or make it orbit another ship.
     const lateral=sub(nose,mul(forward,dot(nose,forward)));
-    return add(d,mul(lateral,size*style.curve));
+    // For a full half-turn the perpendicular projection vanishes. Give
+    // it a deterministic side so it remains a real arc, not a straight
+    // reverse slide. The forward component stays positive.
+    const side=length(lateral)<1e-8&&dot(nose,forward)<0
+        ? {x:forward.z,z:-forward.x}:lateral;
+    return add(d,mul(side,size*style.curve));
 }
 
-function sampleCurve(track:MovementTrack,index:number,fraction:number,cruising:boolean,stepMs:number):PlaybackPose {
+type CurveSample={pose:PlaybackPose;bank:number};
+function sampleCurve(track:MovementTrack,index:number,fraction:number,cruising:boolean,stepMs:number):CurveSample {
     const step=track.steps[index],last=index===track.steps.length-1;
     const style=styleFor(track);
     const a=headingYaw(step.from_heading),b=headingYaw(step.to_heading);
-    if(fraction===0)return {q:step.from.q,r:step.from.r,yaw:a};
+    if(fraction===0)return {pose:{q:step.from.q,r:step.from.r,yaw:a},bank:0};
     const p=world(step.from),q=world(step.to),d=chord(step);
     const duration=movementStepDuration(track,index,stepMs);
     // Shared tangent in world units per millisecond, then convert to the
@@ -152,21 +176,36 @@ function sampleCurve(track:MovementTrack,index:number,fraction:number,cruising:b
         add(mul(q,-2*t3+3*t2),mul(v1,t3-t2)));
     const r=pos.z/1.5;
     const turn=smooth(fraction);
-    const yaw=a+yawDelta(a,b)*(turn+style.turn*turn*(1-turn));
-    return {q:pos.x/Math.sqrt(3)-r/2,r,yaw};
+    const baseYaw=a+yawDelta(a,b)*(turn+style.turn*turn*(1-turn));
+    // Analytical tangent and curvature of the SAME curve as the position.
+    // Orient into the direction of flight, then settle to the canonical
+    // heading at the ends. Bank towards the centre of the actual turn.
+    const tangent=add(add(mul(p,6*t2-6*t),mul(v0,3*t2-4*t+1)),
+        add(mul(q,-6*t2+6*t),mul(v1,3*t2-2*t)));
+    const acceleration=add(add(mul(p,12*t-6),mul(v0,6*t-4)),
+        add(mul(q,-12*t+6),mul(v1,6*t-2)));
+    const speed2=dot(tangent,tangent);
+    const blend=smooth(Math.min(1,fraction/.22))*smooth(Math.min(1,(1-fraction)/.22));
+    const reference=a+yawDelta(a,b)/2;
+    const pathYaw=length(d)>1e-8?reference+yawDelta(reference,Math.atan2(d.x,d.z)):reference;
+    const facing=speed2>1e-8?pathYaw+yawDelta(pathYaw,Math.atan2(tangent.x,tangent.z)):baseYaw;
+    const yaw=baseYaw+(facing-baseYaw)*blend;
+    const curvature=speed2>1e-8?(tangent.z*acceleration.x-tangent.x*acceleration.z)/speed2:0;
+    const bank=-style.bank*Math.tanh(curvature*.65)*blend;
+    return {pose:{q:pos.x/Math.sqrt(3)-r/2,r,yaw},bank};
 }
 
-export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=MOVE_STEP_MS, cruising=false): PlaybackPose {
-    if (!track.steps.length) throw new Error("Empty movement track");
+function sampleFlight(track:MovementTrack,elapsedMs:number,stepMs:number,cruising:boolean):CurveSample {
+    if(!track.steps.length)throw new Error("Empty movement track");
     const segment=segmentAt(track,elapsedMs,stepMs);
     if(!segment){
         const end=track.steps[track.steps.length-1];
-        return {q:end.to.q,r:end.to.r,yaw:headingYaw(end.to_heading)};
+        return {pose:{q:end.to.q,r:end.to.r,yaw:headingYaw(end.to_heading)},bank:0};
     }
-    // A scout joining or moving with a group flies to its resolved berth in
-    // one arc. Intermediate formation permutations are not flight waypoints.
-    // Independent navigation still honours its actual route waypoints.
-    if(styleFor(track).wholeManoeuvre&&track.steps.every(s=>s.formation_motion)){
+    // Both classes fly to their resolved berth on an independent continuous
+    // curve. Intermediate formation permutations are not aeronautical
+    // waypoints. Individual routes still retain their detour waypoints.
+    if(track.steps.every(s=>s.formation_motion)){
         const first=track.steps[0],last=track.steps[track.steps.length-1];
         const endToEnd={...first,to:last.to,to_heading:last.to_heading};
         const t=Math.max(0,elapsedMs)/trackDuration(track,stepMs);
@@ -175,27 +214,26 @@ export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=M
     return sampleCurve(track,segment.index,segment.fraction,cruising,stepMs);
 }
 
-// Vertical motion and banking are purely model presentation. The
-// normalised height is scaled by the renderer's world cell radius.
+export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=MOVE_STEP_MS, cruising=false): PlaybackPose {
+    return sampleFlight(track,elapsedMs,stepMs,cruising).pose;
+}
+
+// Vertical motion is a single modest manoeuvre over the visual track. Roll
+// comes from the curve itself, not from an independent scripted animation.
 export type ShipMotionPose=PlaybackPose & {height:number;pitch:number;roll:number};
 export function sampleShipMotion(track:MovementTrack,elapsedMs:number,stepMs=MOVE_STEP_MS,cruising=false):ShipMotionPose {
-    const pose=sampleMovement(track,elapsedMs,stepMs,cruising);
-    const segment=segmentAt(track,elapsedMs,stepMs);
-    if(!segment)return {...pose,height:0,pitch:0,roll:0};
-    const style=styleFor(track),step=track.steps[segment.index];
-    const first=style.wholeManoeuvre?track.steps[0]:step;
-    const last=style.wholeManoeuvre?track.steps[track.steps.length-1]:step;
-    const t=style.wholeManoeuvre?Math.max(0,elapsedMs)/trackDuration(track,stepMs):segment.fraction;
+    const {pose,bank}=sampleFlight(track,elapsedMs,stepMs,cruising);
+    const duration=trackDuration(track,stepMs);
+    if(duration<=0||elapsedMs>=duration)return {...pose,height:0,pitch:0,roll:0};
+    const style=styleFor(track),first=track.steps[0],last=track.steps[track.steps.length-1];
+    const t=Math.max(0,elapsedMs)/duration;
     const delta=yawDelta(headingYaw(first.from_heading),headingYaw(last.to_heading));
     const turn=Math.min(1,Math.abs(delta)/(Math.PI/2));
-    const sign=Math.sign(delta);
     const envelope=Math.sin(Math.PI*t)**2;
     const phase=2*Math.PI*t;
-    // A single modest climb/dive and bank across the manoeuvre, with a
-    // level pose and zero vertical velocity at both ends. No barrel rolls.
     return {...pose,height:style.height*turn*Math.sin(phase)*envelope,
         pitch:-style.pitch*turn*(Math.cos(phase)*envelope+.5*Math.sin(phase)**2),
-        roll:sign*style.bank*turn*envelope};
+        roll:bank};
 }
 
 // Retire only the executed prefix of the current preview leg. A canonical
