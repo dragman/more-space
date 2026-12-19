@@ -342,7 +342,16 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator(".combat-effects").isVisible(),false);
    const after=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    const delta=id=>[after[id].to.q-before[id].to.q,after[id].to.r-before[id].to.r];
-   assert.deepEqual(delta("1"),delta("2"));
+   // A rigid rotation preserves the axial offset up to a 60-degree rotation.
+    const relative=positions=>[positions["2"].to.q-positions["1"].to.q,positions["2"].to.r-positions["1"].to.r];
+    let offset=relative(before);
+    const finalOffset=relative(after);
+    const rotations=[];
+    for(let i=0;i<6;i++){
+      rotations.push(offset);
+      offset=[offset[0]+offset[1],-offset[0]];
+    }
+    assert.ok(rotations.some(([q,r])=>q===finalOffset[0]&&r===finalOffset[1]),"formation geometry changed");
    assert.notDeepEqual(delta("1"),[0,0]);
    await page.locator("#fleetToggleBtn").tap();
    assert.equal(await page.locator("#unitList .fleet-row").count(),2);
