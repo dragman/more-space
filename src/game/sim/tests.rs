@@ -394,13 +394,14 @@ fn hold_preserves_heading_and_attack_event_carries_authoritative_pose() {
 #[test]
 fn formation_translation_is_atomic_and_uses_slowest_members_speed() {
     let mut sim=make_test_state();
+    sim.units[0].heading=HexHeading::East;
     let mut second=sim.units[0].clone();
     second.id=3;second.archetype=AiArchetype::Dreadnaught;
     second.pos=CubeCoord::new(1,-1,0);
     second.stats=unit_stats_for(AiArchetype::Dreadnaught,3);
     sim.units.push(second);
     sim.units[1].pos=CubeCoord::new(4,-4,0);
-    // The anchor is at q=0 (centroid tie); aiming it at q=2 puts the
+    // The pivot is at q=0; aiming it at q=2 puts the
     // front ship at q=3, clear of the contact at q=4.
     sim.formation_moves=vec![FormationMove{unit_ids:vec![1,3],to_cell_id:pack_id(2,0)}];
     let mut events=Vec::new();
@@ -409,13 +410,15 @@ fn formation_translation_is_atomic_and_uses_slowest_members_speed() {
     assert_eq!(sim.units[0].pos,CubeCoord::new(1,-1,0));
     assert_eq!(sim.units[2].pos,CubeCoord::new(2,-2,0));
     assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::UnitMoved{..})).count(),2);
-    // The front ship's destination is occupied; neither member may move.
-    sim.units[1].pos=CubeCoord::new(3,-3,0);
+    // The pivot destination is occupied; neither member may move.
+    sim.units[1].pos=CubeCoord::new(2,-2,0);
+    // Move the front ship aside in the fixture so the current pose is valid.
+    sim.units[2].pos=CubeCoord::new(1,-2,1);
     let blocked=sim.preview_route(&RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(2,0)]}).unwrap();
     assert!(blocked.legs[0].steps.is_none());
     events.clear();sim.move_formations(&mut events);
     assert_eq!(sim.units[0].pos,CubeCoord::new(1,-1,0));
-    assert_eq!(sim.units[2].pos,CubeCoord::new(2,-2,0));
+    assert_eq!(sim.units[2].pos,CubeCoord::new(1,-2,1));
     assert!(!events.iter().any(|e|matches!(e,SimEvent::UnitMoved{..})));
 }
 
@@ -435,14 +438,16 @@ fn formation_detours_around_intermediate_contact_without_splitting() {
     assert!(steps.len()>3);
     for step in steps {
         assert_ne!((step.cell.q,step.cell.r),(contact.x,contact.z));
-        assert_ne!((step.cell.q+1,step.cell.r),(contact.x,contact.z));
+        assert!(step.occupied_cells.as_ref().unwrap().iter().all(|c|(c.q,c.r)!=(contact.x,contact.z)));
     }
     let expected=steps[0].cell.clone();
+    let expected_member=steps[0].members.as_ref().unwrap().iter().find(|u|u.unit_id==3).unwrap().cell.clone();
     sim.formation_moves=vec![FormationMove{unit_ids:vec![1,3],to_cell_id:request.targets[0]}];
     let mut events=Vec::new();
     sim.move_formations(&mut events);
     assert_eq!((sim.units[0].pos.x,sim.units[0].pos.z),(expected.q,expected.r));
-    assert_eq!((sim.units[2].pos.x,sim.units[2].pos.z),(expected.q+1,expected.r));
+    assert_eq!((sim.units[2].pos.x,sim.units[2].pos.z),(expected_member.q,expected_member.r));
+    assert_eq!(cube_distance(&sim.units[0].pos,&sim.units[2].pos),1);
     assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::UnitMoved{..})).count(),2);
 }
 
@@ -1030,4 +1035,58 @@ fn physical_hull_dimensions_rasterise_independently_of_grid_resolution() {
         assert!(cells.contains(&origin));
         assert!(cells.iter().all(|p| cells.contains(&CubeCoord::new(-p.x, -p.y, -p.z))));
     }
+}
+
+#[test]
+fn formation_rotation_preserves_relative_pose_and_pivot_across_turns() {
+    let mut sim=make_test_state();
+    sim.units[0].heading=HexHeading::East;
+    sim.units[1].pos=CubeCoord::new(-5,5,0);
+    let mut other=sim.units[0].clone();
+    other.id=3;
+    other.pos=CubeCoord::new(2,-2,0);
+    other.heading=HexHeading::NorthEast;
+    sim.units.push(other);
+    let origin=FormationFootprint::anchor([&sim.units[2],&sim.units[0]]);
+    let footprint=FormationFootprint::new(origin,[&sim.units[2],&sim.units[0]]);
+    let next=CubeCoord::new(1,0,-1);
+    let pose=FormationFootprint::step_pose(origin,next);
+    let (p,h)=footprint.member_pose(3,next,pose);
+    assert_eq!(p,CubeCoord::new(3,0,-3));
+    assert_eq!(h,HexHeading::East);
+    let request=RouteRequest{unit_ids:vec![3,1],targets:vec![pack_id(next.x,next.z)]};
+    sim.formation_moves=vec![FormationMove{unit_ids:request.unit_ids.clone(),to_cell_id:request.targets[0]}];
+    let mut events=Vec::new();
+    sim.move_formations(&mut events);
+    assert_eq!(sim.units[0].pos,next);
+    assert_eq!(sim.units[2].pos,p);
+    assert_eq!(sim.units[2].heading,h);
+    assert_eq!(FormationFootprint::anchor([&sim.units[2],&sim.units[0]]),next);
+    let rebuilt=FormationFootprint::new(next,[&sim.units[0],&sim.units[2]]);
+    assert_eq!(rebuilt.cells_at(next,occupancy::INITIAL_POSE).collect::<HashSet<_>>(),
+        footprint.cells_at(next,pose).collect::<HashSet<_>>());
+}
+
+#[test]
+fn formation_envelope_blocks_gap_and_rotational_clearance() {
+    let mut sim=make_test_state();
+    sim.units[0].heading=HexHeading::East;
+    let mut other=sim.units[0].clone();
+    other.id=3;
+    other.pos=CubeCoord::new(3,-3,0);
+    sim.units.push(other);
+    sim.extraction_groups=vec![vec![1,3]];
+    let gap=CubeCoord::new(1,-1,0);
+    assert!(!sim.units[0].occupies(gap)&&!sim.units[2].occupies(gap));
+    assert!(sim.movement_blockers(&[2],BlockerKnowledge::Actual).contains(&gap));
+    let origin=sim.units[0].pos;
+    let footprint=FormationFootprint::new(origin,[&sim.units[0],&sim.units[2]]);
+    let target=CubeCoord::new(1,0,-1);
+    let pose=FormationFootprint::step_pose(origin,target);
+    // A blocker at the original front ship must be tested by the turning
+    // mask even if absent from the final destination envelope.
+    let blocker=sim.units[2].pos;
+    let blocked=HashSet::from([blocker]);
+    assert!(footprint.fits_pose(&sim.grid,target,pose,&blocked));
+    assert!(!footprint.transition_fits(&sim.grid,origin,occupancy::INITIAL_POSE,target,pose,&blocked));
 }

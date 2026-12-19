@@ -4,25 +4,25 @@ use super::{AiArchetype, CubeCoord, Grid, HexHeading, HullDimensions, SimState, 
 use crate::hex::{CELL_STEP_TICKS, TICKS_PER_REFERENCE};
 use std::collections::HashSet;
 
-fn offset(p: CubeCoord, origin: CubeCoord) -> CubeCoord {
+pub(super) fn offset(p: CubeCoord, origin: CubeCoord) -> CubeCoord {
     CubeCoord::new(p.x - origin.x, p.y - origin.y, p.z - origin.z)
 }
 
-fn rotate_offset(mut p: CubeCoord, turns: usize) -> CubeCoord {
+pub(super) fn rotate_offset(mut p: CubeCoord, turns: usize) -> CubeCoord {
     for _ in 0..turns%6 { p=CubeCoord::new(-p.y,-p.z,-p.x); }
     p
 }
 
-fn add(p: CubeCoord, delta: CubeCoord) -> CubeCoord {
+pub(super) fn add(p: CubeCoord, delta: CubeCoord) -> CubeCoord {
     CubeCoord::new(p.x + delta.x, p.y + delta.y, p.z + delta.z)
 }
 
 
 // Exact coordinates in Q(sqrt(3)). All vertices are expressed in four
- // times physical ticks, avoiding fractions at every 60-degree orientation.
- // Keep the geometry independent of the renderer and of the hex resolution.
+// times physical ticks, avoiding fractions at every 60-degree orientation.
+// Keep the geometry independent of the renderer and of the hex resolution.
 mod convex {
-    use super::{CubeCoord, HexHeading, HullDimensions, TICKS_PER_REFERENCE, heading_index};
+    use super::{CubeCoord, HexHeading, HullDimensions, TICKS_PER_REFERENCE, CELL_STEP_TICKS, Unit, heading_index, offset};
     use std::cmp::Ordering;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +35,10 @@ mod convex {
             Self(self.0*rhs.0+3*self.1*rhs.1, self.0*rhs.1+self.1*rhs.0)
         }
         fn scale(self, n: i128) -> Self { Self(self.0*n,self.1*n) }
+        fn half(self) -> Self {
+            debug_assert!(self.0%2==0 && self.1%2==0);
+            Self(self.0/2,self.1/2)
+        }
         fn sign(self) -> Ordering {
             match (self.0.signum(), self.1.signum()) {
                 (0, _) => self.1.cmp(&0),
@@ -54,6 +58,12 @@ mod convex {
     impl Point {
         fn plus(self, rhs: Self) -> Self {
             Self { x:self.x.add(rhs.x), y:self.y.add(rhs.y) }
+        }
+        fn scale(self,n:i128)->Self { Self{x:self.x.scale(n),y:self.y.scale(n)} }
+        fn clockwise(self)->Self {
+            let root=Exact(0,1);
+            Self{x:self.x.add(self.y.mul(root)).half(),
+                y:self.y.sub(self.x.mul(root)).half()}
         }
     }
 
@@ -154,16 +164,60 @@ mod convex {
         }
         cells
     }
+    // Compute one physical envelope and one conservative 60° turning mask.
+    // For every corner p, its circular arc to q lies inside the triangle
+    // (p, q, 2*(p+q)/3). Tripling coordinates keeps this exact. Taking the
+    // convex hull of all those triangles bounds the entire rotating body.
+    // Rotation of the resulting cells gives the other five masks for free.
+    pub(super) fn formation_masks(origin:CubeCoord,members:&[&Unit],include_sweep:bool)->(Vec<CubeCoord>,Vec<CubeCoord>){
+        let cell=i128::from(CELL_STEP_TICKS);
+        let mut vertices=Vec::new();
+        let mut radius=0u32;
+        for &u in members {
+            let p=offset(u.pos,origin);
+            for c in u.footprint.cells_at(p,u.heading) {
+                radius=radius.max(c.distance_from_origin());
+                if u.footprint.dimensions.is_none(){vertices.extend(hexagon(c,cell));}
+            }
+            if let Some(d)=u.footprint.dimensions {
+                vertices.extend(rectangle(p,d,u.heading,cell));
+            }
+        }
+        let polygon=hull(vertices);
+        let mut turn_points=Vec::new();
+        for &p in &polygon {
+            let q=p.clockwise();
+            turn_points.extend([p.scale(3),q.scale(3),p.plus(q).scale(2)]);
+        }
+        let sweep=hull(turn_points);
+        // The outer tangent is at most 2/sqrt(3) times the corner's radius.
+        // Twice the furthest occupied cell radius plus margin is conservative.
+        let bound=i32::try_from(radius*2+4).expect("formation too large");
+        let mut occupied=Vec::new();
+        let mut turning=Vec::new();
+        for q in -bound..=bound {
+            for r in -bound..=bound {
+                let p=CubeCoord::new(q,-q-r,r);
+                let hex=hexagon(p,cell);
+                if !separated(&polygon,&hex) && !separated(&hex,&polygon) {occupied.push(p);}
+                let scaled=hex.map(|p|p.scale(3));
+                if include_sweep && !separated(&sweep,&scaled) && !separated(&scaled,&sweep) {turning.push(p);}
+            }
+        }
+        (occupied,turning)
+    }
+
 }
 
 #[derive(Debug, Clone)]
 pub(super) struct Footprint {
     offsets: Vec<CubeCoord>,
+    dimensions: Option<HullDimensions>,
 }
 
 impl Default for Footprint {
     fn default() -> Self {
-        Self { offsets: vec![CubeCoord::new(0, 0, 0)] }
+        Self { offsets: vec![CubeCoord::new(0, 0, 0)], dimensions: None }
     }
 }
 
@@ -175,7 +229,7 @@ impl Footprint {
             offsets.iter().copied().collect::<HashSet<_>>().len() != offsets.len() {
             return None;
         }
-        Some(Self { offsets })
+        Some(Self { offsets, dimensions: None })
     }
 
     pub(super) fn for_campaign_hull(archetype: AiArchetype) -> Self {
@@ -189,7 +243,9 @@ impl Footprint {
         let mut offsets=convex::envelope(&[(CubeCoord::new(0,0,0),dimensions,HexHeading::East)],cell_ticks);
         // Preserve the original anchor/rear/front order at reference scale.
         offsets.sort_by_key(|p| (p.distance_from_origin(), p.x, p.z));
-        Self::from_offsets(offsets).expect("valid rasterised footprint")
+        let mut footprint=Self::from_offsets(offsets).expect("valid rasterised footprint");
+        footprint.dimensions=Some(dimensions);
+        footprint
     }
     pub(super) fn is_extended(&self)->bool {self.offsets.len()>1}
     pub(super) fn cells_at(&self,anchor:CubeCoord,heading:HexHeading)->impl Iterator<Item=CubeCoord>+'_ {
@@ -222,42 +278,70 @@ impl Unit {
     pub(super) fn occupies(&self,cell:CubeCoord)->bool{self.occupied_cells().any(|p|p==cell)}
 }
 
-/// Formation member anchors translate rigidly; each member rotates about its
-/// own anchor. State 6 is the original (possibly mixed-heading) pose.
+/// A formation's lowest-ID live member is its stable lattice pivot.
+/// Relative positions and relative headings rotate together. State 6 is the
+/// original pose. A singleton retains the existing individual manoeuvre rules.
 pub(super) const INITIAL_POSE:usize=6;
 pub(super) struct FormationFootprint {
     poses: Vec<Vec<CubeCoord>>,
     disjoint: Vec<bool>,
     swept: Vec<Vec<Option<Vec<CubeCoord>>>>,
+    member_poses: Vec<Vec<(u32,CubeCoord,HexHeading)>>,
+    base:usize,
+    rigid:bool,
     extended: bool,
 }
 impl FormationFootprint {
+    pub(super) fn anchor<'a>(members:impl IntoIterator<Item=&'a Unit>)->CubeCoord {
+        members.into_iter().min_by_key(|u|u.id).expect("nonempty formation").pos
+    }
     pub(super) fn new<'a>(origin:CubeCoord,members:impl IntoIterator<Item=&'a Unit>)->Self{
-        let members:Vec<_>=members.into_iter().map(|u|(offset(u.pos,origin),&u.footprint,u.heading)).collect();
-        let extended=members.iter().any(|(_,f,_)|f.is_extended());
-        let poses:Vec<Vec<_>>=(0..=6).map(|i|members.iter().flat_map(|(p,f,h)|
-            f.cells_at(*p,if i==INITIAL_POSE{*h}else{HexHeading::ALL[i]})).collect()).collect();
-        let disjoint=poses.iter().map(|cells|cells.iter().copied().collect::<HashSet<_>>().len()==cells.len()).collect();
-        // Cache the discrete swept cells for each possible rotation. Check a
-        // union of consecutive 60° poses per member to prevent crossing.
+        let mut members:Vec<_>=members.into_iter().collect();
+        members.sort_by_key(|u|u.id);
+        let base=heading_index(members[0].heading);
+        let turns=|pose:usize|if pose==INITIAL_POSE{0}else{(pose+6-base)%6};
+        let member_poses:Vec<Vec<_>>=(0..=6).map(|pose|members.iter().map(|u|{
+            let n=turns(pose);
+            (u.id,rotate_offset(offset(u.pos,origin),n),HexHeading::ALL[(heading_index(u.heading)+n)%6])
+        }).collect()).collect();
+        let physical:Vec<_>=members.iter().flat_map(|u|u.occupied_cells()).collect();
+        let disjoint=physical.iter().copied().collect::<HashSet<_>>().len()==physical.len();
+        let rigid=members.len()>1;
+        let extended=rigid||members[0].footprint.is_extended();
+        let (initial,turn_mask)=if rigid {
+            convex::formation_masks(origin,&members,true)
+        } else {
+            (physical.iter().map(|&p|offset(p,origin)).collect(),Vec::new())
+        };
+        let poses:Vec<Vec<_>>=(0..=6).map(|pose|initial.iter().map(|&p|rotate_offset(p,turns(pose))).collect()).collect();
         let swept=if extended {(0..=6).map(|from|(0..6).map(|to|{
-            let paths:Vec<_>=members.iter().map(|(_,_,h)|rotation_path(if from==INITIAL_POSE{*h}else{HexHeading::ALL[from]},HexHeading::ALL[to])).collect();
-            let phases=paths.iter().map(Vec::len).max().unwrap_or(1);
+            let path=rotation_path(HexHeading::ALL[if from==INITIAL_POSE{base}else{from}],HexHeading::ALL[to]);
             let mut all=HashSet::new();
-            for phase in 0..phases {
-                let mut phase_cells=HashSet::new();
-                for ((p,f,_),path) in members.iter().zip(&paths){
-                    let current=path[phase.min(path.len()-1)];
-                    let previous=path[phase.saturating_sub(1).min(path.len()-1)];
-                    let own:HashSet<_>=f.cells_at(*p,current).chain(f.cells_at(*p,previous)).collect();
-                    if own.iter().any(|c|phase_cells.contains(c)){return None;}
-                    phase_cells.extend(own);
+            all.extend(poses[from].iter().copied());
+            if rigid {
+                for pair in path.windows(2) {
+                    let a=heading_index(pair[0]);
+                    let b=heading_index(pair[1]);
+                    let clockwise_start=if (a+1)%6==b{a}else{b};
+                    all.extend(turn_mask.iter().map(|&p|rotate_offset(p,turns(clockwise_start))));
                 }
-                all.extend(phase_cells);
+            } else {
+                for h in path {
+                    all.extend(poses[heading_index(h)].iter().copied());
+                }
             }
-            Some(all.into_iter().collect())
+            let mut cells:Vec<_>=all.into_iter().collect();
+            cells.sort_by_key(|p|(p.x,p.z));
+            Some(cells)
         }).collect()).collect()}else{Vec::new()};
-        Self{poses,disjoint,swept,extended}
+        Self{poses,disjoint:vec![disjoint;7],swept,member_poses,base,rigid,extended}
+    }
+    pub(super) fn member_pose(&self,id:u32,anchor:CubeCoord,pose:usize)->(CubeCoord,HexHeading){
+        let &(_,p,h)=self.member_poses[pose].iter().find(|(u,_,_)|*u==id).expect("formation member");
+        (add(anchor,p),h)
+    }
+    pub(super) fn member_cells<'a>(&'a self,anchor:CubeCoord,pose:usize)->impl Iterator<Item=CubeCoord>+'a {
+        self.member_poses[pose].iter().map(move |&(_,p,_)|add(anchor,p))
     }
     pub(super) fn is_extended(&self)->bool{self.extended}
     pub(super) fn cells_at(&self,anchor:CubeCoord,pose:usize)->impl Iterator<Item=CubeCoord>+'_ {
@@ -271,6 +355,13 @@ impl FormationFootprint {
     }
     pub(super) fn fits_any(&self,grid:&Grid,anchor:CubeCoord,blocked:&HashSet<CubeCoord>)->bool{
         (0..6).any(|h|self.fits_pose(grid,anchor,h,blocked))
+    }
+    // A formation can translate sideways instead of turning into a blocked
+    // heading. Individual ships retain their existing heading-on-step rules.
+    pub(super) fn step_options(&self,from:CubeCoord,pose:usize,to:CubeCoord)->Vec<usize>{
+        let desired=Self::step_pose(from,to);
+        let current=if pose==INITIAL_POSE{self.base}else{pose};
+        if self.rigid&&current!=desired{vec![desired,current]}else{vec![desired]}
     }
     pub(super) fn step_pose(from:CubeCoord,to:CubeCoord)->usize {
         heading_index(HexHeading::from_step(&from,&to).expect("adjacent formation step"))
@@ -310,6 +401,27 @@ impl SimState {
             })
             .flat_map(Unit::occupied_cells)
             .collect();
+
+        // Known members of other formations reserve their convex navigation
+        // envelope. Never build the preview from an unseen enemy's position.
+        let known=|u:&Unit|u.hp>0&&!excluded.contains(&u.id)&&match knowledge {
+            BlockerKnowledge::Actual=>true,
+            BlockerKnowledge::Preview(team)=>u.team_id==team||visible(team,u.pos),
+            BlockerKnowledge::FleetAi(team)=>u.team_id!=team&&visible(team,u.pos),
+        };
+        let mut groups=self.extraction_groups.clone();
+        for team in self.rival_fleets.keys(){
+            let ids:Vec<_>=self.units.iter().filter(|u|u.team_id==*team&&u.hp>0).map(|u|u.id).collect();
+            if !groups.iter().any(|g|g.iter().any(|id|ids.contains(id))){groups.push(ids);}
+        }
+        for group in groups {
+            let members:Vec<_>=self.units.iter().filter(|u|group.contains(&u.id)&&known(u)).collect();
+            if members.len()>1 {
+                let origin=FormationFootprint::anchor(members.iter().copied());
+                let (cells,_)=convex::formation_masks(origin,&members,false);
+                blocked.extend(cells.into_iter().map(|p|add(origin,p)));
+            }
+        }
 
         // Campaign salvage physically blocks movement. Preserve the legacy
         // rival policy's avoidance of visible loot even in point-map fixtures.

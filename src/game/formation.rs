@@ -94,8 +94,8 @@ impl FormationBook {
         self.groups.iter().filter_map(|(&id,group)| {
             let members:Vec<_>=units.iter().filter(|u|group.contains(&u.id)&&u.hp>0).collect();
             if members.is_empty(){return None;}
-            let positions:Vec<_>=members.iter().map(|u|CubeCoord::new(u.pos.q,-u.pos.q-u.pos.r,u.pos.r)).collect();
-            Some(FormationView{id,unit_ids:members.iter().map(|u|u.id).collect(),anchor:CellRef::from_coord(&anchor(&positions)),
+            let pivot=members.iter().min_by_key(|u|u.id).expect("live formation member");
+            Some(FormationView{id,unit_ids:members.iter().map(|u|u.id).collect(),anchor:pivot.pos.clone(),
                 movement_range:members.iter().map(|u|u.movement_range).min().unwrap_or(0)})
         }).collect()
     }

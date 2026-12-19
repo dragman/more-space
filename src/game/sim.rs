@@ -1420,27 +1420,28 @@ impl SimState {
             }
             let budget=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
             let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {continue;};
-            let origin=formation::anchor(&members.iter().map(|&i|self.units[i].pos).collect::<Vec<_>>());
+            let origin=FormationFootprint::anchor(members.iter().map(|&i|&self.units[i]));
             let footprint=FormationFootprint::new(origin,members.iter().map(|&i| &self.units[i]));
             let blocked=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Actual);
             let mut pose=occupancy::INITIAL_POSE;
+            let mut anchor=origin;
             for step in route.into_iter().take(movement_steps(budget)) {
                 let target_anchor=CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r);
-                let positions:Vec<_>=members.iter().map(|&i|self.units[i].pos).collect();
-                let anchor=formation::anchor(&positions);
-                let next_pose=FormationFootprint::step_pose(anchor,target_anchor);
+                let next_pose=step.heading.map(occupancy::heading_index).unwrap_or_else(||FormationFootprint::step_pose(anchor,target_anchor));
                 if !footprint.transition_fits(&self.grid,anchor,pose,target_anchor,next_pose,&blocked){break;}
                 pose=next_pose;
-                let delta=(step.cell.q-anchor.x,-step.cell.q-step.cell.r-anchor.y,step.cell.r-anchor.z);
-                let destinations:Vec<_>=positions.iter().map(|c|CubeCoord::new(c.x+delta.0,c.y+delta.1,c.z+delta.2)).collect();
-                // Validate every destination before changing any position.
-                for (&i,next) in members.iter().zip(destinations) {
+                let rigid=members.len()>1;
+                // The whole pose has passed clearance before any member moves.
+                for &i in &members {
                     let unit=&mut self.units[i];
                     let from=unit.pos;let from_heading=unit.heading;
-                    unit.heading=HexHeading::from_step(&from,&next).expect("adjacent formation step");
+                    let (next,heading)=footprint.member_pose(unit.id,target_anchor,next_pose);
+                    unit.heading=heading;
                     unit.pos=next;
-                    events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range});
+                    events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range,
+                        formation_from:rigid.then(||CellRef::from_coord(&anchor)),formation_to:rigid.then(||CellRef::from_coord(&target_anchor))});
                 }
+                anchor=target_anchor;
             }
         }
         moved

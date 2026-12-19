@@ -270,6 +270,12 @@ pub enum SimEvent {
         from_heading: HexHeading,
         to_heading: HexHeading,
         movement_range: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        formation_from: Option<CellRef>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        formation_to: Option<CellRef>,
     },
     Attack {
         attacker_id: u32,
