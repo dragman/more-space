@@ -1,5 +1,4 @@
 import type { HexHeading } from "./bindings/HexHeading";
-import type { HullDimensions } from "./bindings/HullDimensions";
 
 // Babylon's ship nose is +Z. Canonical north_east is axial (0, +1),
 // and a clockwise step is +60° about the Y axis.
@@ -18,11 +17,8 @@ export function headingYaw(heading: HexHeading): number {
     return yaw;
 }
 
-// Assets are centred and +Z-forward (verified against their GLB accessors).
-// Fit their horizontal bounds to the canonical physical hull envelope.
-export function hullModelScale(archetype:string, dimensions:HullDimensions, worldUnitToScene:number):{x:number;y:number;z:number}{
-    const [assetLength,assetWidth]=archetype==="scout"?[1.48,.89]:[3.78,2.08];
-    const x=dimensions.width*worldUnitToScene/assetWidth;
-    const z=dimensions.length*worldUnitToScene/assetLength;
-    return {x,y:Math.min(x,z),z};
+// Visual-only tuning, independent of collision dimensions and grid resolution.
+export const MODEL_SCALE = { scout: 1.5, dreadnaught: 1.2 } as const;
+export function modelScale(archetype: string): number {
+    return archetype === "scout" ? MODEL_SCALE.scout : MODEL_SCALE.dreadnaught;
 }
