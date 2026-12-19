@@ -1,0 +1,38 @@
+name: Occupancy WASM diagnostics
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/occupancy-wasm.yml'
+permissions:
+  contents: read
+jobs:
+  wasm:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - name: oriented
+            ref: e21104f50ac268d079d1fbac53c486ee3dd87358
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/cache/restore@v4
+        id: wasm-cache
+        with:
+          path: |
+            pkg
+            www/bindings
+          key: wasm-v1-${{ runner.os }}-${{ hashFiles('src/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', '.cargo/**', 'rust-toolchain*', 'package.json') }}
+      - if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+      - if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: npm run wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: occupancy-wasm-${{ matrix.name }}
+          path: pkg/
+          if-no-files-found: error

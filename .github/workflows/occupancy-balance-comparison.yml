@@ -1,0 +1,169 @@
+name: Occupancy matched-seed balance experiment
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/occupancy-balance-comparison.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: rigid-aligned
+            ref: bff6705cf9077accf9f43ebbc63a02fb5d49494a
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-${{ matrix.ref }}
+          restore-keys: |
+            native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
+      - name: Instrument campaign orders without changing resolution
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("src/playtest.rs")
+          s=p.read_text()
+          old="""            if !matches!(campaign.step_agent(agent.decide(&obs))?, CommandReply::Accepted(_)) {
+                          return Err("agent command rejected");
+                      }"""
+          old='            if !matches!(campaign.step_agent(agent.decide(&obs))?, CommandReply::Accepted(_)) {\n                return Err("agent command rejected");\n            }'
+          new='''            let intent=agent.decide(&obs);
+                      let reply=campaign.step_agent(intent.clone())?;
+                      if let CommandReply::Accepted(ref accepted)=reply {
+                          if std::env::var_os("EXTRACTION_TRACE").is_some() {
+                              let observation=serde_json::to_value(&obs).unwrap();
+                              let log=accepted.resolved_turn.as_ref().unwrap();
+                              eprintln!("{}",serde_json::json!({"start":seed,"round":offset,"turn":obs.turn,
+                                "units":obs.own_units,"charge":obs.extraction_status,
+                                "targets":observation.get("extraction_targets"),"orders":intent,
+                                "after":log.units.iter().filter(|u|u.team_id==0).collect::<Vec<_>>(),
+                                "after_charge":log.extraction_status}));
+                          }
+                      } else {return Err("agent command rejected");}'''
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+      - name: Instrument rival formation clearance (diagnostics only)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("src/game/sim/fleet_ai.rs")
+          s=p.read_text()
+          marker="        let reason = match (brain.role, goal.kind) {"
+          trace="""        if std::env::var_os("FORMATION_TRACE").is_some() {
+                      let initial:HashSet<_>=footprint.cells_at(anchor,occupancy::INITIAL_POSE).collect();
+                      let actual=self.movement_blockers(&ids,BlockerKnowledge::Actual);
+                      let known_overlap=initial.iter().any(|p|occupied.contains(p));
+                      let actual_overlap=initial.iter().any(|p|actual.contains(p));
+                      let loot_overlap=self.loot.iter().any(|l|!l.claimed&&initial.contains(&l.pos));
+                      let other_hull=self.units.iter().filter(|u|u.hp>0&&u.team_id!=team).any(|u|u.occupied_cells().any(|p|initial.contains(&p)));
+                      eprintln!("{}",serde_json::json!({"diagnostic":"formation","turn":self.turn,"team":team,"members":members.len(),
+                        "goal":format!("{:?}",goal.kind),"hold":goal.target==anchor,"charge":charge,"known_overlap":known_overlap,"actual_overlap":actual_overlap,
+                        "loot_overlap":loot_overlap,"other_hull":other_hull}));
+                  }
+          """
+          assert s.count(marker)==1
+          p.write_text(s.replace(marker,trace+marker))
+          PY
+      - name: Build existing headless simulation
+        run: cargo build --release --bin playtest
+      - name: Record pinned commit and toolchain
+        run: |
+          mkdir -p balance-artifacts
+          git rev-parse HEAD > balance-artifacts/commit.txt
+          rustc --version > balance-artifacts/rustc.txt
+      - name: Persistent campaigns and rival economies (10 matched starts, 10 expeditions each)
+        run: |
+          mkdir -p balance-artifacts/campaign balance-artifacts/economy
+          SECONDS=0
+          for seed in 0 10 20 30 40 50 60 70 80 90; do
+            EXTRACTION_TRACE=1 target/release/playtest campaign --seed "$seed" --expeditions 10 --max-turns 60 --agent opportunist --strategy fixed --module-salvage > "balance-artifacts/campaign/$seed.json" 2> "balance-artifacts/campaign/$seed.trace.jsonl"
+            FORMATION_TRACE=1 target/release/playtest economy --seed "$seed" --expeditions 10 --max-turns 60 --scenario equal --rule pressure > "balance-artifacts/economy/$seed.json" 2> "balance-artifacts/economy/$seed.diagnostic.jsonl"
+          done
+          echo "Simulation wall seconds: $SECONDS" | tee balance-artifacts/runtime.txt
+      - name: Summarise matched results
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, hashlib, collections
+          root=pathlib.Path("balance-artifacts")
+          economy=collections.Counter()
+          hulls=collections.defaultdict(collections.Counter)
+          terminal=collections.Counter()
+          assets=[]
+          hashes={}
+          for seed in range(0,100,10):
+              e=json.loads((root/"economy"/f"{seed}.json").read_text())
+              for row in e["rounds"]:
+                  for owner in row["owners"]:
+                      economy.update({k:owner[k] for k in ("deployed","returned","destroyed","stranded")})
+              hashes[seed]=hashlib.sha256(json.dumps(e,sort_keys=True).encode()).hexdigest()
+              c=json.loads((root/"campaign"/f"{seed}.json").read_text())
+              terminal[c["terminal"]]+=1
+              assets.append(c["final_state"]["asset_value"])
+              for row in c["rounds"]:
+                  types={ship["id"]:ship["archetype"] for ship in row["before"]["fleet"]}
+                  for k in ("deployed","returned","destroyed","stranded"):
+                      for item in row["settlement"][k]:
+                          sid=item["id"] if isinstance(item,dict) else item
+                          hulls[types[sid]][k]+=1
+          for seed in range(0,100,10):
+              data=[json.loads(line) for line in (root/"campaign"/f"{seed}.trace.jsonl").read_text().splitlines() if line.startswith("{")]
+              for rnd in sorted({x["round"] for x in data}):
+                  rows=[x for x in data if x["round"]==rnd]
+                  last=rows[-1]
+                  if last["turn"]!=59: continue
+                  for ship in last["after"]:
+                      if ship["archetype"]!="dreadnaught": continue
+                      uid=ship["id"]
+                      tail=[]
+                      for row in rows[-12:]:
+                          u=next((v for v in row["units"] if v["id"]==uid),None)
+                          if not u: continue
+                          orders=row["orders"]["unit_intents"]
+                          order=next((v for v in orders if v["unit_id"]==uid),None)
+                          charge=next((v for v in row["charge"] if v["unit_id"]==uid),None)
+                          targets=(row["targets"] or {}).get(str(uid),[])
+                          tail.append([row["turn"],u["pos"]["q"],u["pos"]["r"],order,charge,len(targets)])
+                      print("STRANDED",seed,rnd,uid,json.dumps(tail,separators=(",",":")))
+          diag=collections.Counter()
+          for seed in range(0,100,10):
+              for line in (root/"economy"/f"{seed}.diagnostic.jsonl").read_text().splitlines():
+                  if not line.startswith("{"): continue
+                  row=json.loads(line)
+                  if row.get("diagnostic")!="formation": continue
+                  kind="solo" if row["members"]==1 else "group"
+                  phase="initial" if row["turn"]==0 else "later"
+                  diag[(kind,phase,"ticks")]+=1
+                  for k in ("known_overlap","actual_overlap","loot_overlap","other_hull"):
+                      if row[k]: diag[(kind,phase,k)]+=1
+                  if row["goal"]=="Extract" and row["hold"] and not row["charge"]:
+                      diag[(kind,phase,"extract_hold_without_charge")]+=1
+                      if row["actual_overlap"]: diag[(kind,phase,"extract_hold_overlap")]+=1
+          print("FORMATION_DIAGNOSTICS",json.dumps({"|".join(k):v for k,v in sorted(diag.items())}))
+          result={"economy":economy,"economy_hashes":hashes,"campaign_hulls":hulls,"campaign_terminal":terminal,"mean_assets":sum(assets)/len(assets)}
+          summary=json.dumps(result,sort_keys=True)
+          print(summary)
+          (root/"summary.json").write_text(summary)
+          PY
+      - name: Publish raw simulations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: occupancy-balance-${{ matrix.variant }}
+          path: balance-artifacts/
+          retention-days: 7
+          if-no-files-found: error

@@ -1,0 +1,110 @@
+name: Capture stranded navigation fixtures
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/stranded-navigation-capture.yml'
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bff6705cf9077accf9f43ebbc63a02fb5d49494a
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: stranded-capture-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
+          restore-keys: |
+            native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
+      - name: Instrument real extraction holds without changing resolution
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/game/sim/fleet_ai.rs')
+          s=p.read_text()
+          old="""                let reachable=if footprint.is_extended(){self.reachable_extraction_targets(anchor,&members,&footprint,&occupied,ranked)}else{ranked};
+                          let target=reachable.into_iter().next().unwrap_or(anchor);"""
+          old='                let reachable=if footprint.is_extended(){self.reachable_extraction_targets(anchor,&members,&footprint,&occupied,ranked)}else{ranked};\n                let target=reachable.into_iter().next().unwrap_or(anchor);'
+          new='''                let ranked_count=ranked.len();
+                          let reachable=if footprint.is_extended(){self.reachable_extraction_targets(anchor,&members,&footprint,&occupied,ranked)}else{ranked};
+                          if std::env::var_os("STRANDED_CAPTURE").is_some() && self.turn>=45 && members.len()>1 && (reachable.is_empty()||reachable.first()==Some(&anchor)) {
+                              let unrestricted=self.ranked_extraction_targets(anchor,&members,&footprint,&occupied,&fits,|_|true);
+                              let unrestricted_count=unrestricted.len();
+                              let unrestricted_reachable=self.reachable_extraction_targets(anchor,&members,&footprint,&occupied,unrestricted);
+                              let actual=self.movement_blockers(&ids,BlockerKnowledge::Actual);
+                              let sorted=|set:&HashSet<CubeCoord>|{let mut cells:Vec<_>=set.iter().map(CellRef::from_coord).collect();cells.sort_by_key(|p|(p.q,p.r));cells};
+                              eprintln!("{}",serde_json::json!({"kind":"capture","turn":self.turn,"team":team,"grid_radius":self.grid.radius,
+                                "anchor":CellRef::from_coord(&anchor),"members":members.iter().map(|u|serde_json::json!({"id":u.id,"team_id":u.team_id,
+                                "archetype":u.archetype,"pos":CellRef::from_coord(&u.pos),"heading":u.heading,"movement_range":u.stats.movement_range})).collect::<Vec<_>>(),
+                                "known":sorted(&occupied),"actual":sorted(&actual),"zones":self.extraction_zones,
+                                "ranked_count":ranked_count,"reachable_count":reachable.len(),"unrestricted_count":unrestricted_count,
+                                "unrestricted_reachable":unrestricted_reachable.len(),"selected":reachable.first().map(CellRef::from_coord)}));
+                          }
+                          let target=reachable.into_iter().next().unwrap_or(anchor);'''
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          p=Path('src/playtest/rival_economy.rs')
+          s=p.read_text()
+          marker='        let encounter_seed = seed + u64::from(offset);'
+          assert s.count(marker)==1
+          s=s.replace(marker,marker+'\n        if std::env::var_os("STRANDED_CAPTURE").is_some(){eprintln!("{}",serde_json::json!({"kind":"round","start":seed,"expedition":offset+1,"encounter_seed":encounter_seed}));}')
+          marker='        let final_log = game.snapshot();'
+          assert s.count(marker)==1
+          s=s.replace(marker,marker+'\n        if std::env::var_os("STRANDED_CAPTURE").is_some(){eprintln!("{}",serde_json::json!({"kind":"final","turn":final_log.turn,"units":final_log.units.iter().map(|u|u.id).collect::<Vec<_>>() }));}')
+          p.write_text(s)
+          PY
+      - name: Build and run original economy seeds
+        run: |
+          cargo build --release --bin playtest
+          mkdir -p capture
+          for seed in 0 10; do
+            STRANDED_CAPTURE=1 target/release/playtest economy --seed "$seed" --expeditions 10 --max-turns 60 --scenario equal --rule pressure > "capture/$seed.json" 2> "capture/$seed.jsonl"
+          done
+      - name: Select confirmed stranded multi-hull holds
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, collections
+          root=pathlib.Path('capture')
+          candidates=[]
+          counts=collections.Counter()
+          for seed in (0,10):
+              outcome=json.loads((root/f'{seed}.json').read_text())
+              round_=None; pending=[]
+              for line in (root/f'{seed}.jsonl').read_text().splitlines():
+                  if not line.startswith('{'): continue
+                  x=json.loads(line)
+                  if x['kind']=='round': round_=x;pending=[]
+                  elif x['kind']=='capture': pending.append(x)
+                  elif x['kind']=='final':
+                      if x['turn']!=60: continue
+                      survivors=set(x['units'])
+                      for row in pending:
+                          if not {u['id'] for u in row['members']}<=survivors: continue
+                          row.update(start=round_['start'],expedition=round_['expedition'],encounter_seed=round_['encounter_seed'],
+                              source_commit='bff6705cf9077accf9f43ebbc63a02fb5d49494a',
+                              terminal_turn=x['turn'])
+                          row['category']='policy_hold' if row['unrestricted_reachable'] else ('unreachable' if row['unrestricted_count'] else 'no_endpoint')
+                          counts[row['category']]+=1;candidates.append(row)
+          print('CAPTURE_COUNTS',dict(counts))
+          selected=[];used=set()
+          for row in sorted(candidates,key=lambda x:(x['category']!='unreachable',-x['turn'],x['start'],x['expedition'],x['team'])):
+              key=(row['start'],row['expedition'],row['team'])
+              if key in used: continue
+              if len(selected)>=3: break
+              used.add(key);selected.append(row)
+          for row in selected:
+              print('STRANDED_FIXTURE '+json.dumps(row,separators=(',',':')))
+          (root/'fixtures.json').write_text(json.dumps(selected,indent=2))
+          assert selected, 'no confirmed stranded multi-hull holds in selected seeds'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stranded-navigation-capture
+          path: capture/

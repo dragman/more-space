@@ -1,0 +1,71 @@
+name: Navigation prototype comparison
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/navigation-prototype-comparison.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  navigation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bff6705cf9077accf9f43ebbc63a02fb5d49494a
+      - name: Apply pinned harness to prototype without modifying remote branch
+        run: |
+          git fetch --no-tags origin ec2f97d859c08a378268ab158e01aa2d9fa434d4 65f25285f4ba9d5209167af697122a7aa4bf6136
+          git diff ec2f97d859c08a378268ab158e01aa2d9fa434d4 65f25285f4ba9d5209167af697122a7aa4bf6136 -- src/game/sim.rs src/game/sim/navigation_harness.rs src/playtest.rs src/bin/playtest.rs scripts/navigation-replay.html | git apply
+          git diff --check
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: navigation-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-${{ github.sha }}
+          restore-keys: |
+            navigation-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
+            native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
+      - name: Build canonical native resolver
+        run: cargo build --release --bin playtest
+      - name: Run matched scenarios and verify repeatability
+        run: |
+          mkdir -p navigation-artifacts
+          /usr/bin/time -p -o navigation-artifacts/runtime.txt target/release/playtest navigation --suite --seeds 12 > navigation-artifacts/traces.jsonl
+          target/release/playtest navigation --suite --seeds 12 > /tmp/navigation-repeat.jsonl
+          cmp navigation-artifacts/traces.jsonl /tmp/navigation-repeat.jsonl
+          git rev-parse HEAD > navigation-artifacts/commit.txt
+          echo 65f25285f4ba9d5209167af697122a7aa4bf6136 > navigation-artifacts/harness-commit.txt
+          cp scripts/navigation-replay.html navigation-artifacts/
+      - name: Summarise safety and reachability
+        run: |
+          python3 - <<'PY'
+          import collections, json, pathlib, os
+          traces=[json.loads(l) for l in pathlib.Path('navigation-artifacts/traces.jsonl').read_text().splitlines()]
+          assert len(traces)==84
+          by_case=collections.defaultdict(list)
+          for t in traces: by_case[t['scenario']].append(t['metrics'])
+          print('| Scenario | Arrived | Deadlock | Collision | Deformation | Replay errors | Off-heading steps |')
+          print('|---|---:|---:|---:|---:|---:|---:|')
+          rows=[]
+          for name, ms in sorted(by_case.items()):
+              row=[sum(m[k] for m in ms) for k in ['all_arrived','deadlock','collision_violations','deformation_violations','replay_violations','off_heading_steps']]
+              rows.append(f"| {name} | {row[0]}/{len(ms)} | "+' | '.join(map(str,row[1:]))+' |')
+          header='| Scenario | Arrived | Deadlock | Collision | Deformation | Replay errors | Off-heading steps |\n|---|---:|---:|---:|---:|---:|---:|\n'
+          report=header+'\n'.join(rows)+'\n'
+          print('\n'.join(rows))
+          pathlib.Path('navigation-artifacts/summary.md').write_text(report)
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f: f.write(report)
+          assert all(not any(t['metrics'][k] for k in ('collision_violations','deformation_violations','replay_violations')) for t in traces)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: navigation-traces
+          path: navigation-artifacts/
