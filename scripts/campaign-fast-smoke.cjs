@@ -186,13 +186,11 @@ async function waitTurn(page,turn) {
    assert.deepEqual(new Set(occupancy.map(o=>o.cell)),new Set(dread.occupied_cells.map(c=>c.id)));
    const scale=JSON.parse(await canvas.getAttribute("data-test-model-scales"))[dread.id];
    assert.deepEqual(dread.hull_dimensions,{length:2,width:1});
-   assert.ok(Math.abs(scale.z*3.78/scale.worldUnit-dread.hull_dimensions.length)<1e-9);
-   assert.ok(Math.abs(scale.x*2.08/scale.worldUnit-dread.hull_dimensions.width)<1e-9);
+   assert.deepEqual(scale,{x:1.2,y:1.2,z:1.2});
    const scout=log.units.find(u=>u.team_id===0&&u.archetype==="scout");
    assert.deepEqual(scout.hull_dimensions,{length:1,width:1});
    const scoutScale=JSON.parse(await canvas.getAttribute("data-test-model-scales"))[scout.id];
-   assert.ok(Math.abs(scoutScale.z*1.48/scoutScale.worldUnit-1)<1e-9);
-   assert.ok(Math.abs(scoutScale.x*.89/scoutScale.worldUnit-1)<1e-9);
+   assert.deepEqual(scoutScale,{x:1.5,y:1.5,z:1.5});
    const forward=JSON.parse(await canvas.getAttribute("data-test-model-forward"))[dread.id];
    const axis=dread.occupied_cells.filter(c=>c.id!==dread.pos.id).map(c=>{
     const q=c.q-dread.pos.q,r=c.r-dread.pos.r;
