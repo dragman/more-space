@@ -14,10 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: control
-            ref: 191c5dac8c127677a86b22b90e234347c27b306a
           - variant: fallback
-            ref: 77abd807a9ea869370a3fdf8e4727fc06fd3fca9
+            ref: 038fa80b360787e20a15b3abf34286ac69bb1234
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
