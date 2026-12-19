@@ -7,7 +7,14 @@ const mobile=process.argv.includes("--mobile");
  try{
   const page=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:960,height:720},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
   page.on("console",m=>{if(m.text().startsWith("[gesture]"))console.log(m.text());});
+  // Babylon sizes its touch slots from navigator.maxTouchPoints at startup.
+  if(mobile){
+   const emulation=await page.context().newCDPSession(page);
+   await emulation.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:5});
+   await emulation.detach();
+  }
   await page.goto(base+"/campaign-3d.html?seed=247&test=1&lite=1");
+  if(mobile)assert.ok(await page.evaluate(()=>navigator.maxTouchPoints>=2),"Multi-touch emulation must be enabled before Babylon starts");
   await page.locator("#deployBtn").click();
   await page.waitForFunction(()=>document.querySelector("#scene")?.dataset.ready==="true",null,{timeout:45000});
   const canvas=page.locator("#scene"),r=await canvas.boundingBox();
