@@ -98,7 +98,7 @@ pub fn run_navigation(scenario:&str,seed:u64,max_turns:u32)->Result<Value,&'stat
         },
         "turn-clearance"=>{
             sim.units=vec![unit(1,0,dread,c(0,0),east),unit(2,0,scout,c(4,0),east)];
-            orders[0].target=c(2,1);
+            orders[0].target=c(0,1);
             walls.push(c(0,-1));
         },
         "narrow"|"blocked"=>{
