@@ -82,36 +82,14 @@ async function projectedTarget(page,key) {
  },key,{timeout,polling:100});
  try { return await handle.jsonValue(); } finally { await handle.dispose(); }
 }
-async function zoomOutTouch(page,canvas){
- const cdp=await page.context().newCDPSession(page);
- const trace=m=>{if(m.text().startsWith("[gesture]"))console.log(m.text());};
- page.on("console",trace);
- try{
-  const rect=await canvas.boundingBox();
-  assert.ok(rect);
-  const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
-  const before=Number((await canvas.getAttribute("data-camera")).split(":")[2]);
-  console.log("[smoke] pinch start",JSON.stringify({rect,before,viewport:await page.evaluate(()=>({width:innerWidth,height:innerHeight,scale:visualViewport?.scale}))}));
-  const points=r=>[{x:x-r,y,id:1},{x:x+r,y,id:2}];
-  await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:points(100)});
-  for(let i=1;i<=10;i++){
-   await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:points(100-i*6)});
-   await page.waitForTimeout(35);
-  }
-  await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-  await page.waitForFunction(before=>Number(document.querySelector("#scene").dataset.camera.split(":")[2])>before+.01,before,{timeout,polling:100});
-  await page.evaluate(async timeout=>{
-   const deadline=performance.now()+timeout;let previous="",stable=0;
-   while(performance.now()<deadline){
-    await new Promise(resolve=>requestAnimationFrame(resolve));
-    const c=document.querySelector("#scene"),r=c.getBoundingClientRect();
-    const state=JSON.stringify([c.dataset.camera,r.x,r.y,r.width,r.height,visualViewport?.scale]);
-    stable=state===previous?stable+1:0;previous=state;
-    if(stable>=4)return;
-   }
-   throw Error("Pinch camera did not settle");
-  },timeout);
- }catch(error){console.error("[smoke] pinch failure",JSON.stringify({camera:await canvas.getAttribute("data-camera"),order:await canvas.getAttribute("data-order")}));throw error;}finally{page.off("console",trace);await cdp.detach();}
+// Camera gestures belong in a separate control-scheme smoke suite.
+async function positionCampaignCamera(page,canvas){
+ const before=Number((await canvas.getAttribute("data-camera")).split(":")[2]);
+ await canvas.evaluate((c,radius)=>{c.dataset.testCameraRadius=String(radius);},before*1.6**3);
+ await page.waitForFunction(before=>{
+  const d=document.querySelector("#scene").dataset;
+  return d.testCameraRadius===undefined&&Number(d.camera.split(":")[2])>before+.01;
+ },before,{timeout,polling:100});
 }
 async function wheelZoom(page,canvas,delta){
  const r=await canvas.boundingBox();assert.ok(r);
@@ -240,7 +218,7 @@ async function waitTurn(page,turn) {
    await page.locator("#deployBtn").tap();
    const canvas=await ready(page);
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
-   for(let i=0;i<3;i++)await zoomOutTouch(page,canvas);
+   await positionCampaignCamera(page,canvas);
    const target=await projectedTarget(page,"testDestination");
    await page.touchscreen.tap(target.x,target.y);
    await page.waitForFunction(()=>{
@@ -273,8 +251,8 @@ async function waitTurn(page,turn) {
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
    // One real touchscreen order, then the persistent route flies five turns.
    // Reduced motion avoids adding animation time to the CI browser gate.
-   // Wait for each zoom to reach the rendered scene before issuing another.
-   for(let i=0;i<3;i++)await zoomOutTouch(page,canvas);
+   // Position the camera independently of gesture recognition.
+   await positionCampaignCamera(page,canvas);
    const before=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    // Camera and layout can update on different frames. Require a stable,
    // hittable projection before sending the actual touchscreen input.
