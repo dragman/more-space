@@ -1,3 +1,4 @@
+import { movementSteps } from "./spatial";
 import { Color3, Scene, Vector3 } from "@babylonjs/core";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder.js";
 import type { PlannedRoute } from "./formation-orders";
@@ -60,7 +61,7 @@ export class MovementOverlay {
         for(const {unitIds,route} of routes){
             let from=route.origin,firstTurn=true;
             const firstLeg:OverlayLine[][]=[];this.routeSteps.set(unitIds[0],firstLeg);
-            const name="route-"+unitIds[0],speed=Math.max(1,route.movement_range);
+            const name="route-"+unitIds[0],speed=Math.max(1,movementSteps(route.movement_range));
             for(const [legIndex,leg] of route.legs.entries()){
                 const label=name+"-"+legIndex;
                 if(leg.steps===null){

@@ -1,3 +1,4 @@
+import { cellDistance, movementSteps } from "./spatial";
 import type { MovementCell, MovementUnit } from "./movement-trails";
 export type FormationView={id:number;unit_ids:number[];anchor:MovementCell;movement_range:number};
 export type FormationMove={unit_ids:number[];to_cell_id:number};
@@ -9,7 +10,7 @@ export function routeSummary(route:RoutePreview){
  let steps=0,turns=0,uncertain=false;
  for(const leg of route.legs){
   if(leg.steps===null)return {steps,turns,uncertain,blocked:true};
-  steps+=leg.steps.length;turns+=Math.ceil(leg.steps.length/Math.max(1,route.movement_range));
+  steps+=leg.steps.length;turns+=Math.ceil(leg.steps.length/Math.max(1,movementSteps(route.movement_range)));
   uncertain ||= leg.steps.some(s=>s.uncertain);
  }
  return {steps,turns,uncertain,blocked:false};
@@ -85,8 +86,7 @@ export type CargoAction =
 export function lootApproach(members:readonly MovementUnit[],target:MovementCell,cells:ReadonlyMap<string,MovementCell>,preview:(group:GroupQueue)=>RoutePreview){
  const unitIds=members.map(u=>u.id);
  if(!unitIds.length)return;
- const distance=(a:MovementCell,b:MovementCell)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
- const adjacent=members.find(u=>distance(u.pos,target)<=1);
+ const adjacent=members.find(u=>cellDistance(u.pos,target)<=1);
  if(adjacent)return {unitId:adjacent.id,target:undefined};
  const origin=preview({unitIds,targets:[]}).origin;
  const candidates=new Map<string,{unitId:number;target:string}>();

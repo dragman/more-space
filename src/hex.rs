@@ -27,6 +27,47 @@ impl CubeCoord {
     }
 }
 
+// Balance distances are expressed in reference spacings (the original
+// adjacent-cell centre spacing). Integer ticks allow finer cells without
+// changing the balance values or introducing floating-point movement costs.
+pub(crate) const TICKS_PER_REFERENCE: u64 = 60;
+pub(crate) const CELL_STEP_TICKS: u64 = TICKS_PER_REFERENCE;
+
+pub(crate) fn reference_ticks(range: u32) -> u64 {
+    u64::from(range) * TICKS_PER_REFERENCE
+}
+
+pub(crate) fn movement_steps(budget: u32) -> usize {
+    (reference_ticks(budget) / CELL_STEP_TICKS) as usize
+}
+
+pub(crate) fn cube_distance(a: &CubeCoord, b: &CubeCoord) -> u32 {
+    (a.x - b.x)
+        .abs()
+        .max((a.y - b.y).abs())
+        .max((a.z - b.z).abs()) as u32
+}
+
+pub(crate) fn travel_ticks(a: &CubeCoord, b: &CubeCoord) -> u64 {
+    u64::from(cube_distance(a, b)) * CELL_STEP_TICKS
+}
+
+// Weapon reach intentionally retains the hex/path metric, not a circle.
+pub(crate) fn within_travel_range(a: &CubeCoord, b: &CubeCoord, range: u32) -> bool {
+    travel_ticks(a, b) <= reference_ticks(range)
+}
+
+pub(crate) fn travel_distance(a: &CubeCoord, b: &CubeCoord) -> f64 {
+    travel_ticks(a, b) as f64 / TICKS_PER_REFERENCE as f64
+}
+
+// Circular coverage in reference spacings, independent of the travel metric.
+pub(crate) fn spatial_distance(a: &CubeCoord, b: &CubeCoord) -> f64 {
+    let q = f64::from(a.x) - f64::from(b.x);
+    let r = f64::from(a.z) - f64::from(b.z);
+    (q*q + q*r + r*r).sqrt() * (CELL_STEP_TICKS as f64 / TICKS_PER_REFERENCE as f64)
+}
+
 fn zigzag(v: i32) -> u32 {
     ((v << 1) ^ (v >> 31)) as u32
 }
@@ -220,6 +261,29 @@ mod tests {
             assert_eq!(r, view_cell.r);
             assert_eq!(cell.coord.key(), view_cell.key);
         }
+    }
+
+    #[test]
+    fn reference_distances_preserve_existing_metrics() {
+        let origin = CubeCoord::new(0, 0, 0);
+        for cell in HexGrid::new(30).cell_positions() {
+            let p = cell.coord;
+            let legacy = p.distance_from_origin();
+            assert_eq!(travel_ticks(&origin, &p), reference_ticks(legacy));
+            assert_eq!(travel_distance(&origin, &p), f64::from(legacy));
+            let q = f64::from(p.x);
+            let r = f64::from(p.z);
+            assert_eq!(spatial_distance(&origin, &p), (q*q + q*r + r*r).sqrt());
+            for range in 0..=8 {
+                assert_eq!(within_travel_range(&origin, &p, range), legacy <= range);
+            }
+        }
+        for range in 0..=30 {
+            assert_eq!(movement_steps(range), range as usize);
+        }
+        let diagonal = CubeCoord::new(4, -8, 4);
+        assert!(spatial_distance(&origin, &diagonal) <= 7.0);
+        assert!(!within_travel_range(&origin, &diagonal, 7));
     }
 
     #[test]

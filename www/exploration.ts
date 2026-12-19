@@ -9,7 +9,7 @@ import type { GroupQueue } from "./formation-orders";
 type Ship=Pick<UnitView,"id"|"team_id"|"hp"|"pos"|"attack_range"|"movement_range"|"visible_radius">;
 type Snapshot={units:readonly Ship[];loot:readonly LootView[];beliefs?:readonly TeamBeliefView[];extraction_status?:readonly ExtractionStatus[]};
 type Cell=Ship["pos"];
-const dist=(a:Cell,b:Cell)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
+import { travelDistance as dist } from "./spatial";
 export function engagementZones(snapshot:Snapshot,visible:ReadonlySet<string>){
  const own=snapshot.units.filter(u=>u.hp>0&&u.team_id===0);
  const contacts=snapshot.units.filter(u=>u.hp>0&&u.team_id!==0&&visible.has(u.pos.id));

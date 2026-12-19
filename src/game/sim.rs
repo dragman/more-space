@@ -4,7 +4,7 @@ use super::protocol::{
     AcceptedReply, CommandEnvelope, CommandReply, RejectReason, RejectedReply, SimCommand, TeamId,
     TeamTurnIntent, UnitIntent,
 };
-use crate::hex::{pack_id, CubeCoord, HexGrid};
+use crate::hex::{pack_id, CubeCoord, HexGrid, cube_distance, spatial_distance, travel_distance, movement_steps, within_travel_range};
 use rand::Rng;
 use super::equipment::{self, DeploymentShip, ModuleCargo, OwnedModule, CATALOGUE};
 use std::collections::HashMap;
@@ -1173,7 +1173,7 @@ impl SimState {
         if self.environment.is_some() {
             spatial_distance(a, b)
         } else {
-            cube_distance(a, b) as f64
+            travel_distance(a, b)
         }
     }
 
@@ -1204,12 +1204,12 @@ impl SimState {
         for cell in &self.grid.cells {
             let distance = team_units
                 .iter()
-                .map(|unit| cube_distance(&unit.pos, &cell.coord))
-                .min()
-                .unwrap_or(self.grid.radius);
+                .map(|unit| travel_distance(&unit.pos, &cell.coord))
+                .min_by(f64::total_cmp)
+                .unwrap_or(0.0);
             let visible = if self.environment.is_some() {
                 team_units.iter().any(|u|self.sensor_distance(&u.pos,&cell.coord)<=f64::from(u.stats.scan_range))
-            } else {!team_units.is_empty() && distance<=self.config.visible_radius};
+            } else {!team_units.is_empty() && distance<=f64::from(self.config.visible_radius)};
             if !visible {
                 continue;
             }
@@ -1258,9 +1258,9 @@ impl SimState {
         for cell in &self.grid.cells {
             let mut distance = team_units
                 .iter()
-                .map(|unit| cube_distance(&unit.pos, &cell.coord))
-                .min()
-                .unwrap_or(self.grid.radius) as f64;
+                .map(|unit| travel_distance(&unit.pos, &cell.coord))
+                .min_by(f64::total_cmp)
+                .unwrap_or(0.0);
             if self.environment.is_some(){
                 if team_units.iter().any(|u|self.sensor_distance(&u.pos,&cell.coord)<=f64::from(u.stats.scan_range)){continue;}
                 let extension=if mode==ScanMode::Active{10}else{5};
@@ -1376,9 +1376,9 @@ impl SimState {
                 let meta=self.intent_meta_for_unit(self.units[i].id);
                 events.push(SimEvent::UnitDecision{unit_id:self.units[i].id,intent:meta.as_ref().map_or(DecisionIntent::Advance,|m|m.intent_kind),reason:meta.map_or_else(||"formation move".to_string(),|m|m.reason),target:Some(CellRef::from_coord(&target))});
             }
-            let steps=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
+            let budget=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
             let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {continue;};
-            for step in route.into_iter().take(steps as usize) {
+            for step in route.into_iter().take(movement_steps(budget)) {
                 let positions:Vec<_>=members.iter().map(|&i|self.units[i].pos).collect();
                 let anchor=formation::anchor(&positions);
                 let delta=(step.cell.q-anchor.x,-step.cell.q-step.cell.r-anchor.y,step.cell.r-anchor.z);
@@ -1432,7 +1432,7 @@ impl SimState {
                     let weapon = attacker.weapon_profile();
                     unit.team_id != attacker.team_id
                         && unit.hp > 0
-                        && cube_distance(&attacker.pos, &unit.pos) <= weapon.range
+                        && within_travel_range(&attacker.pos, &unit.pos, weapon.range)
                 })
                 .map(|unit| (unit.id, unit.pos));
             if let Some((target_id, target_pos)) = target {
@@ -1703,21 +1703,6 @@ impl SimState {
     }
 }
 
-
-// World-space distance in units of the centre-to-centre spacing of adjacent
-// cells. Movement remains hex-based; electromagnetic coverage is circular.
-fn spatial_distance(a: &CubeCoord, b: &CubeCoord) -> f64 {
-    let q = f64::from(a.x) - f64::from(b.x);
-    let r = f64::from(a.z) - f64::from(b.z);
-    (q*q + q*r + r*r).sqrt()
-}
-
-fn cube_distance(a: &CubeCoord, b: &CubeCoord) -> u32 {
-    (a.x - b.x)
-        .abs()
-        .max((a.y - b.y).abs())
-        .max((a.z - b.z).abs()) as u32
-}
 
 fn sample_detection<R: Rng>(rng: &mut R, is_present: bool, p_detect: f64, p_false: f64) -> bool {
     if is_present {

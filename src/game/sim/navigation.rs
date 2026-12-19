@@ -1,7 +1,8 @@
 //! Deterministic A* over formation anchors. A node is traversable only if
 //! every member's translated footprint fits. Planning never consults hidden
 //! contacts; execution checks actual occupancy before committing each step.
-use super::{cube_distance, formation, CellRef, CubeCoord, Grid, SimState};
+use super::{formation, CellRef, CubeCoord, Grid, SimState};
+use crate::hex::{travel_ticks, CELL_STEP_TICKS};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -40,10 +41,10 @@ fn path(grid: &Grid, origin: CubeCoord, target: CubeCoord, fits: impl Fn(CubeCoo
     if origin == target { return Some(Vec::new()); }
     if !fits(target) { return None; }
     let mut open = BinaryHeap::new();
-    let mut costs = HashMap::from([(origin, 0u32)]);
+    let mut costs = HashMap::from([(origin, 0u64)]);
     let mut previous = HashMap::new();
-    let h = cube_distance(&origin, &target);
-    open.push(Reverse((h, h, origin.x, origin.z, 0u32)));
+    let h = travel_ticks(&origin, &target);
+    open.push(Reverse((h, h, origin.x, origin.z, 0u64)));
     while let Some(Reverse((_, _, x, z, cost))) = open.pop() {
         let current = CubeCoord::new(x, -x-z, z);
         if costs.get(&current) != Some(&cost) { continue; }
@@ -58,11 +59,11 @@ fn path(grid: &Grid, origin: CubeCoord, target: CubeCoord, fits: impl Fn(CubeCoo
             return Some(route);
         }
         for next in grid.neighbors(&current) {
-            let g = cost + 1;
+            let g = cost + CELL_STEP_TICKS;
             if !fits(next) || costs.get(&next).is_some_and(|old| *old <= g) { continue; }
             costs.insert(next, g);
             previous.insert(next, current);
-            let h = cube_distance(&next, &target);
+            let h = travel_ticks(&next, &target);
             // Prefer progress towards the goal, then stable axial ordering.
             open.push(Reverse((g+h, h, next.x, next.z, g)));
         }
@@ -114,6 +115,7 @@ impl SimState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hex::cube_distance;
     fn c(q:i32,r:i32)->CubeCoord { CubeCoord::new(q,-q-r,r) }
     #[test]
     fn takes_shortest_detour_and_is_deterministic() {
