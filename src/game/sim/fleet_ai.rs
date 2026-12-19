@@ -490,6 +490,35 @@ impl SimState {
                     }
                 }
             }
+            if self.turn==59 && classification=="no_route_even_on_empty_grid" {
+                if let Some(b)=&body {
+                    use super::formation_body::BodyPose;
+                    let empty=HashSet::new();
+                    let all:Vec<_>=self.grid.cells.iter().map(|c|c.coord).collect();
+                    let (first,previous)=b.search(&self.grid,&empty,&all);
+                    let zone_ok=|p:CubeCoord,h:HexHeading| {
+                        let zones:Vec<_>=b.member_cells(BodyPose::at(p,h)).into_iter().filter_map(|(_,at,cells)|
+                            self.zone_at(at).or_else(||cells.iter().find_map(|&c|self.zone_at(c)))).collect();
+                        zones.first().is_some_and(|z|zones.iter().all(|other|other==z))
+                    };
+                    let reachable_pose_exits=previous.keys().filter(|(p,h)|zone_ok(*p,HexHeading::ALL[*h])).count()
+                        +usize::from(zone_ok(b.pose().anchor(),b.pose().heading));
+                    let first_arrival_exits=first.iter().filter(|(p,h)|zone_ok(**p,HexHeading::ALL[**h])).count();
+                    let geometric_exits=all.iter().map(|&p|HexHeading::ALL.into_iter().filter(|&h|
+                        b.fits(&self.grid,BodyPose::at(p,h),&empty)&&zone_ok(p,h)).count()).sum::<usize>();
+                    let next:Vec<_>=self.grid.neighbors(&b.pose().anchor()).into_iter().filter(|&p|{
+                        let h=HexHeading::from_step(&b.pose().anchor(),&p).unwrap();
+                        b.transition_fits(&self.grid,b.pose(),BodyPose::at(p,h),&empty)
+                    }).map(|p|[p.x,p.z]).collect();
+                    eprintln!("STALL_GEOMETRY {}",serde_json::json!({
+                        "location":self.environment.as_ref().map(|e|&e.location_id),"turn":self.turn,"team":team,
+                        "anchor":[anchor.x,anchor.z],"aligned_heading":format!("{:?}",b.pose().heading),
+                        "grid_radius":self.grid.radius,"reachable_anchors":first.len(),"reachable_poses":previous.len()+1,
+                        "first_arrival_exits":first_arrival_exits,"reachable_pose_exits":reachable_pose_exits,
+                        "geometric_exits":geometric_exits,"next":next,"zones":self.extraction_zones,
+                    }));
+                }
+            }
             eprintln!("STALL_PLAN {}",serde_json::json!({
                 "location":self.environment.as_ref().map(|e|&e.location_id),
                 "turn":self.turn,"team":team,"goal":format!("{:?}",goal.kind),"target":[goal.target.x,goal.target.z],
