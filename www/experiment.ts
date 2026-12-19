@@ -810,34 +810,14 @@ const translateTouch=(previous:{x:number;y:number},next:{x:number;y:number},twis
  const to=mapPoint(next.x,next.y);
  if(from&&to){cam.target.addInPlace(from.subtract(to));cam.getViewMatrix(true);}
 };
-const traceGesture=new URLSearchParams(location.search).has("test");
-const gestureTrace=(event:string,details:unknown)=>{if(traceGesture)console.log("[gesture] "+JSON.stringify({event,details,radius:cam.radius,inertialRadius:cam.inertialRadiusOffset}));};
-if(traceGesture)for(const type of ["pointerdown","pointermove","pointerup","pointercancel"] as const)canvas.addEventListener(type,e=>{if(e.pointerType==="touch")gestureTrace(type,{id:e.pointerId,x:e.clientX,y:e.clientY});},{capture:true,signal});
 const cameraPointers=cam.inputs.attached.pointers as ArcRotateCameraPointersInput|undefined;
 if(cameraPointers){
- if(traceGesture){
-  // Diagnostic only: inspect Babylon's internal pointer slots without mutating them.
-  const internals=cameraPointers as unknown as Record<string,unknown>;
-  const slots=()=>Object.fromEntries(Object.entries(internals).filter(([key])=>/point[ab]|pointerid|buttons|multitouch/i.test(key)).map(([key,value])=>[key,value&&typeof value==="object"?Object.fromEntries(Object.entries(value).filter(([k,v])=>["x","y","pointerId","type","button"].includes(k)&&typeof v!=="object")):value]));
-  const observer=scene.onPointerObservable.add(info=>{
-   const e=info.event as PointerEvent;
-   if(e.pointerType==="touch")gestureTrace("babylonPointer",{type:info.type,id:e.pointerId,slots:slots()});
-  });
-  signal.addEventListener("abort",()=>scene.onPointerObservable.remove(observer),{once:true});
-  for(const type of ["pointerdown","pointermove","pointerup","pointercancel","gotpointercapture","lostpointercapture"] as const){
-   canvas.addEventListener(type,e=>{
-    if(e.pointerType==="touch")gestureTrace("afterCanvasPointer",{type,id:e.pointerId,captured:canvas.hasPointerCapture(e.pointerId),focused:document.activeElement===canvas,slots:slots()});
-   },{signal});
-  }
-  gestureTrace("pointerInputFields",{keys:Object.keys(internals),slots:slots()});
- }
  const originalTouch=cameraPointers.onTouch.bind(cameraPointers);
  const originalMultiTouch=cameraPointers.onMultiTouch.bind(cameraPointers);
  let angle:number|undefined;
  cameraPointers.multiTouchPanAndZoom=false;
  cameraPointers.multiTouchPanning=false;
  cameraPointers.onTouch=(point,dx,dy)=>{
-  gestureTrace("onTouch",{point,dx,dy});
   angle=undefined;
   if(point?.type!=="touch"){originalTouch(point,dx,dy);return;}
   if(down&&Math.hypot(point.x-down.x,point.y-down.y)<=6)return;
@@ -845,7 +825,6 @@ if(cameraPointers){
   translateTouch({x:point.x-dx,y:point.y-dy},point);
  };
  cameraPointers.onMultiTouch=(a,b,previousDistance,distance,previousCentre,centre)=>{
-  gestureTrace("onMultiTouch",{a,b,previousDistance,distance,previousCentre,centre,pinchZoom:cameraPointers.pinchZoom,multiTouchPanning:cameraPointers.multiTouchPanning,multiTouchPanAndZoom:cameraPointers.multiTouchPanAndZoom});
   // Babylon sends a zero-distance/null-centre sentinel at gesture boundaries.
   if(!a||!b||!centre||!previousCentre||!previousDistance||!distance){
    angle=a&&b&&centre&&distance>=144?Math.atan2(b.y-a.y,b.x-a.x):undefined;
@@ -858,7 +837,6 @@ if(cameraPointers){
   translateTouch(previousCentre,centre,Math.atan2(Math.sin(delta),Math.cos(delta)));
   // With native multi-touch panning disabled, this retains only native pinch.
   originalMultiTouch(a,b,previousDistance,distance,previousCentre,centre);
-  gestureTrace("afterNativePinch",{});
  };
 }
 canvas.addEventListener("pointermove",e=>{if(e.pointerType!=="touch")mark(pick(e.clientX,e.clientY));},{signal});
