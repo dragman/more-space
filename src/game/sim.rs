@@ -710,7 +710,8 @@ impl SimState {
                 }
                 let footprint = if campaign { Footprint::for_campaign_hull(archetype) } else { Footprint::default() };
                 let blocked = self.movement_blockers(&[], BlockerKnowledge::Actual);
-                let fits = |c: &CubeCoord| footprint.fits(&self.grid, *c, &blocked);
+                let id=self.next_unit_id;
+                let fits=|c:&CubeCoord| footprint.fits(&self.grid,*c,HexHeading::at_spawn(id,c),&blocked);
                 let preferred = if idx == 0 {
                     anchor
                 } else if team_idx == 0 {
@@ -1406,11 +1407,14 @@ impl SimState {
             let origin=formation::anchor(&members.iter().map(|&i|self.units[i].pos).collect::<Vec<_>>());
             let footprint=FormationFootprint::new(origin,members.iter().map(|&i| &self.units[i]));
             let blocked=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Actual);
+            let mut pose=occupancy::INITIAL_POSE;
             for step in route.into_iter().take(movement_steps(budget)) {
                 let target_anchor=CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r);
-                if !footprint.fits(&self.grid,target_anchor,&blocked){break;}
                 let positions:Vec<_>=members.iter().map(|&i|self.units[i].pos).collect();
                 let anchor=formation::anchor(&positions);
+                let next_pose=FormationFootprint::step_pose(anchor,target_anchor);
+                if !footprint.transition_fits(&self.grid,anchor,pose,target_anchor,next_pose,&blocked){break;}
+                pose=next_pose;
                 let delta=(step.cell.q-anchor.x,-step.cell.q-step.cell.r-anchor.y,step.cell.r-anchor.z);
                 let destinations:Vec<_>=positions.iter().map(|c|CubeCoord::new(c.x+delta.0,c.y+delta.1,c.z+delta.2)).collect();
                 // Validate every destination before changing any position.

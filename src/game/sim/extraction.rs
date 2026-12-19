@@ -56,27 +56,39 @@ fn translated(p:CubeCoord,from:CubeCoord,to:CubeCoord)->CubeCoord {
 }
 
 impl SimState {
-    /// Shared ranking: full formation coverage preferred, partial accepted.
-    /// Callers provide knowledge-limited fit and safety predicates.
+    /// Count ships overlapping exactly one zone in the proposed arrival pose.
+    fn arrival_coverage(&self,anchor:CubeCoord,members:&[&Unit],target:CubeCoord,pose:usize)->Option<usize>{
+        let zones:Vec<_>=members.iter().filter_map(|u|self.unit_zone_at_pose(u,
+            translated(u.pos,anchor,target),if pose==occupancy::INITIAL_POSE{u.heading}else{HexHeading::ALL[pose]})).collect();
+        let z=*zones.first()?;
+        zones.iter().all(|&other|other==z).then_some(zones.len())
+    }
+
+    /// Share the arrival ranking and validate rotating hulls against the same
+    /// path that an actual anchor-only move will use.
     pub(super) fn ranked_extraction_targets(&self,anchor:CubeCoord,members:&[&Unit],
+        footprint:&FormationFootprint,blocked:&std::collections::HashSet<CubeCoord>,
         valid:impl Fn(CubeCoord)->bool,safe:impl Fn(CubeCoord)->bool)->Vec<CubeCoord> {
-        let occupied:Vec<_>=members.iter().flat_map(|u|u.occupied_cells()).collect();
+        let poses:Vec<_>=if footprint.is_extended(){(0..6).collect()}else{vec![occupancy::INITIAL_POSE]};
+        let occupied:Vec<_>=poses.iter().flat_map(|&h|footprint.cells_at(anchor,h)).collect();
         let candidates:std::collections::HashSet<_>=self.extraction_zones.iter()
             .flat_map(|z|z.cells.iter()).flat_map(|c|occupied.iter().map(move |&p|
                 translated(anchor,p,CubeCoord::new(c.q,-c.q-c.r,c.r)))).collect();
         let mut ranked:Vec<_>=candidates.into_iter().filter(|&p|valid(p)).filter_map(|p|{
-            let zones:Vec<_>=members.iter().filter_map(|u|self.unit_zone_at(u,translated(u.pos,anchor,p))).collect();
-            let z=*zones.first()?;
-            if zones.iter().any(|&other|other!=z){return None;}
-            let n=zones.len();
+            let n=poses.iter().filter(|&&h|footprint.fits_pose(&self.grid,p,h,blocked))
+                .filter_map(|&h|self.arrival_coverage(anchor,members,p,h)).max()?;
             Some((p,(cube_distance(&p,&anchor)+2*(members.len()-n) as u32+if safe(p){0}else{8},std::cmp::Reverse(n),p.x,p.z)))
         }).collect();
         ranked.sort_by_key(|(_,key)|*key);
         ranked.into_iter().map(|(p,_)|p).collect()
     }
+    pub(super) fn extraction_route_fits(&self,anchor:CubeCoord,members:&[&Unit],footprint:&FormationFootprint,
+        blocked:&std::collections::HashSet<CubeCoord>,target:CubeCoord)->bool{
+        let Some(route)=navigation::pose_path(&self.grid,footprint,blocked,anchor,occupancy::INITIAL_POSE,target) else{return false;};
+        let pose=route.last().map_or(occupancy::INITIAL_POSE,|&(_,h)|h);
+        self.arrival_coverage(anchor,members,target,pose).is_some()
+    }
 
-    /// Singleton arrivals use the same physical hull and preview knowledge
-    /// as explicit orders. Unknown enemies and salvage never filter options.
     pub(super) fn scripted_extraction_targets(&self,team:TeamId)->std::collections::BTreeMap<u32,Vec<CellRef>> {
         if self.environment.is_none(){return Default::default();}
         let visible=|p|self.is_directly_visible(team,p);
@@ -84,10 +96,11 @@ impl SimState {
         self.units.iter().filter(|u|u.team_id==team&&u.hp>0).map(|u|{
             let targets=if self.unit_zone_at(u,u.pos).is_some(){vec![CellRef::from_coord(&u.pos)]}else{
                 let blocked=self.movement_blockers(&[u.id],BlockerKnowledge::Preview(team));
-                let fits=|p|u.footprint.fits(&self.grid,p,&blocked);
+                let footprint=FormationFootprint::new(u.pos,[u]);
+                let fits=|p|footprint.fits_any(&self.grid,p,&blocked);
                 let safe=|p|contacts.iter().all(|e|cube_distance(&p,e)>3);
-                self.ranked_extraction_targets(u.pos,&[u],&fits,safe).into_iter()
-                    .filter(|&p|super::navigation::path(&self.grid,u.pos,p,&fits).is_some())
+                self.ranked_extraction_targets(u.pos,&[u],&footprint,&blocked,&fits,safe).into_iter()
+                    .filter(|&p|self.extraction_route_fits(u.pos,&[u],&footprint,&blocked,p))
                     .map(|p|CellRef::from_coord(&p)).collect()
             };
             (u.id,targets)
@@ -111,10 +124,13 @@ impl SimState {
     // Prefer an anchor's existing zone when present, otherwise the first
     // overlapping zone in canonical order. A singleton is unchanged.
     pub(super) fn unit_zone_at(&self, unit: &Unit, anchor: CubeCoord) -> Option<u32> {
+        self.unit_zone_at_pose(unit,anchor,unit.heading)
+    }
+    fn unit_zone_at_pose(&self,unit:&Unit,anchor:CubeCoord,heading:HexHeading)->Option<u32>{
         let anchor_zone=self.zone_at(anchor);
         if anchor_zone.is_some() || !unit.footprint.is_extended() {return anchor_zone;}
         self.extraction_zones.iter().find(|zone|
-            unit.footprint.cells_at(anchor).any(|p| zone.cells.iter().any(|c| c.q==p.x && c.r==p.z))
+            unit.footprint.cells_at(anchor,heading).any(|p| zone.cells.iter().any(|c| c.q==p.x && c.r==p.z))
         ).map(|z| z.id)
     }
 
@@ -168,12 +184,18 @@ impl SimState {
             // Losing hull overlap with the active zone interrupts the ship's
             // charge, even if it returns this turn.
             let left:std::collections::BTreeSet<_>=events.iter().filter_map(|e|match e {
-                SimEvent::UnitMoved{unit_id,from,to,..} if group.contains(unit_id) => {
+                SimEvent::UnitMoved{unit_id,from,to,from_heading,to_heading,..} if group.contains(unit_id) => {
                     let active=self.charges.get(unit_id).and_then(|c|c.zone)?;
                     let unit=self.units.iter().find(|u|u.id==*unit_id)?;
-                    let from_zone=self.unit_zone_at(unit,CubeCoord::new(from.q,-from.q-from.r,from.r));
-                    let to_zone=self.unit_zone_at(unit,CubeCoord::new(to.q,-to.q-to.r,to.r));
-                    (from_zone==Some(active)&&to_zone!=Some(active)).then_some(*unit_id)
+                    let origin=CubeCoord::new(from.q,-from.q-from.r,from.r);
+                    let destination=CubeCoord::new(to.q,-to.q-to.r,to.r);
+                    let mut previous=self.unit_zone_at_pose(unit,origin,*from_heading);
+                    for heading in occupancy::rotation_path(*from_heading,*to_heading).into_iter().skip(1){
+                        let zone=self.unit_zone_at_pose(unit,origin,heading);
+                        if previous==Some(active)&&zone!=Some(active){return Some(*unit_id);}
+                        previous=zone;
+                    }
+                    (previous==Some(active)&&self.unit_zone_at_pose(unit,destination,*to_heading)!=Some(active)).then_some(*unit_id)
                 },_=>None
             }).collect();
             let mut all_ready=zone.is_some();
@@ -326,6 +348,7 @@ mod tests {
         let (mut state,mut rng)=fixture();
         state.units.retain(|u|u.id==2);
         state.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        state.units[0].heading=HexHeading::East;
         state.extraction_groups=vec![vec![2]];
         let anchor=state.units[0].pos;
         state.extraction_zones[0].cells=vec![CellRef::from_coord(&CubeCoord::new(anchor.x+1,anchor.y-1,anchor.z))];
@@ -345,6 +368,7 @@ mod tests {
         let (mut state,mut rng)=fixture();
         state.units.retain(|u|u.id==2);
         state.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        state.units[0].heading=HexHeading::East;
         state.extraction_groups=vec![vec![2]];
         let at=|x| CubeCoord::new(x,-x,0);
         state.extraction_zones[0].cells=vec![CellRef::from_coord(&at(1))];
@@ -365,6 +389,7 @@ mod tests {
     fn group_overlap_counts_each_ship_once_and_preserves_partial_penalty() {
         let (mut state,_)=fixture();
         state.units[1].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        state.units[1].heading=HexHeading::East;
         state.units[1].pos=CubeCoord::new(3,-3,0);
         assert_eq!(state.group_zone(&[1,2]),Some(1));
         assert_eq!(state.requirement(&state.units[1],&[1,2],Some(1)),6);
@@ -391,13 +416,14 @@ mod tests {
         let (mut state,_)=fixture();
         state.units.retain(|u|u.id==2);
         state.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        state.units[0].heading=HexHeading::East;
         let at=|x|CubeCoord::new(x,-x,0);
         state.extraction_zones[0].cells=vec![CellRef::from_coord(&at(5))];
         let candidates=state.scripted_extraction_targets(0);
         assert_eq!(candidates[&2][0].q,4);
         state.spawn_unit(0,AiArchetype::Scout,at(4),unit_stats_for(AiArchetype::Scout,4));
         let candidates=state.scripted_extraction_targets(0);
-        assert!(candidates[&2].iter().all(|p|p.q!=4&&p.q!=5));
+        assert!(candidates[&2].iter().all(|p|p.q!=4));
         state.units.retain(|u|u.id==2);
         state.units[0].pos=at(4);
         let candidates=state.scripted_extraction_targets(0);

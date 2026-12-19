@@ -12,7 +12,7 @@ import { MovementOverlay } from "./movement-overlay";
 import { collectMovementTrails } from "./movement-trails";
 import { buildMovementTracks, completedRouteSteps, coverageChanges, MOVE_STEP_MS, COVERAGE_FADE_MS, movementDuration, sampleMovement, MovementStep, MovementTrack } from "./movement-playback";
 import type { HexHeading } from "./bindings/HexHeading";
-import { headingYaw } from "./ship-heading";
+import { headingYaw, footprintModelScale } from "./ship-heading";
 import { CampaignUI } from "./campaign-ui";
 import { ShipModels } from "./ship-models";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
@@ -204,7 +204,7 @@ edgeButton.onclick=()=>focusSelection();
 const legend=element("tacticalLegend");
 function updateSelectionHighlight(){
  const members=selectedUnits();
- tacticalOverlay.select(members.map(u=>u.pos));
+ tacticalOverlay.select(members.flatMap(u=>u.occupied_cells??[u.pos]));
  tacticalOverlay.showPerception(log,visible,byId,campaign&&!tactical?selectedAnchor():undefined,members);
  canvas.dataset.selected=String(members.some(u=>u.id===selected)?selected:(members[0]?.id??0));
  canvas.dataset.selectedCell=selectedAnchor()?.id??"";
@@ -365,6 +365,8 @@ function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
   root.setEnabled(true);
   root.position.copyFrom(world(u.pos,.35));
   root.rotation.y=headingYaw(u.heading);
+  const scale=footprintModelScale(u.occupied_cells?.length??1,HEX_SIZE);
+  root.scaling.set(scale.x,scale.y,scale.z);
  }
 }
 const recalc=(rebuildGrid=true)=>{
@@ -441,7 +443,7 @@ function focusSelection(){
  // full-height portrait canvas has a much narrower horizontal field of view.
  const aspect=canvas.clientWidth&&canvas.clientHeight?canvas.clientWidth/canvas.clientHeight:1;
  const halfFov=Math.atan(Math.tan(cam.fov/2)*Math.min(1,aspect));
- const extent=Math.max(HEX_SIZE,...selectedUnits().map(u=>Vector3.Distance(centre,world(u.pos))+HEX_SIZE));
+ const extent=Math.max(HEX_SIZE,...selectedUnits().flatMap(u=>(u.occupied_cells??[u.pos]).map(p=>Vector3.Distance(centre,world(p))+HEX_SIZE)));
  cam.radius=Math.min(maxZoom,Math.max(20,extent/Math.sin(halfFov)));
 }
 function focus(id:number){if(playback||!friendly().some(u=>u.id===id))return;selectShip(id);focusSelection();}

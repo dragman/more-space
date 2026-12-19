@@ -78,6 +78,11 @@ export class MovementOverlay {
                     if((i+1)%speed===0||i===leg.steps.length-1){
                         this.line(label+"-turn-"+i,this.ring(to,this.hexSize*(i===leg.steps.length-1?.72:.24),6,Math.PI/6),color,.10,this.orders);
                     }
+                    if(i===leg.steps.length-1&&step.occupied_cells){
+                        for(const body of step.occupied_cells){
+                            this.line(label+"-hull-"+body.id,this.ring(this.world(body,.19),this.hexSize*.88,6,Math.PI/6),color,.09,this.orders);
+                        }
+                    }
                     if(legIndex===0)firstLeg.push(this.orders.slice(start));
                     from=step.cell;
                 }

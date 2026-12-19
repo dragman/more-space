@@ -1,8 +1,9 @@
 //! Deterministic A* over formation anchors. A node is traversable only if
 //! every member's translated footprint fits. Planning never consults hidden
 //! contacts; execution checks actual occupancy before committing each step.
-use super::{formation, BlockerKnowledge, CellRef, CubeCoord, FormationFootprint, Grid, SimState};
+use super::{formation, BlockerKnowledge, CellRef, CubeCoord, FormationFootprint, Grid, HexHeading, SimState};
 use crate::hex::{travel_ticks, CELL_STEP_TICKS};
+use super::occupancy::INITIAL_POSE;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -17,6 +18,11 @@ pub struct RouteRequest {
 pub struct RouteStep {
     pub cell: CellRef,
     pub uncertain: bool,
+    // Canonical arrival pose for multi-cell formations.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heading: Option<HexHeading>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub occupied_cells: Option<Vec<CellRef>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -67,6 +73,46 @@ pub(super) fn path(grid: &Grid, origin: CubeCoord, target: CubeCoord, fits: impl
     None
 }
 
+/// A* over (anchor, arrival heading). Singleton formations retain the
+/// existing anchor-only route and its exact deterministic tie-break.
+pub(super) fn pose_path(grid:&Grid, footprint:&FormationFootprint, blocked:&HashSet<CubeCoord>,
+    origin:CubeCoord, start_pose:usize,target:CubeCoord)->Option<Vec<(CubeCoord,usize)>>{
+    if !footprint.is_extended(){
+        let route=path(grid,origin,target,|p|footprint.fits(grid,p,blocked))?;
+        let mut from=origin;
+        return Some(route.into_iter().map(|p|{let h=FormationFootprint::step_pose(from,p);from=p;(p,h)}).collect());
+    }
+    if origin==target{return Some(Vec::new());}
+    if !footprint.fits_any(grid,target,blocked){return None;}
+    let mut open=BinaryHeap::new();
+    let start=(origin,start_pose);
+    let mut costs=HashMap::from([(start,0u64)]);
+    let mut previous=HashMap::new();
+    let h=travel_ticks(&origin,&target);
+    open.push(Reverse((h,h,origin.x,origin.z,start_pose,0u64)));
+    while let Some(Reverse((_,_,x,z,pose,cost)))=open.pop(){
+        let current=CubeCoord::new(x,-x-z,z);
+        let state=(current,pose);
+        if costs.get(&state)!=Some(&cost){continue;}
+        if current==target{
+            let mut route=Vec::new();let mut node=state;
+            while node!=start{route.push(node);node=previous[&node];}
+            route.reverse();return Some(route);
+        }
+        for next in grid.neighbors(&current){
+            let next_pose=FormationFootprint::step_pose(current,next);
+            let node=(next,next_pose);
+            let g=cost+CELL_STEP_TICKS;
+            if costs.get(&node).is_some_and(|old|*old<=g)
+                ||!footprint.transition_fits(grid,current,pose,next,next_pose,blocked){continue;}
+            costs.insert(node,g);previous.insert(node,state);
+            let h=travel_ticks(&next,&target);
+            open.push(Reverse((g+h,h,next.x,next.z,next_pose,g)));
+        }
+    }
+    None
+}
+
 impl SimState {
     pub(crate) fn preview_route(&self, request: &RouteRequest) -> Result<RoutePreview, &'static str> {
         self.preview_route_for_team(request, 0)
@@ -84,16 +130,20 @@ impl SimState {
         let visible = |p: CubeCoord| self.is_directly_visible(team, p);
         let occupied = self.movement_blockers(&request.unit_ids, BlockerKnowledge::Preview(team));
         let footprint = FormationFootprint::new(origin, members.iter().copied());
-        let fits = |anchor| footprint.fits(&self.grid, anchor, &occupied);
         let mut start = origin;
+        let mut pose=INITIAL_POSE;
         let mut blocked = false;
         let mut legs = Vec::new();
         for &id in &request.targets {
             let target = self.grid.cells[self.grid.cell_index(id).ok_or("invalid route target")?].coord;
-            let route = if blocked { None } else { path(&self.grid, start, target, &fits) };
-            let steps = route.map(|route| route.into_iter().map(|anchor| RouteStep {
-                cell: CellRef::from_coord(&anchor),
-                uncertain: footprint.cells_at(anchor).any(|p| !visible(p)),
+            let route=if blocked{None}else{pose_path(&self.grid,&footprint,&occupied,start,pose,target)};
+            let mut from=start;
+            let steps=route.map(|route|route.into_iter().map(|(anchor,next)|{
+                let uncertain=!footprint.transition_visible(from,pose,anchor,next,&visible);
+                from=anchor;pose=next;
+                RouteStep{cell:CellRef::from_coord(&anchor),uncertain,
+                    heading:footprint.is_extended().then(||HexHeading::ALL[next]),
+                    occupied_cells:footprint.is_extended().then(||footprint.cells_at(anchor,next).map(|p|CellRef::from_coord(&p)).collect())}
             }).collect());
             blocked |= steps.is_none();
             legs.push(RouteLeg { target: CellRef::from_coord(&target), steps });
