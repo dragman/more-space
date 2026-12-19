@@ -1,6 +1,7 @@
 import type { FormationMotion } from "./bindings/FormationMotion";
 import type { HexHeading } from "./bindings/HexHeading";
 import { headingYaw } from "./ship-heading";
+import { hullCentre } from "./spatial";
 import type { MovementCell, MovementUnit } from "./movement-trails";
 import type { PlannedRoute } from "./formation-orders";
 
@@ -12,8 +13,8 @@ export type MovementStep = {
     formation_turn_after_move?: boolean;
     formation_motion?: FormationMotion;
 };
-export type PlaybackUnit = MovementUnit & { heading: HexHeading; archetype?: string };
-export type MovementTrack = { unitId: number; steps: MovementStep[]; archetype?: string; extended?:boolean; paceScale?:number };
+export type PlaybackUnit = MovementUnit & { heading: HexHeading; archetype?: string; hull_dimensions?: {length:number} };
+export type MovementTrack = { unitId: number; steps: MovementStep[]; archetype?: string; hullLength?:number; extended?:boolean; paceScale?:number };
 export type PlaybackPose = { q: number; r: number; yaw: number };
 
 export function buildMovementTracks(
@@ -42,7 +43,7 @@ export function buildMovementTracks(
             if (step.from.id!==last.id || step.from_heading!==heading) return [];
             last=step.to;heading=step.to_heading;
         }
-        return [{unitId:unit.id,steps,archetype:unit.archetype,...((unit.occupied_cells?.length??1)>1?{extended:true}:{})}];
+        return [{unitId:unit.id,steps,archetype:unit.archetype,hullLength:unit.hull_dimensions?.length??1,...((unit.occupied_cells?.length??1)>1?{extended:true}:{})}];
     });
     // A formation has one arrival time. Stretch faster visual tracks to
     // the slowest member; never accelerate a heavy ship to meet a scout.
@@ -83,8 +84,10 @@ const sub=(a:Vec,b:Vec):Vec=>({x:a.x-b.x,z:a.z-b.z});
 const mul=(a:Vec,t:number):Vec=>({x:a.x*t,z:a.z*t});
 const dot=(a:Vec,b:Vec)=>a.x*b.x+a.z*b.z;
 const length=(a:Vec)=>Math.hypot(a.x,a.z);
-const world=(p:MovementCell):Vec=>({x:Math.sqrt(3)*(p.q+p.r/2),z:1.5*p.r});
+const world=(p:Pick<MovementCell,"q"|"r">):Vec=>({x:Math.sqrt(3)*(p.q+p.r/2),z:1.5*p.r});
 const chord=(step:MovementStep):Vec=>sub(world(step.to),world(step.from));
+const centre=(track:MovementTrack,cell:MovementCell,heading:HexHeading)=>hullCentre(cell,track.hullLength??1,headingYaw(heading));
+const centreChord=(track:MovementTrack,step:MovementStep):Vec=>sub(world(centre(track,step.to,step.to_heading)),world(centre(track,step.from,step.from_heading)));
 
 function smooth(t:number):number { return t*t*(3-2*t); }
 function yawDelta(a:number,b:number):number {
@@ -132,9 +135,9 @@ function corner(before:Vec,after:Vec,style:Style):Vec {
     const speed=length(v);
     return speed>limit?mul(v,limit/speed):v;
 }
-function endpoint(step:MovementStep,heading:HexHeading,style:Style):Vec {
-    const d=chord(step),size=length(d);
-    if(size<1e-9||step.from_heading===step.to_heading)return d;
+function endpoint(track:MovementTrack,step:MovementStep,heading:HexHeading,style:Style):Vec {
+    const d=centreChord(track,step),size=length(d);
+    if(size<1e-9||length(chord(step))<1e-9||step.from_heading===step.to_heading)return d;
     const forward=mul(d,1/size);
     const yaw=headingYaw(heading);
     const nose={x:Math.sin(yaw),z:Math.cos(yaw)};
@@ -154,15 +157,16 @@ function sampleCurve(track:MovementTrack,index:number,fraction:number,cruising:b
     const step=track.steps[index],last=index===track.steps.length-1;
     const style=styleFor(track);
     const a=headingYaw(step.from_heading),b=headingYaw(step.to_heading);
-    if(fraction===0)return {pose:{q:step.from.q,r:step.from.r,yaw:a},bank:0};
-    const p=world(step.from),q=world(step.to),d=chord(step);
+    const from=centre(track,step.from,step.from_heading),to=centre(track,step.to,step.to_heading);
+    if(fraction===0)return {pose:{...from,yaw:a},bank:0};
+    const p=world(from),q=world(to),d=sub(q,p);
     const duration=movementStepDuration(track,index,stepMs);
     // Shared tangent in world units per millisecond, then convert to the
     // current segment's parametric derivative. This preserves velocity even
     // when adjacent segments have very different durations.
-    const velocity=(i:number)=>mul(chord(track.steps[i]),1/movementStepDuration(track,i,stepMs));
-    const v0=index>0?mul(corner(velocity(index-1),velocity(index),style),duration):endpoint(step,step.from_heading,style);
-    const v1=!last?mul(corner(velocity(index),velocity(index+1),style),duration):endpoint(step,step.to_heading,style);
+    const velocity=(i:number)=>mul(centreChord(track,track.steps[i]),1/movementStepDuration(track,i,stepMs));
+    const v0=index>0?mul(corner(velocity(index-1),velocity(index),style),duration):endpoint(track,step,step.from_heading,style);
+    const v1=!last?mul(corner(velocity(index),velocity(index+1),style),duration):endpoint(track,step,step.to_heading,style);
     // Ease only at the ends of a tactical track, not at every hex. These
     // maps have unit derivative at the adjacent internal waypoint.
     let t=fraction;
@@ -185,7 +189,9 @@ function sampleCurve(track:MovementTrack,index:number,fraction:number,cruising:b
     const acceleration=add(add(mul(p,12*t-6),mul(v0,6*t-4)),
         add(mul(q,-12*t+6),mul(v1,6*t-2)));
     const speed2=dot(tangent,tangent);
-    const blend=smooth(Math.min(1,fraction/.22))*smooth(Math.min(1,(1-fraction)/.22));
+    // A turn at a fixed navigation anchor still has distinct hull-centre
+    // endpoints: interpolate between them without facing along that shift.
+    const blend=length(chord(step))<1e-9?0:smooth(Math.min(1,fraction/.22))*smooth(Math.min(1,(1-fraction)/.22));
     const reference=a+yawDelta(a,b)/2;
     const pathYaw=length(d)>1e-8?reference+yawDelta(reference,Math.atan2(d.x,d.z)):reference;
     const facing=speed2>1e-8?pathYaw+yawDelta(pathYaw,Math.atan2(tangent.x,tangent.z)):baseYaw;
@@ -200,7 +206,7 @@ function sampleFlight(track:MovementTrack,elapsedMs:number,stepMs:number,cruisin
     const segment=segmentAt(track,elapsedMs,stepMs);
     if(!segment){
         const end=track.steps[track.steps.length-1];
-        return {pose:{q:end.to.q,r:end.to.r,yaw:headingYaw(end.to_heading)},bank:0};
+        return {pose:{...centre(track,end.to,end.to_heading),yaw:headingYaw(end.to_heading)},bank:0};
     }
     // Both classes fly to their resolved berth on an independent continuous
     // curve. Intermediate formation permutations are not aeronautical
@@ -214,6 +220,7 @@ function sampleFlight(track:MovementTrack,elapsedMs:number,stepMs:number,cruisin
     return sampleCurve(track,segment.index,segment.fraction,cruising,stepMs);
 }
 
+// Both samplers return the visual hull centre, never the simulation anchor.
 export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=MOVE_STEP_MS, cruising=false): PlaybackPose {
     return sampleFlight(track,elapsedMs,stepMs,cruising).pose;
 }

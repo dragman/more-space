@@ -1,4 +1,4 @@
-import { HEX_SIZE, referenceToWorld, axialToWorld, worldToAxial, roundAxial, cellDistance as distance, travelDistance } from "./spatial";
+import { HEX_SIZE, hullCentre, axialToWorld, worldToAxial, roundAxial, cellDistance as distance, travelDistance } from "./spatial";
 import { createSalvageMaterials } from "./assets/procedural/materials";
 import { buildSalvage } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
@@ -48,7 +48,7 @@ const world=(p:Pick<Cell,"q"|"r">,y=0)=>{const {x,z}=axialToWorld(p);return new 
 const key=(q:number,r:number)=>q+","+r;
 // The navigation anchor is the rear cell; the mesh centre is half a
 // reference spacing forward for each additional unit of hull length.
-const hullOffset=(length:number,yaw:number)=>{const d=referenceToWorld(Math.max(0,length-1)/2);return new Vector3(Math.sin(yaw)*d,0,Math.cos(yaw)*d);};
+const hullOffset=(length:number,yaw:number)=>world(hullCentre({q:0,r:0},length,yaw));
 
 function startScene(initial:Log,deploymentSeed:bigint,env:EnvironmentDescriptor,campaign?:CampaignUI):()=>void {
 let log=initial;
@@ -367,7 +367,7 @@ function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
    }
   }
   root.setEnabled(true);
-  root.position.copyFrom(world(u.pos,.35).add(hullOffset(u.hull_dimensions.length,headingYaw(u.heading))));
+  root.position.copyFrom(world(hullCentre(u.pos,u.hull_dimensions.length,headingYaw(u.heading)),.35));
   root.rotation.set(0,headingYaw(u.heading),0);
   const scale=modelScale(u.archetype);
   root.scaling.set(scale,scale,scale);
@@ -985,9 +985,8 @@ function tickPlayback(now:number){
    for(const track of p.tracks){
     const root=units.get(track.unitId);if(!root)continue;
     const cruising=p.wasExploring&&p.previousUnits.some(u=>u.id===track.unitId&&u.team_id===0);
-     const pose=sampleShipMotion(track,elapsed,stepMs,cruising);
-    const unit=p.previousUnits.find(u=>u.id===track.unitId);
-    root.position.copyFrom(world(pose,.35+HEX_SIZE*pose.height).add(hullOffset(unit?.hull_dimensions.length??1,pose.yaw)));root.rotation.set(pose.pitch,pose.yaw,pose.roll);
+    const pose=sampleShipMotion(track,elapsed,stepMs,cruising);
+    root.position.copyFrom(world(pose,.35+HEX_SIZE*pose.height));root.rotation.set(pose.pitch,pose.yaw,pose.roll);
    }
    if(p.wasExploring&&!tactical){
      // Move the last authorised sensor envelope with the rendered formation.

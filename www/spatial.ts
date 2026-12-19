@@ -30,6 +30,14 @@ export function axialToWorld(p:Axial):{x:number;z:number} {
 export function worldToAxial(p:{x:number;z:number}):Axial {
     return {q:(Math.sqrt(3)/3*p.x-p.z/3)/HEX_SIZE,r:(2/3*p.z)/HEX_SIZE};
 }
+// Rendered hull centre from the canonical rear-cell navigation anchor.
+// The offset is physical reference spacing, not a count of current cells.
+export function hullCentre(anchor:Axial,length:number,yaw:number):Axial {
+    const distance=referenceToWorld(Math.max(0,length-1)/2);
+    if(distance===0)return {q:anchor.q,r:anchor.r};
+    const offset=worldToAxial({x:Math.sin(yaw)*distance,z:Math.cos(yaw)*distance});
+    return {q:anchor.q+offset.q,r:anchor.r+offset.r};
+}
 export function roundAxial({q,r}:Axial):Axial {
     const s=-q-r;
     let a=Math.round(q),b=Math.round(r),c=Math.round(s);

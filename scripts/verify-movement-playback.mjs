@@ -6,7 +6,9 @@ const compile=name=>ts.transpileModule(fs.readFileSync(new URL("../www/"+name+".
 const url=source=>"data:text/javascript;base64,"+Buffer.from(source).toString("base64");
 const headingUrl=url(compile("ship-heading"));
 const {headingYaw}=await import(headingUrl);
-const {buildMovementTracks,movementDuration,movementStepDuration,sampleMovement,sampleShipMotion,completedRouteSteps,coverageChanges,MOVE_STEP_MS}=await import(url(compile("movement-playback").replace('"./ship-heading"',JSON.stringify(headingUrl))));
+const spatialUrl=url(compile("spatial"));
+const {hullCentre}=await import(spatialUrl);
+const {buildMovementTracks,movementDuration,movementStepDuration,sampleMovement,sampleShipMotion,completedRouteSteps,coverageChanges,MOVE_STEP_MS}=await import(url(compile("movement-playback").replace('"./ship-heading"',JSON.stringify(headingUrl)).replace('"./spatial"',JSON.stringify(spatialUrl))));
 const cell=(q,r)=>({id:q+","+r,q,r});
 const near=(a,b,tolerance=1e-8)=>assert.ok(Math.abs(a-b)<tolerance,`${a} != ${b}`);
 const a=cell(0,0),b=cell(0,-1),c=cell(1,-2);
@@ -54,7 +56,7 @@ export function verifyMovementPlayback(previous,resolved,before,after,scout){
  for(const t of tracks){
   const unit=resolved.units.find(u=>u.id===t.unitId);
   const end=sampleMovement(t,movementDuration(tracks));
-  assert.deepEqual(end,{q:unit.pos.q,r:unit.pos.r,yaw:headingYaw(unit.heading)});
+  assert.deepEqual(end,{...hullCentre(unit.pos,unit.hull_dimensions?.length??1,headingYaw(unit.heading)),yaw:headingYaw(unit.heading)});
  }
  const changes=coverageChanges(before,after);
  assert.deepEqual(new Set([...changes.common,...changes.leaving]),before);
@@ -190,7 +192,7 @@ console.log("Formation scout flies one bounded continuous arc to its final berth
 // bank with the signed curvature. Both classes use the same geometric rule.
 const xy=p=>[Math.sqrt(3)*(p.q+p.r/2),1.5*p.r];
 for(const archetype of ["scout","dreadnaught"]){
- const arc={unitId:1,archetype,steps:[{...leader,from:cell(0,0),to:cell(3,0),from_heading:"north_east",to_heading:"east"}]};
+ const arc={unitId:1,archetype,hullLength:archetype==="dreadnaught"?2:1,steps:[{...leader,from:cell(0,0),to:cell(3,0),from_heading:"north_east",to_heading:"east"}]};
  const duration=movementDuration([arc]),sample=f=>sampleShipMotion(arc,duration*f);
  const p=sample(.4),left=xy(sample(.399)),right=xy(sample(.401));
  const dx=right[0]-left[0],dz=right[1]-left[1];
@@ -228,3 +230,30 @@ assert.notDeepEqual(before,after,"scout still moving rather than waiting");
 assert.notDeepEqual(after,{q:fast.to.q,r:fast.to.r,yaw:headingYaw(fast.to_heading)});
 assert.deepEqual(sampleMovement(fastTrack,heavyNatural),{q:fast.to.q,r:fast.to.r,yaw:headingYaw(fast.to_heading)});
 console.log("Formation members pace to the slowest visual manoeuvre without idle time");
+
+// The real two-cell hull uses its physical centre as the playback position.
+// For a fixed-anchor half turn its centre follows the straight chord between
+// valid poses, not an orbit around the rear hex. The model rotates independently.
+const turn={...first,from:a,to:a,from_heading:"east",to_heading:"west"};
+const [turnTrack]=buildMovementTracks([turn],[{...ship,heading:"east",archetype:"dreadnaught",hull_dimensions:{length:2}}],all,all);
+assert.equal(turnTrack.hullLength,2);
+const turnDuration=movementDuration([turnTrack]);
+const start=sampleShipMotion(turnTrack,0),finish=sampleShipMotion(turnTrack,turnDuration);
+near(start.q,.5);near(start.r,0);near(finish.q,-.5);near(finish.r,0);
+for(let i=0;i<=100;i++){
+ const p=sampleShipMotion(turnTrack,turnDuration*i/100);
+ const f=i/100,ease=f*f*(3-2*f);
+ near(p.q,.5-ease);near(p.r,0);
+ near(Math.cos(p.yaw-headingYaw("east")-Math.PI*ease),1);
+ near(p.roll,0);
+}
+// All real hull endpoint combinations reconcile exactly with the idle renderer.
+for(const from of headings)for(const to of headings)for(const end of [a,cell(2,-1)]){
+ const turn={...leader,from:a,to:end,from_heading:from,to_heading:to};
+ const track={unitId:1,steps:[turn],archetype:"dreadnaught",hullLength:2};
+ const duration=movementDuration([track]);
+ const p=sampleShipMotion(track,0),q=sampleShipMotion(track,duration);
+ assert.deepEqual(p,{...hullCentre(a,2,headingYaw(from)),yaw:headingYaw(from),height:0,pitch:0,roll:0});
+ assert.deepEqual(q,{...hullCentre(end,2,headingYaw(to)),yaw:headingYaw(to),height:0,pitch:0,roll:0});
+}
+console.log("Two-cell hull centre travels independently of rear-anchor yaw");
