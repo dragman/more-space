@@ -652,4 +652,4 @@ mod rival_economy;
 #[cfg(not(target_arch="wasm32"))]
 pub use rival_economy::*;
 
-pub use crate::game::sim::navigation_harness::{run_navigation, NAVIGATION_SCENARIOS};
+pub use crate::game::sim::navigation_harness::{run_navigation, run_navigation_capture, NAVIGATION_SCENARIOS};

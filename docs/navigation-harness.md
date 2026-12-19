@@ -39,3 +39,29 @@ branch and run the same seeds and scenario definitions with the same turn cap.
 Keep the traces pinned to their commit, and compare the per-scenario summary,
 not campaign economy results. PR #79 is the first baseline; PR #80 remains a
 separate prototype.
+
+## Captured stranded fleet geometry
+
+`fixtures/navigation/stranded-rivals.json` contains a real late extraction hold
+from [PR #80's instrumented economy run](https://github.com/dragman/more-space/actions/runs/50514175711)
+(pinned bff6705, equal/pressure, start 10, expedition 4, encounter 13, turn 59,
+team 1, all three IDs still present at terminal turn 60). It records the original
+member poses, grid, visible and actual blocked cells, extraction zones, and target
+counts before and after removing AI destination rejection. No random geometry is
+invented. The diagnostic found 15 holds for this confirmed stranded fleet.
+
+```sh
+cargo run --release --bin playtest -- navigation --capture fixtures/navigation/stranded-rivals.json
+```
+
+The replay calls the canonical extraction candidate and pose-path functions, using
+each implementation's own anchor. It reports candidate/reachable endpoints, legal
+one-step moves, initial-pose clearance, and a first route for three static blocker
+masks: recorded known, recorded actual, and empty (map boundaries and ship
+clearance still apply). It also probes each hull individually with its other
+formation members frozen as physical blockers. The captured masks are held
+identical across implementations, even where the prototype had reserved other
+formation envelopes. This is a route-availability probe, not a full fleet AI or
+combat replay, and zero canonical routes does not independently prove geometric
+impossibility. The capture output is JSONL, not the synthetic trace viewer schema.
+The recorded fixture is kept unrotated so its provenance and exact poses survive.

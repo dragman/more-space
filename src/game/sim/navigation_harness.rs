@@ -5,6 +5,9 @@ use rand_chacha::ChaCha8Rng;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 
+mod captured;
+pub use captured::run_navigation_capture;
+
 pub const NAVIGATION_SCENARIOS: &[&str] = &[
     "open", "mixed-heading", "narrow", "crossing", "extraction", "blocked", "hidden-contact",
 ];
