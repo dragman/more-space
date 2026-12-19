@@ -8,6 +8,7 @@ export const COVERAGE_FADE_MS = 180;
 export type MovementStep = {
     type: "unit_moved"; unit_id: number; from: MovementCell; to: MovementCell;
     from_heading: HexHeading; to_heading: HexHeading;
+    formation_turn_after_move?: boolean;
 };
 export type PlaybackUnit = MovementUnit & { heading: HexHeading };
 export type MovementTrack = { unitId: number; steps: MovementStep[]; extended?:boolean };
@@ -64,11 +65,13 @@ export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=M
     let angle=Math.atan2(Math.sin(b-a),Math.cos(b-a));
     // Match Rust's clockwise tie-break for a half turn. Rotate at the
     // source before moving an extended hull into its validated destination.
-    if(track.extended&&Math.abs(Math.abs(angle)-Math.PI)<1e-8)angle=Math.PI;
-    const pivot=track.extended&&step.from_heading!==step.to_heading ? .4 : 0;
-    const travel=Math.max(0,(fraction-pivot)/(1-pivot));
+    const shared=step.formation_turn_after_move!==undefined;
+    if((track.extended||shared)&&Math.abs(Math.abs(angle)-Math.PI)<1e-8)angle=Math.PI;
+    const pivot=shared||(track.extended&&step.from_heading!==step.to_heading) ? .4 : 0;
+    const after=step.formation_turn_after_move===true;
+    const travel=after?Math.min(1,fraction/(1-pivot)):Math.max(0,(fraction-pivot)/(1-pivot));
     const t=cruising?travel:smooth(travel);
-    const yawFraction=pivot?Math.min(1,fraction/pivot):fraction;
+    const yawFraction=pivot?(after?Math.max(0,(fraction-(1-pivot))/pivot):Math.min(1,fraction/pivot)):fraction;
     return {q:step.from.q+(step.to.q-step.from.q)*t,r:step.from.r+(step.to.r-step.from.r)*t,yaw:a+angle*smooth(yawFraction)};
 }
 

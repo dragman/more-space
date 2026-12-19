@@ -1431,7 +1431,12 @@ impl SimState {
                 let positions:Vec<_>=members.iter().map(|&i|self.units[i].pos).collect();
                 let anchor=formation::anchor(&positions);
                 let next_pose=FormationFootprint::step_pose(anchor,target_anchor);
-                if !footprint.transition_fits(&self.grid,anchor,pose,target_anchor,next_pose,&blocked){break;}
+                let after=step.turn_after_move.unwrap_or(false);
+                if !footprint.transition_fits_order(&self.grid,anchor,pose,target_anchor,next_pose,&blocked,after){break;}
+                // All formation members use the same phase timing, including
+                // scouts and members already facing the travel heading.
+                let shared_turn=(members.len()>1&&footprint.is_extended()
+                    &&members.iter().any(|&i|self.units[i].heading!=HexHeading::ALL[next_pose])).then_some(after);
                 pose=next_pose;
                 let delta=(step.cell.q-anchor.x,-step.cell.q-step.cell.r-anchor.y,step.cell.r-anchor.z);
                 let destinations:Vec<_>=positions.iter().map(|c|CubeCoord::new(c.x+delta.0,c.y+delta.1,c.z+delta.2)).collect();
@@ -1441,7 +1446,7 @@ impl SimState {
                     let from=unit.pos;let from_heading=unit.heading;
                     unit.heading=HexHeading::from_step(&from,&next).expect("adjacent formation step");
                     unit.pos=next;
-                    events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range});
+                    events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range,formation_turn_after_move:shared_turn});
                 }
             }
         }

@@ -1031,3 +1031,41 @@ fn physical_hull_dimensions_rasterise_independently_of_grid_resolution() {
         assert!(cells.iter().all(|p| cells.contains(&CubeCoord::new(-p.x, -p.y, -p.z))));
     }
 }
+
+#[test]
+fn formation_can_translate_then_turn_without_changing_relative_positions(){
+    let mut sim=make_test_state();
+    sim.units[0].archetype=AiArchetype::Dreadnaught;
+    sim.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+    sim.units[0].heading=HexHeading::East;
+    sim.units[0].stats.scan_range=5;
+    let mut wing=sim.units[0].clone();
+    wing.id=3;wing.archetype=AiArchetype::Scout;
+    wing.footprint=Footprint::for_campaign_hull(AiArchetype::Scout);
+    wing.pos=CubeCoord::new(3,-3,0);
+    sim.units.push(wing);
+    // Rear NE-axis cell blocks rotating the dreadnaught at its starting
+    // anchor, but is clear of the original and translated east-facing hull.
+    sim.units[1].pos=CubeCoord::new(0,1,-1);
+    let positions=vec![sim.units[0].pos,sim.units[2].pos];
+    let origin=formation::anchor(&positions);
+    let target=CubeCoord::new(origin.x,origin.y-1,origin.z+1);
+    let footprint=FormationFootprint::new(origin,[&sim.units[0],&sim.units[2]]);
+    let blocked=sim.movement_blockers(&[1,3],BlockerKnowledge::Actual);
+    let desired=FormationFootprint::step_pose(origin,target);
+    assert!(!footprint.transition_fits_order(&sim.grid,origin,occupancy::INITIAL_POSE,target,desired,&blocked,false));
+    assert!(footprint.transition_fits_order(&sim.grid,origin,occupancy::INITIAL_POSE,target,desired,&blocked,true));
+    let mut both_blocked=blocked.clone();both_blocked.insert(CubeCoord::new(-1,0,1));
+    assert_eq!(footprint.transition_order(&sim.grid,origin,occupancy::INITIAL_POSE,target,desired,&both_blocked),None);
+    let request=RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(target.x,target.z)]};
+    let route=sim.preview_route(&request).unwrap();
+    let steps=route.legs[0].steps.as_ref().unwrap();
+    assert_eq!(steps.len(),1);assert_eq!(steps[0].turn_after_move,Some(true));
+    sim.formation_moves=vec![FormationMove{unit_ids:request.unit_ids,to_cell_id:request.targets[0]}];
+    let mut events=Vec::new();sim.move_formations(&mut events);
+    assert_eq!(sim.units[0].pos,CubeCoord::new(0,-1,1));
+    assert_eq!(sim.units[2].pos,CubeCoord::new(3,-4,1));
+    assert_eq!(sim.units[0].heading,HexHeading::NorthEast);
+    assert_eq!(sim.units[2].heading,HexHeading::NorthEast);
+    assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::UnitMoved{formation_turn_after_move:Some(true),..})).count(),2);
+}

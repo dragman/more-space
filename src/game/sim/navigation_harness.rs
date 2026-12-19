@@ -9,7 +9,7 @@ mod captured;
 pub use captured::run_navigation_capture;
 
 pub const NAVIGATION_SCENARIOS: &[&str] = &[
-    "open", "mixed-heading", "narrow", "crossing", "extraction", "blocked", "hidden-contact",
+    "open", "mixed-heading", "narrow", "crossing", "extraction", "blocked", "hidden-contact", "turn-clearance",
 ];
 
 fn c(q:i32,r:i32)->CubeCoord { CubeCoord::new(q,-q-r,r) }
@@ -93,6 +93,11 @@ pub fn run_navigation(scenario:&str,seed:u64,max_turns:u32)->Result<Value,&'stat
         "mixed-heading"=>{
             sim.units[1].heading=HexHeading::ALL[((seed/6)%6) as usize];
             orders[0].target=c(2,-3);
+        },
+        "turn-clearance"=>{
+            sim.units=vec![unit(1,0,dread,c(0,0),east),unit(2,0,scout,c(4,0),east)];
+            orders[0].target=c(2,1);
+            walls.push(c(0,-1));
         },
         "narrow"|"blocked"=>{
             // Divide the board at q=0. The narrow case has a two-cell gap;
@@ -214,7 +219,7 @@ mod tests{
             for key in ["collision_violations","deformation_violations","replay_violations"] {
                 assert_eq!(a["metrics"][key],0,"{scenario}: {key}");
             }
-            if ["open","extraction"].contains(&scenario){assert_eq!(a["metrics"]["all_arrived"],true,"{scenario}");}
+            if ["open","extraction","turn-clearance"].contains(&scenario){assert_eq!(a["metrics"]["all_arrived"],true,"{scenario}");}
             if ["blocked","hidden-contact"].contains(&scenario){assert_eq!(a["metrics"]["all_arrived"],false,"{scenario}");}
         }
     }

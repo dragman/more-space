@@ -55,7 +55,7 @@ jobs:
           python3 - <<'PY'
           import collections, json, pathlib, os
           traces=[json.loads(l) for l in pathlib.Path('navigation-artifacts/traces.jsonl').read_text().splitlines()]
-          assert len(traces)==84
+          assert len(traces)==96
           by_case=collections.defaultdict(list)
           for t in traces: by_case[t['scenario']].append(t['metrics'])
           print('| Scenario | Arrived | Deadlock | Collision | Deformation | Replay errors | Off-heading steps |')
@@ -70,8 +70,9 @@ jobs:
           pathlib.Path('navigation-artifacts/summary.md').write_text(report)
           with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f: f.write(report)
           assert all(not any(t['metrics'][k] for k in ('collision_violations','deformation_violations','replay_violations')) for t in traces)
-          assert all(t['metrics']['all_arrived'] for t in traces if t['scenario'] in ('open','extraction'))
+          assert all(t['metrics']['all_arrived'] for t in traces if t['scenario'] in ('open','extraction','turn-clearance'))
           assert all(not t['metrics']['all_arrived'] for t in traces if t['scenario'] in ('blocked','hidden-contact'))
+          assert all(t['groups'][0]['steps']==1 for t in traces if t['scenario']=='turn-clearance')
           PY
       - name: Report captured fleet route availability
         run: |

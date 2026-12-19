@@ -114,6 +114,7 @@ pub(super) struct FormationFootprint {
     disjoint: Vec<bool>,
     swept: Vec<Vec<Option<Vec<CubeCoord>>>>,
     extended: bool,
+    formation: bool,
 }
 impl FormationFootprint {
     pub(super) fn new<'a>(origin:CubeCoord,members:impl IntoIterator<Item=&'a Unit>)->Self{
@@ -141,7 +142,7 @@ impl FormationFootprint {
             }
             Some(all.into_iter().collect())
         }).collect()).collect()}else{Vec::new()};
-        Self{poses,disjoint,swept,extended}
+        Self{poses,disjoint,swept,extended,formation:members.len()>1}
     }
     pub(super) fn is_extended(&self)->bool{self.extended}
     pub(super) fn cells_at(&self,anchor:CubeCoord,pose:usize)->impl Iterator<Item=CubeCoord>+'_ {
@@ -160,16 +161,31 @@ impl FormationFootprint {
         heading_index(HexHeading::from_step(&from,&to).expect("adjacent formation step"))
     }
     pub(super) fn transition_fits(&self,grid:&Grid,from:CubeCoord,pose:usize,to:CubeCoord,next:usize,blocked:&HashSet<CubeCoord>)->bool{
+        self.transition_order(grid,from,pose,to,next,blocked).is_some()
+    }
+    // Keep the existing heading/anchor search. Prefer the normal turn-before
+    // step; only formations may instead translate at the original headings
+    // and turn locally at the destination. Both poses must fit actual hulls.
+    pub(super) fn transition_order(&self,grid:&Grid,from:CubeCoord,pose:usize,to:CubeCoord,next:usize,blocked:&HashSet<CubeCoord>)->Option<bool>{
+        if self.transition_fits_order(grid,from,pose,to,next,blocked,false){Some(false)}
+        else if self.formation&&self.transition_fits_order(grid,from,pose,to,next,blocked,true){Some(true)}
+        else{None}
+    }
+    pub(super) fn transition_fits_order(&self,grid:&Grid,from:CubeCoord,pose:usize,to:CubeCoord,next:usize,blocked:&HashSet<CubeCoord>,after:bool)->bool{
         if !self.fits_pose(grid,to,next,blocked){return false;}
-        if !self.extended{return true;}
+        if !self.extended{return !after;}
+        if after&&(!self.formation||!self.fits_pose(grid,from,pose,blocked)||!self.fits_pose(grid,to,pose,blocked)){return false;}
+        let pivot=if after{to}else{from};
         self.swept[pose][next].as_ref().is_some_and(|cells|cells.iter().all(|&d|{
-            let p=add(from,d);
+            let p=add(pivot,d);
             grid.in_bounds(&p)&&!blocked.contains(&p)
         }))
     }
-    pub(super) fn transition_visible(&self,from:CubeCoord,pose:usize,to:CubeCoord,next:usize,visible:impl Fn(CubeCoord)->bool)->bool{
-        self.cells_at(to,next).all(&visible)&&(!self.extended||self.swept[pose][next].as_ref()
-            .is_some_and(|cells|cells.iter().all(|&d|visible(add(from,d)))))
+    pub(super) fn transition_visible(&self,from:CubeCoord,pose:usize,to:CubeCoord,next:usize,after:bool,visible:impl Fn(CubeCoord)->bool)->bool{
+        let pivot=if after{to}else{from};
+        self.cells_at(to,next).all(&visible)&&(!after||self.cells_at(to,pose).all(&visible))
+            &&(!self.extended||self.swept[pose][next].as_ref()
+            .is_some_and(|cells|cells.iter().all(|&d|visible(add(pivot,d)))))
     }
 }
 

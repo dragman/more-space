@@ -70,3 +70,21 @@ const departed=sampleMovement(large,MOVE_STEP_MS*.7,MOVE_STEP_MS,true);
 assert.ok(Math.abs(departed.r+.5)<1e-10);
 assert.ok(Math.abs(Math.cos(departed.yaw)-Math.cos(headingYaw(first.to_heading)))<1e-10);
 assert.deepEqual(sampleMovement(large,MOVE_STEP_MS),{q:b.q,r:b.r,yaw:headingYaw(first.to_heading)});
+
+ // Formation members share the same timed translation, even when one is a
+ // scout or already facing forward. A destination pivot starts after travel.
+ for(const after of [false,true]){
+   const leader={...first,formation_turn_after_move:after};
+   const wing={...leader,unit_id:2,from:cell(2,0),to:cell(2,-1),from_heading:leader.to_heading};
+   const leadTrack={unitId:1,steps:[leader],extended:true};
+   const wingTrack={unitId:2,steps:[wing]};
+   for(let i=0;i<=20;i++){
+     const [a,b]=[leadTrack,wingTrack].map(t=>sampleMovement(t,MOVE_STEP_MS*i/20));
+     assert.ok(Math.abs(b.q-a.q-2)<1e-9);
+     assert.ok(Math.abs(b.r-a.r)<1e-9);
+   }
+   const mid=sampleMovement(leadTrack,MOVE_STEP_MS*.3);
+   if(after){assert.ok(mid.r<0);assert.ok(Math.abs(mid.yaw-headingYaw(first.from_heading))<1e-9);}
+   else{assert.equal(mid.r,0);}
+ }
+ console.log("Shared formation phase timing preserves relative positions");

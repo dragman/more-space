@@ -23,6 +23,8 @@ pub struct RouteStep {
     pub heading: Option<HexHeading>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub occupied_cells: Option<Vec<CellRef>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_after_move: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -153,11 +155,13 @@ impl SimState {
             let route=if blocked{None}else{pose_path(&self.grid,&footprint,&occupied,start,pose,target)};
             let mut from=start;
             let steps=route.map(|route|route.into_iter().map(|(anchor,next)|{
-                let uncertain=!footprint.transition_visible(from,pose,anchor,next,&visible);
+                let after=footprint.transition_order(&self.grid,from,pose,anchor,next,&occupied).expect("validated route");
+                let uncertain=!footprint.transition_visible(from,pose,anchor,next,after,&visible);
                 from=anchor;pose=next;
                 RouteStep{cell:CellRef::from_coord(&anchor),uncertain,
                     heading:footprint.is_extended().then(||HexHeading::ALL[next]),
-                    occupied_cells:footprint.is_extended().then(||footprint.cells_at(anchor,next).map(|p|CellRef::from_coord(&p)).collect())}
+                    occupied_cells:footprint.is_extended().then(||footprint.cells_at(anchor,next).map(|p|CellRef::from_coord(&p)).collect()),
+                    turn_after_move:after.then_some(true)}
             }).collect());
             blocked |= steps.is_none();
             legs.push(RouteLeg { target: CellRef::from_coord(&target), steps });
