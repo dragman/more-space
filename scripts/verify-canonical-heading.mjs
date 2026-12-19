@@ -25,8 +25,14 @@ export function verifyCanonicalHeading(previous,resolved){
      assert.equal(event.from.id,pose.pos.id);
      assert.equal(event.from_heading,pose.heading);
      const [dq,dr]=directions[event.to_heading];
-     assert.equal(event.to.q-event.from.q,dq);
-     assert.equal(event.to.r-event.from.r,dr);
+     // A rigid member orbits the shared pivot before forward translation.
+     // Native formation regressions validate the composite transition; the
+     // individual displacement is not necessarily a single forward step.
+     assert.ok(Object.hasOwn(directions,event.to_heading));
+     if(event.formation_turn_after_move==null){
+       assert.equal(event.to.q-event.from.q,dq);
+       assert.equal(event.to.r-event.from.r,dr);
+     }
      poses.set(event.unit_id,{pos:event.to,heading:event.to_heading});
    }
    if(event.type==="attack"){
