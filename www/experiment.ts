@@ -1,4 +1,4 @@
-import { HEX_SIZE, axialToWorld, worldToAxial, roundAxial, cellDistance as distance, travelDistance } from "./spatial";
+import { WORLD_UNIT_TO_SCENE, HEX_SIZE, axialToWorld, worldToAxial, roundAxial, cellDistance as distance, travelDistance } from "./spatial";
 import { createSalvageMaterials } from "./assets/procedural/materials";
 import { buildSalvage } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
@@ -12,7 +12,8 @@ import { MovementOverlay } from "./movement-overlay";
 import { collectMovementTrails } from "./movement-trails";
 import { buildMovementTracks, completedRouteSteps, coverageChanges, MOVE_STEP_MS, COVERAGE_FADE_MS, movementDuration, sampleMovement, MovementStep, MovementTrack } from "./movement-playback";
 import type { HexHeading } from "./bindings/HexHeading";
-import { headingYaw, footprintModelScale } from "./ship-heading";
+import type { HullDimensions } from "./bindings/HullDimensions";
+import { headingYaw, hullModelScale } from "./ship-heading";
 import { CampaignUI } from "./campaign-ui";
 import { ShipModels } from "./ship-models";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
@@ -35,7 +36,7 @@ import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
 import type { CommandReply } from "./bindings/CommandReply";
 
 type Cell = { id:string; q:number; r:number };
-type Unit = {id:number; team_id:number; archetype:string; hp:number; hp_max:number; movement_range:number; attack_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell; occupied_cells?:Cell[]};
+type Unit = {id:number; team_id:number; archetype:string; hull_dimensions:HullDimensions; hp:number; hp_max:number; movement_range:number; attack_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell; occupied_cells?:Cell[]};
 type Log = {last_contacts?:LastContact[];extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|SimEvent)[];turn:number; grid_radius:number; units:Unit[]; loot:LootView[]; exits:{pos:Cell}[]};
 
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -365,7 +366,7 @@ function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
   root.setEnabled(true);
   root.position.copyFrom(world(u.pos,.35));
   root.rotation.y=headingYaw(u.heading);
-  const scale=footprintModelScale(u.occupied_cells?.length??1,HEX_SIZE);
+  const scale=hullModelScale(u.archetype,u.hull_dimensions,WORLD_UNIT_TO_SCENE);
   root.scaling.set(scale.x,scale.y,scale.z);
  }
 }
@@ -1152,7 +1153,7 @@ engine.runRenderLoop(()=>{
     const delta=nose.getAbsolutePosition().subtract(root.getAbsolutePosition()).normalize();
     return [[id,{x:delta.x,z:delta.z}]];
    })));
-   canvas.dataset.testModelScales=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,{x:root.scaling.x,y:root.scaling.y,z:root.scaling.z,hexSize:HEX_SIZE}])));
+   canvas.dataset.testModelScales=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,{x:root.scaling.x,y:root.scaling.y,z:root.scaling.z,worldUnit:WORLD_UNIT_TO_SCENE}])));
    canvas.dataset.testHeadings=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,root.rotation.y])));
    const u=friendly().find(s=>s.id===selected);
    

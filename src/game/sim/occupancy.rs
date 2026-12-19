@@ -1,6 +1,7 @@
 //! Physical occupancy is independent of anchor-based range and order semantics.
 //! Footprint offsets are expressed in local east-facing coordinates.
-use super::{AiArchetype, CubeCoord, Grid, HexHeading, SimState, TeamId, Unit};
+use super::{AiArchetype, CubeCoord, Grid, HexHeading, HullDimensions, SimState, TeamId, Unit};
+use crate::hex::{CELL_STEP_TICKS, TICKS_PER_REFERENCE};
 use std::collections::HashSet;
 
 fn offset(p: CubeCoord, origin: CubeCoord) -> CubeCoord {
@@ -33,14 +34,44 @@ impl Footprint {
         Some(Self { offsets })
     }
 
-    /// Three cells along the hull's longitudinal axis, in local coordinates.
     pub(super) fn for_campaign_hull(archetype: AiArchetype) -> Self {
-        match archetype {
-            AiArchetype::Scout => Self::default(),
-            AiArchetype::Dreadnaught => Self::from_offsets(vec![
-                CubeCoord::new(0,0,0),CubeCoord::new(-1,1,0),CubeCoord::new(1,-1,0)
-            ]).expect("valid dreadnaught footprint"),
+        Self::from_dimensions(archetype.hull_dimensions(), CELL_STEP_TICKS)
+    }
+
+    /// Rasterise a centred east-facing physical rectangle against pointy hexes.
+    /// The cell circumradius is cell_ticks / TICKS_PER_REFERENCE world units.
+    /// Positive-area overlap counts; mere edge/corner contact does not.
+    pub(super) fn from_dimensions(dimensions: HullDimensions, cell_ticks: u64) -> Self {
+        assert!(cell_ticks > 0 && dimensions.length > 0 && dimensions.width > 0);
+        let cell = i128::from(cell_ticks);
+        let length = i128::from(dimensions.length) * i128::from(TICKS_PER_REFERENCE);
+        let width = i128::from(dimensions.width) * i128::from(TICKS_PER_REFERENCE);
+        // Conservative candidate bounds, independent of lattice resolution.
+        let bound = i32::try_from((length.max(width) + cell - 1) / cell + 2)
+            .expect("footprint too large");
+
+        // Compare sqrt(3)*a < b exactly, without floating-point rounding.
+        let within = |a: i128, b: i128| a <= 0 || 3*a*a < b*b;
+        let mut offsets = Vec::new();
+        for q in -bound..=bound {
+            for r in -bound..=bound {
+                // Hex centre: (sqrt(3)*(2q+r)*cell/2, 3*r*cell/2).
+                // Separating axes are the rectangle X/Y and the two
+                // remaining hex face normals (60 and 120 degrees).
+                let x = (2*i128::from(q) + i128::from(r))*cell;
+                let y = 3*i128::from(r)*cell;
+                if within(x.abs()-cell, length)
+                    && y.abs() < width + 2*cell
+                    && within((x+y).abs()-width-2*cell, length)
+                    && within((x-y).abs()-width-2*cell, length)
+                {
+                    offsets.push(CubeCoord::new(q, -q-r, r));
+                }
+            }
         }
+        // Preserve the original anchor/rear/front order at reference scale.
+        offsets.sort_by_key(|p| (p.distance_from_origin(), p.x, p.z));
+        Self::from_offsets(offsets).expect("valid rasterised footprint")
     }
     pub(super) fn is_extended(&self)->bool {self.offsets.len()>1}
     pub(super) fn cells_at(&self,anchor:CubeCoord,heading:HexHeading)->impl Iterator<Item=CubeCoord>+'_ {

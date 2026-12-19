@@ -1005,3 +1005,29 @@ fn shared_extraction_pose_search_matches_canonical_paths(){
         assert_eq!(arrivals.get(&target).copied(),expected);
     }
 }
+
+#[test]
+fn physical_hull_dimensions_rasterise_independently_of_grid_resolution() {
+    use crate::hex::TICKS_PER_REFERENCE;
+    let origin = CubeCoord::new(0, 0, 0);
+    let scout = AiArchetype::Scout.hull_dimensions();
+    let dread = AiArchetype::Dreadnaught.hull_dimensions();
+    assert_eq!(scout, HullDimensions { length: 1, width: 1 });
+    assert_eq!(dread, HullDimensions { length: 2, width: 1 });
+    let coarse = Footprint::from_dimensions(dread, TICKS_PER_REFERENCE);
+    assert_eq!(Footprint::from_dimensions(scout, TICKS_PER_REFERENCE)
+        .cells_at(origin, HexHeading::East).collect::<Vec<_>>(), vec![origin]);
+    assert_eq!(coarse.cells_at(origin, HexHeading::East).collect::<Vec<_>>(),
+        vec![origin, CubeCoord::new(-1, 1, 0), CubeCoord::new(1, -1, 0)]);
+    let fine = Footprint::from_dimensions(dread, TICKS_PER_REFERENCE / 2);
+    let fine_scout = Footprint::from_dimensions(scout, TICKS_PER_REFERENCE / 2);
+    assert!(fine_scout.cells_at(origin, HexHeading::East).count() > 1);
+    assert!(fine.cells_at(origin, HexHeading::East).count()
+        > fine_scout.cells_at(origin, HexHeading::East).count());
+    for heading in HexHeading::ALL {
+        let cells: HashSet<_> = fine.cells_at(origin, heading).collect();
+        assert_eq!(cells.len(), fine.cells_at(origin, HexHeading::East).count());
+        assert!(cells.contains(&origin));
+        assert!(cells.iter().all(|p| cells.contains(&CubeCoord::new(-p.x, -p.y, -p.z))));
+    }
+}

@@ -1,9 +1,15 @@
 # Occupancy experiment
 
-Canonical campaign dreadnaughts occupy the anchor and its two longitudinal
-neighbours, rotated into the canonical ship heading. Scouts and legacy point-map
-simulations continue to use singleton footprints. The tactical model uses the
-same heading and is scaled to fit its longitudinal row of cells.
+Canonical physical envelopes are scout 1 × 1 and dreadnaught 2 × 1 world units
+(length × width), centred on the anchor. One world unit is the original hex
+circumradius (2.3 renderer scene units), independent of grid resolution.
+Campaign occupancy is rasterised by positive-area overlap with hex cells using
+exact integer separating-axis comparisons, then rotated into the canonical
+heading. At the reference grid size, the scout still occupies one cell and the
+dreadnaught still occupies the anchor and two longitudinal neighbours; touching
+a cell edge alone does not occupy it. Legacy point-map simulations retain their
+singleton footprints. The tactical model uses the same heading and physical
+dimensions exposed by Rust, not the number of occupied cells.
 
 Deployment reserves the union of each hull's possible turning poses against
 the map and other deployed hulls, preventing fleets from starting in a

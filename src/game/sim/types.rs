@@ -82,6 +82,24 @@ pub enum AiArchetype {
     Dreadnaught,
 }
 
+/// Physical hull envelope in fixed world units, independent of cell size.
+/// One world unit is the original hex circumradius (not a travel step).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct HullDimensions {
+    pub length: u32,
+    pub width: u32,
+}
+
+impl AiArchetype {
+    pub fn hull_dimensions(self) -> HullDimensions {
+        match self {
+            Self::Scout => HullDimensions { length: 1, width: 1 },
+            Self::Dreadnaught => HullDimensions { length: 2, width: 1 },
+        }
+    }
+}
+
 // Clockwise six-direction facing on the pointy-top axial grid. North is
 // positive r's Z projection; East is positive q's X projection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, TS)]
@@ -135,6 +153,7 @@ pub struct UnitView {
     pub id: u32,
     pub team_id: TeamId,
     pub archetype: AiArchetype,
+    pub hull_dimensions: HullDimensions,
     pub hp: i32,
     pub hp_max: i32,
     pub pos: CellRef,

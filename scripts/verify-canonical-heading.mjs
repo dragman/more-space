@@ -3,7 +3,7 @@ import ts from "typescript";
 import assert from "node:assert/strict";
 const source=fs.readFileSync(new URL("../www/ship-heading.ts",import.meta.url),"utf8");
 const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
-const {headingYaw,footprintModelScale}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+const {headingYaw,hullModelScale}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
 const directions={
  north_east:[0,1],east:[1,0],south_east:[1,-1],
  south_west:[0,-1],west:[-1,0],north_west:[-1,1],
@@ -47,8 +47,10 @@ export function verifyCanonicalHeading(previous,resolved){
 }
 console.log("All six canonical headings map correctly to Babylon's XZ plane");
 
-// Model dimensions are from the verified dreadnaught GLB local bounds.
-assert.deepEqual(footprintModelScale(1,1),{x:1,y:1,z:1});
-const scale=footprintModelScale(3,1);
-assert.ok(Math.abs(scale.z*3.78-3*Math.sqrt(3)*.90)<1e-10);
-assert.ok(Math.abs(scale.x*2.08-1.5)<1e-10);
+// The scale is determined by fixed physical dimensions, not occupied cells.
+const scoutScale=hullModelScale("scout",{length:1,width:1},2.3);
+const scale=hullModelScale("dreadnaught",{length:2,width:1},2.3);
+assert.ok(Math.abs(scoutScale.z*1.48-2.3)<1e-10);
+assert.ok(Math.abs(scoutScale.x*.89-2.3)<1e-10);
+assert.ok(Math.abs(scale.z*3.78-4.6)<1e-10);
+assert.ok(Math.abs(scale.x*2.08-2.3)<1e-10);

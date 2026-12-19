@@ -1062,6 +1062,7 @@ impl SimState {
                     id: unit.id,
                     team_id: unit.team_id,
                     archetype: unit.archetype,
+                    hull_dimensions: unit.archetype.hull_dimensions(),
                     hp: unit.hp,
                     hp_max: unit.stats.hp_max,
                     pos: CellRef::from_coord(&unit.pos),

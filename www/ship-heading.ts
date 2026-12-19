@@ -1,4 +1,5 @@
 import type { HexHeading } from "./bindings/HexHeading";
+import type { HullDimensions } from "./bindings/HullDimensions";
 
 // Babylon's ship nose is +Z. Canonical north_east is axial (0, +1),
 // and a clockwise step is +60° about the Y axis.
@@ -18,11 +19,10 @@ export function headingYaw(heading: HexHeading): number {
 }
 
 // Assets are centred and +Z-forward (verified against their GLB accessors).
-// Keep the scout unchanged; fit extended hulls inside the longitudinal row.
-export function footprintModelScale(cellCount:number,hexSize:number):{x:number;y:number;z:number}{
-    if(cellCount<=1)return {x:1,y:1,z:1};
-    const length=cellCount*Math.sqrt(3)*hexSize*.90;
-    const width=hexSize*1.5;
-    const x=width/2.08, z=length/3.78;
+// Fit their horizontal bounds to the canonical physical hull envelope.
+export function hullModelScale(archetype:string, dimensions:HullDimensions, worldUnitToScene:number):{x:number;y:number;z:number}{
+    const [assetLength,assetWidth]=archetype==="scout"?[1.48,.89]:[3.78,2.08];
+    const x=dimensions.width*worldUnitToScene/assetWidth;
+    const z=dimensions.length*worldUnitToScene/assetLength;
     return {x,y:Math.min(x,z),z};
 }
