@@ -566,6 +566,23 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
  const label=(u:Unit)=>u.archetype+" #"+(deploymentNames.get(u.id)??u.id);
  const name=(item:Pick<LootView,"module"|"value">)=>item.module?
    item.module.kind.replaceAll("_"," ")+" · "+item.module.integrity+"%":item.value+" CR";
+ const visualItem=(button:HTMLButtonElement,item:Pick<LootView,"module"|"value"|"size">)=>{
+   button.classList.add("cargo-visual");
+   const description=name(item)+" · "+item.size+" cells";
+   button.title=description;button.setAttribute("aria-label",description);
+   button.replaceChildren();
+   if(item.module){
+     const image=document.createElement("img");
+     image.src=import.meta.env.BASE_URL+"assets/inventory/"+item.module.kind+".png";
+     image.alt="";image.draggable=false;
+     const fallback=document.createElement("span");fallback.className="cargo-fallback";fallback.textContent=item.module.kind.replaceAll("_"," ");fallback.hidden=true;
+     image.onerror=()=>{image.hidden=true;fallback.hidden=false;};
+     button.append(image,fallback);
+   }else{
+     const credit=document.createElement("span");credit.className="cargo-credit";credit.textContent="CR";button.append(credit);
+   }
+   const detail=document.createElement("span");detail.className="cargo-quantity";detail.textContent=item.module?item.module.integrity+"%":String(item.value);button.append(detail);
+ };
  const itemId=(source:CargoSource)=>source.kind==="loot"?source.item.id:source.item.loot_id;
  const accessible=()=>log.loot.filter(l=>!l.claimed&&friendly().some(u=>distance(u.pos,l.pos)<=1));
  const allowed=(source:CargoSource,target:HTMLElement):CargoAction|undefined=>{
@@ -672,11 +689,11 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
      const item=u.cargo.find(i=>i.cell===cell);
      if(u.cargo.some(i=>i.cell<cell&&i.cell+i.size>cell))continue;
      const slot=document.createElement("button");slot.className="cargo-cell";
-     slot.style.gridColumn="span "+(item?.size??1);slot.textContent=item?name(item):"Empty";
+     slot.style.gridColumn="span "+(item?.size??1);slot.textContent="";
      slot.dataset.cargoUnit=String(u.id);slot.dataset.cell=String(cell);
-     slot.setAttribute("aria-label",label(u)+" cell "+(cell+1)+": "+slot.textContent);
+     slot.setAttribute("aria-label",label(u)+" cell "+(cell+1)+": "+(item?name(item):"Empty"));
      if(u.archetype==="dreadnaught"&&cell>=u.inventory_slots-2){slot.classList.add("cargo-protected");slot.title="Reinforced module bay";}
-     if(item){if(item.module&&item.module.integrity>=80)slot.classList.add("cargo-shiny");attachSource(slot,{kind:"cargo",item,unitId:u.id});}
+     if(item){visualItem(slot,item);slot.setAttribute("aria-label",label(u)+" cell "+(cell+1)+": "+name(item));if(item.module&&item.module.integrity>=80)slot.classList.add("cargo-shiny");attachSource(slot,{kind:"cargo",item,unitId:u.id});}
      else slot.onclick=()=>{drop(slot);};
      hold.append(slot);
    }
@@ -712,11 +729,13 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
          b.onclick=()=>{if(pending?.unit_id===u.id){lootOrders=lootOrders.filter(o=>o!==pending);updateOrders();render();}else open(item,u);};section.append(b);
        }
      }else{
+       const contents=document.createElement("div");contents.className="cargo-grid loot-contents";
        for(const revealed of group){
-         const b=document.createElement("button");b.className="loot-item";b.textContent=name(revealed)+" · "+revealed.size+" cells";
+         const b=document.createElement("button");b.className="loot-item";b.style.gridColumn="span "+Math.min(2,revealed.size);visualItem(b,revealed);
          if(revealed.module&&revealed.module.integrity>=80)b.classList.add("cargo-shiny");
-         attachSource(b,{kind:"loot",item:revealed});section.append(b);
+         attachSource(b,{kind:"loot",item:revealed});contents.append(b);
        }
+       section.append(contents);
      }
      list.append(section);
    }
