@@ -257,3 +257,28 @@ for(const from of headings)for(const to of headings)for(const end of [a,cell(2,-
  assert.deepEqual(q,{...hullCentre(end,2,headingYaw(to)),yaw:headingYaw(to),height:0,pitch:0,roll:0});
 }
 console.log("Two-cell hull centre travels independently of rear-anchor yaw");
+
+// Reversing direction must not oversteer or unwind. The previous tangent
+// blend travelled almost a full revolution for a requested half turn.
+for(let i=0;i<6;i++)for(const [dq,dr] of [...dirs,[0,0]])for(const archetype of ["scout","dreadnaught"]){
+ const from=cell(0,0),to=cell(dq,dr);
+ const track={unitId:1,archetype,hullLength:archetype==="dreadnaught"?2:1,
+   steps:[{...leader,from,to,from_heading:headings[i],to_heading:headings[(i+3)%6]}]};
+ const duration=movementDuration([track]);
+ let prev=sampleShipMotion(track,0),total=0;
+ for(let j=1;j<=200;j++){
+   const p=sampleShipMotion(track,duration*j/200);
+   const delta=Math.atan2(Math.sin(p.yaw-prev.yaw),Math.cos(p.yaw-prev.yaw));
+   assert.ok(delta>=-1e-8,"half turn never reverses its yaw");
+   assert.ok(delta<.03,"half turn advances smoothly");
+   total+=delta;prev=p;
+ }
+ near(total,Math.PI);
+}
+for(const archetype of ["scout","dreadnaught"]){
+ const track={unitId:1,archetype,hullLength:archetype==="dreadnaught"?2:1,
+    steps:[{...leader,from:a,to:cell(-1,0),from_heading:"east",to_heading:"west"}]};
+ const duration=movementDuration([track]),mid=sampleShipMotion(track,duration/2);
+ assert.ok(mid.r<-.05&&mid.r>-.5,"moderate bow follows the side of the turn");
+}
+console.log("180-degree reversals use one smooth turn without oversteer");

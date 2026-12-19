@@ -95,6 +95,10 @@ function yawDelta(a:number,b:number):number {
     return Math.abs(Math.abs(d)-Math.PI)<1e-8?Math.PI:d;
 }
 
+function isHalfTurn(step:MovementStep):boolean {
+    return Math.abs(Math.abs(yawDelta(headingYaw(step.from_heading),headingYaw(step.to_heading)))-Math.PI)<1e-8;
+}
+
 function styleFor(track:MovementTrack):Style {
     return MOTION_STYLE[track.archetype as keyof typeof MOTION_STYLE]??MOTION_STYLE.scout;
 }
@@ -139,6 +143,15 @@ function endpoint(track:MovementTrack,step:MovementStep,heading:HexHeading,style
     const d=centreChord(track,step),size=length(d);
     if(size<1e-9||length(chord(step))<1e-9||step.from_heading===step.to_heading)return d;
     const forward=mul(d,1/size);
+    if(isHalfTurn(step)){
+        // One gentle bow towards the middle heading, with no self-correcting
+        // counter-turn. The two endpoint tangents bow to the same side.
+        const a=headingYaw(step.from_heading),b=headingYaw(step.to_heading);
+        const mid=a+yawDelta(a,b)/2;
+        const nose={x:Math.sin(mid),z:Math.cos(mid)};
+        const lateral=sub(nose,mul(forward,dot(nose,forward)));
+        return add(d,mul(lateral,size*style.curve*.4*(heading===step.from_heading?1:-1)));
+    }
     const yaw=headingYaw(heading);
     const nose={x:Math.sin(yaw),z:Math.cos(yaw)};
     // Add a heading-dependent lateral component, but never force a ship
@@ -195,7 +208,9 @@ function sampleCurve(track:MovementTrack,index:number,fraction:number,cruising:b
     const reference=a+yawDelta(a,b)/2;
     const pathYaw=length(d)>1e-8?reference+yawDelta(reference,Math.atan2(d.x,d.z)):reference;
     const facing=speed2>1e-8?pathYaw+yawDelta(pathYaw,Math.atan2(tangent.x,tangent.z)):baseYaw;
-    const yaw=baseYaw+(facing-baseYaw)*blend;
+    // Tangent following is ambiguous for a reversal: it can steer past the
+    // final heading and then unwind. A half turn uses one monotonic yaw.
+    const yaw=isHalfTurn(step)?baseYaw:baseYaw+(facing-baseYaw)*blend;
     const curvature=speed2>1e-8?(tangent.z*acceleration.x-tangent.x*acceleration.z)/speed2:0;
     const bank=-style.bank*Math.tanh(curvature*.65)*blend;
     return {pose:{q:pos.x/Math.sqrt(3)-r/2,r,yaw},bank};
