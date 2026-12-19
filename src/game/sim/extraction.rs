@@ -246,4 +246,21 @@ mod tests {
         assert!(required(EnvironmentKind::Orbit,AiArchetype::Dreadnaught,3,0,false,3,true)>=10);
         assert_eq!(required(EnvironmentKind::Orbit,AiArchetype::Scout,0,1,true,1,false),1);
     }
+    #[test]
+    fn extended_hull_extracts_by_anchor_not_full_coverage() {
+        let (mut state,mut rng)=fixture();
+        state.units.retain(|u|u.id==2);
+        state.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        state.extraction_groups=vec![vec![2]];
+        let anchor=state.units[0].pos;
+        state.extraction_zones[0].cells=vec![CellRef::from_coord(&anchor)];
+        assert_eq!(state.units[0].occupied_cells().filter(|&p|state.zone_at(p)==Some(1)).count(),1);
+        state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![2],start:true}]);
+        let required=state.extraction_status()[0].required;
+        let mut events=Vec::new();
+        for _ in 0..required {state.resolve_charging(&mut rng,&mut events);}
+        assert!(state.units.is_empty());
+        assert!(events.iter().any(|e|matches!(e,SimEvent::UnitExited{unit_id:2,exit_id:1})));
+    }
+
 }

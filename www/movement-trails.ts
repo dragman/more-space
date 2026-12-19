@@ -1,5 +1,5 @@
 export type MovementCell = { id: string; q: number; r: number };
-export type MovementUnit = { id: number; team_id: number; hp: number; pos: MovementCell };
+export type MovementUnit = { id: number; team_id: number; hp: number; pos: MovementCell; occupied_cells?: readonly MovementCell[] };
 export type MovementEvent = { type: "unit_moved"; unit_id: number; from: MovementCell; to: MovementCell };
 export type MovementTrail = { unitId: number; friendly: boolean; cells: MovementCell[] };
 

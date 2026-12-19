@@ -1,6 +1,6 @@
 //! Physical occupancy is independent of anchor-based range and order semantics.
 //! Footprints are fixed in grid orientation for now.
-use super::{CubeCoord, Grid, SimState, TeamId, Unit};
+use super::{AiArchetype, CubeCoord, Grid, SimState, TeamId, Unit};
 use std::collections::HashSet;
 
 fn offset(p: CubeCoord, origin: CubeCoord) -> CubeCoord {
@@ -23,9 +23,7 @@ impl Default for Footprint {
 }
 
 impl Footprint {
-    // Test-only for now; production hulls retain one cell. Require the anchor
-    // and prohibit duplicate cells before exposing arbitrary hull geometry.
-    #[cfg(test)]
+    // Require the anchor and prohibit duplicate cells in fixed hull geometry.
     pub(super) fn from_offsets(offsets: Vec<CubeCoord>) -> Option<Self> {
         let origin = CubeCoord::new(0, 0, 0);
         if !offsets.contains(&origin) ||
@@ -33,6 +31,27 @@ impl Footprint {
             return None;
         }
         Some(Self { offsets })
+    }
+
+    /// Experimental campaign hull: three cells along a fixed grid axis.
+    /// Heading still describes movement; it does not rotate this footprint.
+    pub(super) fn for_campaign_hull(archetype: AiArchetype) -> Self {
+        match archetype {
+            AiArchetype::Scout => Self::default(),
+            AiArchetype::Dreadnaught => Self::from_offsets(vec![
+                CubeCoord::new(0, 0, 0),
+                CubeCoord::new(-1, 1, 0),
+                CubeCoord::new(1, -1, 0),
+            ]).expect("valid fixed dreadnaught footprint"),
+        }
+    }
+
+    pub(super) fn fits(&self, grid: &Grid, anchor: CubeCoord, blocked: &HashSet<CubeCoord>) -> bool {
+        cells_fit(grid, self.cells_at(anchor), blocked)
+    }
+
+    pub(super) fn is_extended(&self) -> bool {
+        self.offsets.len() > 1
     }
 
     pub(super) fn cells_at(&self, anchor: CubeCoord) -> impl Iterator<Item = CubeCoord> + '_ {
@@ -72,8 +91,12 @@ impl FormationFootprint {
     }
 
     pub(super) fn fits(&self, grid: &Grid, anchor: CubeCoord, blocked: &HashSet<CubeCoord>) -> bool {
-        self.disjoint && self.cells_at(anchor).all(|cell| grid.in_bounds(&cell) && !blocked.contains(&cell))
+        self.disjoint && cells_fit(grid, self.cells_at(anchor), blocked)
     }
+}
+
+fn cells_fit(grid: &Grid, mut cells: impl Iterator<Item = CubeCoord>, blocked: &HashSet<CubeCoord>) -> bool {
+    cells.all(|cell| grid.in_bounds(&cell) && !blocked.contains(&cell))
 }
 
 /// Obstacle knowledge differs deliberately between execution, route preview,

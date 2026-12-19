@@ -138,6 +138,10 @@ pub struct UnitView {
     pub hp: i32,
     pub hp_max: i32,
     pub pos: CellRef,
+    /// Absolute occupied cells for extended hulls; omitted for legacy single cells.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub occupied_cells: Option<Vec<CellRef>>,
     pub heading: HexHeading,
     pub attack_range: u32,
     pub attack_damage: i32,

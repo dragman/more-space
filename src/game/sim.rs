@@ -347,7 +347,7 @@ impl SimState {
             pending_extraction: None,
             loot_orders:Vec::new(),
         };
-        state.spawn_defaults(rng, rosters, groups,layout_seed);
+        state.spawn_defaults(rng, rosters, groups,layout_seed,deployment.is_some());
         if let Some(groups)=groups {
             let mut partition=std::collections::BTreeMap::<u32,Vec<u32>>::new();
             for (unit,&group) in state.units.iter().filter(|u|u.team_id==0).zip(groups) {
@@ -652,7 +652,7 @@ impl SimState {
         meta
     }
 
-    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>, groups:Option<&[u32]>,layout_seed:Option<u64>) {
+    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>, groups:Option<&[u32]>,layout_seed:Option<u64>,campaign:bool) {
         self.spawn_exit_points(rng);
         let mut anchors: Vec<CubeCoord> = Vec::new();
         let team_spawns: Vec<(TeamId, usize)> = self
@@ -706,14 +706,17 @@ impl SimState {
                         fitted.push(ModuleCargo { kind, integrity: 100, owned_id: None });
                     }
                 }
-                let pos = if idx == 0 {
+                let footprint = if campaign { Footprint::for_campaign_hull(archetype) } else { Footprint::default() };
+                let blocked = self.movement_blockers(&[], BlockerKnowledge::Actual);
+                let fits = |c: &CubeCoord| footprint.fits(&self.grid, *c, &blocked);
+                let preferred = if idx == 0 {
                     anchor
                 } else if team_idx == 0 {
                     if let Some(groups)=groups {
                         let members=group_positions.get(&groups[idx]);
                         let origin=members.and_then(|m|m.first()).unwrap_or(&anchor);
                         self.grid.cells.iter().map(|c|c.coord)
-                            .filter(|c| !self.is_occupied_by_unit(c,None))
+                             .filter(&fits)
                             .min_by_key(|c| (members.map_or(cube_distance(c,origin),|m|m.iter().map(|p|cube_distance(c,p)).min().unwrap_or(0)),cube_distance(c,origin),c.x,c.z))
                             .expect("deployment grid has room")
                     } else { self.random_empty_cell_for_unit(rng) }
@@ -721,17 +724,25 @@ impl SimState {
                     // Keep the original population, but deploy rivals as compact fleets.
                     let preference=self.random_far_empty_cell(rng,&anchor,2);
                     let members:Vec<_>=self.units.iter().filter(|u|u.team_id==*team_id).map(|u|u.pos).collect();
-                    self.grid.cells.iter().map(|c|c.coord).filter(|c|!self.is_occupied_by_unit(c,None))
+                    self.grid.cells.iter().map(|c|c.coord).filter(&fits)
                         .min_by_key(|c|(cube_distance(c,&anchor),members.iter().map(|p|cube_distance(c,p)).sum::<u32>(),cube_distance(c,&preference),c.x,c.z))
                         .expect("deployment grid has room")
                 } else {
                     self.random_far_empty_cell(rng, &anchor, 2)
+                };
+                // Preplanned team anchors may lie at the edge or have become
+                // occupied by an earlier fleet. Never commit an invalid hull.
+                let pos = if fits(&preferred) { preferred } else {
+                    self.grid.cells.iter().map(|c| c.coord).filter(&fits)
+                        .min_by_key(|c| (cube_distance(c, &preferred), c.x, c.z))
+                        .expect("deployment grid has room for hull")
                 };
                 if team_idx==0 {
                     if let Some(groups)=groups {group_positions.entry(groups[idx]).or_default().push(pos);}
                 }
                 self.spawn_unit(*team_id, archetype, pos, stats);
                 let unit = self.units.last_mut().expect("spawned unit");
+                unit.footprint = footprint;
                 unit.fitted_modules = fitted;
                 if let Some(ship) = supplied { unit.hp = ship.hp.clamp(1, unit.stats.hp_max); }
             }
@@ -741,14 +752,27 @@ impl SimState {
             let mut loot_rng=rand_chacha::ChaCha8Rng::seed_from_u64(seed^0xdc11_6d4b_a0eb_33c1);
             for _ in 0..self.config.max_loot {
                 let pos=self.random_cell(&mut loot_rng);
+                let pos=if campaign { self.free_loot_spawn(pos) } else { Some(pos) };
+                let Some(pos)=pos else {break;};
                 self.spawn_loot(&mut loot_rng,pos,groups.is_some());
             }
         } else {
             for _ in 0..self.config.max_loot {
                 let pos = self.random_cell(rng);
+                let pos=if campaign { self.free_loot_spawn(pos) } else { Some(pos) };
+                let Some(pos)=pos else {break;};
                 self.spawn_loot(rng, pos, groups.is_some());
             }
         }
+    }
+
+    // Salvage cannot be generated inside a physical hull. Reuse the sampled
+    // position where possible and use a stable nearest-cell fallback.
+    fn free_loot_spawn(&self, preferred: CubeCoord) -> Option<CubeCoord> {
+        if !self.is_occupied_by_unit(&preferred, None) { return Some(preferred); }
+        self.grid.cells.iter().map(|c| c.coord)
+            .filter(|c| !self.is_occupied_by_unit(c, None))
+            .min_by_key(|c| (cube_distance(c, &preferred), c.x, c.z))
     }
 
     fn spawn_extraction_zones(&mut self, environment: DeploymentEnvironment, seed: u64) {
@@ -1023,6 +1047,7 @@ impl SimState {
                     hp: unit.hp,
                     hp_max: unit.stats.hp_max,
                     pos: CellRef::from_coord(&unit.pos),
+                    occupied_cells: unit.footprint.is_extended().then(|| unit.occupied_cells().map(|p| CellRef::from_coord(&p)).collect()),
                     heading: unit.heading,
                     attack_range: weapon.range,
                     attack_damage: weapon.damage,
