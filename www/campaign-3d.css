@@ -119,3 +119,23 @@ body[data-native-campaign] #modeBtn[data-resume-ready="true"]:not(:disabled){bac
 /* Minimal expedition HUD: retain readouts for assistive technology and diagnostics. */
 body[data-native-campaign] .map-legend,body[data-native-campaign] .expedition-account,body[data-native-campaign] #hover,body[data-native-campaign] #modeReason,body[data-native-campaign] #modeLabel,body[data-native-campaign] #expeditionTitle{display:none}
 body[data-native-campaign] #modeBtn{min-width:44px;width:44px;font-size:20px;line-height:1}
+
+/* Visual cargo tiles retain the canonical two-column hold layout and drop targets. */
+.cargo-cell,.loot-contents .loot-item{min-width:0;min-height:76px}
+.cargo-cell:not(.cargo-visual){background:#101a26;border-style:dashed}
+.cargo-visual{position:relative;display:grid;place-items:center;height:76px;padding:4px;overflow:hidden;touch-action:none}
+.cargo-visual img{width:100%;height:100%;max-height:66px;object-fit:contain;pointer-events:none}
+.cargo-visual img[hidden],.cargo-fallback[hidden]{display:none}
+.cargo-quantity{position:absolute;right:4px;bottom:3px;padding:1px 4px;border-radius:3px;background:#101a26;color:#e4edf5;font-size:11px;font-variant-numeric:tabular-nums;pointer-events:none}
+.cargo-credit{font-size:22px;font-weight:700;color:#e3c078;pointer-events:none}
+.cargo-fallback{font-size:11px;text-align:center;pointer-events:none}
+.loot-contents{min-width:0}
+@media(max-width:480px){.cargo-cell,.loot-contents .loot-item{min-height:60px}.cargo-visual{height:60px}.cargo-visual img{max-height:50px}}
+
+.cargo-drag-ghost{padding:0!important;pointer-events:none;opacity:.85}
+.cargo-drag-ghost .cargo-visual{width:100%;pointer-events:none}
+.drop-invalid{box-shadow:inset 0 0 0 2px #e77979!important}
+.drop-hover{box-shadow:inset 0 0 0 2px #a1ffe9!important}
+.loot-container h3{display:flex;align-items:center;gap:6px}
+.loot-container-icon{width:42px;height:42px;object-fit:contain;flex:none}
+.cargo-credit{display:grid;place-items:center;width:32px;height:32px;border:2px solid #d4aa55;border-radius:50%;background:radial-gradient(circle at 35% 25%,#b58b43,#55401e);color:#ffe4a3;text-shadow:0 1px 2px #392b12}

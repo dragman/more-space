@@ -566,6 +566,23 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
  const label=(u:Unit)=>u.archetype+" #"+(deploymentNames.get(u.id)??u.id);
  const name=(item:Pick<LootView,"module"|"value">)=>item.module?
    item.module.kind.replaceAll("_"," ")+" · "+item.module.integrity+"%":item.value+" CR";
+ const visualItem=(button:HTMLButtonElement,item:Pick<LootView,"module"|"value"|"size">)=>{
+   button.classList.add("cargo-visual");
+   const description=name(item)+" · "+item.size+" cells";
+   button.title=description;button.setAttribute("aria-label",description);
+   button.replaceChildren();
+   if(item.module){
+     const image=document.createElement("img");
+     image.src=import.meta.env.BASE_URL+"assets/inventory/"+item.module.kind+".png";
+     image.alt="";image.draggable=false;
+     const fallback=document.createElement("span");fallback.className="cargo-fallback";fallback.textContent=item.module.kind.replaceAll("_"," ");fallback.hidden=true;
+     image.onerror=()=>{image.hidden=true;fallback.hidden=false;};
+     button.append(image,fallback);
+   }else{
+     const credit=document.createElement("span");credit.className="cargo-credit";credit.textContent="¤";button.append(credit);
+   }
+   const detail=document.createElement("span");detail.className="cargo-quantity";detail.textContent=item.module?item.module.integrity+"%":String(item.value);button.append(detail);
+ };
  const itemId=(source:CargoSource)=>source.kind==="loot"?source.item.id:source.item.loot_id;
  const accessible=()=>log.loot.filter(l=>!l.claimed&&friendly().some(u=>distance(u.pos,l.pos)<=1));
  const allowed=(source:CargoSource,target:HTMLElement):CargoAction|undefined=>{
@@ -594,12 +611,24 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
    lootDialog.querySelectorAll<HTMLElement>("[data-source]").forEach(t=>t.classList.toggle("cargo-selected",!!chosen&&t.dataset.source===sourceKey(chosen)));
  };
  const sourceKey=(source:CargoSource)=>source.kind+":"+itemId(source);
- const cleanDrag=()=>{ghost?.remove();ghost=undefined;lootDialog.querySelectorAll(".drop-hover").forEach(t=>t.classList.remove("drop-hover"));};
+ const clearPreview=()=>lootDialog.querySelectorAll(".drop-hover,.drop-invalid").forEach(t=>t.classList.remove("drop-hover","drop-invalid"));
+ const preview=(source:CargoSource,target:HTMLElement|undefined)=>{
+   clearPreview();if(!target)return;
+   const valid=!!allowed(source,target),style=valid?"drop-hover":"drop-invalid";
+   target.classList.add(style);
+   if(target.dataset.cargoUnit===undefined)return;
+   const start=Number(target.dataset.cell);
+   for(const tile of lootDialog.querySelectorAll<HTMLElement>("[data-cargo-unit][data-cell]")){
+     const cell=Number(tile.dataset.cell),span=Number(tile.dataset.span??1);
+     if(tile.dataset.cargoUnit===target.dataset.cargoUnit&&cell<start+source.item.size&&cell+span>start&&Math.floor(cell/2)===Math.floor(start/2))tile.classList.add(style);
+   }
+ };
+ const cleanDrag=()=>{ghost?.remove();ghost=undefined;clearPreview();};
  const choose=(source:CargoSource|undefined)=>{
    chosen=source;
-   info.textContent=source?"Move "+name(source.item)+" to a highlighted cargo cell"+(source.kind==="cargo"?", or jettison it.":"."):"Double-click loot to collect it, or drag it into a hold. Transfers are instant.";
+   info.textContent=source?name(source.item)+" · "+source.item.size+" cells · "+source.item.value+" CR. Select a highlighted cargo cell"+(source.kind==="cargo"?", or jettison it.":"."):"Double-click loot to collect it, or drag it into a hold. Transfers are instant.";
    highlightTargets();
-   if(source&&!lootDialog.querySelector(".drop-valid"))info.textContent="No valid space or compatible stack on an adjacent ship.";
+   if(source&&!lootDialog.querySelector(".drop-valid"))info.textContent=name(source.item)+" · "+source.item.size+" cells · "+source.item.value+" CR. No valid destination.";
  };
  const apply=(action:CargoAction)=>{
    try{
@@ -644,11 +673,10 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
      b.onpointermove=move=>{
        if(move.pointerId!==id||(!dragged&&Math.hypot(move.clientX-x,move.clientY-y)<6))return;
        if(!dragged){
-         dragged=true;choose(source);ghost=document.createElement("div");ghost.className="cargo-drag-ghost";ghost.textContent=name(source.item);lootDialog.append(ghost);
+         dragged=true;choose(source);ghost=document.createElement("div");ghost.className="cargo-drag-ghost";const tile=b.cloneNode(true) as HTMLElement;tile.removeAttribute("data-source");tile.removeAttribute("data-cargo-unit");tile.removeAttribute("data-cell");tile.removeAttribute("id");tile.setAttribute("aria-hidden","true");tile.setAttribute("tabindex","-1");ghost.setAttribute("aria-hidden","true");ghost.style.width=b.getBoundingClientRect().width+"px";ghost.append(tile);lootDialog.append(ghost);
        }
        if(ghost){ghost.style.left=move.clientX+12+"px";ghost.style.top=move.clientY+12+"px";}
-       lootDialog.querySelectorAll(".drop-hover").forEach(t=>t.classList.remove("drop-hover"));
-       const target=targetAt(move.clientX,move.clientY);if(target&&allowed(source,target))target.classList.add("drop-hover");
+       preview(source,targetAt(move.clientX,move.clientY));
      };
      const done=(event:PointerEvent,cancel:boolean)=>{
        if(event.pointerId!==id)return;
@@ -672,11 +700,11 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
      const item=u.cargo.find(i=>i.cell===cell);
      if(u.cargo.some(i=>i.cell<cell&&i.cell+i.size>cell))continue;
      const slot=document.createElement("button");slot.className="cargo-cell";
-     slot.style.gridColumn="span "+(item?.size??1);slot.textContent=item?name(item):"Empty";
-     slot.dataset.cargoUnit=String(u.id);slot.dataset.cell=String(cell);
-     slot.setAttribute("aria-label",label(u)+" cell "+(cell+1)+": "+slot.textContent);
+     slot.style.gridColumn="span "+(item?.size??1);slot.textContent="";
+     slot.dataset.cargoUnit=String(u.id);slot.dataset.cell=String(cell);slot.dataset.span=String(item?.size??1);
+     slot.setAttribute("aria-label",label(u)+" cell "+(cell+1)+": "+(item?name(item):"Empty"));
      if(u.archetype==="dreadnaught"&&cell>=u.inventory_slots-2){slot.classList.add("cargo-protected");slot.title="Reinforced module bay";}
-     if(item){if(item.module&&item.module.integrity>=80)slot.classList.add("cargo-shiny");attachSource(slot,{kind:"cargo",item,unitId:u.id});}
+     if(item){visualItem(slot,item);slot.setAttribute("aria-label",label(u)+" cell "+(cell+1)+": "+name(item));if(item.module&&item.module.integrity>=80)slot.classList.add("cargo-shiny");attachSource(slot,{kind:"cargo",item,unitId:u.id});}
      else slot.onclick=()=>{drop(slot);};
      hold.append(slot);
    }
@@ -703,7 +731,7 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
      const item=group[0],sealed=item.progress<item.required;
      const type={floating_cargo:"Floating cargo",sealed_container:"Sealed container",military_cache:"Military cache",wreck:"Shipwreck"}[item.kind];
      const section=document.createElement("section");section.className="loot-container"+(sealed?"":" loot-container-open");section.dataset.containerId=String(item.container_id);
-     const heading=document.createElement("h3");heading.textContent=type+" #"+item.container_id+" · "+(sealed?item.progress+"/"+item.required+" turns":"OPEN");section.append(heading);
+     const heading=document.createElement("h3");heading.textContent=type+" #"+item.container_id+" · "+(sealed?item.progress+"/"+item.required+" turns":"OPEN");const icon=document.createElement("img");icon.className="loot-container-icon";icon.alt="";icon.src=import.meta.env.BASE_URL+"assets/inventory/"+item.kind+(sealed?"":"_open")+".png";icon.onerror=()=>icon.remove();heading.prepend(icon);section.append(heading);
      if(sealed){
        const pending=lootOrders.find(o=>group.some(l=>l.id===o.loot_id));
        for(const u of friendly().filter(u=>distance(u.pos,item.pos)<=1)){
@@ -712,11 +740,13 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
          b.onclick=()=>{if(pending?.unit_id===u.id){lootOrders=lootOrders.filter(o=>o!==pending);updateOrders();render();}else open(item,u);};section.append(b);
        }
      }else{
+       const contents=document.createElement("div");contents.className="cargo-grid loot-contents";
        for(const revealed of group){
-         const b=document.createElement("button");b.className="loot-item";b.textContent=name(revealed)+" · "+revealed.size+" cells";
+         const b=document.createElement("button");b.className="loot-item";b.style.gridColumn="span "+Math.min(2,revealed.size);visualItem(b,revealed);
          if(revealed.module&&revealed.module.integrity>=80)b.classList.add("cargo-shiny");
-         attachSource(b,{kind:"loot",item:revealed});section.append(b);
+         attachSource(b,{kind:"loot",item:revealed});contents.append(b);
        }
+       section.append(contents);
      }
      list.append(section);
    }

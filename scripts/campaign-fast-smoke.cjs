@@ -344,7 +344,8 @@ async function waitTurn(page,turn) {
    const scout=page.locator('[data-cargo-unit="1"][data-cell="0"]');
    // This is a real pointer drag, not a simulated click or direct WASM call.
    await source.dragTo(dread,{force:true});
-   assert.match(await dread.innerText(),/CR/);
+   const cargoKey=await dread.getAttribute("data-source");
+   assert.ok(cargoKey?.startsWith("cargo:"),"Collected item must occupy destination cargo cell");
    assert.equal(await source.count(),0);
    assert.equal(await canvas.getAttribute("data-turn"),String(required));
    // Touch drag between ships using the same pointer implementation.
@@ -356,8 +357,8 @@ async function waitTurn(page,turn) {
    await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[start]});
    for(let i=1;i<=5;i++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:start.x+(end.x-start.x)*i/5,y:start.y+(end.y-start.y)*i/5}]});
    await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-   assert.match(await scout.innerText(),/CR/);
-   assert.equal(await dread.innerText(),"Empty");
+   assert.equal(await scout.getAttribute("data-source"),cargoKey,"Transferred item must retain its identity");
+   assert.equal(await dread.getAttribute("data-source"),null,"Source cargo cell must be vacated");
    assert.equal(await canvas.getAttribute("data-turn"),String(required));
    await page.locator("#closeLoot").tap();
    assert.deepEqual(errors,[]);
