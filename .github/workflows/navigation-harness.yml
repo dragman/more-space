@@ -35,7 +35,7 @@ jobs:
             native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
       - name: Native harness regression
         run: |
-          cargo test navigation_traces_are_repeatable_and_safe
+          cargo test navigation_traces_are_repeatable_and_safe -- --nocapture
           cargo test stranded_capture_replay_is_deterministic
       - name: Build canonical native resolver
         run: cargo build --release --bin playtest
@@ -69,7 +69,7 @@ jobs:
           print('\n'.join(rows))
           pathlib.Path('navigation-artifacts/summary.md').write_text(report)
           with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f: f.write(report)
-          assert all(not any(t['metrics'][k] for k in ('collision_violations','deformation_violations','replay_violations')) for t in traces)
+          assert all(not any(t['metrics'][k] for k in ('collision_violations','deformation_violations','replay_violations','retained_heading_violations','off_heading_steps')) for t in traces)
           assert all(t['metrics']['all_arrived'] for t in traces if t['scenario'] in ('open','extraction','turn-clearance'))
           assert all(not t['metrics']['all_arrived'] for t in traces if t['scenario'] in ('blocked','hidden-contact'))
           assert all(t['groups'][0]['steps']==1 for t in traces if t['scenario']=='turn-clearance')

@@ -25,6 +25,8 @@ pub struct RouteStep {
     pub occupied_cells: Option<Vec<CellRef>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_after_move: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retain_heading: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -98,10 +100,14 @@ fn search_poses(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCo
         let mut neighbors=grid.neighbors(&current);
         neighbors.sort_by_key(|p|(p.x,p.z));
         for next in neighbors{
-            let next_pose=FormationFootprint::step_pose(current,next);
+            let forward=FormationFootprint::step_pose(current,next);
+            // First try to face travel, before or after translation. Only if
+            // neither is safe, retain the current per-member headings.
+            let next_pose=if footprint.transition_fits(grid,current,pose,next,forward,blocked){forward}
+                else if footprint.can_retain_heading()&&footprint.transition_fits(grid,current,pose,next,pose,blocked){pose}
+                else{continue;};
             let node=(next,next_pose);
-            if visited.contains(&node)
-                ||!footprint.transition_fits(grid,current,pose,next,next_pose,blocked){continue;}
+            if visited.contains(&node){continue;}
             visited.insert(node);
             previous.insert(node,(current,pose));
             queue.push_back(node);
@@ -157,11 +163,12 @@ impl SimState {
             let steps=route.map(|route|route.into_iter().map(|(anchor,next)|{
                 let after=footprint.transition_order(&self.grid,from,pose,anchor,next,&occupied).expect("validated route");
                 let uncertain=!footprint.transition_visible(from,pose,anchor,next,after,&visible);
+                let retain=next!=FormationFootprint::step_pose(from,anchor);
                 from=anchor;pose=next;
                 RouteStep{cell:CellRef::from_coord(&anchor),uncertain,
-                    heading:footprint.is_extended().then(||HexHeading::ALL[next]),
+                    heading:if footprint.is_extended(){HexHeading::ALL.get(next).copied()}else{None},
                     occupied_cells:footprint.is_extended().then(||footprint.cells_at(anchor,next).map(|p|CellRef::from_coord(&p)).collect()),
-                    turn_after_move:after.then_some(true)}
+                    turn_after_move:after.then_some(true),retain_heading:retain.then_some(true)}
             }).collect());
             blocked |= steps.is_none();
             legs.push(RouteLeg { target: CellRef::from_coord(&target), steps });
