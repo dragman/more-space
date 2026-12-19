@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, HashSet};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod captured;
+#[cfg(test)]
+mod maneuvers;
 #[cfg(not(target_arch = "wasm32"))]
 pub use captured::run_navigation_capture;
 

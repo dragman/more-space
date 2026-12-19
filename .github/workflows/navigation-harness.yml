@@ -35,7 +35,10 @@ jobs:
             native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
       - name: Native harness regression
         run: |
-          cargo test navigation_traces_are_repeatable_and_safe -- --nocapture
+          mkdir -p navigation-artifacts
+          NAVIGATION_MANOEUVRE_TRACE=navigation-artifacts/manoeuvres.jsonl cargo test navigation_traces_are_repeatable_and_safe -- --nocapture
+          cat navigation-artifacts/manoeuvres.jsonl.disband.jsonl >> navigation-artifacts/manoeuvres.jsonl
+          rm navigation-artifacts/manoeuvres.jsonl.disband.jsonl
           cargo test stranded_capture_replay_is_deterministic -- --nocapture
       - name: Build canonical native resolver
         run: cargo build --release --bin playtest
