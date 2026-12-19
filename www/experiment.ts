@@ -1,4 +1,5 @@
-import { buildCargoCapsule } from "./assets/procedural/cargo-capsule";
+import { buildSalvage } from "./assets/procedural/salvage-kit";
+import type { LootKind } from "./bindings/LootKind";
 import { ArcRotateCamera, Axis, Color3, Color4, Engine, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import { ArcRotateCameraPointersInput } from "@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
@@ -373,17 +374,17 @@ const recalc=(rebuildGrid=true)=>{
  if(rebuildGrid){sensorGrid?.dispose(false,true);sensorGrid=coverageMesh("sensor-coverage",visible);}
  for(const m of extras)m.dispose();extras=[];cargoRoots=[];
  // Shape and colour distinguish open, non-empty containers from sealed ones.
- const confirmed=new Map<string,{pos:Cell;open:boolean}>();
+ const confirmed=new Map<string,{pos:Cell;open:boolean;kind:LootKind}>();
  for(const l of log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id))){
   const open=!!campaign&&l.progress>=l.required;
   const existing=confirmed.get(l.pos.id);
-  confirmed.set(l.pos.id,{pos:l.pos,open:open||!!existing?.open});
+  confirmed.set(l.pos.id,{pos:l.pos,open:open||!!existing?.open,kind:existing?.kind??l.kind});
  }
  canvas.dataset.openLootCount=String([...confirmed.values()].filter(l=>l.open).length);
- for(const {pos,open} of confirmed.values()){
+ for(const {pos,open,kind} of confirmed.values()){
   const mat=open?openSalvageMat:salvageMat;
   const root=new Mesh("cargo-capsule",scene);root.position=world(pos,.78);root.isPickable=false;extras.push(root);cargoRoots.push(root);
-  buildCargoCapsule(scene,root,open,cargoHullMat,cargoFrameMat,mat);
+  buildSalvage(scene,root,kind,open,cargoHullMat,cargoFrameMat,mat);
   const ring=MeshBuilder.CreateTorus(open?"opened-salvage-ring":"salvage-ring",{diameter:open?2.02:1.9,thickness:open?.17:.09,tessellation:24},scene);ring.position=world(pos,.08);ring.material=mat;ring.isPickable=false;extras.push(ring);
  }
  for(const x of log.exits.filter(x=>!zoneByCell.has(x.pos.id))){const m=MeshBuilder.CreateCylinder("extraction",{height:.06,diameter:.8,tessellation:3},scene);m.position=world(x.pos,.05);m.material=ownedMat;m.isPickable=false;extras.push(m);}
