@@ -16,6 +16,7 @@ const EPSILON: f64 = 1e-4;
 mod types;
 mod extraction;
 mod navigation;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod navigation_harness;
 mod occupancy;
 mod formation_body;
@@ -1421,6 +1422,25 @@ impl SimState {
                 events.push(SimEvent::UnitDecision{unit_id:self.units[i].id,intent:meta.as_ref().map_or(DecisionIntent::Advance,|m|m.intent_kind),reason:meta.map_or_else(||"formation move".to_string(),|m|m.reason),target:Some(CellRef::from_coord(&target))});
             }
             let budget=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
+            if members.len()>1 {
+                let blocked=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Actual);
+                let known=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Preview(self.units[members[0]].team_id));
+                let refs:Vec<_>=members.iter().map(|&i|&self.units[i]).collect();
+                let Ok(mut body)=formation_body::FormationBody::join(&self.grid,&refs,&known) else {continue;};
+                if !body.fits(&self.grid,body.pose(),&blocked){continue;}
+                let (arrivals,previous)=body.search(&self.grid,&known,&[target]);
+                let Some(route)=body.route_from_search(target,&arrivals,&previous) else {continue;};
+                for next in route.into_iter().take(movement_steps(budget)) {
+                    if !body.advance(&self.grid,next,&blocked){break;}
+                    for (id,at,_) in body.member_cells(next) {
+                        let unit=self.units.iter_mut().find(|u|u.id==id).unwrap();
+                        let from=unit.pos;let from_heading=unit.heading;
+                        unit.pos=at;unit.heading=next.heading;
+                        events.push(SimEvent::UnitMoved{unit_id:id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&at),from_heading,to_heading:next.heading,movement_range:unit.stats.movement_range,formation_turn_after_move:Some(false)});
+                    }
+                }
+                continue;
+            }
             let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {continue;};
             let origin=formation::anchor(&members.iter().map(|&i|self.units[i].pos).collect::<Vec<_>>());
             let footprint=FormationFootprint::new(origin,members.iter().map(|&i| &self.units[i]));
