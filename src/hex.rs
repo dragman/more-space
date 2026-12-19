@@ -48,8 +48,12 @@ pub(crate) fn cube_distance(a: &CubeCoord, b: &CubeCoord) -> u32 {
         .max((a.z - b.z).abs()) as u32
 }
 
+pub(crate) fn cell_steps_to_ticks(steps: u32) -> u64 {
+    u64::from(steps) * CELL_STEP_TICKS
+}
+
 pub(crate) fn travel_ticks(a: &CubeCoord, b: &CubeCoord) -> u64 {
-    u64::from(cube_distance(a, b)) * CELL_STEP_TICKS
+    cell_steps_to_ticks(cube_distance(a, b))
 }
 
 // Weapon reach intentionally retains the hex/path metric, not a circle.
