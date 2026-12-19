@@ -17,7 +17,7 @@ jobs:
           - variant: overlap
             ref: a3e48f9d5a8ac7a9a94c6954c97c73449defca78
           - variant: shared
-            ref: a9174fcbcb4c21fe37d0daae31f88787eab3b111
+            ref: 02b68718aee63f2d2c52919660db57e35f1f8493
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
