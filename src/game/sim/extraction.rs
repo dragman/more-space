@@ -387,7 +387,7 @@ mod tests {
         state.units[0].heading=HexHeading::East;
         state.extraction_groups=vec![vec![2]];
         let at=|x| CubeCoord::new(x,-x,0);
-        state.extraction_zones[0].cells=vec![CellRef::from_coord(&at(1))];
+        state.extraction_zones[0].cells=vec![CellRef::from_coord(&at(2))];
         state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![2],start:true}]);
         state.resolve_charging(&mut rng,&mut Vec::new());
         let moved=|from,to| SimEvent::UnitMoved{unit_id:2,from:CellRef::from_coord(&at(from)),
@@ -411,7 +411,7 @@ mod tests {
         state.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
         state.units[0].heading=HexHeading::East;
         state.extraction_groups=vec![vec![2]];
-        state.extraction_zones[0].cells=vec![CellRef::from_coord(&origin)];
+        state.extraction_zones[0].cells=vec![CellRef::from_coord(&origin),CellRef::from_coord(&CubeCoord::new(0,-2,2))];
         state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![2],start:true}]);
         state.resolve_charging(&mut rng,&mut Vec::new());
         assert_eq!(state.charges[&2].progress,1);
@@ -430,7 +430,7 @@ mod tests {
     fn group_overlap_counts_each_ship_once_and_preserves_partial_penalty() {
         let (mut state,_)=fixture();
         state.units[1].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
-        state.units[1].heading=HexHeading::East;
+        state.units[1].heading=HexHeading::West;
         state.units[1].pos=CubeCoord::new(3,-3,0);
         assert_eq!(state.group_zone(&[1,2]),Some(1));
         assert_eq!(state.requirement(&state.units[1],&[1,2],Some(1)),6);

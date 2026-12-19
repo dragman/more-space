@@ -298,7 +298,7 @@ mod tests{
             }
         }
         println!("TIGHT_PAIR_MATRIX {}",json!({"counts":counts,"examples":failures}));
-        assert_eq!(counts.get("cases").copied(),Some(2160));
+        assert_eq!(counts.get("cases").copied(),Some(1728));
         assert_eq!(counts.get("not_at_target").copied().unwrap_or(0),0);
         assert_eq!(counts.get("forward_no_movement").copied().unwrap_or(0),0,"aligned direct translation must work");
         assert_eq!(counts.get("no_movement").copied().unwrap_or(0),0,"tight formations must not deadlock in empty space");
@@ -366,7 +366,7 @@ mod tests{
                 }
             }
         }
-        assert_eq!(cases,2160);
+        assert_eq!(cases,1728);
         println!("RIGID_BODY_TIGHT_MATRIX {}",json!({"cases":cases,"rotations":rotations,"failures":0}));
     }
     #[test]
@@ -376,12 +376,12 @@ mod tests{
         let a=unit(1,0,AiArchetype::Dreadnaught,c(0,0),HexHeading::East);
         let b=unit(2,0,AiArchetype::Scout,c(0,0),HexHeading::East);
         assert!(FormationBody::join(&grid,&[&a,&b],&HashSet::new()).is_err());
-        // Physical rectangles do not overlap at this spacing even though the
-        // dreadnaught raster includes the scout's centre cell.
+        // The scout is in the forward cell: a different common heading
+        // is needed to make the rear-anchored hull physically disjoint.
         let touching=unit(2,0,AiArchetype::Scout,c(1,0),HexHeading::East);
         assert!(a.occupies(touching.pos));
         let body=FormationBody::join(&grid,&[&a,&touching],&HashSet::new()).unwrap();
-        assert_eq!(body.pose().heading,HexHeading::East);
+        assert_ne!(body.pose().heading,HexHeading::East);
         assert!(body.physically_disjoint());
     }
 }

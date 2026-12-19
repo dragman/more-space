@@ -91,6 +91,13 @@ pub struct HullDimensions {
     pub width: u32,
 }
 
+impl HullDimensions {
+    // Rear-cell navigation anchor; independent of grid resolution.
+    pub(super) fn centre_offset_ticks(self) -> i64 {
+        i64::from(self.length.saturating_sub(1)) * crate::hex::TICKS_PER_REFERENCE as i64 / 2
+    }
+}
+
 impl AiArchetype {
     pub fn hull_dimensions(self) -> HullDimensions {
         match self {

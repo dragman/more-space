@@ -919,7 +919,7 @@ fn campaign_dreadnaughts_deploy_with_clear_oriented_footprints() {
         let mut clearance=HashSet::new();
         assert!(sim.units.iter().any(|u|u.archetype==AiArchetype::Dreadnaught));
         for unit in &sim.units {
-            let count=if unit.archetype==AiArchetype::Dreadnaught {3} else {1};
+            let count=if unit.archetype==AiArchetype::Dreadnaught {2} else {1};
             assert_eq!(unit.occupied_cells().count(),count);
             let local:HashSet<_>=HexHeading::ALL.into_iter().flat_map(|h|unit.footprint.cells_at(unit.pos,h)).collect();
             for cell in local {
@@ -958,7 +958,7 @@ fn campaign_dreadnaught_rotates_its_footprint_with_movement() {
     sim.move_formations(&mut events);
     assert_eq!(sim.units[0].pos,dest);
     let cells:HashSet<_>=sim.units[0].occupied_cells().collect();
-    assert_eq!(cells,HashSet::from([dest,CubeCoord::new(0,0,0),CubeCoord::new(0,-2,2)]));
+    assert_eq!(cells,HashSet::from([dest,CubeCoord::new(0,-2,2)]));
 }
 
 #[test]
@@ -967,11 +967,9 @@ fn all_six_headings_align_dreadnaught_with_forward_axis(){
     let at=CubeCoord::new(0,0,0);
     for h in HexHeading::ALL{
         let cells:Vec<_>=hull.cells_at(at,h).collect();
-        assert_eq!(cells.len(),3);
-        assert!(cells.contains(&at));
-        let a=cells[1];let b=cells[2];
-        assert_eq!(CubeCoord::new(-a.x,-a.y,-a.z),b);
-        assert_eq!(HexHeading::from_step(&at,&b),Some(h));
+        assert_eq!(cells.len(),2);
+        assert_eq!(cells[0],at);
+        assert_eq!(HexHeading::from_step(&at,&cells[1]),Some(h));
     }
 }
 
@@ -1027,7 +1025,7 @@ fn physical_hull_dimensions_rasterise_independently_of_grid_resolution() {
     assert_eq!(Footprint::from_dimensions(scout, TICKS_PER_REFERENCE)
         .cells_at(origin, HexHeading::East).collect::<Vec<_>>(), vec![origin]);
     assert_eq!(coarse.cells_at(origin, HexHeading::East).collect::<Vec<_>>(),
-        vec![origin, CubeCoord::new(-1, 1, 0), CubeCoord::new(1, -1, 0)]);
+        vec![origin, CubeCoord::new(1, -1, 0)]);
     let fine = Footprint::from_dimensions(dread, TICKS_PER_REFERENCE / 2);
     let fine_scout = Footprint::from_dimensions(scout, TICKS_PER_REFERENCE / 2);
     assert!(fine_scout.cells_at(origin, HexHeading::East).count() > 1);
@@ -1037,7 +1035,9 @@ fn physical_hull_dimensions_rasterise_independently_of_grid_resolution() {
         let cells: HashSet<_> = fine.cells_at(origin, heading).collect();
         assert_eq!(cells.len(), fine.cells_at(origin, HexHeading::East).count());
         assert!(cells.contains(&origin));
-        assert!(cells.iter().all(|p| cells.contains(&CubeCoord::new(-p.x, -p.y, -p.z))));
+        let centre_forward=coarse.cells_at(origin,heading).nth(1).unwrap();
+        // Fine-grid physical midpoint is one fine cell in front of the anchor.
+        assert!(cells.iter().all(|p|cells.contains(&CubeCoord::new(2*centre_forward.x-p.x,2*centre_forward.y-p.y,2*centre_forward.z-p.z))));
     }
 }
 
@@ -1054,7 +1054,7 @@ fn formation_rotates_around_shared_pivot_and_detours_when_blocked(){
     wing.footprint=Footprint::for_campaign_hull(AiArchetype::Scout);
     wing.pos=CubeCoord::new(3,-3,0);
     sim.units.push(wing);
-    sim.units[1].pos=CubeCoord::new(0,1,-1);
+    sim.units[1].pos=CubeCoord::new(0,-3,3);
     let blocked=sim.movement_blockers(&[1,3],BlockerKnowledge::Actual);
     let body=FormationBody::join(&sim.grid,&[&sim.units[0],&sim.units[2]],&blocked).unwrap();
     let origin=body.pose().anchor();

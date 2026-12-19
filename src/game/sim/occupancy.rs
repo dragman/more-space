@@ -38,7 +38,7 @@ impl Footprint {
         Self::from_dimensions(archetype.hull_dimensions(), CELL_STEP_TICKS)
     }
 
-    /// Rasterise a centred east-facing physical rectangle against pointy hexes.
+    /// Rasterise an east-facing physical rectangle from its rear anchor against pointy hexes.
     /// The cell circumradius is cell_ticks / TICKS_PER_REFERENCE world units.
     /// Positive-area overlap counts; mere edge/corner contact does not.
     pub(super) fn from_dimensions(dimensions: HullDimensions, cell_ticks: u64) -> Self {
@@ -46,8 +46,9 @@ impl Footprint {
         let cell = i128::from(cell_ticks);
         let length = i128::from(dimensions.length) * i128::from(TICKS_PER_REFERENCE);
         let width = i128::from(dimensions.width) * i128::from(TICKS_PER_REFERENCE);
+        let centre = 2 * i128::from(dimensions.centre_offset_ticks());
         // Conservative candidate bounds, independent of lattice resolution.
-        let bound = i32::try_from((length.max(width) + cell - 1) / cell + 2)
+        let bound = i32::try_from((length.max(width) + centre + cell - 1) / cell + 2)
             .expect("footprint too large");
 
         // Compare sqrt(3)*a < b exactly, without floating-point rounding.
@@ -58,7 +59,7 @@ impl Footprint {
                 // Hex centre: (sqrt(3)*(2q+r)*cell/2, 3*r*cell/2).
                 // Separating axes are the rectangle X/Y and the two
                 // remaining hex face normals (60 and 120 degrees).
-                let x = (2*i128::from(q) + i128::from(r))*cell;
+                let x = (2*i128::from(q) + i128::from(r))*cell - centre;
                 let y = 3*i128::from(r)*cell;
                 if within(x.abs()-cell, length)
                     && y.abs() < width + 2*cell
@@ -69,7 +70,7 @@ impl Footprint {
                 }
             }
         }
-        // Preserve the original anchor/rear/front order at reference scale.
+        // Stable anchor-first order at reference scale.
         offsets.sort_by_key(|p| (p.distance_from_origin(), p.x, p.z));
         Self::from_offsets(offsets).expect("valid rasterised footprint")
     }

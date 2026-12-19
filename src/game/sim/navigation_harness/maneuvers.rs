@@ -40,9 +40,10 @@ fn delta(from: HexHeading, to: HexHeading) -> f64 {
 impl Hull {
     fn of(u: &Unit) -> Self {
         let d = u.archetype.hull_dimensions();
-        Self { id:u.id, centre:xy(u.pos), angle:angle(u.heading),
+        Self { id:u.id, centre:add(xy(u.pos),turn([3f64.sqrt()*d.centre_offset_ticks() as f64/TICKS_PER_REFERENCE as f64,0.0],angle(u.heading))), angle:angle(u.heading),
             length:f64::from(d.length), width:f64::from(d.width) }
     }
+    fn centre_offset(self) -> Point { turn([3f64.sqrt()*(self.length-1.0)/2.0,0.0],self.angle) }
     fn corners(self) -> [Point;4] {
         [[-self.length/2.0,-self.width/2.0],[self.length/2.0,-self.width/2.0],
          [self.length/2.0,self.width/2.0],[-self.length/2.0,self.width/2.0]]
@@ -80,9 +81,11 @@ fn assembly(units: [&Unit;2], heading: HexHeading, order: [usize;2]) -> Vec<Samp
     let mut out=vec![Sample{phase:"unformed",hulls}];
     for i in order {
         let a=hulls[i].angle;
+        let anchor=sub(hulls[i].centre,hulls[i].centre_offset());
         let d=delta(units[i].heading,heading);
         for step in 1..=SAMPLES {
             hulls[i].angle=a+d*step as f64/SAMPLES as f64;
+            hulls[i].centre=add(anchor,hulls[i].centre_offset());
             out.push(Sample{phase:"independent alignment",hulls});
         }
     }
@@ -166,7 +169,8 @@ fn navigation_traces_are_repeatable_and_safe_sampled_manoeuvres() {
                     let arrived=travel.last().unwrap().hulls;
                     for ((id,at,_),h) in body.member_cells(to).iter().zip(arrived) {
                         assert_eq!(*id,h.id);
-                        assert!(dot(sub(xy(*at),h.centre),sub(xy(*at),h.centre))<EPS,"canonical endpoint");
+                        let error=sub(add(xy(*at),h.centre_offset()),h.centre);
+                        assert!(dot(error,error)<EPS,"canonical endpoint");
                         assert!((h.angle-angle(heading)).cos()>1.0-EPS,"common heading");
                     }
                     moves+=1;
@@ -196,8 +200,8 @@ fn navigation_traces_are_repeatable_and_safe_sampled_manoeuvres() {
             }
         }
     }
-    assert_eq!(joins,360);
-    assert_eq!(moves,2160);
+    assert_eq!(joins,288);
+    assert_eq!(moves,1728);
     println!("SAMPLED_MANOEUVRES {}",json!({"joins":joins,"initial_physical_overlaps":initial_overlap,
         "no_clear_fixed_centre_alignment_order":blocked_alignments,"rigid_moves":moves,
         "external_sweep_witness":external_witness,"samples_per_phase":SAMPLES}));

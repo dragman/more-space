@@ -183,6 +183,7 @@ async function waitTurn(page,turn) {
    // Actual loaded model transform must match the canonical body axis.
    const dread=log.units.find(u=>u.team_id===0&&u.archetype==="dreadnaught");
    const occupancy=JSON.parse(await canvas.getAttribute("data-test-occupancy")).filter(o=>o.id===dread.id);
+   assert.equal(dread.occupied_cells.length,2);
    assert.deepEqual(new Set(occupancy.map(o=>o.cell)),new Set(dread.occupied_cells.map(c=>c.id)));
    const scale=JSON.parse(await canvas.getAttribute("data-test-model-scales"))[dread.id];
    assert.deepEqual(dread.hull_dimensions,{length:2,width:1});

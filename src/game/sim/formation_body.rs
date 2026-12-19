@@ -1,5 +1,4 @@
-//! Experimental first-class formation geometry. Not wired into campaign
-//! resolution yet: the native navigation harness is the integration gate.
+//! Shared formation geometry for canonical campaign navigation.
 //! The pose and member offsets use fixed world ticks in a 60-degree basis.
 //! Only the external map adapter projects them onto the navigation lattice.
 use super::{CubeCoord, Grid, HexHeading, HullDimensions, Unit, Footprint};
@@ -59,7 +58,7 @@ struct MemberGeometry {
 
 /// Stable local geometry plus one mutable pose; never rebuild a body during a route.
 /// Members share the same heading. On joining, alignment is resolved once at
-/// the current centres. If no common orientation is legal, reject the join.
+/// the current anchors. If no common orientation is legal, reject the join.
 #[derive(Debug,Clone)]
 pub(super) struct FormationBody {
     pivot_id:u32,
@@ -99,7 +98,7 @@ impl FormationBody {
             let body=Self{pivot_id:pivot.id,members:geometry,pose:BodyPose{position:origin,heading}};
             if body.physically_disjoint()&&body.fits(grid,body.pose,blocked){return Ok(body);}
         }
-        Err("no legal common orientation at member centres")
+        Err("no legal common orientation at member anchors")
     }
     // Local rectangles are axis-aligned, so exact separating-axis tests
     // suffice. Cartesian centre delta: (sqrt(3)*(2q+r)/2, 3r/2).
@@ -108,7 +107,7 @@ impl FormationBody {
         let reference=i128::from(TICKS_PER_REFERENCE);
         self.members.iter().enumerate().all(|(i,a)|self.members[i+1..].iter().all(|b|{
             let d=b.local.sub(a.local);
-            let x=2*i128::from(d.q)+i128::from(d.r);
+            let x=2*(i128::from(d.q)+i128::from(b.dimensions.centre_offset_ticks())-i128::from(a.dimensions.centre_offset_ticks()))+i128::from(d.r);
             let y=3*i128::from(d.r);
             let length=(i128::from(a.dimensions.length)+i128::from(b.dimensions.length))*reference;
             let width=(i128::from(a.dimensions.width)+i128::from(b.dimensions.width))*reference;
@@ -123,7 +122,7 @@ impl FormationBody {
     /// Do not rasterise gaps in a convex envelope as solid map blockers.
     pub(super) fn member_cells(&self,pose:BodyPose)->Vec<(u32,CubeCoord,Vec<CubeCoord>)>{
         self.members.iter().zip(self.member_positions(pose)).map(|(m,(_,p))|{
-            let at=p.cell().expect("prototype member centres on lattice");
+            let at=p.cell().expect("member anchors on lattice");
             let cells=m.raster.cells_at(at,pose.heading).collect();
             (m.id,at,cells)
         }).collect()
