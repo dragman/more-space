@@ -1,4 +1,5 @@
-import { Mesh, MeshBuilder, Material, Scene, StandardMaterial, Color3 } from "@babylonjs/core";
+import { createSalvageMaterials } from "./materials";
+import { Mesh, MeshBuilder, Material, Scene } from "@babylonjs/core";
 import type { LootKind } from "../../bindings/LootKind";
 import { buildCargoCapsule } from "./cargo-capsule";
 
@@ -42,10 +43,8 @@ export function buildSalvage(scene:Scene,root:Mesh,kind:LootKind,open:boolean,hu
 }
 
 export function createSalvagePreview(scene:Scene,kind:LootKind,open:boolean):Mesh {
- const material=(name:string,color:Color3,emissive=Color3.Black())=>{
-  const m=new StandardMaterial(name,scene);m.diffuseColor=color;m.emissiveColor=emissive;return m;
- };
+ const materials=createSalvageMaterials(scene);
  const root=new Mesh(kind,scene);root.isPickable=false;
- buildSalvage(scene,root,kind,open,material("cargo-hull",new Color3(.76,.79,.81)),material("cargo-frame",new Color3(.19,.23,.27)),open?material("opened-salvage",new Color3(.24,.95,.85),new Color3(.05,.65,.53)):material("salvage",new Color3(.85,.63,.25),new Color3(.25,.13,.01)));
+ buildSalvage(scene,root,kind,open,materials.hull,materials.frame,open?materials.open:materials.sealed);
  return root;
 }

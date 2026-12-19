@@ -1,6 +1,7 @@
+import { createSalvageMaterials } from "./assets/procedural/materials";
 import { buildSalvage } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
-import { ArcRotateCamera, Axis, Color3, Color4, Engine, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import { ArcRotateCameraPointersInput } from "@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
 import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe } from "../pkg/more_space.js";
@@ -94,8 +95,10 @@ const material=(name:string,color:Color3)=>{const m=new StandardMaterial(name,sc
 const hullMat=material("hull",new Color3(.57,.66,.76));const panelMat=material("panel",new Color3(.14,.23,.34));
 const ownedMat=material("friendly",new Color3(.12,.8,.54));ownedMat.emissiveColor=new Color3(.02,.28,.15);
 const salvageMat=material("salvage",new Color3(.85,.63,.25));salvageMat.emissiveColor=new Color3(.25,.13,.01);
-const cargoHullMat=material("cargo-hull",new Color3(.76,.79,.81));
-const cargoFrameMat=material("cargo-frame",new Color3(.19,.23,.27));
+const cargoMaterials=createSalvageMaterials(scene);
+const cargoHullMat=cargoMaterials.hull;
+const cargoFrameMat=cargoMaterials.frame;
+const cargoKey=new DirectionalLight("cargo-key",new Vector3(-1,-2,-1),scene);cargoKey.intensity=1.4;
 const openSalvageMat=material("opened-salvage",new Color3(.24,.95,.85));openSalvageMat.emissiveColor=new Color3(.05,.65,.53);
 const enemyMat=material("hostile",new Color3(.8,.2,.2));enemyMat.emissiveColor=new Color3(.25,.02,.02);
 let selected=0;let selectedIds:number[]=[];let multiSelect=false;const groupOrders=new FormationOrders();let visible=new Set<string>();let orders=new Map<number,string[]>();let units=new Map<number,TransformNode>();
@@ -384,7 +387,7 @@ const recalc=(rebuildGrid=true)=>{
  for(const {pos,open,kind} of confirmed.values()){
   const mat=open?openSalvageMat:salvageMat;
   const root=new Mesh("cargo-capsule",scene);root.position=world(pos,.78);root.isPickable=false;extras.push(root);cargoRoots.push(root);
-  buildSalvage(scene,root,kind,open,cargoHullMat,cargoFrameMat,mat);
+  buildSalvage(scene,root,kind,open,cargoHullMat,cargoFrameMat,open?cargoMaterials.open:cargoMaterials.sealed);
   const ring=MeshBuilder.CreateTorus(open?"opened-salvage-ring":"salvage-ring",{diameter:open?2.02:1.9,thickness:open?.17:.09,tessellation:24},scene);ring.position=world(pos,.08);ring.material=mat;ring.isPickable=false;extras.push(ring);
  }
  for(const x of log.exits.filter(x=>!zoneByCell.has(x.pos.id))){const m=MeshBuilder.CreateCylinder("extraction",{height:.06,diameter:.8,tessellation:3},scene);m.position=world(x.pos,.05);m.material=ownedMat;m.isPickable=false;extras.push(m);}
