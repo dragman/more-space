@@ -12,7 +12,7 @@ export function extractionGroupZone(units:readonly Pick<MovementUnit,"pos"|"occu
  const touched=new Set(units.map(zoneAt).filter(z=>z!==undefined));
  return touched.size===1?[...touched][0]:undefined;
 }
-export type RouteStep={cell:MovementCell;uncertain:boolean;heading?:import("./bindings/HexHeading").HexHeading;occupied_cells?:MovementCell[]};
+export type RouteStep={cell:MovementCell;uncertain:boolean;heading?:import("./bindings/HexHeading").HexHeading;occupied_cells?:MovementCell[];members?:{unit_id:number;cell:MovementCell}[]};
 export type RoutePreview={origin:MovementCell;movement_range:number;legs:{target:MovementCell;steps:RouteStep[]|null}[]};
 export type PlannedRoute={unitIds:number[];route:RoutePreview};
 export function routeSummary(route:RoutePreview){
@@ -31,14 +31,10 @@ export function findFormation(ids:readonly number[],formations:readonly Formatio
 export function groupAnchor(ids:readonly number[],units:readonly MovementUnit[],formations:readonly FormationView[]):MovementCell|undefined{
  const existing=findFormation(ids,formations);if(existing)return existing.anchor;
  const members=units.filter(u=>ids.includes(u.id));if(!members.length)return;
- // Only an order-line origin for newly selected groups, not path prediction.
- if(members.length===1)return members[0].pos;
- const n=members.length,sums=[0,0,0];
- for(const u of members){sums[0]+=u.pos.q;sums[1]-=u.pos.q+u.pos.r;sums[2]+=u.pos.r;}
- const rounded=sums.map(s=>Math.floor(s/n+.5)),errors=rounded.map((r,i)=>Math.abs(r*n-sums[i]));
- const i=errors.indexOf(Math.max(...errors));rounded[i]=-rounded[(i+1)%3]-rounded[(i+2)%3];
- const zig=(v:number)=>BigInt(v>=0?v*2:-v*2-1);
- return {q:rounded[0],r:rounded[2],id:String((zig(rounded[0])<<32n)|zig(rounded[2]))};
+ // Nearest actual member to the exact centroid, with a stable ID tie.
+ const n=members.length,sum=members.reduce((s,u)=>[s[0]+u.pos.q,s[1]+u.pos.r],[0,0]);
+ const score=(u:MovementUnit)=>{const q=n*u.pos.q-sum[0],r=n*u.pos.r-sum[1];return q*q+r*r+(q+r)*(q+r);};
+ return members.reduce((a,b)=>score(a)<score(b)||(score(a)===score(b)&&a.id<b.id)?a:b).pos;
 }
 export class FormationOrders {
  private groups=new Map<string,GroupQueue>();
@@ -98,15 +94,26 @@ export function lootApproach(members:readonly MovementUnit[],target:MovementCell
  const adjacent=members.find(u=>cellDistance(u.pos,target)<=1);
  if(adjacent)return {unitId:adjacent.id,target:undefined};
  const origin=preview({unitIds,targets:[]}).origin;
- const candidates=new Map<string,{unitId:number;target:string}>();
- for(const u of members)for(const [dq,dr] of [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]]){
-  const c=cells.get((target.q+dq+origin.q-u.pos.q)+","+(target.r+dr+origin.r-u.pos.r));
-  if(c&&!candidates.has(c.id))candidates.set(c.id,{unitId:u.id,target:c.id});
+ const candidates=new Set<string>();
+ for(const u of members){
+  let q=u.pos.q-origin.q,r=u.pos.r-origin.r;
+  for(let h=0;h<6;h++){
+   for(const [dq,dr] of [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]]){
+    const c=cells.get((target.q+dq-q)+","+(target.r+dr-r));
+    if(c)candidates.add(c.id);
+   }
+   [q,r]=[q+r,-q];
+  }
  }
  let best:{unitId:number;target:string;steps:number}|undefined;
- for(const c of candidates.values()){
-  const route=routeSummary(preview({unitIds,targets:[c.target]}));
-  if(!route.blocked&&(!best||route.steps<best.steps))best={...c,steps:route.steps};
+ for(const candidate of candidates){
+  const result=preview({unitIds,targets:[candidate]});
+  const route=routeSummary(result);
+  const step=result.legs[0]?.steps?.at(-1);
+  if(route.blocked||!step)continue;
+  const arrival=step.members??[{unit_id:unitIds[0],cell:step.cell}];
+  const close=arrival.find(u=>cellDistance(u.cell,target)<=1);
+  if(close&&(!best||route.steps<best.steps))best={unitId:close.unit_id,target:candidate,steps:route.steps};
  }
  return best;
 }

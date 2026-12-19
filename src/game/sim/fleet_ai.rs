@@ -144,7 +144,7 @@ impl SimState {
             return (holds, HashMap::new());
         }
         let positions: Vec<_> = members.iter().map(|u| u.pos).collect();
-        let anchor = formation::anchor(&positions);
+        let anchor = FormationFootprint::anchor(members.iter().copied());
         let visible = |p| self.is_directly_visible(team, p);
         let contacts: Vec<_> = self
             .units
@@ -159,16 +159,16 @@ impl SimState {
             .map(|u| u.stats.movement_range)
             .min()
             .unwrap_or(1);
+        // Conservative safety across feasible arrival headings. Current
+        // danger still uses the actual member positions.
+        let footprint_ref=&footprint;
+        let grid=&self.grid;
+        let occupied_ref=&occupied;
+        let feasible_poses=|p:CubeCoord|(0..6).filter(move |&h|footprint_ref.fits_pose(grid,p,h,occupied_ref));
         let separation = |p: CubeCoord| {
-            contacts
-                .iter()
-                .flat_map(|e| {
-                    positions
-                        .iter()
-                        .map(move |&v| cube_distance(&translated(v, anchor, p), &e.pos))
-                })
-                .min()
-                .unwrap_or(u32::MAX)
+            feasible_poses(p).flat_map(|h|footprint.member_cells(p,h))
+                .flat_map(|v|contacts.iter().map(move |e|cube_distance(&v,&e.pos)))
+                .min().unwrap_or(u32::MAX)
         };
         let hostile_signals: Vec<_> = self
             .grid
@@ -182,9 +182,8 @@ impl SimState {
             separation(p) > 3
                 && (brain.role != Role::Scavenger
                     || hostile_signals.iter().all(|s| {
-                        positions
-                            .iter()
-                            .all(|&v| cube_distance(&translated(v, anchor, p), s) > 2)
+                        feasible_poses(p).flat_map(|h|footprint.member_cells(p,h))
+                            .all(|v| cube_distance(&v,s)>2)
                     }))
         };
         let current_danger = contacts.iter().any(|e| {
@@ -242,7 +241,9 @@ impl SimState {
         let mut loot_order = None;
         let mut charge = false;
 
-        // Nearest usable anchor for a visible container, known zone or signal.
+        // Candidate targets are derived from every rotated member position,
+        // rather than assuming a formation will retain its world-space offsets.
+        let offsets:HashSet<_>=(0..6).flat_map(|h|footprint.member_cells(anchor,h)).collect();
         let approach = |target: CubeCoord, reach: u32, require_safe: bool| {
             let candidates: HashSet<_> = self
                 .grid
@@ -250,7 +251,7 @@ impl SimState {
                 .iter()
                 .filter(|c| cube_distance(&c.coord, &target) <= reach)
                 .flat_map(|c| {
-                    positions
+                    offsets
                         .iter()
                         .map(move |&v| translated(anchor, v, c.coord))
                 })
@@ -258,6 +259,7 @@ impl SimState {
             candidates
                 .into_iter()
                 .filter(|&p| valid(p) && (!require_safe || safe(p)))
+                .filter(|&p|feasible_poses(p).any(|h|footprint.member_cells(p,h).any(|v|cube_distance(&v,&target)<=reach)))
                 .min_by_key(|p| {
                     (
                         cube_distance(p, &anchor),
@@ -579,8 +581,16 @@ mod tests {
     }
 
     #[test]
-    fn compact_fleet_translates_together_and_retains_search_goal() {
+    fn compact_fleet_moves_rigidly_and_retains_search_goal() {
         let (mut sim, mut rng) = fixture(Role::Scavenger);
+        let local_pose=|sim:&SimState|{
+            let a=sim.units.iter().find(|u|u.id==2).unwrap();
+            let b=sim.units.iter().find(|u|u.id==3).unwrap();
+            let heading=occupancy::heading_index(a.heading);
+            (occupancy::rotate_offset(occupancy::offset(b.pos,a.pos),(6-heading)%6),
+             (occupancy::heading_index(b.heading)+6-heading)%6)
+        };
+        let original=(local_pose(&sim).0,0);
         let first = step(&mut sim, &mut rng);
         let goal = sim.rival_fleets[&1].goal.unwrap();
         assert_eq!(goal.kind, Goal::Search);
@@ -588,14 +598,9 @@ mod tests {
             .events
             .iter()
             .any(|e| matches!(e, SimEvent::UnitMoved { unit_id: 2, .. })));
-        let delta = |sim: &SimState| {
-            let a = sim.units.iter().find(|u| u.id == 2).unwrap().pos;
-            let b = sim.units.iter().find(|u| u.id == 3).unwrap().pos;
-            (b.x - a.x, b.z - a.z)
-        };
-        assert_eq!(delta(&sim), (0, 1));
+        assert_eq!(local_pose(&sim),original);
         step(&mut sim, &mut rng);
-        assert_eq!(delta(&sim), (0, 1));
+        assert_eq!(local_pose(&sim),original);
         if sim.rival_fleets[&1].goal.unwrap().kind == Goal::Search {
             assert_eq!(sim.rival_fleets[&1].goal.unwrap().target, goal.target);
         }
@@ -808,8 +813,11 @@ mod tests {
         sim.plan_rival_turn(&mut rng,1);
         let goal=sim.rival_fleets[&1].goal.unwrap();
         assert_eq!(goal.kind,Goal::Extract);
-        let anchor=formation::anchor(&[sim.units[1].pos,sim.units[2].pos]);
-        assert_eq!(translated(sim.units[1].pos,anchor,goal.target),c(7,0));
+        let anchor=FormationFootprint::anchor([&sim.units[1],&sim.units[2]]);
+        let footprint=FormationFootprint::new(anchor,[&sim.units[1],&sim.units[2]]);
+        let blocked=sim.movement_blockers(&[2,3],BlockerKnowledge::FleetAi(1));
+        let arrivals=navigation::pose_arrivals(&sim.grid,&footprint,&blocked,anchor,&[goal.target]);
+        assert!(arrivals.contains_key(&goal.target));
         sim.units[1].pos=c(7,0);
         sim.units[2].pos=c(7,1);
         let next=step(&mut sim,&mut rng);

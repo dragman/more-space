@@ -8,6 +8,8 @@ export const COVERAGE_FADE_MS = 180;
 export type MovementStep = {
     type: "unit_moved"; unit_id: number; from: MovementCell; to: MovementCell;
     from_heading: HexHeading; to_heading: HexHeading;
+    formation_from?: MovementCell; formation_to?: MovementCell;
+    formation_aligned_heading?: HexHeading;
 };
 export type PlaybackUnit = MovementUnit & { heading: HexHeading };
 export type MovementTrack = { unitId: number; steps: MovementStep[]; extended?:boolean };
@@ -31,7 +33,7 @@ export function buildMovementTracks(
         if (!steps?.length || unit.hp<=0) return [];
         // Only animate a contact when its complete route was observable. Do
         // not interpolate through an unseen segment or reveal a hidden ship.
-        if (unit.team_id!==0 && !steps.every(step=>[step.from.id,step.to.id].every(id=>beforeVisible.has(id)&&afterVisible.has(id)))) return [];
+        if (unit.team_id!==0 && !steps.every(step=>[step.from,step.to,step.formation_from,step.formation_to].every(cell=>!cell||(beforeVisible.has(cell.id)&&afterVisible.has(cell.id))))) return [];
         // A discontinuity cannot be animated faithfully; the final snapshot
         // will still be applied by the caller.
         let last=unit.pos, heading=unit.heading;
@@ -48,6 +50,10 @@ export function movementDuration(tracks: readonly MovementTrack[], stepMs=MOVE_S
 }
 
 function smooth(t:number):number { return t*t*(3-2*t); }
+function shortestAngle(a:number,b:number,clockwiseTie:boolean):number {
+    const angle=Math.atan2(Math.sin(b-a),Math.cos(b-a));
+    return clockwiseTie&&Math.abs(Math.abs(angle)-Math.PI)<1e-8?Math.PI:angle;
+}
 
 export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=MOVE_STEP_MS, cruising=false): PlaybackPose {
     const count=track.steps.length;
@@ -61,15 +67,29 @@ export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=M
     const step=track.steps[index];
     const fraction=(elapsed-index*stepMs)/stepMs;
     const a=headingYaw(step.from_heading),b=headingYaw(step.to_heading);
-    let angle=Math.atan2(Math.sin(b-a),Math.cos(b-a));
-    // Match Rust's clockwise tie-break for a half turn. Rotate at the
-    // source before moving an extended hull into its validated destination.
-    if(track.extended&&Math.abs(Math.abs(angle)-Math.PI)<1e-8)angle=Math.PI;
-    const pivot=track.extended&&step.from_heading!==step.to_heading ? .4 : 0;
+    const rigidTurn=Boolean(track.extended||step.formation_from);
+    const aligned=step.formation_aligned_heading;
+    const base=aligned?headingYaw(aligned):a;
+    const alignmentEnd=aligned ? .25 : 0;
+    const alignment=shortestAngle(a,base,true)*smooth(alignmentEnd?Math.min(1,fraction/alignmentEnd):1);
+    const angle=shortestAngle(base,b,rigidTurn);
+    const turnDuration=rigidTurn&&(aligned??step.from_heading)!==step.to_heading ? (aligned ? .25 : .4) : 0;
+    const pivot=alignmentEnd+turnDuration;
     const travel=Math.max(0,(fraction-pivot)/(1-pivot));
     const t=cruising?travel:smooth(travel);
-    const yawFraction=pivot?Math.min(1,fraction/pivot):fraction;
-    return {q:step.from.q+(step.to.q-step.from.q)*t,r:step.from.r+(step.to.r-step.from.r)*t,yaw:a+angle*smooth(yawFraction)};
+    const yawFraction=turnDuration?Math.max(0,Math.min(1,(fraction-alignmentEnd)/turnDuration)):rigidTurn?1:fraction;
+    const turn=angle*smooth(yawFraction);
+    if(step.formation_from&&step.formation_to){
+        const from=step.formation_from,to=step.formation_to;
+        // Rotate the member's relative position around the shared pivot,
+        // then translate the whole group using the same interpolation.
+        const dq=step.from.q-from.q,dr=step.from.r-from.r;
+        const x=dq+dr/2,z=dr*Math.sqrt(3)/2;
+        const rx=x*Math.cos(turn)+z*Math.sin(turn),rz=-x*Math.sin(turn)+z*Math.cos(turn);
+        const r=2*rz/Math.sqrt(3),q=rx-r/2;
+        return {q:from.q+(to.q-from.q)*t+q,r:from.r+(to.r-from.r)*t+r,yaw:a+alignment+turn};
+    }
+    return {q:step.from.q+(step.to.q-step.from.q)*t,r:step.from.r+(step.to.r-step.from.r)*t,yaw:a+alignment+turn};
 }
 
 // Retire only the executed prefix of the current preview leg. A canonical
@@ -83,7 +103,7 @@ export function completedRouteSteps(planned: PlannedRoute, tracks: readonly Move
     for(const {cell} of leg.steps){
         if(stepMs>0 && elapsed<(completed+1)*stepMs)break;
         const dq=cell.q-from.q, dr=cell.r-from.r;
-        if(!moving.every(t=>{const s=t?.steps[completed];return s&&s.to.q-s.from.q===dq&&s.to.r-s.from.r===dr;}))break;
+        if(!moving.every(t=>{const s=t?.steps[completed];return s&&(s.formation_to?.q??s.to.q)-(s.formation_from?.q??s.from.q)===dq&&(s.formation_to?.r??s.to.r)-(s.formation_from?.r??s.from.r)===dr;}))break;
         completed++;from=cell;
     }
     return completed;

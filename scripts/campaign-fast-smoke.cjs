@@ -342,7 +342,11 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator(".combat-effects").isVisible(),false);
    const after=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    const delta=id=>[after[id].to.q-before[id].to.q,after[id].to.r-before[id].to.r];
-   assert.deepEqual(delta("1"),delta("2"));
+   const separation=poses=>{
+    const q=poses["2"].to.q-poses["1"].to.q,r=poses["2"].to.r-poses["1"].to.r;
+    return q*q+q*r+r*r;
+   };
+   assert.equal(separation(before),separation(after));
    assert.notDeepEqual(delta("1"),[0,0]);
    await page.locator("#fleetToggleBtn").tap();
    assert.equal(await page.locator("#unitList .fleet-row").count(),2);

@@ -1,7 +1,7 @@
 //! Deterministic routing over formation anchors and extended hull poses. A node is traversable only if
 //! every member's translated footprint fits. Planning never consults hidden
 //! contacts; execution checks actual occupancy before committing each step.
-use super::{formation, BlockerKnowledge, CellRef, CubeCoord, FormationFootprint, Grid, HexHeading, SimState};
+use super::{BlockerKnowledge, CellRef, CubeCoord, FormationFootprint, Grid, HexHeading, SimState};
 use crate::hex::{travel_ticks, CELL_STEP_TICKS};
 use super::occupancy::INITIAL_POSE;
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,14 @@ pub struct RouteStep {
     pub heading: Option<HexHeading>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub occupied_cells: Option<Vec<CellRef>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub members: Option<Vec<RouteMember>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RouteMember {
+    pub unit_id: u32,
+    pub cell: CellRef,
 }
 
 #[derive(Debug, Serialize)]
@@ -96,13 +104,17 @@ fn search_poses(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCo
         let mut neighbors=grid.neighbors(&current);
         neighbors.sort_by_key(|p|(p.x,p.z));
         for next in neighbors{
-            let next_pose=FormationFootprint::step_pose(current,next);
-            let node=(next,next_pose);
-            if visited.contains(&node)
-                ||!footprint.transition_fits(grid,current,pose,next,next_pose,blocked){continue;}
-            visited.insert(node);
-            previous.insert(node,(current,pose));
-            queue.push_back(node);
+            for next_pose in footprint.step_options(current,pose,next){
+                let node=(next,next_pose);
+                if !footprint.transition_fits(grid,current,pose,next,next_pose,blocked){continue;}
+                if visited.insert(node){
+                    previous.insert(node,(current,pose));
+                    queue.push_back(node);
+                }
+                // Sideways translation is a clearance fallback, not an
+                // equally preferred alternative to facing travel.
+                break;
+            }
         }
     }
     (arrivals,previous)
@@ -138,8 +150,7 @@ impl SimState {
         if ids.is_empty() || ids.len() != request.unit_ids.len() || members.len() != ids.len() {
             return Err("invalid route members");
         }
-        let positions: Vec<_> = members.iter().map(|u| u.pos).collect();
-        let origin = formation::anchor(&positions);
+        let origin = FormationFootprint::anchor(members.iter().copied());
         let movement_range = members.iter().map(|u| u.stats.movement_range).min().unwrap_or(0);
         let visible = |p: CubeCoord| self.is_directly_visible(team, p);
         let occupied = self.movement_blockers(&request.unit_ids, BlockerKnowledge::Preview(team));
@@ -157,7 +168,8 @@ impl SimState {
                 from=anchor;pose=next;
                 RouteStep{cell:CellRef::from_coord(&anchor),uncertain,
                     heading:footprint.is_extended().then(||HexHeading::ALL[next]),
-                    occupied_cells:footprint.is_extended().then(||footprint.cells_at(anchor,next).map(|p|CellRef::from_coord(&p)).collect())}
+                    occupied_cells:footprint.is_extended().then(||footprint.cells_at(anchor,next).map(|p|CellRef::from_coord(&p)).collect()),
+                    members:(members.len()>1).then(||members.iter().map(|u|RouteMember{unit_id:u.id,cell:CellRef::from_coord(&footprint.member_pose(u.id,anchor,next).0)}).collect())}
             }).collect());
             blocked |= steps.is_none();
             legs.push(RouteLeg { target: CellRef::from_coord(&target), steps });

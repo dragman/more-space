@@ -94,11 +94,26 @@ impl FormationBook {
         self.groups.iter().filter_map(|(&id,group)| {
             let members:Vec<_>=units.iter().filter(|u|group.contains(&u.id)&&u.hp>0).collect();
             if members.is_empty(){return None;}
-            let positions:Vec<_>=members.iter().map(|u|CubeCoord::new(u.pos.q,-u.pos.q-u.pos.r,u.pos.r)).collect();
-            Some(FormationView{id,unit_ids:members.iter().map(|u|u.id).collect(),anchor:CellRef::from_coord(&anchor(&positions)),
+            let pivot=pivot_id(members.iter().map(|u|(u.id,CubeCoord::new(u.pos.q,-u.pos.q-u.pos.r,u.pos.r))));
+            let member=members.iter().find(|u|u.id==pivot).expect("live formation member");
+            Some(FormationView{id,unit_ids:members.iter().map(|u|u.id).collect(),anchor:member.pos.clone(),
                 movement_range:members.iter().map(|u|u.movement_range).min().unwrap_or(0)})
         }).collect()
     }
+}
+
+/// Pick the actual member closest to the exact centroid, breaking ties by ID.
+/// Squared cube norm is invariant under hex rotations and translation. The
+/// chosen pivot therefore remains stable until the membership changes.
+pub(crate) fn pivot_id(positions:impl IntoIterator<Item=(u32,CubeCoord)>)->u32 {
+    let positions:Vec<_>=positions.into_iter().collect();
+    let n=positions.len() as i64;
+    assert!(n>0);
+    let sum=positions.iter().fold([0i64;3],|a,(_,p)|[a[0]+i64::from(p.x),a[1]+i64::from(p.y),a[2]+i64::from(p.z)]);
+    positions.iter().min_by_key(|(id,p)|{
+        let d=[i64::from(p.x)*n-sum[0],i64::from(p.y)*n-sum[1],i64::from(p.z)*n-sum[2]];
+        (d.iter().map(|v|v*v).sum::<i64>(),*id)
+    }).expect("nonempty formation").0
 }
 
 /// Integer cube rounding of the centroid, using translation-invariant floor
@@ -130,6 +145,16 @@ mod tests {
         book.retain_live(&BTreeSet::from([1,4]));
         assert_eq!(book.groups.values().flatten().copied().collect::<BTreeSet<_>>(),BTreeSet::from([1,4]));
         assert!(book.regroup(&[99]).is_err());
+    }
+    #[test]
+    fn pivot_is_central_and_stable_under_rotations() {
+        let members=[(1,CubeCoord::new(-2,2,0)),(2,CubeCoord::new(0,0,0)),(3,CubeCoord::new(2,-2,0))];
+        assert_eq!(pivot_id(members),2);
+        let mut rotated=members;
+        for _ in 0..6 {
+            rotated=rotated.map(|(id,p)|(id,CubeCoord::new(-p.y,-p.z,-p.x)));
+            assert_eq!(pivot_id(rotated),2);
+        }
     }
     #[test]
     fn anchor_moves_with_formation_at_rounding_ties() {

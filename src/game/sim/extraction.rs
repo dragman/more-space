@@ -57,9 +57,11 @@ fn translated(p:CubeCoord,from:CubeCoord,to:CubeCoord)->CubeCoord {
 
 impl SimState {
     /// Count ships overlapping exactly one zone in the proposed arrival pose.
-    fn arrival_coverage(&self,anchor:CubeCoord,members:&[&Unit],target:CubeCoord,pose:usize)->Option<usize>{
-        let zones:Vec<_>=members.iter().filter_map(|u|self.unit_zone_at_pose(u,
-            translated(u.pos,anchor,target),if pose==occupancy::INITIAL_POSE{u.heading}else{HexHeading::ALL[pose]})).collect();
+    fn arrival_coverage(&self,footprint:&FormationFootprint,members:&[&Unit],target:CubeCoord,pose:usize)->Option<usize>{
+        let zones:Vec<_>=members.iter().filter_map(|u|{
+            let (p,h)=footprint.member_pose(u.id,target,pose);
+            self.unit_zone_at_pose(u,p,h)
+        }).collect();
         let z=*zones.first()?;
         zones.iter().all(|&other|other==z).then_some(zones.len())
     }
@@ -70,13 +72,16 @@ impl SimState {
         footprint:&FormationFootprint,blocked:&std::collections::HashSet<CubeCoord>,
         valid:impl Fn(CubeCoord)->bool,safe:impl Fn(CubeCoord)->bool)->Vec<CubeCoord> {
         let poses:Vec<_>=if footprint.is_extended(){(0..6).collect()}else{vec![occupancy::INITIAL_POSE]};
-        let occupied:Vec<_>=poses.iter().flat_map(|&h|footprint.cells_at(anchor,h)).collect();
+        let occupied:Vec<_>=poses.iter().flat_map(|&h|members.iter().flat_map(move |u|{
+            let (p,heading)=footprint.member_pose(u.id,anchor,h);
+            u.footprint.cells_at(p,heading)
+        })).collect();
         let candidates:std::collections::HashSet<_>=self.extraction_zones.iter()
             .flat_map(|z|z.cells.iter()).flat_map(|c|occupied.iter().map(move |&p|
                 translated(anchor,p,CubeCoord::new(c.q,-c.q-c.r,c.r)))).collect();
         let mut ranked:Vec<_>=candidates.into_iter().filter(|&p|valid(p)).filter_map(|p|{
             let n=poses.iter().filter(|&&h|footprint.fits_pose(&self.grid,p,h,blocked))
-                .filter_map(|&h|self.arrival_coverage(anchor,members,p,h)).max()?;
+                .filter_map(|&h|self.arrival_coverage(footprint,members,p,h)).max()?;
             Some((p,(cube_distance(&p,&anchor)+2*(members.len()-n) as u32+if safe(p){0}else{8},std::cmp::Reverse(n),p.x,p.z)))
         }).collect();
         ranked.sort_by_key(|(_,key)|*key);
@@ -88,7 +93,7 @@ impl SimState {
             return ranked.into_iter().filter(|&p|navigation::pose_path(&self.grid,footprint,blocked,anchor,occupancy::INITIAL_POSE,p).is_some()).collect();
         }
         let arrivals=navigation::pose_arrivals(&self.grid,footprint,blocked,anchor,&ranked);
-        ranked.into_iter().filter(|p|arrivals.get(p).is_some_and(|&pose|self.arrival_coverage(anchor,members,*p,pose).is_some())).collect()
+        ranked.into_iter().filter(|p|arrivals.get(p).is_some_and(|&pose|self.arrival_coverage(footprint,members,*p,pose).is_some())).collect()
     }
 
     pub(super) fn scripted_extraction_targets(&self,team:TeamId)->std::collections::BTreeMap<u32,Vec<CellRef>> {
@@ -186,14 +191,23 @@ impl SimState {
             // Losing hull overlap with the active zone interrupts the ship's
             // charge, even if it returns this turn.
             let left:std::collections::BTreeSet<_>=events.iter().filter_map(|e|match e {
-                SimEvent::UnitMoved{unit_id,from,to,from_heading,to_heading,..} if group.contains(unit_id) => {
+                SimEvent::UnitMoved{unit_id,from,to,from_heading,to_heading,formation_from,formation_aligned_heading,..} if group.contains(unit_id) => {
                     let active=self.charges.get(unit_id).and_then(|c|c.zone)?;
                     let unit=self.units.iter().find(|u|u.id==*unit_id)?;
                     let origin=CubeCoord::new(from.q,-from.q-from.r,from.r);
                     let destination=CubeCoord::new(to.q,-to.q-to.r,to.r);
                     let mut previous=self.unit_zone_at_pose(unit,origin,*from_heading);
-                    for heading in occupancy::rotation_path(*from_heading,*to_heading).into_iter().skip(1){
+                    let pivot=formation_from.as_ref().map(|p|CubeCoord::new(p.q,-p.q-p.r,p.r)).unwrap_or(origin);
+                    let aligned=formation_aligned_heading.unwrap_or(*from_heading);
+                    for heading in occupancy::rotation_path(*from_heading,aligned).into_iter().skip(1){
                         let zone=self.unit_zone_at_pose(unit,origin,heading);
+                        if previous==Some(active)&&zone!=Some(active){return Some(*unit_id);}
+                        previous=zone;
+                    }
+                    for heading in occupancy::rotation_path(aligned,*to_heading).into_iter().skip(1){
+                        let turns=(occupancy::heading_index(heading)+6-occupancy::heading_index(aligned))%6;
+                        let rotated=occupancy::add(pivot,occupancy::rotate_offset(occupancy::offset(origin,pivot),turns));
+                        let zone=self.unit_zone_at_pose(unit,rotated,heading);
                         if previous==Some(active)&&zone!=Some(active){return Some(*unit_id);}
                         previous=zone;
                     }
@@ -310,7 +324,7 @@ mod tests {
         let from=state.units[1].pos;let to=CubeCoord::new(3,-3,0);
         state.units[1].pos=to;
         let mut events=vec![SimEvent::UnitMoved{unit_id:2,from:CellRef::from_coord(&from),
-            to:CellRef::from_coord(&to),from_heading:HexHeading::East,to_heading:HexHeading::East,movement_range:1}];
+            to:CellRef::from_coord(&to),from_heading:HexHeading::East,to_heading:HexHeading::East,movement_range:1,formation_from:None,formation_to:None,formation_aligned_heading:None}];
         state.resolve_charging(&mut rng,&mut events);
         assert_eq!(state.charges[&2].zone,None);
         assert_eq!(state.charges[&2].progress,1);
@@ -377,7 +391,7 @@ mod tests {
         state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![2],start:true}]);
         state.resolve_charging(&mut rng,&mut Vec::new());
         let moved=|from,to| SimEvent::UnitMoved{unit_id:2,from:CellRef::from_coord(&at(from)),
-            to:CellRef::from_coord(&at(to)),from_heading:HexHeading::East,to_heading:HexHeading::East,movement_range:1};
+            to:CellRef::from_coord(&at(to)),from_heading:HexHeading::East,to_heading:HexHeading::East,movement_range:1,formation_from:None,formation_to:None,formation_aligned_heading:None};
         state.units[0].pos=at(2);
         state.resolve_charging(&mut rng,&mut vec![moved(1,2)]);
         assert_eq!(state.charges[&2].zone,Some(1));

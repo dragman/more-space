@@ -766,30 +766,52 @@ impl SimState {
             }
         }
 
+        // Salvage must not begin inside a formation's navigation envelope.
+        // Otherwise its initial clearance test fails even though no ship
+        // overlaps the loot itself. Keep the sampled seed and nearest-cell
+        // fallback unchanged; only the reserved cells increase.
+        let reserved=if campaign{self.deployment_reserved_cells(groups)}else{Default::default()};
         if let Some(seed)=layout_seed {
             let mut loot_rng=rand_chacha::ChaCha8Rng::seed_from_u64(seed^0xdc11_6d4b_a0eb_33c1);
             for _ in 0..self.config.max_loot {
                 let pos=self.random_cell(&mut loot_rng);
-                let pos=if campaign { self.free_loot_spawn(pos) } else { Some(pos) };
+                let pos=if campaign { self.free_loot_spawn(pos,&reserved) } else { Some(pos) };
                 let Some(pos)=pos else {break;};
                 self.spawn_loot(&mut loot_rng,pos,groups.is_some());
             }
         } else {
             for _ in 0..self.config.max_loot {
                 let pos = self.random_cell(rng);
-                let pos=if campaign { self.free_loot_spawn(pos) } else { Some(pos) };
+                let pos=if campaign { self.free_loot_spawn(pos,&reserved) } else { Some(pos) };
                 let Some(pos)=pos else {break;};
                 self.spawn_loot(rng, pos, groups.is_some());
             }
         }
     }
 
-    // Salvage cannot be generated inside a physical hull. Reuse the sampled
-    // position where possible and use a stable nearest-cell fallback.
-    fn free_loot_spawn(&self, preferred: CubeCoord) -> Option<CubeCoord> {
-        if !self.is_occupied_by_unit(&preferred, None) { return Some(preferred); }
+    fn deployment_reserved_cells(&self,groups:Option<&[u32]>)->std::collections::HashSet<CubeCoord>{
+        let mut reserved:std::collections::HashSet<_>=self.units.iter().flat_map(Unit::occupied_cells).collect();
+        let mut formations=std::collections::BTreeMap::<(TeamId,u32),Vec<&Unit>>::new();
+        for (i,u) in self.units.iter().filter(|u|u.team_id==0).enumerate(){
+            if let Some(group)=groups.and_then(|g|g.get(i)){
+                formations.entry((0,*group)).or_default().push(u);
+            }
+        }
+        for u in self.units.iter().filter(|u|u.team_id!=0){
+            formations.entry((u.team_id,0)).or_default().push(u);
+        }
+        for members in formations.values(){
+            reserved.extend(FormationFootprint::initial_cells(members));
+        }
+        reserved
+    }
+
+    // Reuse the sampled position where possible and use a stable nearest-cell
+    // fallback otherwise. Reservations include physical hulls and their gaps.
+    fn free_loot_spawn(&self, preferred: CubeCoord,reserved:&std::collections::HashSet<CubeCoord>) -> Option<CubeCoord> {
+        if !reserved.contains(&preferred) { return Some(preferred); }
         self.grid.cells.iter().map(|c| c.coord)
-            .filter(|c| !self.is_occupied_by_unit(c, None))
+            .filter(|c| !reserved.contains(c))
             .min_by_key(|c| (cube_distance(c, &preferred), c.x, c.z))
     }
 
@@ -1420,27 +1442,29 @@ impl SimState {
             }
             let budget=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
             let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {continue;};
-            let origin=formation::anchor(&members.iter().map(|&i|self.units[i].pos).collect::<Vec<_>>());
+            let origin=FormationFootprint::anchor(members.iter().map(|&i|&self.units[i]));
             let footprint=FormationFootprint::new(origin,members.iter().map(|&i| &self.units[i]));
             let blocked=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Actual);
             let mut pose=occupancy::INITIAL_POSE;
+            let mut anchor=origin;
             for step in route.into_iter().take(movement_steps(budget)) {
                 let target_anchor=CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r);
-                let positions:Vec<_>=members.iter().map(|&i|self.units[i].pos).collect();
-                let anchor=formation::anchor(&positions);
-                let next_pose=FormationFootprint::step_pose(anchor,target_anchor);
+                let next_pose=step.heading.map(occupancy::heading_index).unwrap_or_else(||FormationFootprint::step_pose(anchor,target_anchor));
                 if !footprint.transition_fits(&self.grid,anchor,pose,target_anchor,next_pose,&blocked){break;}
+                let formation_aligned_heading=footprint.initial_alignment_heading(pose);
                 pose=next_pose;
-                let delta=(step.cell.q-anchor.x,-step.cell.q-step.cell.r-anchor.y,step.cell.r-anchor.z);
-                let destinations:Vec<_>=positions.iter().map(|c|CubeCoord::new(c.x+delta.0,c.y+delta.1,c.z+delta.2)).collect();
-                // Validate every destination before changing any position.
-                for (&i,next) in members.iter().zip(destinations) {
+                let rigid=members.len()>1;
+                // The whole pose has passed clearance before any member moves.
+                for &i in &members {
                     let unit=&mut self.units[i];
                     let from=unit.pos;let from_heading=unit.heading;
-                    unit.heading=HexHeading::from_step(&from,&next).expect("adjacent formation step");
+                    let (next,heading)=footprint.member_pose(unit.id,target_anchor,next_pose);
+                    unit.heading=heading;
                     unit.pos=next;
-                    events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range});
+                    events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range,
+                        formation_from:rigid.then(||CellRef::from_coord(&anchor)),formation_to:rigid.then(||CellRef::from_coord(&target_anchor)),formation_aligned_heading});
                 }
+                anchor=target_anchor;
             }
         }
         moved
