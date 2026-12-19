@@ -79,7 +79,7 @@ jobs:
           import json, pathlib
           for line in pathlib.Path('navigation-artifacts/captured.jsonl').read_text().splitlines():
               r=json.loads(line)
-              out={k:{v:r[k][v] for v in ('candidate_endpoints','reachable_endpoints','initial_pose_fits','direct_steps')} for k in ('known','actual','empty')}
+              out={k:{v:r[k][v] for v in ('candidate_endpoints','reachable_endpoints','initial_pose_fits','direct_steps','initial_out_of_bounds','physical_violations')} for k in ('known','actual','empty')}
               out['individuals']=[(i['unit_id'],i['actual']['reachable_endpoints']) for i in r['individuals']]
               print("CAPTURE_REPLAY",json.dumps(out))
           PY
