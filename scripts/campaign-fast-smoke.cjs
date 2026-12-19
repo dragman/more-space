@@ -82,6 +82,42 @@ async function projectedTarget(page,key) {
  },key,{timeout,polling:100});
  try { return await handle.jsonValue(); } finally { await handle.dispose(); }
 }
+async function zoomOutTouch(page,canvas){
+ const cdp=await page.context().newCDPSession(page);
+ try{
+  const rect=await canvas.boundingBox();
+  assert.ok(rect);
+  const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
+  const before=Number((await canvas.getAttribute("data-camera")).split(":")[2]);
+  const points=r=>[{x:x-r,y,id:1},{x:x+r,y,id:2}];
+  await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:points(100)});
+  for(let i=1;i<=10;i++){
+   await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:points(100-i*6)});
+   await page.waitForTimeout(35);
+  }
+  await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  await page.waitForFunction(before=>Number(document.querySelector("#scene").dataset.camera.split(":")[2])>before+.01,before,{timeout,polling:100});
+  await page.evaluate(async timeout=>{
+   const deadline=performance.now()+timeout;let previous="",stable=0;
+   while(performance.now()<deadline){
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    const c=document.querySelector("#scene"),r=c.getBoundingClientRect();
+    const state=JSON.stringify([c.dataset.camera,r.x,r.y,r.width,r.height,visualViewport?.scale]);
+    stable=state===previous?stable+1:0;previous=state;
+    if(stable>=4)return;
+   }
+   throw Error("Pinch camera did not settle");
+  },timeout);
+ }finally{await cdp.detach();}
+}
+async function wheelZoom(page,canvas,delta){
+ const r=await canvas.boundingBox();assert.ok(r);
+ const before=Number((await canvas.getAttribute("data-camera")).split(":")[2]);
+ await page.mouse.move(r.x+r.width/2,r.y+r.height/2);
+ await page.mouse.wheel(0,delta);
+ await page.waitForFunction(({before,delta})=>(Number(document.querySelector("#scene").dataset.camera.split(":")[2])-before)*Math.sign(delta)>.01,{before,delta},{timeout,polling:100});
+}
+
 async function waitOrder(page,id) {
  await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,id,{timeout,polling:100});
 }
@@ -156,6 +192,8 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator("#cargoGrid .cargo-cell").count(),4);
    await page.locator("#closeLoot").click();
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
+   await wheelZoom(page,canvas,120);
+   await wheelZoom(page,canvas,-120);
    const target=await projectedTarget(page,"testExit");
    await page.mouse.click(target.x,target.y);
    await waitTurn(page,1);
@@ -190,11 +228,7 @@ async function waitTurn(page,turn) {
    await page.locator("#deployBtn").tap();
    const canvas=await ready(page);
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
-   for(let i=0;i<3;i++){
-    const camera=await canvas.getAttribute("data-camera");
-    await page.locator("#zoomOut").tap();
-    await page.waitForFunction(previous=>document.querySelector("#scene").dataset.camera.split(":")[2]!==previous.split(":")[2],camera,{timeout,polling:100});
-   }
+   for(let i=0;i<3;i++)await zoomOutTouch(page,canvas);
    const target=await projectedTarget(page,"testDestination");
    await page.touchscreen.tap(target.x,target.y);
    await page.waitForFunction(()=>{
@@ -228,14 +262,7 @@ async function waitTurn(page,turn) {
    // One real touchscreen order, then the persistent route flies five turns.
    // Reduced motion avoids adding animation time to the CI browser gate.
    // Wait for each zoom to reach the rendered scene before issuing another.
-   for(let i=0;i<3;i++){
-    const camera=await canvas.getAttribute("data-camera");
-    await page.locator("#zoomOut").tap();
-    await page.waitForFunction(previous=>{
-     const current=document.querySelector("#scene").dataset.camera;
-     return current&&current.split(":")[2]!==previous.split(":")[2];
-    },camera,{timeout,polling:100});
-   }
+   for(let i=0;i<3;i++)await zoomOutTouch(page,canvas);
    const before=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    // Camera and layout can update on different frames. Require a stable,
    // hittable projection before sending the actual touchscreen input.
