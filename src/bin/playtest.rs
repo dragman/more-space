@@ -15,15 +15,41 @@ mod native {
     use more_space::playtest;
     use std::io::{self, Write};
 
-    const USAGE: &str = "playtest run|batch|campaign|economy [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--cash-only] [--strategy fixed|conservative|expansionist|quality|balanced] [--max-turns N] [--agent fleet-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--population mixed|salvagers|predators|cautious] [--scenario equal|wealthy|heavy|underdog|predation|wealthy-scavenger|heavy-scavenger] [--rule baseline|pressure|linear|progressive] [--format json] [--timeline]";
+    const USAGE: &str = "playtest run|batch|campaign|economy|navigation [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--cash-only] [--strategy fixed|conservative|expansionist|quality|balanced] [--max-turns N] [--agent fleet-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--population mixed|salvagers|predators|cautious] [--scenario equal|wealthy|heavy|underdog|predation|wealthy-scavenger|heavy-scavenger] [--rule baseline|pressure|linear|progressive] [--format json] [--timeline]";
+
+    fn navigation(mut args:impl Iterator<Item=String>)->Result<(),Box<dyn std::error::Error>> {
+        let(mut scenario,mut seed,mut seeds,mut max_turns)=("all".to_string(),0u64,1u64,12u32);
+        while let Some(arg)=args.next(){
+            if arg=="--suite" {scenario="all".into();continue;}
+            let value=args.next().ok_or_else(||format!("missing value for {arg}"))?;
+            match arg.as_str(){
+                "--scenario"=>scenario=value,
+                "--seed"=>seed=value.parse()?,
+                "--seeds"=>seeds=value.parse()?,
+                "--max-turns"=>max_turns=value.parse()?,
+                _=>return Err(format!("unsupported navigation option {arg}").into())
+            }
+        }
+        if seeds==0||seeds>1000||seed.checked_add(seeds-1).is_none(){return Err("invalid navigation seed range".into());}
+        let cases=if scenario=="all"{playtest::NAVIGATION_SCENARIOS.to_vec()}else{vec![scenario.as_str()]};
+        let stdout=io::stdout();let mut out=stdout.lock();
+        for offset in 0..seeds {
+            for case in &cases {
+                let report=playtest::run_navigation(case,seed+offset,max_turns)?;
+                serde_json::to_writer(&mut out,&report)?;writeln!(out)?;
+            }
+        }
+        Ok(())
+    }
 
     pub fn execute() -> Result<(), Box<dyn std::error::Error>> {
         let mut args = std::env::args().skip(1);
         let mode = args.next().unwrap_or_else(|| "--help".into());
         if mode == "--help" || mode == "-h" {
-            println!("{USAGE}");
+            println!("{USAGE}\nplaytest navigation [--scenario NAME | --suite] [--seed N] [--seeds N] [--max-turns N]");
             return Ok(());
         }
+        if mode=="navigation" {return navigation(args);}
         if mode != "run" && mode != "batch" && mode != "campaign" && mode != "economy" {
             return Err(USAGE.into());
         }

@@ -16,6 +16,8 @@ const EPSILON: f64 = 1e-4;
 mod types;
 mod extraction;
 mod navigation;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod navigation_harness;
 mod occupancy;
 use occupancy::{BlockerKnowledge, Footprint, FormationFootprint};
 pub use navigation::{RouteRequest, RoutePreview};
