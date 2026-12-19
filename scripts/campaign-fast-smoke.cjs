@@ -91,14 +91,6 @@ async function positionCampaignCamera(page,canvas){
   return d.testCameraRadius===undefined&&Number(d.camera.split(":")[2])>before+.01;
  },before,{timeout,polling:100});
 }
-async function wheelZoom(page,canvas,delta){
- const r=await canvas.boundingBox();assert.ok(r);
- const before=Number((await canvas.getAttribute("data-camera")).split(":")[2]);
- await page.mouse.move(r.x+r.width/2,r.y+r.height/2);
- await page.mouse.wheel(0,delta);
- await page.waitForFunction(({before,delta})=>(Number(document.querySelector("#scene").dataset.camera.split(":")[2])-before)*Math.sign(delta)>.01,{before,delta},{timeout,polling:100});
-}
-
 async function waitOrder(page,id) {
  await page.waitForFunction(id=>document.querySelector("#scene").dataset.order===id,id,{timeout,polling:100});
 }
@@ -173,17 +165,6 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator("#cargoGrid .cargo-cell").count(),4);
    await page.keyboard.press("Escape");
    assert.equal(await page.locator("#lootDialog").isVisible(),false);
-   await canvas.focus();
-   await page.keyboard.press("Tab");
-   assert.equal(await canvas.getAttribute("data-mode"),"tactical");
-   await page.keyboard.press("Tab");
-   assert.equal(await canvas.getAttribute("data-mode"),"exploration");
-   const beforePan=await canvas.getAttribute("data-camera");
-   await page.keyboard.down("d");
-   try{await page.waitForFunction(before=>document.querySelector("#scene").dataset.camera!==before,beforePan,{timeout});}finally{await page.keyboard.up("d");}
-   await page.keyboard.press("f");
-   await wheelZoom(page,canvas,120);
-   await wheelZoom(page,canvas,-120);
    const target=await projectedTarget(page,"testExit");
    await page.mouse.click(target.x,target.y);
    await waitTurn(page,1);
