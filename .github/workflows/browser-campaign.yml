@@ -87,6 +87,7 @@ jobs:
         run: npm run build
       - name: Verify native 3D preview data
         run: |
+          node scripts/verify-formation-orders.mjs
           node scripts/verify-tactical-grid.mjs
           node scripts/verify-3d-data.mjs
           node scripts/verify-campaign-3d.mjs
