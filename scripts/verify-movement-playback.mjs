@@ -76,13 +76,22 @@ assert.deepEqual(sampleMovement(large,MOVE_STEP_MS),{q:b.q,r:b.r,yaw:headingYaw(
  const pivotFrom=cell(0,0),pivotTo=cell(1,-1);
  const wingFrom=cell(2,0),wingTo=cell(3,-3);
  const formation_from=pivotFrom,formation_to=pivotTo;
- const lead={type:"unit_moved",unit_id:1,from:pivotFrom,to:pivotTo,from_heading:"east",to_heading:"south_east",formation_from,formation_to};
- const wing={type:"unit_moved",unit_id:2,from:wingFrom,to:wingTo,from_heading:"north_east",to_heading:"east",formation_from,formation_to};
+ const lead={type:"unit_moved",unit_id:1,from:pivotFrom,to:pivotTo,from_heading:"east",to_heading:"south_east",formation_from,formation_to,formation_aligned_heading:"east"};
+ const wing={type:"unit_moved",unit_id:2,from:wingFrom,to:wingTo,from_heading:"north_east",to_heading:"south_east",formation_from,formation_to,formation_aligned_heading:"east"};
  const formationTracks=[{unitId:1,steps:[lead]},{unitId:2,steps:[wing]}];
  for(let i=0;i<=20;i++){
     const [a,b]=formationTracks.map(t=>sampleMovement(t,MOVE_STEP_MS*i/20));
     const q=b.q-a.q,r=b.r-a.r;
     assert.ok(Math.abs(q*q+q*r+r*r-4)<1e-9);
+ }
+ const alignedPoses=formationTracks.map(t=>sampleMovement(t,MOVE_STEP_MS*.25));
+ assert.ok(Math.abs(alignedPoses[1].q-wingFrom.q)<1e-9);
+ assert.ok(Math.abs(alignedPoses[1].r-wingFrom.r)<1e-9);
+ assert.ok(Math.abs(alignedPoses[0].yaw-alignedPoses[1].yaw)<1e-9);
+ for(let i=5;i<=20;i++){
+    const [a,b]=formationTracks.map(t=>sampleMovement(t,MOVE_STEP_MS*i/20));
+    assert.ok(Math.abs(Math.sin(a.yaw)-Math.sin(b.yaw))<1e-9);
+    assert.ok(Math.abs(Math.cos(a.yaw)-Math.cos(b.yaw))<1e-9);
  }
  const formationPlan={unitIds:[1,2],route:{origin:pivotFrom,movement_range:1,legs:[{target:pivotTo,steps:[{cell:pivotTo}]}]}};
  assert.equal(completedRouteSteps(formationPlan,formationTracks,MOVE_STEP_MS),1);

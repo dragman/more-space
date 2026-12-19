@@ -106,11 +106,14 @@ fn search_poses(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCo
         for next in neighbors{
             for next_pose in footprint.step_options(current,pose,next){
                 let node=(next,next_pose);
-                if visited.contains(&node)
-                    ||!footprint.transition_fits(grid,current,pose,next,next_pose,blocked){continue;}
-                visited.insert(node);
-                previous.insert(node,(current,pose));
-                queue.push_back(node);
+                if !footprint.transition_fits(grid,current,pose,next,next_pose,blocked){continue;}
+                if visited.insert(node){
+                    previous.insert(node,(current,pose));
+                    queue.push_back(node);
+                }
+                // Sideways translation is a clearance fallback, not an
+                // equally preferred alternative to facing travel.
+                break;
             }
         }
     }

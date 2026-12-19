@@ -590,7 +590,7 @@ mod tests {
             (occupancy::rotate_offset(occupancy::offset(b.pos,a.pos),(6-heading)%6),
              (occupancy::heading_index(b.heading)+6-heading)%6)
         };
-        let original=local_pose(&sim);
+        let original=(local_pose(&sim).0,0);
         let first = step(&mut sim, &mut rng);
         let goal = sim.rival_fleets[&1].goal.unwrap();
         assert_eq!(goal.kind, Goal::Search);

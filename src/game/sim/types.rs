@@ -276,6 +276,9 @@ pub enum SimEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         formation_to: Option<CellRef>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        formation_aligned_heading: Option<HexHeading>,
     },
     Attack {
         attacker_id: u32,

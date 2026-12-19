@@ -9,6 +9,7 @@ export type MovementStep = {
     type: "unit_moved"; unit_id: number; from: MovementCell; to: MovementCell;
     from_heading: HexHeading; to_heading: HexHeading;
     formation_from?: MovementCell; formation_to?: MovementCell;
+    formation_aligned_heading?: HexHeading;
 };
 export type PlaybackUnit = MovementUnit & { heading: HexHeading };
 export type MovementTrack = { unitId: number; steps: MovementStep[]; extended?:boolean };
@@ -49,6 +50,10 @@ export function movementDuration(tracks: readonly MovementTrack[], stepMs=MOVE_S
 }
 
 function smooth(t:number):number { return t*t*(3-2*t); }
+function shortestAngle(a:number,b:number,clockwiseTie:boolean):number {
+    const angle=Math.atan2(Math.sin(b-a),Math.cos(b-a));
+    return clockwiseTie&&Math.abs(Math.abs(angle)-Math.PI)<1e-8?Math.PI:angle;
+}
 
 export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=MOVE_STEP_MS, cruising=false): PlaybackPose {
     const count=track.steps.length;
@@ -62,14 +67,17 @@ export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=M
     const step=track.steps[index];
     const fraction=(elapsed-index*stepMs)/stepMs;
     const a=headingYaw(step.from_heading),b=headingYaw(step.to_heading);
-    let angle=Math.atan2(Math.sin(b-a),Math.cos(b-a));
-    // Match Rust's clockwise tie-break for a half turn. Rotate at the
-    // source before moving an extended hull into its validated destination.
-    if((track.extended||step.formation_from)&&Math.abs(Math.abs(angle)-Math.PI)<1e-8)angle=Math.PI;
-    const pivot=(track.extended||step.formation_from)&&step.from_heading!==step.to_heading ? .4 : 0;
+    const rigidTurn=Boolean(track.extended||step.formation_from);
+    const aligned=step.formation_aligned_heading;
+    const base=aligned?headingYaw(aligned):a;
+    const alignmentEnd=aligned ? .25 : 0;
+    const alignment=shortestAngle(a,base,true)*smooth(alignmentEnd?Math.min(1,fraction/alignmentEnd):1);
+    const angle=shortestAngle(base,b,rigidTurn);
+    const turnDuration=rigidTurn&&(aligned??step.from_heading)!==step.to_heading ? (aligned ? .25 : .4) : 0;
+    const pivot=alignmentEnd+turnDuration;
     const travel=Math.max(0,(fraction-pivot)/(1-pivot));
     const t=cruising?travel:smooth(travel);
-    const yawFraction=pivot?Math.min(1,fraction/pivot):fraction;
+    const yawFraction=turnDuration?Math.max(0,Math.min(1,(fraction-alignmentEnd)/turnDuration)):rigidTurn?1:fraction;
     const turn=angle*smooth(yawFraction);
     if(step.formation_from&&step.formation_to){
         const from=step.formation_from,to=step.formation_to;
@@ -79,9 +87,9 @@ export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=M
         const x=dq+dr/2,z=dr*Math.sqrt(3)/2;
         const rx=x*Math.cos(turn)+z*Math.sin(turn),rz=-x*Math.sin(turn)+z*Math.cos(turn);
         const r=2*rz/Math.sqrt(3),q=rx-r/2;
-        return {q:from.q+(to.q-from.q)*t+q,r:from.r+(to.r-from.r)*t+r,yaw:a+turn};
+        return {q:from.q+(to.q-from.q)*t+q,r:from.r+(to.r-from.r)*t+r,yaw:a+alignment+turn};
     }
-    return {q:step.from.q+(step.to.q-step.from.q)*t,r:step.from.r+(step.to.r-step.from.r)*t,yaw:a+turn};
+    return {q:step.from.q+(step.to.q-step.from.q)*t,r:step.from.r+(step.to.r-step.from.r)*t,yaw:a+alignment+turn};
 }
 
 // Retire only the executed prefix of the current preview leg. A canonical

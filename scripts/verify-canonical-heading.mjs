@@ -26,7 +26,7 @@ export function verifyCanonicalHeading(previous,resolved){
      assert.equal(event.from_heading,pose.heading);
      if(event.formation_from&&event.formation_to){
        const headings=Object.keys(directions);
-       const n=(headings.indexOf(event.to_heading)-headings.indexOf(event.from_heading)+6)%6;
+       const n=(headings.indexOf(event.to_heading)-headings.indexOf(event.formation_aligned_heading??event.from_heading)+6)%6;
        let q=event.from.q-event.formation_from.q,r=event.from.r-event.formation_from.r;
        for(let i=0;i<n;i++)[q,r]=[q+r,-q];
        assert.equal(event.to.q,event.formation_to.q+q);

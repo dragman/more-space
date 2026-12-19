@@ -1053,7 +1053,7 @@ fn formation_rotation_preserves_relative_pose_and_pivot_across_turns() {
     let pose=FormationFootprint::step_pose(origin,next);
     let (p,h)=footprint.member_pose(3,next,pose);
     assert_eq!(p,CubeCoord::new(3,0,-3));
-    assert_eq!(h,HexHeading::East);
+    assert_eq!(h,HexHeading::SouthEast);
     let request=RouteRequest{unit_ids:vec![3,1],targets:vec![pack_id(next.x,next.z)]};
     sim.formation_moves=vec![FormationMove{unit_ids:request.unit_ids.clone(),to_cell_id:request.targets[0]}];
     let mut events=Vec::new();
@@ -1061,6 +1061,8 @@ fn formation_rotation_preserves_relative_pose_and_pivot_across_turns() {
     assert_eq!(sim.units[0].pos,next);
     assert_eq!(sim.units[2].pos,p);
     assert_eq!(sim.units[2].heading,h);
+    assert_eq!(sim.units[0].heading,h);
+    assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::UnitMoved{formation_aligned_heading:Some(HexHeading::East),..})).count(),2);
     assert_eq!(FormationFootprint::anchor([&sim.units[2],&sim.units[0]]),next);
     let rebuilt=FormationFootprint::new(next,[&sim.units[0],&sim.units[2]]);
     assert_eq!(rebuilt.cells_at(next,occupancy::INITIAL_POSE).collect::<HashSet<_>>(),
@@ -1109,4 +1111,62 @@ fn deployment_salvage_cannot_start_inside_a_formation_gap() {
     assert!(!reserved.contains(&placed));
     let split=sim.deployment_reserved_cells(Some(&[1,2]));
     assert!(!split.contains(&gap));
+}
+
+#[test]
+fn formation_alignment_rejects_overlapping_hulls_before_translation() {
+    let mut sim=make_test_state();
+    sim.units[0].heading=HexHeading::East;
+    let origin=sim.units[0].pos;
+    let mut wing=sim.units[0].clone();
+    wing.id=3;
+    wing.pos=occupancy::add(origin,CubeCoord::new(1,-1,0));
+    wing.heading=HexHeading::NorthEast;
+    wing.footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+    assert!(!wing.occupies(origin));
+    let footprint=FormationFootprint::new(origin,[&sim.units[0],&wing]);
+    let target=occupancy::add(origin,CubeCoord::new(1,-1,0));
+    let pose=FormationFootprint::step_pose(origin,target);
+    assert!(!footprint.transition_fits(&sim.grid,origin,occupancy::INITIAL_POSE,target,pose,&HashSet::new()));
+}
+
+#[test]
+fn formation_path_faces_travel_in_clear_space() {
+    let mut sim=make_test_state();
+    sim.units[0].heading=HexHeading::East;
+    let origin=sim.units[0].pos;
+    let mut wing=sim.units[0].clone();
+    wing.id=3;
+    wing.pos=occupancy::add(origin,CubeCoord::new(2,-2,0));
+    wing.heading=HexHeading::NorthEast;
+    let footprint=FormationFootprint::new(origin,[&sim.units[0],&wing]);
+    let target=occupancy::add(origin,CubeCoord::new(0,2,-2));
+    let route=super::navigation::pose_path(&sim.grid,&footprint,&HashSet::new(),origin,occupancy::INITIAL_POSE,target).unwrap();
+    let mut last=origin;
+    for (next,pose) in route {
+        assert_eq!(pose,FormationFootprint::step_pose(last,next));
+        assert_eq!(footprint.member_pose(1,next,pose).1,footprint.member_pose(3,next,pose).1);
+        last=next;
+    }
+    assert_eq!(last,target);
+}
+
+#[test]
+fn formation_translates_sideways_only_when_forward_turn_is_blocked() {
+    let mut sim=make_test_state();
+    sim.units[0].heading=HexHeading::East;
+    let origin=sim.units[0].pos;
+    let mut wing=sim.units[0].clone();
+    wing.id=3;
+    wing.pos=CubeCoord::new(2,-2,0);
+    let footprint=FormationFootprint::new(origin,[&sim.units[0],&wing]);
+    let target=CubeCoord::new(0,1,-1);
+    let desired=FormationFootprint::step_pose(origin,target);
+    let current=occupancy::heading_index(HexHeading::East);
+    let blocked=sim.grid.cells.iter().map(|c|HashSet::from([c.coord])).find(|blocked|
+        !footprint.transition_fits(&sim.grid,origin,occupancy::INITIAL_POSE,target,desired,blocked)
+        &&footprint.transition_fits(&sim.grid,origin,occupancy::INITIAL_POSE,target,current,blocked)
+    ).expect("a blocker in the forward-turn clearance only");
+    let route=super::navigation::pose_path(&sim.grid,&footprint,&blocked,origin,occupancy::INITIAL_POSE,target).unwrap();
+    assert_eq!(route,vec![(target,current)]);
 }

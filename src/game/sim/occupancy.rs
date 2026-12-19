@@ -294,8 +294,8 @@ impl Unit {
 }
 
 /// The live member nearest the exact centroid is the stable lattice pivot.
-/// Relative positions and relative headings rotate together. State 6 is the
-/// original pose. A singleton retains the existing individual manoeuvre rules.
+/// Members align to the pivot heading before the first rigid-body turn.
+/// State 6 retains the original, potentially mixed-heading pose. A singleton retains the existing individual manoeuvre rules.
 pub(super) const INITIAL_POSE:usize=6;
 pub(super) struct FormationFootprint {
     poses: Vec<Vec<CubeCoord>>,
@@ -304,6 +304,7 @@ pub(super) struct FormationFootprint {
     member_poses: Vec<Vec<(u32,CubeCoord,HexHeading)>>,
     base:usize,
     rigid:bool,
+    mixed:bool,
     extended: bool,
 }
 impl FormationFootprint {
@@ -321,25 +322,61 @@ impl FormationFootprint {
         let mut members:Vec<_>=members.into_iter().collect();
         members.sort_by_key(|u|u.id);
         let base=heading_index(members.iter().find(|u|u.pos==origin).expect("formation pivot").heading);
+        let rigid=members.len()>1;
+        let mixed=rigid&&members.iter().any(|u|heading_index(u.heading)!=base);
         let turns=|pose:usize|if pose==INITIAL_POSE{0}else{(pose+6-base)%6};
         let member_poses:Vec<Vec<_>>=(0..=6).map(|pose|members.iter().map(|u|{
             let n=turns(pose);
-            (u.id,rotate_offset(offset(u.pos,origin),n),HexHeading::ALL[(heading_index(u.heading)+n)%6])
+            (u.id,rotate_offset(offset(u.pos,origin),n),
+                if pose==INITIAL_POSE {u.heading} else {HexHeading::ALL[pose]})
         }).collect()).collect();
         let physical:Vec<_>=members.iter().flat_map(|u|u.occupied_cells()).collect();
-        let disjoint=physical.iter().copied().collect::<HashSet<_>>().len()==physical.len();
-        let rigid=members.len()>1;
+        let initial_disjoint=physical.iter().copied().collect::<HashSet<_>>().len()==physical.len();
         let extended=rigid||members[0].footprint.is_extended();
-        let (initial,turn_mask)=if rigid {
-            convex::formation_masks(origin,&members,true)
+        // Align in place, before rotating around the shared pivot. A member's
+        // local swept cells must not intersect another member's local sweep.
+        let mut alignment=HashSet::new();
+        let mut alignment_clear=initial_disjoint;
+        if mixed {
+            for &u in &members {
+                let path=rotation_path(u.heading,HexHeading::ALL[base]);
+                let mut local:HashSet<_>=path.iter().flat_map(|&h|u.footprint.cells_at(offset(u.pos,origin),h)).collect();
+                if u.footprint.is_extended()&&path.len()>1 {
+                    let (_,mask)=convex::formation_masks(u.pos,&[u],true);
+                    for pair in path.windows(2) {
+                        let a=heading_index(pair[0]);let b=heading_index(pair[1]);
+                        let start=if (a+1)%6==b{a}else{b};
+                        let n=(start+6-heading_index(u.heading))%6;
+                        local.extend(mask.iter().map(|&p|add(offset(u.pos,origin),rotate_offset(p,n))));
+                    }
+                }
+                for p in local {if !alignment.insert(p){alignment_clear=false;}}
+            }
+        }
+        let aligned:Vec<Unit>=members.iter().map(|&u|{
+            let mut unit=u.clone();unit.heading=HexHeading::ALL[base];unit
+        }).collect();
+        let aligned_refs:Vec<_>=aligned.iter().collect();
+        let aligned_physical:Vec<_>=aligned.iter().flat_map(|u|u.occupied_cells()).collect();
+        let aligned_disjoint=aligned_physical.iter().copied().collect::<HashSet<_>>().len()==aligned_physical.len();
+        let (body,turn_mask)=if rigid {
+            convex::formation_masks(origin,&aligned_refs,true)
         } else {
             (physical.iter().map(|&p|offset(p,origin)).collect(),Vec::new())
         };
-        let poses:Vec<Vec<_>>=(0..=6).map(|pose|initial.iter().map(|&p|rotate_offset(p,turns(pose))).collect()).collect();
+        let initial=if mixed{convex::formation_masks(origin,&members,false).0}else{body.clone()};
+        let poses:Vec<Vec<_>>=(0..=6).map(|pose|if pose==INITIAL_POSE{initial.clone()}else{
+            body.iter().map(|&p|rotate_offset(p,turns(pose))).collect()
+        }).collect();
         let swept=if extended {(0..=6).map(|from|(0..6).map(|to|{
+            if from==INITIAL_POSE&&!alignment_clear{return None;}
             let path=rotation_path(HexHeading::ALL[if from==INITIAL_POSE{base}else{from}],HexHeading::ALL[to]);
             let mut all=HashSet::new();
             all.extend(poses[from].iter().copied());
+            if from==INITIAL_POSE&&mixed {
+                all.extend(alignment.iter().copied());
+                all.extend(body.iter().copied());
+            }
             if rigid {
                 for pair in path.windows(2) {
                     let a=heading_index(pair[0]);
@@ -356,7 +393,12 @@ impl FormationFootprint {
             cells.sort_by_key(|p|(p.x,p.z));
             Some(cells)
         }).collect()).collect()}else{Vec::new()};
-        Self{poses,disjoint:vec![disjoint;7],swept,member_poses,base,rigid,extended}
+        let mut disjoint=vec![aligned_disjoint;7];
+        disjoint[INITIAL_POSE]=initial_disjoint;
+        Self{poses,disjoint,swept,member_poses,base,rigid,mixed,extended}
+    }
+    pub(super) fn initial_alignment_heading(&self,pose:usize)->Option<HexHeading>{
+        (pose==INITIAL_POSE&&self.mixed).then(||HexHeading::ALL[self.base])
     }
     pub(super) fn member_pose(&self,id:u32,anchor:CubeCoord,pose:usize)->(CubeCoord,HexHeading){
         let &(_,p,h)=self.member_poses[pose].iter().find(|(u,_,_)|*u==id).expect("formation member");

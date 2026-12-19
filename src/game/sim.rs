@@ -1451,6 +1451,7 @@ impl SimState {
                 let target_anchor=CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r);
                 let next_pose=step.heading.map(occupancy::heading_index).unwrap_or_else(||FormationFootprint::step_pose(anchor,target_anchor));
                 if !footprint.transition_fits(&self.grid,anchor,pose,target_anchor,next_pose,&blocked){break;}
+                let formation_aligned_heading=footprint.initial_alignment_heading(pose);
                 pose=next_pose;
                 let rigid=members.len()>1;
                 // The whole pose has passed clearance before any member moves.
@@ -1461,7 +1462,7 @@ impl SimState {
                     unit.heading=heading;
                     unit.pos=next;
                     events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range,
-                        formation_from:rigid.then(||CellRef::from_coord(&anchor)),formation_to:rigid.then(||CellRef::from_coord(&target_anchor))});
+                        formation_from:rigid.then(||CellRef::from_coord(&anchor)),formation_to:rigid.then(||CellRef::from_coord(&target_anchor)),formation_aligned_heading});
                 }
                 anchor=target_anchor;
             }
