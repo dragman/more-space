@@ -850,11 +850,41 @@ canvas.addEventListener("pointerup",e=>{
  if(queueSalvage(c))return;
  issueDestination(c,queueMode||e.shiftKey);
 },{signal});
+const cameraKeys=new Set<string>();
+const movementKeys=new Set(["w","a","s","d","q","e"]);
+canvas.addEventListener("pointerdown",()=>canvas.focus({preventScroll:true}),{capture:true,signal});
+canvas.addEventListener("blur",()=>cameraKeys.clear(),{signal});
+window.addEventListener("blur",()=>cameraKeys.clear(),{signal});
+document.addEventListener("visibilitychange",()=>cameraKeys.clear(),{signal});
+window.addEventListener("keyup",e=>cameraKeys.delete(e.key.toLowerCase()),{signal});
 window.addEventListener("keydown",e=>{
- if(playback||lootDialog?.open)return;
- if(e.key.toLowerCase()==="h"||(e.key==="Escape"&&(campaign?selectedIds.some(id=>groupOrders.forUnit(id)):orders.has(selected)))){cancelSelectionOrders();}
- else if(e.key==="Escape"){clearDrill();selectMembers([]);}
+ const dialog=document.querySelector<HTMLDialogElement>("dialog[open]");
+ if(dialog){cameraKeys.clear();if(e.key==="Escape"){e.preventDefault();dialog.close();}return;}
+ if(document.activeElement!==canvas||e.ctrlKey||e.metaKey||e.altKey)return;
+ const key=e.key.toLowerCase();
+ if(movementKeys.has(key)){e.preventDefault();cameraKeys.add(key);return;}
+ if(playback)return;
+ if(key==="tab"&&!e.shiftKey&&element("modeBtn")){e.preventDefault();if(!e.repeat)button("modeBtn").click();return;}
+ if(key===" "){e.preventDefault();if(!e.repeat&&tactical&&!button("endTurn").disabled)button("endTurn").click();return;}
+ if(e.repeat)return;
+ if(key==="f"){e.preventDefault();focusSelection();}
+ else if(key==="h"||(key==="escape"&&(campaign?selectedIds.some(id=>groupOrders.forUnit(id)):orders.has(selected)))){e.preventDefault();cancelSelectionOrders();}
+ else if(key==="escape"){e.preventDefault();clearDrill();selectMembers([]);}
 },{signal});
+function tickKeyboardCamera(){
+ if(!cameraKeys.size||document.activeElement!==canvas||document.querySelector("dialog[open]"))return;
+ const dt=Math.min(.05,engine.getDeltaTime()/1000);
+ const x=Number(cameraKeys.has("d"))-Number(cameraKeys.has("a"));
+ const z=Number(cameraKeys.has("w"))-Number(cameraKeys.has("s"));
+ const rotation=Number(cameraKeys.has("e"))-Number(cameraKeys.has("q"));
+ if(rotation)cam.alpha+=rotation*dt*1.5;
+ if(x||z){
+  const right=cam.getDirection(Axis.X);right.y=0;right.normalize();
+  const forward=cam.getDirection(Axis.Z);forward.y=0;forward.normalize();
+  const speed=cam.radius*dt*.8/Math.hypot(x,z);
+  cam.target.addInPlace(right.scale(x*speed)).addInPlace(forward.scale(z*speed));
+ }
+}
 canvas.addEventListener("wheel",e=>{e.preventDefault();if(!e.shiftKey||e.ctrlKey||e.metaKey){cam.radius=Math.max(7,Math.min(maxZoom,cam.radius*Math.exp(e.deltaY*.003)));return;}const dx=cam.getDirection(Axis.X);dx.y=0;dx.normalize();const dz=cam.getDirection(Axis.Z);dz.y=0;dz.normalize();cam.target.addInPlace(dx.scale(e.deltaX*cam.radius*.001)).addInPlace(dz.scale(-e.deltaY*cam.radius*.001));},{passive:false,signal});
 if(element("focusSelection"))button("focusSelection").onclick=()=>focusSelection();
 if(element("multiSelect"))button("multiSelect").onclick=()=>{clearDrill();multiSelect=!multiSelect;button("multiSelect").setAttribute("aria-pressed",String(multiSelect));if(multiSelect)selectMembers([]);};
@@ -1037,6 +1067,7 @@ void shipModels.load().then(count=>{
 });
 let ready=false;
 engine.runRenderLoop(()=>{
+ tickKeyboardCamera();
  try{tickPlayback(performance.now());}
  catch(error){
   console.error("Turn playback failed",error);
