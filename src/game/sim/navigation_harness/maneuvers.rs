@@ -40,10 +40,10 @@ fn delta(from: HexHeading, to: HexHeading) -> f64 {
 impl Hull {
     fn of(u: &Unit) -> Self {
         let d = u.archetype.hull_dimensions();
-        Self { id:u.id, centre:add(xy(u.pos),turn([3f64.sqrt()*d.centre_offset_ticks() as f64/TICKS_PER_REFERENCE as f64,0.0],angle(u.heading))), angle:angle(u.heading),
+        Self { id:u.id, centre:add(xy(u.pos),turn([3f64.sqrt()*d.centre_offset_ticks() as f64/TICKS_PER_REFERENCE as f64,0.0],angle(occupancy::axis_heading(u.heading)))), angle:angle(u.heading),
             length:f64::from(d.length), width:f64::from(d.width) }
     }
-    fn centre_offset(self) -> Point { turn([3f64.sqrt()*(self.length-1.0)/2.0,0.0],self.angle) }
+    fn centre_offset(self, heading:HexHeading) -> Point { turn([3f64.sqrt()*(self.length-1.0)/2.0,0.0],angle(occupancy::axis_heading(heading))) }
     fn corners(self) -> [Point;4] {
         [[-self.length/2.0,-self.width/2.0],[self.length/2.0,-self.width/2.0],
          [self.length/2.0,self.width/2.0],[-self.length/2.0,self.width/2.0]]
@@ -81,19 +81,22 @@ fn assembly(units: [&Unit;2], heading: HexHeading, order: [usize;2]) -> Vec<Samp
     let mut out=vec![Sample{phase:"unformed",hulls}];
     for i in order {
         let a=hulls[i].angle;
-        let anchor=sub(hulls[i].centre,hulls[i].centre_offset());
+        let start=hulls[i].centre;
+        let anchor=sub(start,hulls[i].centre_offset(units[i].heading));
+        let finish=add(anchor,hulls[i].centre_offset(heading));
         let d=delta(units[i].heading,heading);
         for step in 1..=SAMPLES {
             hulls[i].angle=a+d*step as f64/SAMPLES as f64;
-            hulls[i].centre=add(anchor,hulls[i].centre_offset());
+            hulls[i].centre=add(start,mul(sub(finish,start),step as f64/SAMPLES as f64));
             out.push(Sample{phase:"independent alignment",hulls});
         }
     }
     out
 }
-fn rigid(mut hulls:[Hull;2], from:BodyPose, to:BodyPose) -> Vec<Sample> {
-    let pivot=xy(from.anchor());
-    let translation=sub(xy(to.anchor()),pivot);
+fn rigid(mut hulls:[Hull;2], from:BodyPose, to:BodyPose, pivot_id:u32) -> Vec<Sample> {
+    let hull=hulls.iter().find(|h|h.id==pivot_id).unwrap();
+    let pivot=hull.centre;
+    let translation=sub(add(xy(to.anchor()),hull.centre_offset(to.heading)),pivot);
     let d=delta(from.heading,to.heading);
     let original=hulls;
     let mut out=Vec::new();
@@ -160,7 +163,7 @@ fn navigation_traces_are_repeatable_and_safe_sampled_manoeuvres() {
                     let heading=HexHeading::from_step(&origin,&target).unwrap();
                     let to=BodyPose::at(target,heading);
                     assert!(body.transition_fits(&grid,body.pose(),to,&empty));
-                    let travel=rigid(aligned,body.pose(),to);
+                    let travel=rigid(aligned,body.pose(),to,body.pivot_id());
                     for s in &travel {
                         let x=sub(s.hulls[0].centre,s.hulls[1].centre);
                         assert!((dot(x,x)-separation).abs()<EPS,"rigid spacing");
@@ -169,7 +172,7 @@ fn navigation_traces_are_repeatable_and_safe_sampled_manoeuvres() {
                     let arrived=travel.last().unwrap().hulls;
                     for ((id,at,_),h) in body.member_cells(to).iter().zip(arrived) {
                         assert_eq!(*id,h.id);
-                        let error=sub(add(xy(*at),h.centre_offset()),h.centre);
+                        let error=sub(add(xy(*at),h.centre_offset(heading)),h.centre);
                         assert!(dot(error,error)<EPS,"canonical endpoint");
                         assert!((h.angle-angle(heading)).cos()>1.0-EPS,"common heading");
                     }

@@ -46,9 +46,6 @@ const button=(id:string)=>document.querySelector<HTMLButtonElement>("#"+id)!;
 const unwrap=<T,>(json:string):T=>{const r=JSON.parse(json);if(!r.ok)throw Error(JSON.stringify(r));return r.value;};
 const world=(p:Pick<Cell,"q"|"r">,y=0)=>{const {x,z}=axialToWorld(p);return new Vector3(x,y,z);};
 const key=(q:number,r:number)=>q+","+r;
-// The navigation anchor is the rear cell; the mesh centre is half a
-// reference spacing forward for each additional unit of hull length.
-const hullOffset=(length:number,yaw:number)=>world(hullCentre({q:0,r:0},length,yaw));
 
 function startScene(initial:Log,deploymentSeed:bigint,env:EnvironmentDescriptor,campaign?:CampaignUI):()=>void {
 let log=initial;
@@ -993,7 +990,7 @@ function tickPlayback(now:number){
      // Contacts and coverage data update only at canonical turn boundaries.
      const members=p.previousUnits.filter(u=>selectedIds.includes(u.id)&&u.team_id===0);
      const offset=Vector3.Zero();
-     for(const u of members){const root=units.get(u.id);if(root)offset.addInPlace(root.position.subtract(hullOffset(u.hull_dimensions.length,root.rotation.y)).subtract(world(u.pos,.35)));}
+     for(const u of members){const root=units.get(u.id);if(root)offset.addInPlace(root.position.subtract(world(hullCentre(u.pos,u.hull_dimensions.length,headingYaw(u.heading)),.35)));}
      if(members.length){offset.y=0;tacticalOverlay.movePerception(offset.scale(1/members.length));}
      for(const planned of plannedRoutes)movementOverlay.consumeRouteSteps(planned.unitIds[0],completedRouteSteps(planned,p.tracks,elapsed,stepMs));
     }

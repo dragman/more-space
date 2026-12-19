@@ -61,7 +61,13 @@ fn spacings(units:&[Unit],orders:&[Order])->Vec<i64> {
             let a=units.iter().find(|u|u.id==*id).unwrap();
             for other in &order.ids[i+1..] {
                 let b=units.iter().find(|u|u.id==*other).unwrap();
-                out.push(squared_spacing(a.pos,b.pos));
+                // Double the physical centres to retain exact integer half-cell spacing.
+                let centre=|u:&Unit| {
+                    let cells:Vec<_>=u.occupied_cells().collect();
+                    if cells.len()==2 {c(cells[0].x+cells[1].x,cells[0].z+cells[1].z)}
+                    else {c(2*u.pos.x,2*u.pos.z)}
+                };
+                out.push(squared_spacing(centre(a),centre(b)));
             }
         }
     }
@@ -130,9 +136,11 @@ pub fn run_navigation(scenario:&str,seed:u64,max_turns:u32)->Result<Value,&'stat
     for (i,p) in walls.into_iter().enumerate(){sim.units.push(unit(100+i as u32,0,scout,p,east));}
     let rotation=(seed%6) as usize;
     for u in &mut sim.units {
+        let rotated:Vec<_>=u.occupied_cells().map(|p|rotate(p,rotation)).collect();
         u.pos=rotate(u.pos,rotation);
         let h=HexHeading::ALL.iter().position(|&h|h==u.heading).unwrap();
         u.heading=HexHeading::ALL[(h+rotation)%6];
+        if rotated.len()==2 && !u.occupies(rotated[1]) {u.pos=rotated[1];}
     }
     for order in &mut orders {order.target=rotate(order.target,rotation);}
     for zone in &mut sim.extraction_zones {
@@ -349,11 +357,10 @@ mod tests{
                         assert!(body.advance(&grid,next,&blocked));
                         assert_eq!(body.pose().anchor(),target);
                         assert_eq!(body.pivot_id(),initial.pivot_id());
-                        let rotation=(occupancy::heading_index(next.heading)+6-occupancy::heading_index(initial.pose().heading))%6;
-                        for ((id,old,_),(next_id,new,_)) in positions.iter().zip(body.member_cells(body.pose())) {
-                            let relative=rotate(c(old.x-origin.x,old.z-origin.z),rotation);
+                        // Membership and physical centre separation remain rigid;
+                        // non-pivot reference cells may rebase on reversal.
+                        for ((id,_,_),(next_id,_,_)) in positions.iter().zip(body.member_cells(body.pose())) {
                             assert_eq!(*id,next_id);
-                            assert_eq!(new,c(target.x+relative.x,target.z+relative.z),"members must orbit the shared pivot");
                         }
                         assert_eq!(body.separation_signature(body.pose()),signature);
                         assert!(body.physically_disjoint());
@@ -370,6 +377,24 @@ mod tests{
         println!("RIGID_BODY_TIGHT_MATRIX {}",json!({"cases":cases,"rotations":rotations,"failures":0}));
     }
     #[test]
+    fn navigation_traces_are_repeatable_and_safe_pivot_reversal_keeps_dread_hull_centre(){
+        use super::super::formation_body::{FormationBody,BodyPose};
+        let grid=Grid::new(8);
+        for heading in HexHeading::ALL {
+            let dread=unit(1,0,AiArchetype::Dreadnaught,c(0,0),heading);
+            let scout=unit(2,0,AiArchetype::Scout,c(3,0),heading);
+            let body=FormationBody::join(&grid,&[&dread,&scout],&HashSet::new()).unwrap();
+            assert_eq!(body.pose().heading,heading);
+            assert_eq!(body.pivot_id(),1);
+            let opposite=HexHeading::ALL[(occupancy::heading_index(heading)+3)%6];
+            let reversed=BodyPose::at(body.pose().anchor(),opposite);
+            let before=body.member_cells(body.pose());
+            let after=body.member_cells(reversed);
+            assert_eq!(before[0],after[0],"pivot dread retains both occupied cells");
+            assert_eq!(body.separation_signature(body.pose()),body.separation_signature(reversed));
+        }
+    }
+    #[test]
     fn navigation_traces_are_repeatable_and_safe_rigid_body_join_rejects_overlap(){
         use super::super::formation_body::FormationBody;
         let grid=Grid::new(8);
@@ -377,7 +402,7 @@ mod tests{
         let b=unit(2,0,AiArchetype::Scout,c(0,0),HexHeading::East);
         assert!(FormationBody::join(&grid,&[&a,&b],&HashSet::new()).is_err());
         // The scout is in the forward cell: a different common heading
-        // is needed to make the rear-anchored hull physically disjoint.
+        // is needed to make the axis-anchored hull physically disjoint.
         let touching=unit(2,0,AiArchetype::Scout,c(1,0),HexHeading::East);
         assert!(a.occupies(touching.pos));
         let body=FormationBody::join(&grid,&[&a,&touching],&HashSet::new()).unwrap();

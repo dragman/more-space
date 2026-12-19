@@ -962,14 +962,16 @@ fn campaign_dreadnaught_rotates_its_footprint_with_movement() {
 }
 
 #[test]
-fn all_six_headings_align_dreadnaught_with_forward_axis(){
+fn opposing_headings_share_exact_dreadnaught_occupancy(){
     let hull=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
     let at=CubeCoord::new(0,0,0);
     for h in HexHeading::ALL{
         let cells:Vec<_>=hull.cells_at(at,h).collect();
         assert_eq!(cells.len(),2);
         assert_eq!(cells[0],at);
-        assert_eq!(HexHeading::from_step(&at,&cells[1]),Some(h));
+        assert_eq!(HexHeading::from_step(&at,&cells[1]),Some(occupancy::axis_heading(h)));
+        let opposite=HexHeading::ALL[(occupancy::heading_index(h)+3)%6];
+        assert_eq!(cells,hull.cells_at(at,opposite).collect::<Vec<_>>());
     }
 }
 
@@ -1036,7 +1038,7 @@ fn physical_hull_dimensions_rasterise_independently_of_grid_resolution() {
         assert_eq!(cells.len(), fine.cells_at(origin, HexHeading::East).count());
         assert!(cells.contains(&origin));
         let centre_forward=coarse.cells_at(origin,heading).nth(1).unwrap();
-        // Fine-grid physical midpoint is one fine cell in front of the anchor.
+        // Fine-grid physical midpoint is one fine cell along the undirected axis.
         assert!(cells.iter().all(|p|cells.contains(&CubeCoord::new(2*centre_forward.x-p.x,2*centre_forward.y-p.y,2*centre_forward.z-p.z))));
     }
 }

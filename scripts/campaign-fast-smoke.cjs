@@ -198,7 +198,7 @@ async function waitTurn(page,turn) {
     const x=Math.sqrt(3)*(q+r/2),z=1.5*r,n=Math.hypot(x,z);
     return (x*forward.x+z*forward.z)/n;
    });
-   assert.ok(Math.max(...axis)>.999);
+   assert.ok(Math.max(...axis.map(Math.abs))>.999);
    const cells=JSON.parse(wasm.hex_window(0,0,log.grid_radius)).cells;
    const visible=cells.filter(c=>log.units.some(u=>{
     if(u.team_id!==0||u.hp<=0)return false;

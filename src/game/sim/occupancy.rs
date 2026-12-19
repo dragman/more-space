@@ -15,11 +15,12 @@ fn add(p: CubeCoord, delta: CubeCoord) -> CubeCoord {
 #[derive(Debug, Clone)]
 pub(super) struct Footprint {
     offsets: Vec<CubeCoord>,
+    undirected_axis: bool,
 }
 
 impl Default for Footprint {
     fn default() -> Self {
-        Self { offsets: vec![CubeCoord::new(0, 0, 0)] }
+        Self { offsets: vec![CubeCoord::new(0, 0, 0)], undirected_axis: false }
     }
 }
 
@@ -31,14 +32,14 @@ impl Footprint {
             offsets.iter().copied().collect::<HashSet<_>>().len() != offsets.len() {
             return None;
         }
-        Some(Self { offsets })
+        Some(Self { offsets, undirected_axis: false })
     }
 
     pub(super) fn for_campaign_hull(archetype: AiArchetype) -> Self {
         Self::from_dimensions(archetype.hull_dimensions(), CELL_STEP_TICKS)
     }
 
-    /// Rasterise an east-facing physical rectangle from its rear anchor against pointy hexes.
+    /// Rasterise an east-facing physical rectangle from its axis reference cell against pointy hexes.
     /// The cell circumradius is cell_ticks / TICKS_PER_REFERENCE world units.
     /// Positive-area overlap counts; mere edge/corner contact does not.
     pub(super) fn from_dimensions(dimensions: HullDimensions, cell_ticks: u64) -> Self {
@@ -72,11 +73,11 @@ impl Footprint {
         }
         // Stable anchor-first order at reference scale.
         offsets.sort_by_key(|p| (p.distance_from_origin(), p.x, p.z));
-        Self::from_offsets(offsets).expect("valid rasterised footprint")
+        Self { undirected_axis: true, ..Self::from_offsets(offsets).expect("valid rasterised footprint") }
     }
     pub(super) fn is_extended(&self)->bool {self.offsets.len()>1}
     pub(super) fn cells_at(&self,anchor:CubeCoord,heading:HexHeading)->impl Iterator<Item=CubeCoord>+'_ {
-        let turns=(heading_index(heading)+5)%6;
+        let turns=(heading_index(if self.undirected_axis {axis_heading(heading)} else {heading})+5)%6;
         self.offsets.iter().map(move |&delta|{
             let mut p=delta;
             for _ in 0..turns {p=CubeCoord::new(-p.y,-p.z,-p.x);}
@@ -90,6 +91,16 @@ impl Footprint {
 
 pub(super) fn heading_index(h:HexHeading)->usize {
     HexHeading::ALL.iter().position(|&v|v==h).expect("canonical heading")
+}
+// An elongated symmetric hull has three undirected axes, not six distinct
+// footprints. Its reference cell is the same for both opposing headings.
+pub(super) fn axis_heading(h:HexHeading)->HexHeading {
+    match h {
+        HexHeading::West=>HexHeading::East,
+        HexHeading::NorthWest=>HexHeading::SouthEast,
+        HexHeading::SouthWest=>HexHeading::NorthEast,
+        _=>h,
+    }
 }
 pub(super) fn rotation_path(from:HexHeading,to:HexHeading)->Vec<HexHeading>{
     let a=heading_index(from) as i32;

@@ -431,10 +431,13 @@ mod tests {
         let (mut state,_)=fixture();
         state.units[1].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
         state.units[1].heading=HexHeading::West;
-        state.units[1].pos=CubeCoord::new(3,-3,0);
+        // The west-facing hull uses the same two cells as east-facing;
+        // only its second cell overlaps this zone.
+        state.extraction_zones[0].cells=vec![CellRef::from_coord(&CubeCoord::new(0,0,0)),CellRef::from_coord(&CubeCoord::new(2,-2,0))];
+        state.units[1].pos=CubeCoord::new(1,-1,0);
         assert_eq!(state.group_zone(&[1,2]),Some(1));
         assert_eq!(state.requirement(&state.units[1],&[1,2],Some(1)),6);
-        state.units[1].pos=CubeCoord::new(4,-4,0);
+        state.units[1].pos=CubeCoord::new(3,-3,0);
         assert_eq!(state.group_zone(&[1,2]),Some(1));
         assert_eq!(state.requirement(&state.units[1],&[1,2],Some(1)),8);
     }

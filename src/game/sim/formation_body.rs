@@ -2,7 +2,7 @@
 //! The pose and member offsets use fixed world ticks in a 60-degree basis.
 //! Only the external map adapter projects them onto the navigation lattice.
 use super::{CubeCoord, Grid, HexHeading, HullDimensions, Unit, Footprint};
-use super::occupancy::{heading_index, rotation_path};
+use super::occupancy::{heading_index, axis_heading, rotation_path};
 use crate::hex::{CELL_STEP_TICKS,TICKS_PER_REFERENCE};
 use std::collections::HashSet;
 
@@ -33,6 +33,9 @@ impl WorldTicks {
     }
 }
 fn turns(h:HexHeading)->usize {(heading_index(h)+5)%6} // East is the local +q axis.
+fn centre_offset(dimensions:HullDimensions,heading:HexHeading)->WorldTicks {
+    WorldTicks{q:dimensions.centre_offset_ticks(),r:0}.rotated(turns(axis_heading(heading)))
+}
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub(super) struct BodyPose {
@@ -63,6 +66,7 @@ struct MemberGeometry {
 pub(super) struct FormationBody {
     pivot_id:u32,
     members:Vec<MemberGeometry>,
+    pivot_dimensions:HullDimensions,
     pose:BodyPose,
 }
 
@@ -90,12 +94,14 @@ impl FormationBody {
         for delta in [0usize,1,5,2,4,3] {
             let heading=HexHeading::ALL[(base+delta)%6];
             let orientation=turns(heading);
+            let pivot_dimensions=pivot.archetype.hull_dimensions();
+            let pivot_centre=origin.add(centre_offset(pivot_dimensions,heading));
             let geometry=sorted.iter().map(|u|MemberGeometry{
-                id:u.id,local:WorldTicks::from_cell(u.pos).sub(origin).rotated((6-orientation)%6),
+                id:u.id,local:WorldTicks::from_cell(u.pos).add(centre_offset(u.archetype.hull_dimensions(),heading)).sub(pivot_centre).rotated((6-orientation)%6),
                 dimensions:u.archetype.hull_dimensions(),
                 raster:Footprint::from_dimensions(u.archetype.hull_dimensions(),CELL_STEP_TICKS),
             }).collect();
-            let body=Self{pivot_id:pivot.id,members:geometry,pose:BodyPose{position:origin,heading}};
+            let body=Self{pivot_id:pivot.id,members:geometry,pivot_dimensions,pose:BodyPose{position:origin,heading}};
             if body.physically_disjoint()&&body.fits(grid,body.pose,blocked){return Ok(body);}
         }
         Err("no legal common orientation at member anchors")
@@ -107,7 +113,7 @@ impl FormationBody {
         let reference=i128::from(TICKS_PER_REFERENCE);
         self.members.iter().enumerate().all(|(i,a)|self.members[i+1..].iter().all(|b|{
             let d=b.local.sub(a.local);
-            let x=2*(i128::from(d.q)+i128::from(b.dimensions.centre_offset_ticks())-i128::from(a.dimensions.centre_offset_ticks()))+i128::from(d.r);
+            let x=2*i128::from(d.q)+i128::from(d.r);
             let y=3*i128::from(d.r);
             let length=(i128::from(a.dimensions.length)+i128::from(b.dimensions.length))*reference;
             let width=(i128::from(a.dimensions.width)+i128::from(b.dimensions.width))*reference;
@@ -115,7 +121,10 @@ impl FormationBody {
         }))
     }
     pub(super) fn member_positions(&self,pose:BodyPose)->Vec<(u32,WorldTicks)>{
-        self.members.iter().map(|m|(m.id,pose.position.add(m.local.rotated(turns(pose.heading))))).collect()
+        // Rotate physical centres around the pivot hull's centre. Rebase
+        // each anchor onto its undirected occupied axis after rotation.
+        let pivot_centre=pose.position.add(centre_offset(self.pivot_dimensions,pose.heading));
+        self.members.iter().map(|m|(m.id,pivot_centre.add(m.local.rotated(turns(pose.heading))).sub(centre_offset(m.dimensions,pose.heading)))).collect()
     }
     /// Adapter for existing hex obstacles and extraction cells. Individual
     /// masks may overlap; they are not used to detect member collisions.
@@ -168,7 +177,8 @@ impl FormationBody {
     }
     #[cfg(test)]
     pub(super) fn separation_signature(&self,pose:BodyPose)->Vec<i128>{
-        let positions=self.member_positions(pose);
+        let pivot=pose.position.add(centre_offset(self.pivot_dimensions,pose.heading));
+        let positions:Vec<_>=self.members.iter().map(|m|(m.id,pivot.add(m.local.rotated(turns(pose.heading))))).collect();
         positions.iter().enumerate().flat_map(|(i,(_,a))|
             positions[i+1..].iter().map(move |(_,b)|a.squared_distance(*b))).collect()
     }

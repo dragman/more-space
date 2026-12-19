@@ -232,18 +232,18 @@ assert.deepEqual(sampleMovement(fastTrack,heavyNatural),{q:fast.to.q,r:fast.to.r
 console.log("Formation members pace to the slowest visual manoeuvre without idle time");
 
 // The real two-cell hull uses its physical centre as the playback position.
-// For a fixed-anchor half turn its centre follows the straight chord between
-// valid poses, not an orbit around the rear hex. The model rotates independently.
+// Opposite headings use the same two cells, so the physical centre is
+// stationary for a fixed-reference half turn.
 const turn={...first,from:a,to:a,from_heading:"east",to_heading:"west"};
 const [turnTrack]=buildMovementTracks([turn],[{...ship,heading:"east",archetype:"dreadnaught",hull_dimensions:{length:2}}],all,all);
 assert.equal(turnTrack.hullLength,2);
 const turnDuration=movementDuration([turnTrack]);
 const start=sampleShipMotion(turnTrack,0),finish=sampleShipMotion(turnTrack,turnDuration);
-near(start.q,.5);near(start.r,0);near(finish.q,-.5);near(finish.r,0);
+near(start.q,.5);near(start.r,0);near(finish.q,.5);near(finish.r,0);
 for(let i=0;i<=100;i++){
  const p=sampleShipMotion(turnTrack,turnDuration*i/100);
  const f=i/100,ease=f*f*(3-2*f);
- near(p.q,.5-ease);near(p.r,0);
+ near(p.q,.5);near(p.r,0);
  near(Math.cos(p.yaw-headingYaw("east")-Math.PI*ease),1);
  near(p.roll,0);
 }
@@ -256,7 +256,7 @@ for(const from of headings)for(const to of headings)for(const end of [a,cell(2,-
  assert.deepEqual(p,{...hullCentre(a,2,headingYaw(from)),yaw:headingYaw(from),height:0,pitch:0,roll:0});
  assert.deepEqual(q,{...hullCentre(end,2,headingYaw(to)),yaw:headingYaw(to),height:0,pitch:0,roll:0});
 }
-console.log("Two-cell hull centre travels independently of rear-anchor yaw");
+console.log("Two-cell hull centre travels independently of reference-cell yaw");
 
 // Reversing direction must not oversteer or unwind. The previous tangent
 // blend travelled almost a full revolution for a requested half turn.
@@ -282,3 +282,18 @@ for(const archetype of ["scout","dreadnaught"]){
  assert.ok(mid.r<-.05&&mid.r>-.5,"moderate bow follows the side of the turn");
 }
 console.log("180-degree reversals use one smooth turn without oversteer");
+
+// Every opposing heading pair keeps its centre fixed, even when translating.
+for(let i=0;i<6;i++){
+ const from=headings[i],to=headings[(i+3)%6];
+ const stationary=hullCentre(a,2,headingYaw(from));
+ const reversed=hullCentre(a,2,headingYaw(to));
+ near(stationary.q,reversed.q);near(stationary.r,reversed.r);
+ const end=cell(...dirs[(i+3)%6]);
+ const track={unitId:1,archetype:"dreadnaught",hullLength:2,
+   steps:[{...leader,from:a,to:end,from_heading:from,to_heading:to}]};
+ const duration=movementDuration([track]);
+ const first=sampleShipMotion(track,0),last=sampleShipMotion(track,duration);
+ near(last.q-first.q,end.q);near(last.r-first.r,end.r);
+}
+console.log("Opposing headings preserve two-cell hull centre and translation distance");
