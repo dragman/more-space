@@ -175,7 +175,7 @@ const approachScout=(scout,target)=>unwrap(wasm.campaign_submit_formed(1n,0n,JSO
 {
 const hexDistance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
 let fixture;
-for(let seed=42;seed<500&&!fixture;seed++){
+for(let seed=0;seed<500&&!fixture;seed++){
  unwrap(wasm.init_campaign());
  const log=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
  const u=log.units.find(u=>u.team_id===0&&u.archetype==="scout");

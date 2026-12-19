@@ -50,7 +50,7 @@ async function extractionSeed() {
 async function cargoFixture(){
  const wasm=await import("../pkg/more_space.js");
  const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
- for(let seed=42;seed<1000;seed++){
+ for(let seed=0;seed<1000;seed++){
   unwrap(wasm.init_campaign());
   const log=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
   const [scout,dread]=log.units.filter(u=>u.team_id===0);
