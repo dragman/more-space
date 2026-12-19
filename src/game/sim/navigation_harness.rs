@@ -226,9 +226,7 @@ mod tests{
         }
     }
 
-    // Reproduces the per-member pivot deadlock. The next implementation
-    // must rotate the full formation as a rigid body, not translate sideways
-    // with unchanged headings. The live resolver is intentionally unchanged.
+    // Exercise live preview and execution against the rigid-body geometry.
     #[test]
     fn navigation_traces_are_repeatable_and_safe_tight_pair_matrix(){
         let config=SimConfig{grid_radius:8,team_count:2,min_units_per_team:1,max_units_per_team:1,max_loot:0,..SimConfig::default()};
@@ -247,9 +245,12 @@ mod tests{
                 for scout_heading in HexHeading::ALL {
                     for delta in dirs {
                         sim.units=vec![dread.clone(),unit(2,0,AiArchetype::Scout,scout_pos,scout_heading)];
-                        let origin=formation::anchor(&[dread.pos,scout_pos]);
+                        let body=super::super::formation_body::FormationBody::join(&sim.grid,&[&sim.units[0],&sim.units[1]],&HashSet::new()).unwrap();
+                        let origin=body.pose().anchor();
                         let target=c(origin.x+delta.x,origin.z+delta.z);
-                        let ahead=HexHeading::from_step(&origin,&target)==Some(dread_heading);
+                        let heading=HexHeading::from_step(&origin,&target).unwrap();
+                        let ahead=heading==body.pose().heading;
+                        let expected=body.member_cells(super::super::formation_body::BodyPose::at(target,heading));
                         let order=Order{ids:vec![1,2],target,extraction:false};
                         let plan=preview(&sim,&order);
                         *counts.entry("cases").or_default()+=1;
@@ -265,20 +266,27 @@ mod tests{
                             *counts.entry("no_movement").or_default()+=1;
                             if ahead{*counts.entry("forward_no_movement").or_default()+=1;}
                         }
-                        let at_target=formation::anchor(&sim.units.iter().map(|u|u.pos).collect::<Vec<_>>())==target;
+                        let at_target=sim.units.iter().find(|u|u.id==body.pivot_id()).unwrap().pos==target;
                         if !at_target{*counts.entry("not_at_target").or_default()+=1;}
                         if length!=Some(1)&&failures.len()<12{
                             failures.push(json!({"dread_heading":dread_heading,"scout_heading":scout_heading,"scout":CellRef::from_coord(&scout_pos),
                                 "origin":CellRef::from_coord(&origin),"target":CellRef::from_coord(&target),"route_length":length,"moved":moved}));
                         }
                         assert_eq!(collisions(&sim.grid,&sim.units),0);
-                        assert_eq!(sim.units[1].pos.x-sim.units[0].pos.x,scout_pos.x);
-                        assert_eq!(sim.units[1].pos.z-sim.units[0].pos.z,scout_pos.z);
+                        assert_eq!(length,Some(1),"direct route in empty space");
+                        assert_eq!(coord(&plan.origin),origin);
+                        for (id,position,_) in expected {
+                            let actual=sim.units.iter().find(|u|u.id==id).unwrap();
+                            assert_eq!(actual.pos,position,"shared pivot rotation");
+                            assert_eq!(actual.heading,heading,"forward movement");
+                        }
                     }
                 }
             }
         }
         println!("TIGHT_PAIR_MATRIX {}",json!({"counts":counts,"examples":failures}));
+        assert_eq!(counts.get("cases").copied(),Some(2160));
+        assert_eq!(counts.get("not_at_target").copied().unwrap_or(0),0);
         assert_eq!(counts.get("forward_no_movement").copied().unwrap_or(0),0,"aligned direct translation must work");
         assert_eq!(counts.get("no_movement").copied().unwrap_or(0),0,"tight formations must not deadlock in empty space");
     }
