@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: rigid-reserved-deployment
+          - variant: rigid-translate-first
             ref: 93febc64aba0472db09b2d29e9d3943d302c729d
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -78,6 +78,16 @@ jobs:
           """
           assert s.count(marker)==1
           p.write_text(s.replace(marker,trace+marker))
+          PY
+      - name: Prefer translation while retaining the current formation heading (experiment only)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("src/game/sim/occupancy.rs")
+          s=p.read_text()
+          old="if self.rigid&&current!=desired{vec![desired,current]}else{vec![desired]}"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,"if self.rigid&&current!=desired{vec![current,desired]}else{vec![desired]}"))
           PY
       - name: Build existing headless simulation
         run: cargo build --release --bin playtest
