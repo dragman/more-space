@@ -1166,7 +1166,12 @@ engine.runRenderLoop(()=>{
    const testOccupied=(c:Cell)=>log.units.some(s=>s.hp>0&&(s.occupied_cells??[s.pos]).some(p=>p.id===c.id));
    const target=u&&cells.find(c=>!testLootBlocked(c)&&distance(c,u.pos)===1&&!testOccupied(c)&&(!campaign||!log.exits.some(e=>e.pos.id===c.id))&&clickable(c));
    canvas.dataset.testLootTargets=JSON.stringify(Object.fromEntries(log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id)&&clickable(l.pos)&&!friendly().some(u=>u.pos.id===l.pos.id)).map(l=>[l.container_id,project(l.pos)])));
-   canvas.dataset.testShipPositions=JSON.stringify(Object.fromEntries(friendly().map(ship=>[ship.id,project(ship.pos)])));
+   canvas.dataset.testShipPositions=JSON.stringify(Object.fromEntries(friendly().map(ship=>{
+    // Report the physical centre independently of reference-cell rebasing.
+    const occupied=ship.occupied_cells??[ship.pos];
+    const centre={q:occupied.reduce((sum,p)=>sum+p.q,0)/occupied.length,r:occupied.reduce((sum,p)=>sum+p.r,0)/occupied.length};
+    return [ship.id,{...project(ship.pos),centre}];
+   })));
    canvas.dataset.testFormations=JSON.stringify(formations());
    const anchor=selectedAnchor();
    const groupTarget=anchor&&cells.find(c=>!testLootBlocked(c)&&distance(c,anchor)===1&&clickable(c)&&!testOccupied(c)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)&&!log.loot.some(l=>!l.claimed&&visible.has(l.pos.id)&&l.pos.q===u.pos.q+c.q-anchor.q&&l.pos.r===u.pos.r+c.r-anchor.r)));

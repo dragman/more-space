@@ -333,9 +333,11 @@ async function waitTurn(page,turn) {
     console.error("[smoke] mobile destination",JSON.stringify({target,actual:await canvas.getAttribute("data-order"),camera:await canvas.getAttribute("data-camera"),projection:await canvas.getAttribute("data-test-destination")}));
     throw error;
    }
+   let aligned;
    for(let turn=1;turn<=combat.combatTurn;turn++){
     await page.locator("#endTurn").tap();
     await waitTurn(page,turn);
+    if(turn===1)aligned=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    }
    // The same browser session exercises the real combat renderer.
    assert.ok(Number(await canvas.getAttribute("data-combat-shot-count"))>0);
@@ -343,9 +345,10 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator(".combat-effects").isVisible(),false);
    const after=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    const delta=id=>[after[id].to.q-before[id].to.q,after[id].to.r-before[id].to.r];
-   // A rigid rotation preserves the axial offset up to a 60-degree rotation.
-    const relative=positions=>[positions["2"].to.q-positions["1"].to.q,positions["2"].to.r-positions["1"].to.r];
-    let offset=relative(before);
+   // Initial alignment may reposition physical centres; subsequent rigid
+   // rotations preserve their relative centre vector up to 60-degree turns.
+    const relative=positions=>[positions["2"].centre.q-positions["1"].centre.q,positions["2"].centre.r-positions["1"].centre.r];
+    let offset=relative(aligned);
     const finalOffset=relative(after);
     const rotations=[];
     for(let i=0;i<6;i++){
