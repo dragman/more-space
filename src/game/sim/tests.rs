@@ -83,6 +83,7 @@ fn make_test_state() -> SimState {
         team_id: 0,
         archetype: AiArchetype::Scout,
         pos: center,
+        footprint: Footprint::default(),
         heading: HexHeading::NorthWest,
         hp: 16,
         inventory_used: 0,
@@ -97,6 +98,7 @@ fn make_test_state() -> SimState {
         team_id: 1,
         archetype: AiArchetype::Scout,
         pos: enemy,
+        footprint: Footprint::default(),
         heading: HexHeading::West,
         hp: 16,
         inventory_used: 0,
@@ -811,4 +813,85 @@ fn generated_rival_fittings_respect_hull_hardpoints() {
         }
     }
     assert!(scout_modules>0);
+}
+
+
+fn footprint_at(offsets: &[(i32, i32)]) -> Footprint {
+    Footprint::from_offsets(offsets.iter().map(|&(q,r)| CubeCoord::new(q,-q-r,r)).collect()).unwrap()
+}
+
+#[test]
+fn footprint_requires_unique_cells_and_anchor() {
+    assert!(Footprint::from_offsets(vec![]).is_none());
+    assert!(Footprint::from_offsets(vec![CubeCoord::new(1,-1,0)]).is_none());
+    assert!(Footprint::from_offsets(vec![CubeCoord::new(0,0,0);2]).is_none());
+    let station=footprint_at(&[(0,0),(1,0),(1,-1),(0,-1),(-1,0),(-1,1),(0,1)]);
+    let anchor=CubeCoord::new(2,-3,1);
+    assert_eq!(station.cells_at(anchor).collect::<HashSet<_>>().len(),7);
+    assert!(station.cells_at(anchor).all(|p|cube_distance(&p,&anchor)<=1));
+}
+
+#[test]
+fn extended_footprint_detours_and_execution_matches_preview() {
+    let mut sim=make_test_state();
+    sim.units[0].footprint=footprint_at(&[(0,0),(0,1),(0,-1)]);
+    sim.units[1].pos=CubeCoord::new(1,-2,1);
+    assert!(sim.is_occupied_by_unit(&CubeCoord::new(0,-1,1),None));
+    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(2,0)]};
+    let preview=sim.preview_route(&request).unwrap();
+    let steps=preview.legs[0].steps.as_ref().unwrap();
+    assert!(steps.len()>2);
+    let enemy=sim.units[1].pos;
+    for step in steps {
+        let anchor=CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r);
+        assert!(sim.units[0].footprint.cells_at(anchor).all(|p|p!=enemy&&sim.grid.in_bounds(&p)));
+    }
+    let expected:Vec<_>=steps.iter().take(movement_steps(preview.movement_range)).map(|s|s.cell.id.clone()).collect();
+    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
+    let mut events=Vec::new();
+    sim.move_formations(&mut events);
+    let actual:Vec<_>=events.iter().filter_map(|e|match e {SimEvent::UnitMoved{unit_id:1,to,..}=>Some(to.id.clone()),_=>None}).collect();
+    assert_eq!(actual,expected);
+    assert!(!sim.units[0].occupies(enemy));
+    assert_eq!(sim.units[0].occupied_cells().count(),3);
+}
+
+#[test]
+fn remote_hull_cell_cannot_cross_map_boundary() {
+    let mut sim=make_test_state();
+    sim.units[0].footprint=footprint_at(&[(0,0),(1,0)]);
+    let preview=sim.preview_route(&RouteRequest{unit_ids:vec![1],targets:vec![pack_id(5,0)]}).unwrap();
+    assert!(preview.legs[0].steps.is_none());
+}
+
+#[test]
+fn hidden_body_blocks_execution_without_leaking_into_preview() {
+    let mut sim=make_test_state();
+    sim.units[0].stats.scan_range=0;
+    sim.units[1].pos=CubeCoord::new(2,-2,0);
+    sim.units[1].footprint=footprint_at(&[(0,0),(-1,0)]);
+    let target=CubeCoord::new(1,-1,0);
+    assert!(sim.units[1].occupies(target));
+    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(1,0)]};
+    let preview=sim.preview_route(&request).unwrap();
+    let steps=preview.legs[0].steps.as_ref().unwrap();
+    assert_eq!(steps.len(),1);
+    assert!(steps[0].uncertain);
+    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
+    let mut events=Vec::new();
+    sim.move_formations(&mut events);
+    assert_eq!(sim.units[0].pos,CubeCoord::new(0,0,0));
+    assert!(!events.iter().any(|e|matches!(e,SimEvent::UnitMoved{..})));
+}
+
+#[test]
+fn rigid_formation_rejects_overlapping_member_footprints() {
+    let mut sim=make_test_state();
+    let mut second=sim.units[0].clone();
+    second.id=3;
+    second.pos=CubeCoord::new(1,-1,0);
+    sim.units[0].footprint=footprint_at(&[(0,0),(1,0)]);
+    sim.units.push(second);
+    let preview=sim.preview_route(&RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(1,0)]}).unwrap();
+    assert!(preview.legs[0].steps.is_none());
 }

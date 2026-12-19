@@ -16,6 +16,8 @@ const EPSILON: f64 = 1e-4;
 mod types;
 mod extraction;
 mod navigation;
+mod occupancy;
+use occupancy::{BlockerKnowledge, Footprint, FormationFootprint};
 pub use navigation::{RouteRequest, RoutePreview};
 pub use extraction::ExtractionStatus;
 pub use types::*;
@@ -131,6 +133,7 @@ struct Unit {
     team_id: TeamId,
     archetype: AiArchetype,
     pos: CubeCoord,
+    footprint: Footprint,
     heading: HexHeading,
     hp: i32,
     inventory_used: u32,
@@ -750,7 +753,7 @@ impl SimState {
 
     fn spawn_extraction_zones(&mut self, environment: DeploymentEnvironment, seed: u64) {
         let cells: Vec<_> = self.grid.cells.iter().map(|c| c.coord).collect();
-        let blocked: Vec<_> = self.units.iter().map(|u|u.pos)
+        let blocked: Vec<_> = self.units.iter().flat_map(Unit::occupied_cells)
             .chain(self.loot.iter().map(|l|l.pos)).collect();
         let preferred = self.units.iter().find(|u|u.team_id==0).and_then(|unit|
             self.exits.iter().copied().filter(|c|!blocked.contains(c))
@@ -786,6 +789,7 @@ impl SimState {
             team_id,
             archetype,
             pos,
+            footprint: Footprint::default(),
             heading: HexHeading::at_spawn(id, &pos),
             hp: stats.hp_max,
             inventory_used: 0,
@@ -956,16 +960,10 @@ impl SimState {
         self.random_far_cell(rng, from, min_dist)
     }
 
-    // Formed expeditions use physical salvage obstacles. The legacy simulator
-    // still collects loot by moving onto it.
-    fn blocks_movement_as_loot(&self, pos: CubeCoord) -> bool {
-        self.environment.is_some() && self.loot.iter().any(|l| !l.claimed && l.pos == pos)
-    }
-
     fn is_occupied_by_unit(&self, coord: &CubeCoord, except_unit_id: Option<u32>) -> bool {
         self.units
             .iter()
-            .any(|unit| unit.hp > 0 && Some(unit.id) != except_unit_id && unit.pos == *coord)
+            .any(|unit| unit.hp > 0 && Some(unit.id) != except_unit_id && unit.occupies(*coord))
     }
 
     pub fn tick<R: Rng>(&mut self, rng: &mut R) -> TurnLog {
@@ -1378,12 +1376,16 @@ impl SimState {
             }
             let budget=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
             let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {continue;};
+            let origin=formation::anchor(&members.iter().map(|&i|self.units[i].pos).collect::<Vec<_>>());
+            let footprint=FormationFootprint::new(origin,members.iter().map(|&i| &self.units[i]));
+            let blocked=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Actual);
             for step in route.into_iter().take(movement_steps(budget)) {
+                let target_anchor=CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r);
+                if !footprint.fits(&self.grid,target_anchor,&blocked){break;}
                 let positions:Vec<_>=members.iter().map(|&i|self.units[i].pos).collect();
                 let anchor=formation::anchor(&positions);
                 let delta=(step.cell.q-anchor.x,-step.cell.q-step.cell.r-anchor.y,step.cell.r-anchor.z);
                 let destinations:Vec<_>=positions.iter().map(|c|CubeCoord::new(c.x+delta.0,c.y+delta.1,c.z+delta.2)).collect();
-                if !destinations.iter().all(|pos|self.grid.in_bounds(pos)&&!self.blocks_movement_as_loot(*pos)&&!self.units.iter().any(|u|u.hp>0&&!order.unit_ids.contains(&u.id)&&u.pos==*pos)){break;}
                 // Validate every destination before changing any position.
                 for (&i,next) in members.iter().zip(destinations) {
                     let unit=&mut self.units[i];

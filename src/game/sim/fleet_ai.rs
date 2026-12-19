@@ -158,19 +158,9 @@ impl SimState {
             .iter()
             .filter(|u| u.team_id != team && u.hp > 0 && visible(u.pos))
             .collect();
-        let mut occupied: HashSet<_> = self
-            .units
-            .iter()
-            .filter(|u| u.hp > 0 && u.team_id != team && visible(u.pos))
-            .map(|u| u.pos)
-            .collect();
-        occupied.extend(self.loot.iter().filter(|l| !l.claimed && visible(l.pos)).map(|l| l.pos));
-        let fits = |p| {
-            positions.iter().all(|&v| {
-                let to = translated(v, anchor, p);
-                self.grid.in_bounds(&to) && !occupied.contains(&to)
-            })
-        };
+        let occupied = self.movement_blockers(&ids, BlockerKnowledge::FleetAi(team));
+        let footprint = FormationFootprint::new(anchor, members.iter().copied());
+        let fits = |p| footprint.fits(&self.grid, p, &occupied);
         let range = members
             .iter()
             .map(|u| u.stats.movement_range)
