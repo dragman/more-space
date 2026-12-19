@@ -99,7 +99,7 @@ pub fn run_navigation(scenario:&str,seed:u64,max_turns:u32)->Result<Value,&'stat
         "turn-clearance"=>{
             sim.units=vec![unit(1,0,dread,c(0,0),east),unit(2,0,scout,c(4,0),east)];
             orders[0].target=c(0,1);
-            walls.push(c(0,-1));
+            // Unobstructed shared-pivot turn; blocked turns are tested separately.
         },
         "narrow"|"blocked"=>{
             // Divide the board at q=0. The narrow case has a two-cell gap;
