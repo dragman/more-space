@@ -1,0 +1,42 @@
+const { chromium }=require("playwright");
+const assert=require("node:assert/strict");
+const base="http://127.0.0.1:4173/more-space";
+const mobile=process.argv.includes("--mobile");
+(async()=>{
+ const browser=await chromium.launch({headless:true,args:["--enable-webgl","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+ try{
+  const page=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:960,height:720},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
+  page.on("console",m=>{if(m.text().startsWith("[gesture]"))console.log(m.text());});
+  await page.goto(base+"/campaign-3d.html?seed=247&test=1&lite=1");
+  await page.locator("#deployBtn").click();
+  await page.waitForFunction(()=>document.querySelector("#scene")?.dataset.ready==="true",null,{timeout:45000});
+  const canvas=page.locator("#scene"),r=await canvas.boundingBox();
+  const x=r.x+r.width/2,y=r.y+r.height/2;
+  const state=async()=> (await canvas.getAttribute("data-camera")).split(":").map(Number);
+  const changed=async(before,index,sign=0)=>page.waitForFunction(({before,index,sign})=>{
+   const a=document.querySelector("#scene").dataset.camera.split(":").map(Number);
+   const d=a[index]-before[index];return sign?d*sign>.01:Math.abs(d)>.01;
+  },{before,index,sign},{timeout:5000});
+  if(!mobile){
+   await canvas.focus();await page.mouse.move(x,y);
+   for(const delta of [120,-120]){const b=await state();await page.mouse.wheel(0,delta);await changed(b,2,Math.sign(delta));}
+   for(const [key,index] of [["d",3],["q",0]]){const b=await state();await page.keyboard.down(key);try{await changed(b,index);}finally{await page.keyboard.up(key);}}
+   await page.keyboard.press("f");
+   const mode=await canvas.getAttribute("data-mode");await page.keyboard.press("Tab");assert.notEqual(await canvas.getAttribute("data-mode"),mode);
+   await page.keyboard.press("Tab");assert.equal(await canvas.getAttribute("data-mode"),mode);
+  }else{
+   const cdp=await page.context().newCDPSession(page);
+   try{
+    const touch=(type,touchPoints)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints});
+    const b=await state();
+    await touch("touchStart",[{x:x-100,y,id:1}]);
+    await page.waitForTimeout(100);
+    await touch("touchStart",[{x:x-100,y,id:1},{x:x+100,y,id:2}]);
+    for(let i=1;i<=10;i++){await touch("touchMove",[{x:x-100+i*6,y,id:1},{x:x+100-i*6,y,id:2}]);await page.waitForTimeout(35);}
+    await touch("touchEnd",[]);
+    await changed(b,2,1);
+   }finally{await cdp.detach();}
+  }
+  console.log("Control smoke passed",mobile?"mobile":"desktop");
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
