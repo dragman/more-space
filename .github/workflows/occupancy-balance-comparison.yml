@@ -14,12 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: baseline
-            ref: c1bb5ec85b88cf75e0a5c47e585c08b9732f6d7e
-          - variant: extended
-            ref: 245d8f3908b5d30626d4a754d725bd8945e78e59
           - variant: overlap
-            ref: e65ebbd1595ab72ead6e14133418f44dd31f34b8
+            ref: a3e48f9d5a8ac7a9a94c6954c97c73449defca78
+          - variant: shared
+            ref: a9174fcbcb4c21fe37d0daae31f88787eab3b111
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -49,6 +47,36 @@ jobs:
             target/release/playtest campaign --seed "$seed" --expeditions 10 --max-turns 60 --agent opportunist --strategy fixed --module-salvage > "balance-artifacts/campaign/$seed.json"
             target/release/playtest economy --seed "$seed" --expeditions 10 --max-turns 60 --scenario equal --rule pressure > "balance-artifacts/economy/$seed.json"
           done
+      - name: Summarise matched results
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, hashlib, collections
+          root=pathlib.Path("balance-artifacts")
+          economy=collections.Counter()
+          hulls=collections.defaultdict(collections.Counter)
+          terminal=collections.Counter()
+          assets=[]
+          hashes={}
+          for seed in range(0,100,10):
+              e=json.loads((root/"economy"/f"{seed}.json").read_text())
+              for row in e["rounds"]:
+                  for owner in row["owners"]:
+                      economy.update({k:owner[k] for k in ("deployed","returned","destroyed","stranded")})
+              hashes[seed]=hashlib.sha256(json.dumps(e,sort_keys=True).encode()).hexdigest()
+              c=json.loads((root/"campaign"/f"{seed}.json").read_text())
+              terminal[c["terminal"]]+=1
+              assets.append(c["final_state"]["asset_value"])
+              for row in c["rounds"]:
+                  types={ship["id"]:ship["archetype"] for ship in row["before"]["fleet"]}
+                  for k in ("deployed","returned","destroyed","stranded"):
+                      for item in row["settlement"][k]:
+                          sid=item["id"] if isinstance(item,dict) else item
+                          hulls[types[sid]][k]+=1
+          result={"economy":economy,"economy_hashes":hashes,"campaign_hulls":hulls,"campaign_terminal":terminal,"mean_assets":sum(assets)/len(assets)}
+          summary=json.dumps(result,sort_keys=True)
+          print(summary)
+          (root/"summary.json").write_text(summary)
+          PY
       - name: Publish raw simulations
         if: always()
         uses: actions/upload-artifact@v4
