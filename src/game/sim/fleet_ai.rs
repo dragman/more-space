@@ -581,8 +581,16 @@ mod tests {
     }
 
     #[test]
-    fn compact_fleet_translates_together_and_retains_search_goal() {
+    fn compact_fleet_moves_rigidly_and_retains_search_goal() {
         let (mut sim, mut rng) = fixture(Role::Scavenger);
+        let local_pose=|sim:&SimState|{
+            let a=sim.units.iter().find(|u|u.id==2).unwrap();
+            let b=sim.units.iter().find(|u|u.id==3).unwrap();
+            let heading=occupancy::heading_index(a.heading);
+            (occupancy::rotate_offset(occupancy::offset(b.pos,a.pos),(6-heading)%6),
+             (occupancy::heading_index(b.heading)+6-heading)%6)
+        };
+        let original=local_pose(&sim);
         let first = step(&mut sim, &mut rng);
         let goal = sim.rival_fleets[&1].goal.unwrap();
         assert_eq!(goal.kind, Goal::Search);
@@ -590,14 +598,9 @@ mod tests {
             .events
             .iter()
             .any(|e| matches!(e, SimEvent::UnitMoved { unit_id: 2, .. })));
-        let delta = |sim: &SimState| {
-            let a = sim.units.iter().find(|u| u.id == 2).unwrap().pos;
-            let b = sim.units.iter().find(|u| u.id == 3).unwrap().pos;
-            (b.x - a.x, b.z - a.z)
-        };
-        assert_eq!(delta(&sim), (0, 1));
+        assert_eq!(local_pose(&sim),original);
         step(&mut sim, &mut rng);
-        assert_eq!(delta(&sim), (0, 1));
+        assert_eq!(local_pose(&sim),original);
         if sim.rival_fleets[&1].goal.unwrap().kind == Goal::Search {
             assert_eq!(sim.rival_fleets[&1].goal.unwrap().target, goal.target);
         }

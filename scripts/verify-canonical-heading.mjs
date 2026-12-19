@@ -24,9 +24,20 @@ export function verifyCanonicalHeading(previous,resolved){
      assert.ok(pose);
      assert.equal(event.from.id,pose.pos.id);
      assert.equal(event.from_heading,pose.heading);
-     const [dq,dr]=directions[event.to_heading];
-     assert.equal(event.to.q-event.from.q,dq);
-     assert.equal(event.to.r-event.from.r,dr);
+     if(event.formation_from&&event.formation_to){
+       const headings=Object.keys(directions);
+       const n=(headings.indexOf(event.to_heading)-headings.indexOf(event.from_heading)+6)%6;
+       let q=event.from.q-event.formation_from.q,r=event.from.r-event.formation_from.r;
+       for(let i=0;i<n;i++)[q,r]=[q+r,-q];
+       assert.equal(event.to.q,event.formation_to.q+q);
+       assert.equal(event.to.r,event.formation_to.r+r);
+       const dq=event.formation_to.q-event.formation_from.q,dr=event.formation_to.r-event.formation_from.r;
+       assert.equal(Math.max(Math.abs(dq),Math.abs(dr),Math.abs(dq+dr)),1);
+     }else{
+       const [dq,dr]=directions[event.to_heading];
+       assert.equal(event.to.q-event.from.q,dq);
+       assert.equal(event.to.r-event.from.r,dr);
+     }
      poses.set(event.unit_id,{pos:event.to,heading:event.to_heading});
    }
    if(event.type==="attack"){

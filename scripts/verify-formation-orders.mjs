@@ -19,6 +19,7 @@ assert.equal(orders.commands().flatMap(c=>c.unit_ids).length,3);
 assert.equal(new Set(orders.commands().flatMap(c=>c.unit_ids)).size,3);
 orders.cancel([3]);assert.deepEqual(orders.commands(),[{unit_ids:[1,2],to_cell_id:Number(target.id)}]);
 assert.equal(groupAnchor([1,2,3],units,groups).id,groups[0].anchor.id);
+assert.equal(groupAnchor([3,2],units,groups).id,units[1].pos.id);
 orders.reconcile([{...units[0],pos:target}],[]);
 assert.equal(orders.commands().length,0);
 console.log("Formation order queue: append, split, regroup, cancel and casualty reconciliation passed");
@@ -37,7 +38,7 @@ const loot=cell(4,0),members=units.slice(0,2),origin=cell(0,0);
 const preview=g=>{
  const target=[...map.values()].find(c=>c.id===g.targets[0]);
  if(!target)return {origin,movement_range:1,legs:[]};
- const steps=target.q===2&&target.r===0?null:Array.from({length:Math.abs(target.q)+Math.abs(target.r)},()=>({cell:target,uncertain:false}));
+ const steps=target.q===2&&target.r===0?null:Array.from({length:Math.abs(target.q)+Math.abs(target.r)},()=>({cell:target,uncertain:false,members:members.map(u=>({unit_id:u.id,cell:cell(target.q+u.pos.q,target.r+u.pos.r)}))}));
  return {origin,movement_range:1,legs:[{target,steps}]};
 };
 assert.deepEqual(lootApproach(members,cell(1,1),map,preview),{unitId:2,target:undefined});

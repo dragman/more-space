@@ -173,10 +173,16 @@ mod convex {
         let cell=i128::from(CELL_STEP_TICKS);
         let mut vertices=Vec::new();
         let mut radius=0u32;
+        let mut qmin=i32::MAX;
+        let mut qmax=i32::MIN;
+        let mut rmin=i32::MAX;
+        let mut rmax=i32::MIN;
         for &u in members {
             let p=offset(u.pos,origin);
             for c in u.footprint.cells_at(p,u.heading) {
                 radius=radius.max(c.distance_from_origin());
+                qmin=qmin.min(c.x);qmax=qmax.max(c.x);
+                rmin=rmin.min(c.z);rmax=rmax.max(c.z);
                 if u.footprint.dimensions.is_none(){vertices.extend(hexagon(c,cell));}
             }
             if let Some(d)=u.footprint.dimensions {
@@ -184,24 +190,33 @@ mod convex {
             }
         }
         let polygon=hull(vertices);
-        let mut turn_points=Vec::new();
-        for &p in &polygon {
-            let q=p.clockwise();
-            turn_points.extend([p.scale(3),q.scale(3),p.plus(q).scale(2)]);
-        }
-        let sweep=hull(turn_points);
-        // The outer tangent is at most 2/sqrt(3) times the corner's radius.
-        // Twice the furthest occupied cell radius plus margin is conservative.
-        let bound=i32::try_from(radius*2+4).expect("formation too large");
         let mut occupied=Vec::new();
-        let mut turning=Vec::new();
-        for q in -bound..=bound {
-            for r in -bound..=bound {
+        // Physical corners lie inside their occupied hexes. A one-cell
+        // margin around the axial bounds covers any intermediate gap.
+        for q in qmin-1..=qmax+1 {
+            for r in rmin-1..=rmax+1 {
                 let p=CubeCoord::new(q,-q-r,r);
                 let hex=hexagon(p,cell);
                 if !separated(&polygon,&hex) && !separated(&hex,&polygon) {occupied.push(p);}
-                let scaled=hex.map(|p|p.scale(3));
-                if include_sweep && !separated(&sweep,&scaled) && !separated(&scaled,&sweep) {turning.push(p);}
+            }
+        }
+        let mut turning=Vec::new();
+        if include_sweep {
+            let mut turn_points=Vec::new();
+            for &p in &polygon {
+                let q=p.clockwise();
+                turn_points.extend([p.scale(3),q.scale(3),p.plus(q).scale(2)]);
+            }
+            let sweep=hull(turn_points);
+            // Axial components of tangent vertices cannot exceed four thirds
+            // of the endpoint bound. Allow space for the hex corners.
+            let bound=i32::try_from((4*(radius+1)+2)/3+2).expect("formation too large");
+            for q in -bound..=bound {
+                for r in -bound..=bound {
+                    let p=CubeCoord::new(q,-q-r,r);
+                    let scaled=hexagon(p,cell).map(|p|p.scale(3));
+                    if !separated(&sweep,&scaled) && !separated(&scaled,&sweep) {turning.push(p);}
+                }
             }
         }
         (occupied,turning)
@@ -278,7 +293,7 @@ impl Unit {
     pub(super) fn occupies(&self,cell:CubeCoord)->bool{self.occupied_cells().any(|p|p==cell)}
 }
 
-/// A formation's lowest-ID live member is its stable lattice pivot.
+/// The live member nearest the exact centroid is the stable lattice pivot.
 /// Relative positions and relative headings rotate together. State 6 is the
 /// original pose. A singleton retains the existing individual manoeuvre rules.
 pub(super) const INITIAL_POSE:usize=6;
@@ -293,12 +308,14 @@ pub(super) struct FormationFootprint {
 }
 impl FormationFootprint {
     pub(super) fn anchor<'a>(members:impl IntoIterator<Item=&'a Unit>)->CubeCoord {
-        members.into_iter().min_by_key(|u|u.id).expect("nonempty formation").pos
+        let members:Vec<_>=members.into_iter().collect();
+        let pivot=super::formation::pivot_id(members.iter().map(|u|(u.id,u.pos)));
+        members.iter().find(|u|u.id==pivot).expect("nonempty formation").pos
     }
     pub(super) fn new<'a>(origin:CubeCoord,members:impl IntoIterator<Item=&'a Unit>)->Self{
         let mut members:Vec<_>=members.into_iter().collect();
         members.sort_by_key(|u|u.id);
-        let base=heading_index(members[0].heading);
+        let base=heading_index(members.iter().find(|u|u.pos==origin).expect("formation pivot").heading);
         let turns=|pose:usize|if pose==INITIAL_POSE{0}else{(pose+6-base)%6};
         let member_poses:Vec<Vec<_>>=(0..=6).map(|pose|members.iter().map(|u|{
             let n=turns(pose);

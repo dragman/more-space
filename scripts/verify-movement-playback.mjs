@@ -70,3 +70,20 @@ const departed=sampleMovement(large,MOVE_STEP_MS*.7,MOVE_STEP_MS,true);
 assert.ok(Math.abs(departed.r+.5)<1e-10);
 assert.ok(Math.abs(Math.cos(departed.yaw)-Math.cos(headingYaw(first.to_heading)))<1e-10);
 assert.deepEqual(sampleMovement(large,MOVE_STEP_MS),{q:b.q,r:b.r,yaw:headingYaw(first.to_heading)});
+
+ // Two ships turn about one pivot. Separation is constant throughout the
+ // visual rotation, not merely at the canonical start and end points.
+ const pivotFrom=cell(0,0),pivotTo=cell(1,-1);
+ const wingFrom=cell(2,0),wingTo=cell(3,-3);
+ const formation_from=pivotFrom,formation_to=pivotTo;
+ const lead={type:"unit_moved",unit_id:1,from:pivotFrom,to:pivotTo,from_heading:"east",to_heading:"south_east",formation_from,formation_to};
+ const wing={type:"unit_moved",unit_id:2,from:wingFrom,to:wingTo,from_heading:"north_east",to_heading:"east",formation_from,formation_to};
+ const formationTracks=[{unitId:1,steps:[lead]},{unitId:2,steps:[wing]}];
+ for(let i=0;i<=20;i++){
+    const [a,b]=formationTracks.map(t=>sampleMovement(t,MOVE_STEP_MS*i/20));
+    const q=b.q-a.q,r=b.r-a.r;
+    assert.ok(Math.abs(q*q+q*r+r*r-4)<1e-9);
+ }
+ const formationPlan={unitIds:[1,2],route:{origin:pivotFrom,movement_range:1,legs:[{target:pivotTo,steps:[{cell:pivotTo}]}]}};
+ assert.equal(completedRouteSteps(formationPlan,formationTracks,MOVE_STEP_MS),1);
+ console.log("Rigid formation interpolation preserves spacing and retires the shared route");

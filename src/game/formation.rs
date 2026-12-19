@@ -94,11 +94,26 @@ impl FormationBook {
         self.groups.iter().filter_map(|(&id,group)| {
             let members:Vec<_>=units.iter().filter(|u|group.contains(&u.id)&&u.hp>0).collect();
             if members.is_empty(){return None;}
-            let pivot=members.iter().min_by_key(|u|u.id).expect("live formation member");
-            Some(FormationView{id,unit_ids:members.iter().map(|u|u.id).collect(),anchor:pivot.pos.clone(),
+            let pivot=pivot_id(members.iter().map(|u|(u.id,CubeCoord::new(u.pos.q,-u.pos.q-u.pos.r,u.pos.r))));
+            let member=members.iter().find(|u|u.id==pivot).expect("live formation member");
+            Some(FormationView{id,unit_ids:members.iter().map(|u|u.id).collect(),anchor:member.pos.clone(),
                 movement_range:members.iter().map(|u|u.movement_range).min().unwrap_or(0)})
         }).collect()
     }
+}
+
+/// Pick the actual member closest to the exact centroid, breaking ties by ID.
+/// Squared cube norm is invariant under hex rotations and translation. The
+/// chosen pivot therefore remains stable until the membership changes.
+pub(crate) fn pivot_id(positions:impl IntoIterator<Item=(u32,CubeCoord)>)->u32 {
+    let positions:Vec<_>=positions.into_iter().collect();
+    let n=positions.len() as i64;
+    assert!(n>0);
+    let sum=positions.iter().fold([0i64;3],|a,(_,p)|[a[0]+i64::from(p.x),a[1]+i64::from(p.y),a[2]+i64::from(p.z)]);
+    positions.iter().min_by_key(|(id,p)|{
+        let d=[i64::from(p.x)*n-sum[0],i64::from(p.y)*n-sum[1],i64::from(p.z)*n-sum[2]];
+        (d.iter().map(|v|v*v).sum::<i64>(),*id)
+    }).expect("nonempty formation").0
 }
 
 /// Integer cube rounding of the centroid, using translation-invariant floor

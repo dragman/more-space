@@ -31,8 +31,10 @@ export function findFormation(ids:readonly number[],formations:readonly Formatio
 export function groupAnchor(ids:readonly number[],units:readonly MovementUnit[],formations:readonly FormationView[]):MovementCell|undefined{
  const existing=findFormation(ids,formations);if(existing)return existing.anchor;
  const members=units.filter(u=>ids.includes(u.id));if(!members.length)return;
- // The lowest-ID living member is the stable lattice pivot, matching Rust.
- return members.reduce((a,b)=>a.id<b.id?a:b).pos;
+ // Nearest actual member to the exact centroid, with a stable ID tie.
+ const n=members.length,sum=members.reduce((s,u)=>[s[0]+u.pos.q,s[1]+u.pos.r],[0,0]);
+ const score=(u:MovementUnit)=>{const q=n*u.pos.q-sum[0],r=n*u.pos.r-sum[1];return q*q+r*r+(q+r)*(q+r);};
+ return members.reduce((a,b)=>score(a)<score(b)||(score(a)===score(b)&&a.id<b.id)?a:b).pos;
 }
 export class FormationOrders {
  private groups=new Map<string,GroupQueue>();
