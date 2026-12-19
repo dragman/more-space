@@ -1,4 +1,4 @@
-import { Mesh, MeshBuilder, Material, Scene, StandardMaterial, Color3 } from "@babylonjs/core";
+import { Mesh, MeshBuilder, Material, Scene } from "@babylonjs/core";
 
 // Shared deterministic geometry; callers own the root and materials.
 export function buildCargoCapsule(scene:Scene,root:Mesh,open:boolean,cargoHullMat:Material,cargoFrameMat:Material,mat:Material):void {
@@ -22,11 +22,3 @@ export function buildCargoCapsule(scene:Scene,root:Mesh,open:boolean,cargoHullMa
 
 }
 
-export function createCargoPreview(scene:Scene,open:boolean):Mesh {
- const material=(name:string,color:Color3,emissive=Color3.Black())=>{
-  const m=new StandardMaterial(name,scene);m.diffuseColor=color;m.emissiveColor=emissive;return m;
- };
- const root=new Mesh("cargo-capsule",scene);root.isPickable=false;
- buildCargoCapsule(scene,root,open,material("cargo-hull",new Color3(.76,.79,.81)),material("cargo-frame",new Color3(.19,.23,.27)),open?material("opened-salvage",new Color3(.24,.95,.85),new Color3(.05,.65,.53)):material("salvage",new Color3(.85,.63,.25),new Color3(.25,.13,.01)));
- return root;
-}
