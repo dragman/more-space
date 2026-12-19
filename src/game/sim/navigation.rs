@@ -1,7 +1,7 @@
 //! Deterministic A* over formation anchors. A node is traversable only if
 //! every member's translated footprint fits. Planning never consults hidden
 //! contacts; execution checks actual occupancy before committing each step.
-use super::{formation, CellRef, CubeCoord, Grid, SimState};
+use super::{formation, BlockerKnowledge, CellRef, CubeCoord, FormationFootprint, Grid, SimState};
 use crate::hex::{travel_ticks, CELL_STEP_TICKS};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -31,10 +31,6 @@ pub struct RoutePreview {
     pub origin: CellRef,
     pub movement_range: u32,
     pub legs: Vec<RouteLeg>,
-}
-
-fn translate(p: CubeCoord, from: CubeCoord, to: CubeCoord) -> CubeCoord {
-    CubeCoord::new(p.x + to.x - from.x, p.y + to.y - from.y, p.z + to.z - from.z)
 }
 
 fn path(grid: &Grid, origin: CubeCoord, target: CubeCoord, fits: impl Fn(CubeCoord) -> bool) -> Option<Vec<CubeCoord>> {
@@ -86,14 +82,9 @@ impl SimState {
         let origin = formation::anchor(&positions);
         let movement_range = members.iter().map(|u| u.stats.movement_range).min().unwrap_or(0);
         let visible = |p: CubeCoord| self.is_directly_visible(team, p);
-        let mut occupied: HashSet<_> = self.units.iter().filter(|u| u.hp > 0 && !ids.contains(&u.id) && (u.team_id == team || visible(u.pos))).map(|u| u.pos).collect();
-        if self.environment.is_some() {
-            occupied.extend(self.loot.iter().filter(|l| !l.claimed && visible(l.pos)).map(|l| l.pos));
-        }
-        let fits = |anchor| positions.iter().all(|&p| {
-            let next = translate(p, origin, anchor);
-            self.grid.in_bounds(&next) && !occupied.contains(&next)
-        });
+        let occupied = self.movement_blockers(&request.unit_ids, BlockerKnowledge::Preview(team));
+        let footprint = FormationFootprint::new(origin, members.iter().copied());
+        let fits = |anchor| footprint.fits(&self.grid, anchor, &occupied);
         let mut start = origin;
         let mut blocked = false;
         let mut legs = Vec::new();
@@ -102,7 +93,7 @@ impl SimState {
             let route = if blocked { None } else { path(&self.grid, start, target, &fits) };
             let steps = route.map(|route| route.into_iter().map(|anchor| RouteStep {
                 cell: CellRef::from_coord(&anchor),
-                uncertain: positions.iter().any(|&p| !visible(translate(p, origin, anchor))),
+                uncertain: footprint.cells_at(anchor).any(|p| !visible(p)),
             }).collect());
             blocked |= steps.is_none();
             legs.push(RouteLeg { target: CellRef::from_coord(&target), steps });
