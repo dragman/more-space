@@ -17,7 +17,7 @@ jobs:
           - variant: baseline
             ref: 489f02d7c1439e358b2d463215b7191e601e19f5
           - variant: oriented
-            ref: b89d960efcf30d3963332e366019d3683661a14f
+            ref: 7468f63bc577379d97fafb5b9784872cf60f7e4b
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
