@@ -14,8 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: rigid-axis
-            ref: aecf9fd6f08d61033a9d826179dd83f5df548e7d
+          - variant: rigid-goal-geometry
+            ref: 8af46f90e266c2a3aa55c3bd67be4bf2d9b640e6
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -31,6 +31,9 @@ jobs:
           key: native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-${{ matrix.ref }}
           restore-keys: |
             native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
+      - name: Run fleet AI regression tests
+        continue-on-error: true
+        run: cargo test --lib game::sim::fleet_ai::tests
       - name: Build existing headless simulation
         run: cargo build --release --bin playtest
       - name: Record pinned commit and toolchain
