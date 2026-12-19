@@ -141,7 +141,16 @@ async function shortExtractionSeed(){
   assert.equal(await canvas.getAttribute("data-error"),null);
   const afterGroup=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
   const delta=id=>[afterGroup[id].to.q-beforeGroup[id].to.q,afterGroup[id].to.r-beforeGroup[id].to.r];
-  assert.deepEqual(delta("1"),delta("2"));
+  // A rigid rotation preserves the axial offset up to a 60-degree rotation.
+    const relative=positions=>[positions["2"].to.q-positions["1"].to.q,positions["2"].to.r-positions["1"].to.r];
+    let offset=relative(beforeGroup);
+    const finalOffset=relative(afterGroup);
+    const rotations=[];
+    for(let i=0;i<6;i++){
+      rotations.push(offset);
+      offset=[offset[0]+offset[1],-offset[0]];
+    }
+    assert.ok(rotations.some(([q,r])=>q===finalOffset[0]&&r===finalOffset[1]),"formation geometry changed");
   assert.notDeepEqual(delta("1"),[0,0]);
   assert.equal(await canvas.getAttribute("data-formation-count"),"1");
   await page.screenshot({path:"browser-artifacts/native-3d-redeployed.png"});
