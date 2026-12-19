@@ -129,6 +129,30 @@ jobs:
           else
             node scripts/campaign-fast-smoke.cjs
           fi
+      - name: Desktop control smoke
+        timeout-minutes: 2
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 > browser-artifacts/control-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/more-space/campaign-3d.html >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/control-smoke.cjs
+      - name: Mobile control smoke (diagnostic)
+        if: success() || failure()
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 > browser-artifacts/control-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/more-space/campaign-3d.html >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/control-smoke.cjs --mobile
       - name: Upload verified production build
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
