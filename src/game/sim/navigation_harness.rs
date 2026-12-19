@@ -363,3 +363,54 @@ mod tests{
         assert!(body.physically_disjoint());
     }
 }
+
+ // Stateless sandbox request: the browser owns editable placement, Rust owns all routing.
+ #[derive(serde::Deserialize)]
+ struct SandboxShip { id:u32, archetype:AiArchetype, q:i32,r:i32,heading:HexHeading }
+ #[derive(serde::Deserialize)]
+ struct SandboxRequest { ships:Vec<SandboxShip>, selected:Vec<u32>, target:[i32;2], rigid:bool }
+ pub fn sandbox(raw:&str)->Result<Value,&'static str>{
+     use super::formation_body::FormationBody;
+     let req:SandboxRequest=serde_json::from_str(raw).map_err(|_|"invalid sandbox request")?;
+     if req.ships.len()>32||req.selected.is_empty()||req.ships.iter().any(|s|s.q.abs_diff(0)>8||s.r.abs_diff(0)>8)||req.target.iter().any(|x|x.abs_diff(0)>8){return Err("invalid sandbox bounds");}
+     let config=SimConfig{grid_radius:8,team_count:2,min_units_per_team:1,max_units_per_team:1,max_loot:0,..SimConfig::default()};
+     let mut rng=ChaCha8Rng::seed_from_u64(0);
+     let mut sim=SimState::new_with_rosters_and_groups(&mut rng,config,&BTreeMap::new(),false,None,None,None);
+     sim.loot.clear();sim.exits.clear();sim.rival_fleets.clear();
+     sim.units=req.ships.iter().map(|s|unit(s.id,0,s.archetype,c(s.q,s.r),s.heading)).collect();
+     if collisions(&sim.grid,&sim.units)>0{return Err("initial hull collision or boundary");}
+     let ids:HashSet<_>=req.selected.iter().copied().collect();
+     let members:Vec<_>=sim.units.iter().filter(|u|ids.contains(&u.id)).collect();
+     if members.len()!=ids.len(){return Err("unknown member");}
+     let target=c(req.target[0],req.target[1]);
+     if !sim.grid.in_bounds(&target){return Err("target outside map");}
+     let initial=snapshot(&sim.units);
+     let mut frames=Vec::new();
+     if req.rigid&&members.len()>1 {
+         let blocked=sim.units.iter().filter(|u|!ids.contains(&u.id)).flat_map(Unit::occupied_cells).collect();
+         let mut body=FormationBody::join(&sim.grid,&members,&blocked)?;
+         let (arrivals,previous)=body.search(&sim.grid,&blocked,&[target]);
+         let route=body.route_from_search(target,&arrivals,&previous).ok_or("no route")?;
+         let mut poses=vec![body.pose()];poses.extend(route);
+         for pose in poses {
+             if pose!=body.pose()&&!body.advance(&sim.grid,pose,&blocked){return Err("blocked transition");}
+             for (id,at,_) in body.member_cells(pose){
+                 let u=sim.units.iter_mut().find(|u|u.id==id).unwrap();u.pos=at;u.heading=pose.heading;
+             }
+             frames.push(snapshot(&sim.units));
+         }
+     }else{
+         let order=Order{ids:req.selected,target,extraction:false};
+         for _ in 0..32 {
+             let plan=preview(&sim,&order);
+             if coord(&plan.origin)==target{break;}
+             sim.formation_moves=vec![FormationMove{unit_ids:order.ids.clone(),to_cell_id:pack_id(target.x,target.z)}];
+             let before=snapshot(&sim.units);
+             sim.move_formations(&mut Vec::new());
+             let after=snapshot(&sim.units);
+             if before==after{return Err("no route");}
+             frames.push(after);
+         }
+     }
+     Ok(json!({"initial":initial,"frames":frames}))
+ }
