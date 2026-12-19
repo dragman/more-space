@@ -163,7 +163,7 @@ const adjacentScoutTargets=(log,scout,recipient)=>{
  const occupied=new Set(log.units.flatMap(u=>u.occupied_cells??[u.pos]).map(p=>p.id));
  const loot=new Set(log.loot.filter(l=>!l.claimed).map(l=>l.pos.id));
  return JSON.parse(wasm.hex_window(0,0,log.grid_radius)).cells
-  .filter(p=>hexDist(p,recipient.pos)===1&&!occupied.has(p.id)&&!loot.has(p.id)&&hexDist(p,scout.pos)<=scout.movement_range)
+  .filter(p=>salvageDistance(p,recipient.pos)===1&&!occupied.has(p.id)&&!loot.has(p.id)&&salvageDistance(p,scout.pos)<=scout.movement_range)
   .filter(p=>{
    const route=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[scout.id],targets:[Number(p.id)]})));
    return route.legs[0].steps?.length>0&&route.legs[0].steps.length<=scout.movement_range;
