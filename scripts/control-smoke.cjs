@@ -8,11 +8,8 @@ const mobile=process.argv.includes("--mobile");
   const page=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:960,height:720},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
   page.on("console",m=>{if(m.text().startsWith("[gesture]"))console.log(m.text());});
   // Babylon sizes its touch slots from navigator.maxTouchPoints at startup.
-  if(mobile){
-   const emulation=await page.context().newCDPSession(page);
-   await emulation.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:5});
-   await emulation.detach();
-  }
+  const emulation=mobile?await page.context().newCDPSession(page):null;
+  if(emulation)await emulation.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:5});
   await page.goto(base+"/campaign-3d.html?seed=247&test=1&lite=1");
   if(mobile)assert.ok(await page.evaluate(()=>navigator.maxTouchPoints>=2),"Multi-touch emulation must be enabled before Babylon starts");
   await page.locator("#deployBtn").click();
@@ -32,7 +29,7 @@ const mobile=process.argv.includes("--mobile");
    const mode=await canvas.getAttribute("data-mode");await page.keyboard.press("Tab");assert.notEqual(await canvas.getAttribute("data-mode"),mode);
    await page.keyboard.press("Tab");assert.equal(await canvas.getAttribute("data-mode"),mode);
   }else{
-   const cdp=await page.context().newCDPSession(page);
+   const cdp=emulation;
    try{
     const touch=(type,touchPoints)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints});
     const b=await state();
