@@ -2,6 +2,7 @@
 //! Planning uses own hull/cargo state, direct observations, and own sensor
 //! beliefs; actual hidden occupancy is checked only by the shared movement resolver.
 use super::*;
+use super::formation_body::{BodyPose,FormationBody};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,7 +145,7 @@ impl SimState {
             return (holds, HashMap::new());
         }
         let positions: Vec<_> = members.iter().map(|u| u.pos).collect();
-        let anchor = formation::anchor(&positions);
+        let centroid = formation::anchor(&positions);
         let visible = |p| self.is_directly_visible(team, p);
         let contacts: Vec<_> = self
             .units
@@ -152,8 +153,11 @@ impl SimState {
             .filter(|u| u.team_id != team && u.hp > 0 && visible(u.pos))
             .collect();
         let occupied = self.movement_blockers(&ids, BlockerKnowledge::FleetAi(team));
+        let body=if members.len()>1 {FormationBody::join(&self.grid,&members,&occupied).ok()} else {None};
+        let anchor=body.as_ref().map_or(centroid,|b|b.pose().anchor());
         let footprint = FormationFootprint::new(anchor, members.iter().copied());
-        let fits = |p| footprint.fits_any(&self.grid, p, &occupied);
+        let fits = |p| if let Some(b)=&body {b.fits_any(&self.grid,p,&occupied)}
+            else {members.len()==1&&footprint.fits_any(&self.grid,p,&occupied)};
         let range = members
             .iter()
             .map(|u| u.stats.movement_range)
@@ -243,7 +247,27 @@ impl SimState {
         let mut charge = false;
 
         // Nearest usable anchor for a visible container, known zone or signal.
-        let approach = |target: CubeCoord, reach: u32, require_safe: bool| {
+        let approach = |target: CubeCoord, reach: u32, require_safe: bool, eligible:&dyn Fn(u32)->bool| {
+            if let Some(b)=&body {
+                // Generate target references from real member poses and
+                // validate the exact arrival heading offered by the resolver.
+                let berths:Vec<_>=self.grid.cells.iter().map(|c|c.coord)
+                    .filter(|p|cube_distance(p,&target)<=reach).collect();
+                let mut candidates=HashSet::new();
+                for heading in HexHeading::ALL {
+                    for (id,at,_) in b.member_cells(BodyPose::at(anchor,heading)) {
+                        if eligible(id) {
+                            candidates.extend(berths.iter().map(|&p|translated(anchor,at,p)));
+                        }
+                    }
+                }
+                let targets:Vec<_>=candidates.into_iter().filter(|&p|valid(p)&&(!require_safe||safe(p))).collect();
+                let (arrivals,_)=b.search(&self.grid,&occupied,&targets);
+                return targets.into_iter().filter(|p|arrivals.get(p).is_some_and(|&h|
+                    b.member_cells(BodyPose::at(*p,HexHeading::ALL[h])).iter()
+                        .any(|(id,at,_)|eligible(*id)&&cube_distance(at,&target)<=reach)))
+                    .min_by_key(|p|(cube_distance(p,&anchor),cube_distance(p,&target),p.x,p.z));
+            }
             let candidates: HashSet<_> = self
                 .grid
                 .cells
@@ -304,8 +328,12 @@ impl SimState {
                 charge = true;
                 goal_at(Goal::Extract, anchor)
             } else {
-                let ranked=self.ranked_extraction_targets(anchor,&members,&footprint,&occupied,&valid,&safe);
-                let reachable=if footprint.is_extended(){self.reachable_extraction_targets(anchor,&members,&footprint,&occupied,ranked)}else{ranked};
+                let reachable=if let Some(b)=&body {
+                    self.rigid_extraction_targets(b,&members,&occupied,&valid,&safe)
+                } else if members.len()==1 {
+                    let ranked=self.ranked_extraction_targets(anchor,&members,&footprint,&occupied,&valid,&safe);
+                    self.reachable_extraction_targets(anchor,&members,&footprint,&occupied,ranked)
+                } else {Vec::new()};
                 let target=reachable.into_iter().next().unwrap_or(anchor);
                 goal_at(Goal::Extract, target)
             }
@@ -327,7 +355,7 @@ impl SimState {
                     )
                 })
                 .unwrap();
-            let target = approach(enemy.pos, 2, false).unwrap_or(anchor);
+            let target = approach(enemy.pos, 2, false,&|_|true).unwrap_or(anchor);
             goal_at(Goal::Engage, target)
         } else {
             // No hidden inventory contents influence navigation. Only opened
@@ -354,7 +382,7 @@ impl SimState {
             let chosen = candidates
                 .iter()
                 .copied()
-                .filter_map(|l| approach(l.pos, 1, true).map(|p| (l, p)))
+                .filter_map(|l| approach(l.pos, 1, true,&|id|members.iter().any(|u|u.id==id&&slot(u,l).is_some())).map(|p| (l, p)))
                 .min_by_key(|(l, p)| (cube_distance(p, &anchor), l.container_id, l.id));
             if let Some((l, destination)) = chosen {
                 if let Some((u, cell)) = members
@@ -409,7 +437,7 @@ impl SimState {
                 }) {
                     g
                 } else if let Some(p) = signal
-                    .and_then(|p| approach(p, 2, true))
+                    .and_then(|p| approach(p, 2, true,&|_|true))
                     .filter(|&p| p != anchor)
                 {
                     goal_at(Goal::Investigate, p)
@@ -812,12 +840,17 @@ mod tests {
         sim.plan_rival_turn(&mut rng,1);
         let goal=sim.rival_fleets[&1].goal.unwrap();
         assert_eq!(goal.kind,Goal::Extract);
-        let anchor=formation::anchor(&[sim.units[1].pos,sim.units[2].pos]);
-        assert_eq!(translated(sim.units[1].pos,anchor,goal.target),c(7,0));
-        sim.units[1].pos=c(7,0);
-        sim.units[2].pos=c(7,1);
-        let next=step(&mut sim,&mut rng);
-        assert!(next.extraction_status.iter().any(|s|s.unit_id==2&&s.zone_id==Some(1)&&s.progress>0));
+        let route=sim.preview_route_for_team(&RouteRequest{unit_ids:vec![2,3],targets:vec![pack_id(goal.target.x,goal.target.z)]},1).unwrap();
+        let arrival=route.legs[0].steps.as_ref().unwrap().last().unwrap();
+        assert!(arrival.occupied_cells.as_ref().unwrap().iter().any(|p|p.q==8&&p.r==0),"chosen endpoint really overlaps the zone");
+        sim.formation_moves.clear();
+        sim.pending_extraction=None;
+        let mut charging=false;
+        for _ in 0..12{
+            let next=step(&mut sim,&mut rng);
+            if next.extraction_status.iter().any(|s|s.unit_id==2&&s.zone_id==Some(1)&&s.progress>0){charging=true;break;}
+        }
+        assert!(charging,"rival reaches its canonical extraction berth and begins charging");
     }
 
     #[test]
