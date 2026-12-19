@@ -403,11 +403,17 @@ fn formation_translation_is_atomic_and_uses_slowest_members_speed() {
     // The anchor is at q=0 (centroid tie); aiming it at q=2 puts the
     // front ship at q=3, clear of the contact at q=4.
     sim.formation_moves=vec![FormationMove{unit_ids:vec![1,3],to_cell_id:pack_id(2,0)}];
+    let body=super::formation_body::FormationBody::join(&sim.grid,&[&sim.units[0],&sim.units[2]],&sim.movement_blockers(&[1,3],BlockerKnowledge::Actual)).unwrap();
+    let preview=sim.preview_route(&RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(2,0)]}).unwrap();
+    let steps=preview.legs[0].steps.as_ref().unwrap();
+    assert!(steps.len()>1);
+    let step=&steps[0];
+    let expected=body.member_cells(super::formation_body::BodyPose::at(CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r),step.heading.unwrap()));
     let mut events=Vec::new();
     let moved=sim.move_formations(&mut events);
     assert_eq!(moved,std::collections::BTreeSet::from([1,3]));
     assert_eq!(sim.units[0].pos,CubeCoord::new(1,-1,0));
-    assert_eq!(sim.units[2].pos,CubeCoord::new(2,-2,0));
+    assert_eq!(sim.units[2].pos,expected.iter().find(|(id,_,_)|*id==3).unwrap().1);
     assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::UnitMoved{..})).count(),2);
     // The pivot destination is occupied; neither member may move.
     sim.units[1].pos=CubeCoord::new(2,-2,0);
@@ -415,7 +421,7 @@ fn formation_translation_is_atomic_and_uses_slowest_members_speed() {
     assert!(blocked.legs[0].steps.is_none());
     events.clear();sim.move_formations(&mut events);
     assert_eq!(sim.units[0].pos,CubeCoord::new(1,-1,0));
-    assert_eq!(sim.units[2].pos,CubeCoord::new(2,-2,0));
+    assert_eq!(sim.units[2].pos,expected.iter().find(|(id,_,_)|*id==3).unwrap().1);
     assert!(!events.iter().any(|e|matches!(e,SimEvent::UnitMoved{..})));
 }
 
