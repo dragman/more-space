@@ -866,7 +866,10 @@ canvas.addEventListener("pointerup",e=>{
  if(multiTouch){if(!pointers.size)multiTouch=false;down=undefined;return;}
  if(!down||down.id!==e.pointerId||Math.hypot(e.clientX-down.x,e.clientY-down.y)>6){down=undefined;return;}
  down=undefined;if(playback)return;const c=pick(e.clientX,e.clientY);if(!c)return;
- const u=friendly().find(u=>u.pos.id===c.id);if(u){if(multiSelect)toggleMember(u.id);else activateShip(u.id);return;}
+ const u=friendly().find(u=>(u.occupied_cells??[u.pos]).some(p=>p.id===c.id));
+ // A hull is selectable across its footprint. Queued orders may still
+ // target a selected hull's non-anchor cell for a one-hex advance.
+ if(u&&!(selectedIds.includes(u.id)&&u.pos.id!==c.id&&(queueMode||e.shiftKey))){if(multiSelect)toggleMember(u.id);else activateShip(u.id);return;}
  if(queueSalvage(c))return;
  issueDestination(c,queueMode||e.shiftKey);
 },{signal});
@@ -1157,12 +1160,13 @@ engine.runRenderLoop(()=>{
    // are not covered by HUD controls. The browser still clicks the canvas.
    const clickable=(c:Cell)=>{const p=project(c);return document.elementFromPoint(p.x,p.y)===canvas&&pick(p.x,p.y)?.id===c.id;};
    const testLootBlocked=(c:Cell)=>!!campaign&&visible.has(c.id)&&log.loot.some(l=>!l.claimed&&l.pos.id===c.id);
-   const target=u&&cells.find(c=>!testLootBlocked(c)&&distance(c,u.pos)===1&&!log.units.some(s=>s.hp>0&&s.pos.id===c.id)&&(!campaign||!log.exits.some(e=>e.pos.id===c.id))&&clickable(c));
+   const testOccupied=(c:Cell)=>log.units.some(s=>s.hp>0&&(s.occupied_cells??[s.pos]).some(p=>p.id===c.id));
+   const target=u&&cells.find(c=>!testLootBlocked(c)&&distance(c,u.pos)===1&&!testOccupied(c)&&(!campaign||!log.exits.some(e=>e.pos.id===c.id))&&clickable(c));
    canvas.dataset.testLootTargets=JSON.stringify(Object.fromEntries(log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id)&&clickable(l.pos)&&!friendly().some(u=>u.pos.id===l.pos.id)).map(l=>[l.container_id,project(l.pos)])));
    canvas.dataset.testShipPositions=JSON.stringify(Object.fromEntries(friendly().map(ship=>[ship.id,project(ship.pos)])));
    canvas.dataset.testFormations=JSON.stringify(formations());
    const anchor=selectedAnchor();
-   const groupTarget=anchor&&cells.find(c=>!testLootBlocked(c)&&distance(c,anchor)===1&&clickable(c)&&!log.units.some(s=>s.pos.id===c.id)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)&&!log.loot.some(l=>!l.claimed&&visible.has(l.pos.id)&&l.pos.q===u.pos.q+c.q-anchor.q&&l.pos.r===u.pos.r+c.r-anchor.r)));
+   const groupTarget=anchor&&cells.find(c=>!testLootBlocked(c)&&distance(c,anchor)===1&&clickable(c)&&!testOccupied(c)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)&&!log.loot.some(l=>!l.claimed&&visible.has(l.pos.id)&&l.pos.q===u.pos.q+c.q-anchor.q&&l.pos.r===u.pos.r+c.r-anchor.r)));
    if(groupTarget)canvas.dataset.testGroupTarget=JSON.stringify(project(groupTarget));else delete canvas.dataset.testGroupTarget;
    // A deterministic smoke fixture can specify a more distant grid coordinate;
    // the harness still has to click the actual rendered/pickable cell.

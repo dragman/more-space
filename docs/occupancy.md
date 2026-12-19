@@ -5,7 +5,10 @@ neighbours, rotated into the canonical ship heading. Scouts and legacy point-map
 simulations continue to use singleton footprints. The tactical model uses the
 same heading and is scaled to fit its longitudinal row of cells.
 
-Deployment validates every occupied cell against the map and existing hulls.
+Deployment reserves the union of each hull's possible turning poses against
+the map and other deployed hulls, preventing fleets from starting in a
+self-blocking formation. This changes the spacing of large hulls, not the
+cell count or grid resolution.
 Preplanned anchors which no longer fit are moved to the nearest legal anchor,
 with a stable axial tie-break. Initial salvage is placed outside occupied hulls
 and extraction-zone generation excludes every body cell.

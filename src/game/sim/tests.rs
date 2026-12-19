@@ -907,10 +907,16 @@ fn campaign_dreadnaughts_deploy_with_clear_oriented_footprints() {
         let sim=SimState::new_formed(&mut rng,SimConfig::default(),&BTreeMap::new(),None,true,
             DeploymentEnvironment::for_encounter(seed,seed),seed,&BTreeMap::new());
         let mut occupied=HashSet::new();
+        let mut clearance=HashSet::new();
         assert!(sim.units.iter().any(|u|u.archetype==AiArchetype::Dreadnaught));
         for unit in &sim.units {
             let count=if unit.archetype==AiArchetype::Dreadnaught {3} else {1};
             assert_eq!(unit.occupied_cells().count(),count);
+            let local:HashSet<_>=HexHeading::ALL.into_iter().flat_map(|h|unit.footprint.cells_at(unit.pos,h)).collect();
+            for cell in local {
+                assert!(sim.grid.in_bounds(&cell));
+                assert!(clearance.insert(cell),"overlapping turning clearance at seed {seed}");
+            }
             for cell in unit.occupied_cells() {
                 assert!(sim.grid.in_bounds(&cell));
                 assert!(occupied.insert(cell),"overlapping hulls at seed {seed}");

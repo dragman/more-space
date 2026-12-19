@@ -709,9 +709,24 @@ impl SimState {
                     }
                 }
                 let footprint = if campaign { Footprint::for_campaign_hull(archetype) } else { Footprint::default() };
-                let blocked = self.movement_blockers(&[], BlockerKnowledge::Actual);
+                let mut blocked = self.movement_blockers(&[], BlockerKnowledge::Actual);
+                // Deployment must leave clearance for every member to pivot.
+                // Reserve the possible local poses of already placed hulls,
+                // not just their initial heading. This prevents rigid fleets
+                // spawning in an immovable packed configuration.
+                if campaign {
+                    for unit in &self.units {
+                        for heading in HexHeading::ALL {
+                            blocked.extend(unit.footprint.cells_at(unit.pos,heading));
+                        }
+                    }
+                }
                 let id=self.next_unit_id;
-                let fits=|c:&CubeCoord| footprint.fits(&self.grid,*c,HexHeading::at_spawn(id,c),&blocked);
+                let fits=|c:&CubeCoord| if campaign {
+                    HexHeading::ALL.into_iter().all(|heading|footprint.fits(&self.grid,*c,heading,&blocked))
+                } else {
+                    footprint.fits(&self.grid,*c,HexHeading::at_spawn(id,c),&blocked)
+                };
                 let preferred = if idx == 0 {
                     anchor
                 } else if team_idx == 0 {
