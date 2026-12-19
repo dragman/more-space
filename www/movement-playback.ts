@@ -12,8 +12,8 @@ export type MovementStep = {
     formation_turn_after_move?: boolean;
     formation_motion?: FormationMotion;
 };
-export type PlaybackUnit = MovementUnit & { heading: HexHeading };
-export type MovementTrack = { unitId: number; steps: MovementStep[]; extended?:boolean };
+export type PlaybackUnit = MovementUnit & { heading: HexHeading; archetype?: string };
+export type MovementTrack = { unitId: number; steps: MovementStep[]; archetype?: string; extended?:boolean };
 export type PlaybackPose = { q: number; r: number; yaw: number };
 
 export function buildMovementTracks(
@@ -42,7 +42,7 @@ export function buildMovementTracks(
             if (step.from.id!==last.id || step.from_heading!==heading) return [];
             last=step.to;heading=step.to_heading;
         }
-        return [{unitId:unit.id,steps,...((unit.occupied_cells?.length??1)>1?{extended:true}:{})}];
+        return [{unitId:unit.id,steps,archetype:unit.archetype,...((unit.occupied_cells?.length??1)>1?{extended:true}:{})}];
     });
 }
 
@@ -50,39 +50,76 @@ export function movementDuration(tracks: readonly MovementTrack[], stepMs=MOVE_S
     return tracks.reduce((max,t)=>Math.max(max,t.steps.length*stepMs),0);
 }
 
-function smooth(t:number):number { return t*t*(3-2*t); }
+// Visual tuning only: neither the navigation solver nor movement costs use
+// these parameters. Scouts can settle their heading earlier; larger ships
+// carry a broader arc and take longer to reorient.
+export const MOTION_STYLE = {
+    scout: { curve: .25, corner: .75, turn: .55 },
+    dreadnaught: { curve: .65, corner: 1, turn: 0 },
+} as const;
 
-// Same clockwise tie-break as the canonical 60° rotation.
+type Vec = { x:number; z:number };
+type Style = typeof MOTION_STYLE[keyof typeof MOTION_STYLE];
+const add=(a:Vec,b:Vec):Vec=>({x:a.x+b.x,z:a.z+b.z});
+const sub=(a:Vec,b:Vec):Vec=>({x:a.x-b.x,z:a.z-b.z});
+const mul=(a:Vec,t:number):Vec=>({x:a.x*t,z:a.z*t});
+const dot=(a:Vec,b:Vec)=>a.x*b.x+a.z*b.z;
+const length=(a:Vec)=>Math.hypot(a.x,a.z);
+const world=(p:MovementCell):Vec=>({x:Math.sqrt(3)*(p.q+p.r/2),z:1.5*p.r});
+const chord=(step:MovementStep):Vec=>sub(world(step.to),world(step.from));
+
+function smooth(t:number):number { return t*t*(3-2*t); }
 function yawDelta(a:number,b:number):number {
     const d=Math.atan2(Math.sin(b-a),Math.cos(b-a));
     return Math.abs(Math.abs(d)-Math.PI)<1e-8?Math.PI:d;
 }
-function sampleFormation(step:MovementStep,motion:FormationMotion,fraction:number,cruising:boolean):PlaybackPose {
-    const a=headingYaw(step.from_heading),aligned=headingYaw(motion.aligned_heading),b=headingYaw(step.to_heading);
-    const angle=yawDelta(aligned,b);
-    const assembly=motion.assemble ? (Math.abs(angle)>1e-8 ? .25 : .4) : 0;
-    const rotation=Math.abs(angle)>1e-8 ? (assembly ? .35 : .4) : 0;
+
+// One tangent per shared waypoint: adjacent curves have the same velocity at
+// the join. Limit it to the shorter segment to avoid overshooting tight turns.
+function corner(before:Vec,after:Vec,style:Style):Vec {
+    const beforeLen=length(before),afterLen=length(after);
+    if(beforeLen<1e-9||afterLen<1e-9)return {x:0,z:0};
+    const bend=(1-Math.max(-1,Math.min(1,dot(before,after)/(beforeLen*afterLen))))/2;
+    const v=mul(add(before,after),(1-(1-style.corner)*bend)/2);
+    const limit=Math.min(beforeLen,afterLen);
+    const speed=length(v);
+    return speed>limit?mul(v,limit/speed):v;
+}
+function endpoint(step:MovementStep,heading:HexHeading,style:Style):Vec {
+    const d=chord(step),size=length(d);
+    if(size<1e-9||step.from_heading===step.to_heading)return d;
+    const forward=mul(d,1/size);
+    const yaw=headingYaw(heading);
+    const nose={x:Math.sin(yaw),z:Math.cos(yaw)};
+    // Add a heading-dependent lateral component, but never force a ship
+    // backwards along its chord or make it orbit another ship.
+    const lateral=sub(nose,mul(forward,dot(nose,forward)));
+    return add(d,mul(lateral,size*style.curve));
+}
+
+function sampleCurve(track:MovementTrack,index:number,fraction:number,cruising:boolean):PlaybackPose {
+    const step=track.steps[index],last=index===track.steps.length-1;
+    const style=track.archetype==="dreadnaught"?MOTION_STYLE.dreadnaught:MOTION_STYLE.scout;
+    const a=headingYaw(step.from_heading),b=headingYaw(step.to_heading);
     if(fraction===0)return {q:step.from.q,r:step.from.r,yaw:a};
-    // Joining ships freely align at their resolved initial centres. No
-    // member pathfinder or collision checks are involved in playback.
-    if(fraction<assembly)return {q:step.from.q,r:step.from.r,yaw:a+yawDelta(a,aligned)*smooth(fraction/assembly)};
-    if(fraction<assembly+rotation){
-        const theta=angle*smooth((fraction-assembly)/rotation);
-        // Rotate the local offset in world XZ, never independently lerp
-        // members along chords (which would shrink the formation).
-        const dq=step.from.q-motion.pivot_from.q,dr=step.from.r-motion.pivot_from.r;
-        const x=Math.sqrt(3)*(dq+dr/2),z=1.5*dr;
-        const rx=x*Math.cos(theta)+z*Math.sin(theta);
-        const rz=-x*Math.sin(theta)+z*Math.cos(theta);
-        const r=rz/1.5,q=rx/Math.sqrt(3)-r/2;
-        return {q:motion.pivot_from.q+q,r:motion.pivot_from.r+r,yaw:aligned+theta};
+    const p=world(step.from),q=world(step.to),d=chord(step);
+    const v0=index>0?corner(chord(track.steps[index-1]),d,style):endpoint(step,step.from_heading,style);
+    const v1=!last?corner(d,chord(track.steps[index+1]),style):endpoint(step,step.to_heading,style);
+    // Ease only at the ends of a tactical track, not at every hex. These
+    // maps have unit derivative at the adjacent internal waypoint.
+    let t=fraction;
+    if(!cruising){
+        if(index===0&&last)t=smooth(t);
+        else if(index===0)t=t*t*(2-t);
+        else if(last)t=1-(1-t)*(1-t)*(1+t);
     }
-    const travel=(fraction-assembly-rotation)/(1-assembly-rotation);
-    const t=cruising?travel:smooth(travel);
-    // Rotated source is exactly the canonical destination minus the pivot
-    // translation. Using it avoids numerical drift at resolved endpoints.
-    const dq=motion.pivot_to.q-motion.pivot_from.q,dr=motion.pivot_to.r-motion.pivot_from.r;
-    return {q:step.to.q-dq*(1-t),r:step.to.r-dr*(1-t),yaw:b};
+    const t2=t*t,t3=t2*t;
+    const pos=add(add(mul(p,2*t3-3*t2+1),mul(v0,t3-2*t2+t)),
+        add(mul(q,-2*t3+3*t2),mul(v1,t3-t2)));
+    const r=pos.z/1.5;
+    const turn=smooth(fraction);
+    const yaw=a+yawDelta(a,b)*(turn+style.turn*turn*(1-turn));
+    return {q:pos.x/Math.sqrt(3)-r/2,r,yaw};
 }
 
 export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=MOVE_STEP_MS, cruising=false): PlaybackPose {
@@ -94,21 +131,7 @@ export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=M
     }
     const elapsed=Math.max(0,elapsedMs);
     const index=Math.min(count-1,Math.floor(elapsed/stepMs));
-    const step=track.steps[index];
-    const fraction=(elapsed-index*stepMs)/stepMs;
-    if(step.formation_motion)return sampleFormation(step,step.formation_motion,fraction,cruising);
-    const a=headingYaw(step.from_heading),b=headingYaw(step.to_heading);
-    let angle=Math.atan2(Math.sin(b-a),Math.cos(b-a));
-    // Match Rust's clockwise tie-break for a half turn. Rotate at the
-    // source before moving an extended hull into its validated destination.
-    const shared=step.formation_turn_after_move!==undefined;
-    if((track.extended||shared)&&Math.abs(Math.abs(angle)-Math.PI)<1e-8)angle=Math.PI;
-    const pivot=shared||(track.extended&&step.from_heading!==step.to_heading) ? .4 : 0;
-    const after=step.formation_turn_after_move===true;
-    const travel=after?Math.min(1,fraction/(1-pivot)):Math.max(0,(fraction-pivot)/(1-pivot));
-    const t=cruising?travel:smooth(travel);
-    const yawFraction=pivot?(after?Math.max(0,(fraction-(1-pivot))/pivot):Math.min(1,fraction/pivot)):fraction;
-    return {q:step.from.q+(step.to.q-step.from.q)*t,r:step.from.r+(step.to.r-step.from.r)*t,yaw:a+angle*smooth(yawFraction)};
+    return sampleCurve(track,index,(elapsed-index*stepMs)/stepMs,cruising);
 }
 
 // Retire only the executed prefix of the current preview leg. A canonical
@@ -124,7 +147,7 @@ export function completedRouteSteps(planned: PlannedRoute, tracks: readonly Move
         const dq=cell.q-from.q, dr=cell.r-from.r;
         const steps=moving.map(t=>t?.steps[completed]);
         if(!steps.every(s=>s))break;
-        // Individual orbital displacements differ. Validate the shared
+        // Resolved member displacements differ. Validate the shared
         // route pivot instead of comparing each ship's movement delta.
         if(steps.some(s=>s?.formation_motion)){
             if(!steps.every(s=>{const m=s?.formation_motion;return m&&m.pivot_from.q===from.q&&m.pivot_from.r===from.r&&m.pivot_to.q===cell.q&&m.pivot_to.r===cell.r;}))break;
