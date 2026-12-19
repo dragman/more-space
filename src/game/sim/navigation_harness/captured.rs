@@ -93,7 +93,7 @@ fn rigid_body_probe(sim:&SimState,members:&[&Unit],blocked:&HashSet<CubeCoord>)-
             }
         }
     }
-    json!({"joined":true,"initial_anchor":CellRef::from_coord(&body.pose().anchor()),
+    json!({"joined":true,"pivot_id":body.pivot_id(),"initial_anchor":CellRef::from_coord(&body.pose().anchor()),
         "initial_heading":body.pose().heading,"candidate_endpoints":candidates.len(),"reachable_endpoints":reachable,"first_route":first})
 }
 
@@ -177,7 +177,8 @@ mod tests{
         for report in a{
             assert_eq!(report["terminal_turn"],60);
             assert_eq!(report["empty"]["physical_violations"],0);
-            println!("RIGID_BODY_CAPTURE {}",report["rigid_body_prototype"]);
+            println!("RIGID_BODY_CAPTURE {}",json!({"known":report["rigid_body_prototype"]["known"]["reachable_endpoints"],
+                "actual":report["rigid_body_prototype"]["actual"]["reachable_endpoints"],"empty":report["rigid_body_prototype"]["empty"]["reachable_endpoints"]}));
             for mask in ["known","actual","empty"] {
                 assert!(report[mask]["reachable_endpoints"].as_u64().unwrap()>0,
                     "captured stranded fleet must retain an extraction route with {mask} blockers");

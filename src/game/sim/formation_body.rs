@@ -69,6 +69,7 @@ pub(super) struct FormationBody {
 
 impl FormationBody {
     pub(super) fn pose(&self)->BodyPose{self.pose}
+    pub(super) fn pivot_id(&self)->u32{self.pivot_id}
     pub(super) fn join(grid:&Grid,members:&[&Unit],blocked:&HashSet<CubeCoord>)->Result<Self,&'static str>{
         if members.len()<2{return Err("body requires multiple members");}
         let mut sorted=members.to_vec();

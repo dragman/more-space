@@ -301,6 +301,7 @@ mod tests{
                     let initial=FormationBody::join(&grid,&[&dread,&scout],&blocked).expect("legal tight pair resolves alignment");
                     let reversed=FormationBody::join(&grid,&[&scout,&dread],&blocked).unwrap();
                     assert_eq!(initial.pose(),reversed.pose());
+                    assert_eq!(initial.pivot_id(),reversed.pivot_id());
                     assert_eq!(initial.member_positions(initial.pose()),reversed.member_positions(reversed.pose()));
                     let origin=initial.pose().anchor();
                     let signature=initial.separation_signature(initial.pose());
@@ -325,6 +326,13 @@ mod tests{
                         }
                         assert!(body.advance(&grid,next,&blocked));
                         assert_eq!(body.pose().anchor(),target);
+                        assert_eq!(body.pivot_id(),initial.pivot_id());
+                        let rotation=(occupancy::heading_index(next.heading)+6-occupancy::heading_index(initial.pose().heading))%6;
+                        for ((id,old,_),(next_id,new,_)) in positions.iter().zip(body.member_cells(body.pose())) {
+                            let relative=rotate(c(old.x-origin.x,old.z-origin.z),rotation);
+                            assert_eq!(*id,next_id);
+                            assert_eq!(new,c(target.x+relative.x,target.z+relative.z),"members must orbit the shared pivot");
+                        }
                         assert_eq!(body.separation_signature(body.pose()),signature);
                         assert!(body.physically_disjoint());
                         // The next route must use the same resolved body, not reconstruct it.
@@ -346,5 +354,12 @@ mod tests{
         let a=unit(1,0,AiArchetype::Dreadnaught,c(0,0),HexHeading::East);
         let b=unit(2,0,AiArchetype::Scout,c(0,0),HexHeading::East);
         assert!(FormationBody::join(&grid,&[&a,&b],&HashSet::new()).is_err());
+        // Physical rectangles do not overlap at this spacing even though the
+        // dreadnaught raster includes the scout's centre cell.
+        let touching=unit(2,0,AiArchetype::Scout,c(1,0),HexHeading::East);
+        assert!(a.occupies(touching.pos));
+        let body=FormationBody::join(&grid,&[&a,&touching],&HashSet::new()).unwrap();
+        assert_eq!(body.pose().heading,HexHeading::East);
+        assert!(body.physically_disjoint());
     }
 }
