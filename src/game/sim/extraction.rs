@@ -69,8 +69,7 @@ impl SimState {
     pub(super) fn ranked_extraction_targets(&self,anchor:CubeCoord,members:&[&Unit],
         footprint:&FormationFootprint,blocked:&std::collections::HashSet<CubeCoord>,
         valid:impl Fn(CubeCoord)->bool,safe:impl Fn(CubeCoord)->bool)->Vec<CubeCoord> {
-        let poses:Vec<_>=if footprint.can_retain_heading(){(0..=occupancy::INITIAL_POSE).collect()}
-            else if footprint.is_extended(){(0..6).collect()}else{vec![occupancy::INITIAL_POSE]};
+        let poses:Vec<_>=if footprint.is_extended(){(0..6).collect()}else{vec![occupancy::INITIAL_POSE]};
         let occupied:Vec<_>=poses.iter().flat_map(|&h|footprint.cells_at(anchor,h)).collect();
         let candidates:std::collections::HashSet<_>=self.extraction_zones.iter()
             .flat_map(|z|z.cells.iter()).flat_map(|c|occupied.iter().map(move |&p|

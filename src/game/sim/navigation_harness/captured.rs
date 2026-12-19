@@ -41,7 +41,7 @@ fn probe(sim:&SimState,origin:CubeCoord,members:&[&Unit],footprint:&FormationFoo
             .map(|route|json!({"target":CellRef::from_coord(&p),
                 "steps":route.iter().map(|(at,pose)|{
                     let mut cells:Vec<_>=footprint.cells_at(*at,*pose).collect();cells.sort_by_key(|p|(p.x,p.z));
-                    json!({"cell":CellRef::from_coord(at),"heading":HexHeading::ALL.get(*pose),
+                    json!({"cell":CellRef::from_coord(at),"heading":HexHeading::ALL[*pose],
                         "occupied_cells":cells.iter().map(CellRef::from_coord).collect::<Vec<_>>()})
                 }).collect::<Vec<_>>()})));
     let mut overlaps:Vec<_>=footprint.cells_at(origin,occupancy::INITIAL_POSE)

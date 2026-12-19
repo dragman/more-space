@@ -156,9 +156,7 @@ impl FormationFootprint {
     }
     pub(super) fn fits_any(&self,grid:&Grid,anchor:CubeCoord,blocked:&HashSet<CubeCoord>)->bool{
         (0..6).any(|h|self.fits_pose(grid,anchor,h,blocked))
-            || (self.can_retain_heading()&&self.fits_pose(grid,anchor,INITIAL_POSE,blocked))
     }
-    pub(super) fn can_retain_heading(&self)->bool {self.formation&&self.extended}
     pub(super) fn step_pose(from:CubeCoord,to:CubeCoord)->usize {
         heading_index(HexHeading::from_step(&from,&to).expect("adjacent formation step"))
     }
@@ -174,12 +172,6 @@ impl FormationFootprint {
         else{None}
     }
     pub(super) fn transition_fits_order(&self,grid:&Grid,from:CubeCoord,pose:usize,to:CubeCoord,next:usize,blocked:&HashSet<CubeCoord>,after:bool)->bool{
-        // A tightly spaced formation may translate without turning. No
-        // member changes its pose, and both complete physical masks must fit.
-        if next!=Self::step_pose(from,to){
-            return !after&&self.can_retain_heading()&&next==pose
-                &&self.fits_pose(grid,from,pose,blocked)&&self.fits_pose(grid,to,pose,blocked);
-        }
         if !self.fits_pose(grid,to,next,blocked){return false;}
         if !self.extended{return !after;}
         if after&&(!self.formation||!self.fits_pose(grid,from,pose,blocked)||!self.fits_pose(grid,to,pose,blocked)){return false;}
@@ -190,9 +182,6 @@ impl FormationFootprint {
         }))
     }
     pub(super) fn transition_visible(&self,from:CubeCoord,pose:usize,to:CubeCoord,next:usize,after:bool,visible:impl Fn(CubeCoord)->bool)->bool{
-        if next!=Self::step_pose(from,to){
-            return self.cells_at(from,pose).all(&visible)&&self.cells_at(to,pose).all(&visible);
-        }
         let pivot=if after{to}else{from};
         self.cells_at(to,next).all(&visible)&&(!after||self.cells_at(to,pose).all(&visible))
             &&(!self.extended||self.swept[pose][next].as_ref()

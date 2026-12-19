@@ -1430,13 +1430,12 @@ impl SimState {
                 let target_anchor=CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r);
                 let positions:Vec<_>=members.iter().map(|&i|self.units[i].pos).collect();
                 let anchor=formation::anchor(&positions);
-                let retain=step.retain_heading.unwrap_or(false);
-                let next_pose=if retain{pose}else{FormationFootprint::step_pose(anchor,target_anchor)};
+                let next_pose=FormationFootprint::step_pose(anchor,target_anchor);
                 let after=step.turn_after_move.unwrap_or(false);
                 if !footprint.transition_fits_order(&self.grid,anchor,pose,target_anchor,next_pose,&blocked,after){break;}
                 // All formation members use the same phase timing, including
                 // scouts and members already facing the travel heading.
-                let shared_turn=(!retain&&members.len()>1&&footprint.is_extended()
+                let shared_turn=(members.len()>1&&footprint.is_extended()
                     &&members.iter().any(|&i|self.units[i].heading!=HexHeading::ALL[next_pose])).then_some(after);
                 pose=next_pose;
                 let delta=(step.cell.q-anchor.x,-step.cell.q-step.cell.r-anchor.y,step.cell.r-anchor.z);
@@ -1445,7 +1444,7 @@ impl SimState {
                 for (&i,next) in members.iter().zip(destinations) {
                     let unit=&mut self.units[i];
                     let from=unit.pos;let from_heading=unit.heading;
-                    if !retain{unit.heading=HexHeading::from_step(&from,&next).expect("adjacent formation step");}
+                    unit.heading=HexHeading::from_step(&from,&next).expect("adjacent formation step");
                     unit.pos=next;
                     events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range,formation_turn_after_move:shared_turn});
                 }
