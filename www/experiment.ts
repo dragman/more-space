@@ -1152,6 +1152,7 @@ engine.runRenderLoop(()=>{
     const delta=nose.getAbsolutePosition().subtract(root.getAbsolutePosition()).normalize();
     return [[id,{x:delta.x,z:delta.z}]];
    })));
+   canvas.dataset.testModelScales=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,{x:root.scaling.x,y:root.scaling.y,z:root.scaling.z,hexSize:HEX_SIZE}])));
    canvas.dataset.testHeadings=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,root.rotation.y])));
    const u=friendly().find(s=>s.id===selected);
    
