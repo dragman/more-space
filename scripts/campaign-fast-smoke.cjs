@@ -84,11 +84,14 @@ async function projectedTarget(page,key) {
 }
 async function zoomOutTouch(page,canvas){
  const cdp=await page.context().newCDPSession(page);
+ const trace=m=>{if(m.text().startsWith("[gesture]"))console.log(m.text());};
+ page.on("console",trace);
  try{
   const rect=await canvas.boundingBox();
   assert.ok(rect);
   const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
   const before=Number((await canvas.getAttribute("data-camera")).split(":")[2]);
+  console.log("[smoke] pinch start",JSON.stringify({rect,before,viewport:await page.evaluate(()=>({width:innerWidth,height:innerHeight,scale:visualViewport?.scale}))}));
   const points=r=>[{x:x-r,y,id:1},{x:x+r,y,id:2}];
   await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:points(100)});
   for(let i=1;i<=10;i++){
@@ -108,7 +111,7 @@ async function zoomOutTouch(page,canvas){
    }
    throw Error("Pinch camera did not settle");
   },timeout);
- }finally{await cdp.detach();}
+ }catch(error){console.error("[smoke] pinch failure",JSON.stringify({camera:await canvas.getAttribute("data-camera"),order:await canvas.getAttribute("data-order")}));throw error;}finally{page.off("console",trace);await cdp.detach();}
 }
 async function wheelZoom(page,canvas,delta){
  const r=await canvas.boundingBox();assert.ok(r);
