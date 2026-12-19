@@ -1,8 +1,8 @@
-name: Stationary fleet diagnostics
+name: Rigid boundary rotation experiment
 on:
   push:
     branches:
-      - experiment/stationary-fleet-diagnostics
+      - experiment/rigid-boundary-rotation
 permissions:
   contents: read
 jobs:
@@ -24,6 +24,8 @@ jobs:
           key: native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-${{ github.sha }}
           restore-keys: |
             native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
+      - name: Captured map-edge regression
+        run: cargo test --lib rigid_formation_can_turn_inward_from_captured_map_edge_trap
       - name: Build diagnostic simulator
         run: cargo build --release --bin playtest
       - name: Run pinned economy seed with traces
@@ -52,6 +54,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: stationary-fleet-trace-${{ matrix.seed }}
+          name: boundary-rotation-trace-${{ matrix.seed }}
           path: trace/
           retention-days: 7

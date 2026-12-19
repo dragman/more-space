@@ -143,8 +143,13 @@ impl FormationBody {
     /// validated before enabling live campaign resolution.
     pub(super) fn transition_fits(&self,grid:&Grid,from:BodyPose,to:BodyPose,blocked:&HashSet<CubeCoord>)->bool{
         if HexHeading::from_step(&from.anchor(),&to.anchor())!=Some(to.heading){return false;}
+        // The encounter boundary is not a physical obstacle. A rigid body
+        // may overhang it transiently while turning, but each translated
+        // arrival must fit completely inside the encounter. External contacts
+        // and salvage still block every discrete rotation pose.
         rotation_path(from.heading,to.heading).into_iter().all(|heading|
-            self.fits(grid,BodyPose{position:from.position,heading},blocked))
+            self.member_cells(BodyPose{position:from.position,heading}).iter()
+                .all(|(_,_,cells)|cells.iter().all(|p|!blocked.contains(p))))
             &&self.fits(grid,to,blocked)
     }
     // Same deterministic pose search as the live resolver, with a different

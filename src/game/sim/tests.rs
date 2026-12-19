@@ -1129,3 +1129,31 @@ fn formation_salvage_approach_reaches_loot_in_actual_arrival_pose() {
     let pose=route.last().copied().unwrap_or_else(||body.pose());
     assert!(body.member_cells(BodyPose::at(anchor,pose.heading)).iter().any(|(_,p,_)|cube_distance(p,&target)<=1));
 }
+
+#[test]
+fn rigid_formation_can_turn_inward_from_captured_map_edge_trap() {
+    use super::formation_body::FormationBody;
+    let mut sim=make_test_state();
+    sim.grid=Grid::new(24);
+    sim.units[0].pos=CubeCoord::new(-18,24,-6);
+    sim.units[0].heading=HexHeading::West;
+    let mut dread=sim.units[0].clone();
+    dread.id=3;
+    dread.archetype=AiArchetype::Dreadnaught;
+    dread.footprint=Footprint::for_campaign_hull(dread.archetype);
+    dread.pos=CubeCoord::new(-18,23,-5);
+    dread.heading=HexHeading::East;
+    sim.units.push(dread);
+    let blocked=HashSet::new();
+    let mut body=FormationBody::join(&sim.grid,&[&sim.units[0],&sim.units[2]],&blocked).unwrap();
+    let goal=CubeCoord::new(0,0,0);
+    let (arrivals,previous)=body.search(&sim.grid,&blocked,&[goal]);
+    let route=body.route_from_search(goal,&arrivals,&previous).expect("captured edge fleet must be able to leave the boundary");
+    assert!(!route.is_empty());
+    for next in route {
+        assert_eq!(HexHeading::from_step(&body.pose().anchor(),&next.anchor()),Some(next.heading));
+        assert!(body.fits(&sim.grid,next,&blocked));
+        assert!(body.advance(&sim.grid,next,&blocked));
+    }
+    assert_eq!(body.pose().anchor(),goal);
+}
