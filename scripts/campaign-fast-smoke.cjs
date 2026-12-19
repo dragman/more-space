@@ -190,8 +190,17 @@ async function waitTurn(page,turn) {
    await page.locator("#lootBtn").click();
    assert.equal(await page.locator("#lootDialog").isVisible(),true);
    assert.equal(await page.locator("#cargoGrid .cargo-cell").count(),4);
-   await page.locator("#closeLoot").click();
+   await page.keyboard.press("Escape");
+   assert.equal(await page.locator("#lootDialog").isVisible(),false);
+   await canvas.focus();
+   await page.keyboard.press("Tab");
+   assert.equal(await canvas.getAttribute("data-mode"),"tactical");
+   await page.keyboard.press("Tab");
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
+   const beforePan=await canvas.getAttribute("data-camera");
+   await page.keyboard.down("d");
+   try{await page.waitForFunction(before=>document.querySelector("#scene").dataset.camera!==before,beforePan,{timeout});}finally{await page.keyboard.up("d");}
+   await page.keyboard.press("f");
    await wheelZoom(page,canvas,120);
    await wheelZoom(page,canvas,-120);
    const target=await projectedTarget(page,"testExit");
