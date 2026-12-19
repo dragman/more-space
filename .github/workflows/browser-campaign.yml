@@ -106,6 +106,15 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: chromium-ubuntu-24.04-playwright-1.51.1
+      - name: Render inventory icons and asset previews
+        run: node scripts/render-assets.cjs
+      - name: Upload asset previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: asset-previews
+          path: asset-previews/
+          if-no-files-found: error
+          retention-days: 7
       - name: Desktop and mobile campaign smoke tests
         timeout-minutes: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_browser_suite) && 15 || 5 }}
         env:
