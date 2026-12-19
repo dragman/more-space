@@ -1,0 +1,60 @@
+name: Occupancy matched-seed balance experiment
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/occupancy-balance-comparison.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: baseline
+            ref: c1bb5ec85b88cf75e0a5c47e585c08b9732f6d7e
+          - variant: extended
+            ref: 245d8f3908b5d30626d4a754d725bd8945e78e59
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-${{ matrix.ref }}
+          restore-keys: |
+            native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
+      - name: Build existing headless simulation
+        run: cargo build --release --bin playtest
+      - name: Matched tactical expeditions (100 seeds per policy)
+        run: |
+          mkdir -p balance-artifacts
+          git rev-parse HEAD > balance-artifacts/commit.txt
+          rustc --version > balance-artifacts/rustc.txt
+          for agent in fleet-ai opportunist selective-hunter; do
+            target/release/playtest batch --agent "$agent" --seed-start 0 --runs 100 --max-turns 60 > "balance-artifacts/$agent.jsonl"
+          done
+      - name: Persistent campaigns and rival economies (10 matched starts, 10 expeditions each)
+        run: |
+          mkdir -p balance-artifacts/campaign balance-artifacts/economy
+          for seed in 0 10 20 30 40 50 60 70 80 90; do
+            target/release/playtest campaign --seed "$seed" --expeditions 10 --max-turns 60 --agent opportunist --strategy fixed --module-salvage > "balance-artifacts/campaign/$seed.json"
+            target/release/playtest economy --seed "$seed" --expeditions 10 --max-turns 60 --scenario equal --rule pressure > "balance-artifacts/economy/$seed.json"
+          done
+      - name: Publish raw simulations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: occupancy-balance-${{ matrix.variant }}
+          path: balance-artifacts/
+          retention-days: 7
+          if-no-files-found: error
