@@ -14,8 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: fallback
-            ref: 038fa80b360787e20a15b3abf34286ac69bb1234
+          - variant: rigid-axis
+            ref: aecf9fd6f08d61033a9d826179dd83f5df548e7d
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
