@@ -1,0 +1,218 @@
+//! Native-only, fixed geometry navigation fixtures. No campaign tick or combat.
+use super::*;
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashSet};
+
+pub const NAVIGATION_SCENARIOS: &[&str] = &[
+    "open", "mixed-heading", "narrow", "crossing", "extraction", "blocked", "hidden-contact",
+];
+
+fn c(q:i32,r:i32)->CubeCoord { CubeCoord::new(q,-q-r,r) }
+fn coord(cell:&CellRef)->CubeCoord { c(cell.q,cell.r) }
+fn rotate(mut p:CubeCoord,n:usize)->CubeCoord {
+    for _ in 0..n { p=CubeCoord::new(-p.y,-p.z,-p.x); }
+    p
+}
+fn squared_spacing(a:CubeCoord,b:CubeCoord)->i64 {
+    let q=i64::from(a.x-b.x);let r=i64::from(a.z-b.z);
+    q*q+q*r+r*r
+}
+
+#[derive(Clone)]
+struct Order { ids:Vec<u32>, target:CubeCoord, extraction:bool }
+
+fn unit(id:u32,team:TeamId,archetype:AiArchetype,p:CubeCoord,h:HexHeading)->Unit {
+    let mut stats=unit_stats_for(archetype,30);
+    stats.scan_range=30;
+    Unit{id,team_id:team,archetype,pos:p,footprint:Footprint::for_campaign_hull(archetype),
+        heading:h,hp:stats.hp_max,inventory_used:0,cargo:Vec::new(),fitted_modules:Vec::new(),
+        module_cargo:Vec::new(),stats,active_scan_cd:0}
+}
+
+fn snapshot(units:&[Unit])->Value {
+    json!(units.iter().map(|u| {
+        let mut cells:Vec<_>=u.occupied_cells().collect();
+        cells.sort_by_key(|p|(p.x,p.z));
+        json!({"id":u.id,"team_id":u.team_id,"archetype":u.archetype,
+            "pos":CellRef::from_coord(&u.pos),"heading":u.heading,
+            "occupied_cells":cells.iter().map(CellRef::from_coord).collect::<Vec<_>>()})
+    }).collect::<Vec<_>>())
+}
+
+fn collisions(grid:&Grid,units:&[Unit])->usize {
+    let mut seen=HashSet::new();
+    units.iter().flat_map(Unit::occupied_cells)
+        .filter(|p| !grid.in_bounds(p)||!seen.insert(*p)).count()
+}
+
+fn spacings(units:&[Unit],orders:&[Order])->Vec<i64> {
+    let mut out=Vec::new();
+    for order in orders {
+        for (i,id) in order.ids.iter().enumerate() {
+            let a=units.iter().find(|u|u.id==*id).unwrap();
+            for other in &order.ids[i+1..] {
+                let b=units.iter().find(|u|u.id==*other).unwrap();
+                out.push(squared_spacing(a.pos,b.pos));
+            }
+        }
+    }
+    out
+}
+
+fn preview(sim:&SimState,order:&Order)->RoutePreview {
+    let team=sim.units.iter().find(|u|u.id==order.ids[0]).unwrap().team_id;
+    sim.preview_route_for_team(&RouteRequest{unit_ids:order.ids.clone(),
+        targets:vec![pack_id(order.target.x,order.target.z)]},team).expect("valid fixture")
+}
+fn arrived(sim:&SimState,order:&Order,route:&RoutePreview)->bool {
+    if order.extraction {sim.group_zone(&order.ids).is_some()}
+    else {coord(&route.origin)==order.target}
+}
+
+pub fn run_navigation(scenario:&str,seed:u64,max_turns:u32)->Result<Value,&'static str>{
+    if !NAVIGATION_SCENARIOS.contains(&scenario) {return Err("unknown navigation scenario");}
+    if max_turns==0||max_turns>100 {return Err("navigation max-turns must be 1–100");}
+    let config=SimConfig{grid_radius:8,team_count:2,min_units_per_team:1,max_units_per_team:1,max_loot:0,..SimConfig::default()};
+    let mut rng=ChaCha8Rng::seed_from_u64(seed);
+    let mut sim=SimState::new_with_rosters_and_groups(&mut rng,config,&BTreeMap::new(),false,None,None,None);
+    sim.units.clear();sim.loot.clear();sim.exits.clear();sim.rival_fleets.clear();
+    let east=HexHeading::East;
+    let west=HexHeading::West;
+    let scout=AiArchetype::Scout;
+    let dread=AiArchetype::Dreadnaught;
+    let mut orders=vec![Order{ids:vec![1,2],target:c(4,0),extraction:false}];
+    sim.units=vec![unit(1,0,dread,c(-4,0),east),unit(2,0,scout,c(-4,3),east)];
+    let mut walls:Vec<CubeCoord>=Vec::new();
+    match scenario {
+        "open"=>{},
+        "mixed-heading"=>{
+            sim.units[1].heading=HexHeading::ALL[((seed/6)%6) as usize];
+            orders[0].target=c(2,-3);
+        },
+        "narrow"|"blocked"=>{
+            // Divide the board at q=0. The narrow case has a two-cell gap;
+            // blocked has no gap. All obstacles are static one-cell scouts.
+            sim.units=vec![unit(1,0,dread,c(-4,0),east)];
+            orders[0].ids=vec![1];
+            walls=(-8..=8).filter(|r|scenario=="blocked"||!(-1..=0).contains(r)).map(|r|c(0,r)).collect();
+        },
+        "crossing"=>{
+            sim.units=vec![unit(1,0,scout,c(-4,0),east),unit(2,0,scout,c(-4,2),east),
+                unit(3,1,scout,c(0,-4),HexHeading::NorthEast),unit(4,1,scout,c(2,-4),HexHeading::NorthEast)];
+            orders.push(Order{ids:vec![3,4],target:c(0,4),extraction:false});
+        },
+        "extraction"=>{
+            sim.units=vec![unit(1,0,dread,c(-4,0),east)];
+            orders[0]=Order{ids:vec![1],target:c(4,0),extraction:true};
+            sim.extraction_zones=vec![ExtractionZone{id:1,cells:vec![CellRef::from_coord(&c(5,0))]}];
+        },
+        "hidden-contact"=>{
+            sim.units=vec![unit(1,0,dread,c(0,0),east),unit(2,1,scout,c(1,-1),west)];
+            sim.units[0].stats.scan_range=0;
+            orders[0]=Order{ids:vec![1],target:c(0,-1),extraction:false};
+        },
+        _=>unreachable!(),
+    }
+    for (i,p) in walls.into_iter().enumerate(){sim.units.push(unit(100+i as u32,0,scout,p,east));}
+    let rotation=(seed%6) as usize;
+    for u in &mut sim.units {
+        u.pos=rotate(u.pos,rotation);
+        let h=HexHeading::ALL.iter().position(|&h|h==u.heading).unwrap();
+        u.heading=HexHeading::ALL[(h+rotation)%6];
+    }
+    for order in &mut orders {order.target=rotate(order.target,rotation);}
+    for zone in &mut sim.extraction_zones {
+        zone.cells=zone.cells.iter().map(|p|CellRef::from_coord(&rotate(coord(p),rotation))).collect();
+    }
+    sim.extraction_groups=orders.iter().map(|o|o.ids.clone()).collect();
+    let initial=snapshot(&sim.units);
+    let spacing=spacings(&sim.units,&orders);
+    let mut collision_violations=collisions(&sim.grid,&sim.units);
+    let mut deformation_violations=0usize;
+    let mut replay_violations=0usize;
+    let mut off_heading_steps=0usize;
+    let mut idle=vec![0u32;orders.len()];
+    let mut max_idle=vec![0u32;orders.len()];
+    let mut arrival_turn=vec![None;orders.len()];
+    let mut steps=vec![0usize;orders.len()];
+    let mut frames=Vec::new();
+    let mut deadlock=false;
+    for turn in 1..=max_turns {
+        let plans:Vec<_>=orders.iter().map(|o|preview(&sim,o)).collect();
+        for (i,(o,p)) in orders.iter().zip(&plans).enumerate(){
+            if arrival_turn[i].is_none()&&arrived(&sim,o,p){arrival_turn[i]=Some(turn-1);}
+        }
+        if arrival_turn.iter().all(Option::is_some){break;}
+        sim.formation_moves=orders.iter().enumerate().filter(|(i,_)|arrival_turn[*i].is_none())
+            .map(|(_,o)|FormationMove{unit_ids:o.ids.clone(),to_cell_id:pack_id(o.target.x,o.target.z)}).collect();
+        let mut replay=sim.units.clone();
+        let mut events=Vec::new();
+        sim.move_formations(&mut events);
+        let mut moved=vec![0usize;orders.len()];
+        let mut pending=HashSet::new();
+        let mut poses=Vec::new();
+        for event in &events {
+            if let SimEvent::UnitMoved{unit_id,from,to,from_heading,to_heading,..}=event {
+                let i=orders.iter().position(|o|o.ids.contains(unit_id)).expect("ordered unit");
+                let u=replay.iter_mut().find(|u|u.id==*unit_id).unwrap();
+                if u.pos!=coord(from)||u.heading!=*from_heading {replay_violations+=1;}
+                u.pos=coord(to);u.heading=*to_heading;
+                if !pending.insert(*unit_id){replay_violations+=1;}
+                if orders[i].ids.iter().all(|id|pending.contains(id)){
+                    pending.clear();
+                    collision_violations+=collisions(&sim.grid,&replay);
+                    if spacings(&replay,&orders)!=spacing{deformation_violations+=1;}
+                    // Compare common facing with the actual route step's direction.
+                    if let Some(route)=plans[i].legs[0].steps.as_ref(){
+                        if let Some(step)=route.get(moved[i]){
+                            let from=if moved[i]==0{&plans[i].origin}else{&route[moved[i]-1].cell};
+                            let expected=HexHeading::from_step(&coord(from),&coord(&step.cell));
+                            if replay.iter().filter(|u|orders[i].ids.contains(&u.id)).any(|u|Some(u.heading)!=expected){
+                                off_heading_steps+=1;
+                            }
+                        }else{replay_violations+=1;}
+                    }else{replay_violations+=1;}
+                    moved[i]+=1;steps[i]+=1;
+                    poses.push(snapshot(&replay));
+                }
+            }
+        }
+        if !pending.is_empty()||snapshot(&replay)!=snapshot(&sim.units){replay_violations+=1;}
+        for (i,o) in orders.iter().enumerate(){
+            if arrival_turn[i].is_some(){continue;}
+            if arrived(&sim,o,&preview(&sim,o)){arrival_turn[i]=Some(turn);}
+            idle[i]=if moved[i]==0{idle[i]+1}else{0};
+            max_idle[i]=max_idle[i].max(idle[i]);
+        }
+        frames.push(json!({"turn":turn,"plans":plans,"events":events,"poses":poses,"units":snapshot(&sim.units)}));
+        if arrival_turn.iter().all(Option::is_some){break;}
+        if orders.iter().enumerate().all(|(i,_)|arrival_turn[i].is_some()||idle[i]>=3){deadlock=true;break;}
+    }
+    let groups:Vec<_>=orders.iter().enumerate().map(|(i,o)|json!({
+        "ids":o.ids,"target":CellRef::from_coord(&o.target),"extraction":o.extraction,
+        "arrival_turn":arrival_turn[i],"steps":steps[i],"max_idle_turns":max_idle[i]})).collect();
+    Ok(json!({"schema":1,"scenario":scenario,"seed":seed,"grid_radius":sim.grid.radius,
+        "initial":initial,"groups":groups,"zones":sim.extraction_zones,"frames":frames,
+        "metrics":{"all_arrived":arrival_turn.iter().all(Option::is_some),"turns":frames.len(),
+            "collision_violations":collision_violations,"deformation_violations":deformation_violations,
+            "replay_violations":replay_violations,"off_heading_steps":off_heading_steps,"deadlock":deadlock}}))
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn navigation_traces_are_repeatable_and_safe(){
+        for &scenario in NAVIGATION_SCENARIOS {
+            let a=run_navigation(scenario,0,12).unwrap();
+            assert_eq!(a,run_navigation(scenario,0,12).unwrap(),"{scenario}");
+            for key in ["collision_violations","deformation_violations","replay_violations"] {
+                assert_eq!(a["metrics"][key],0,"{scenario}: {key}");
+            }
+            if ["open","extraction"].contains(&scenario){assert_eq!(a["metrics"]["all_arrived"],true,"{scenario}");}
+            if ["blocked","hidden-contact"].contains(&scenario){assert_eq!(a["metrics"]["all_arrived"],false,"{scenario}");}
+        }
+    }
+}

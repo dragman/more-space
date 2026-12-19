@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Navigation replay</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui;background:#10151c;color:#e4eaf0}body{margin:0 auto;max-width:1100px;padding:24px}h1{font-size:22px;margin:0 0 18px}label{display:inline-flex;align-items:center;gap:8px}button,select,input{font:inherit}select,button{background:#202b35;color:inherit;border:1px solid #465562;border-radius:6px;padding:8px}header{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:14px}.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}canvas{width:100%;height:auto;background:#0c1117;border:1px solid #33404c;border-radius:8px}#status{color:#b7c4d1;white-space:pre-wrap;line-height:1.5}#frame{flex:1;min-width:100px}#legend{font-size:13px;color:#b7c4d1;margin:10px 0}button{cursor:pointer}
+</style>
+<h1>Navigation replay</h1>
+<header><label>Trace <input id="file" type="file" accept=".json,.jsonl"></label><label>Scenario <select id="scenario" disabled></select></label></header>
+<div class="controls"><button id="prev" disabled>Previous</button><input id="frame" type="range" min="0" max="0" value="0" disabled><button id="next" disabled>Next</button><span id="step">Initial state</span></div>
+<p id="legend">Green: team 0 · orange: team 1 · grey: fixed obstacles · purple: extraction · dashed: planned routes</p>
+<canvas id="map" width="1000" height="720" aria-label="Canonical occupied hexes and route preview"></canvas>
+<pre id="status">Load a traces.jsonl file from the navigation workflow.</pre>
+<script type="module">
+const $=id=>document.getElementById(id);
+const canvas=$("map"),ctx=canvas.getContext("2d");
+let traces=[],trace=null,frames=[];
+function load(index){
+  trace=traces[index];frames=[{label:"Initial state",units:trace.initial,plans:trace.frames[0]?.plans??[]}];
+  for(const turn of trace.frames){
+    turn.poses.forEach((units,i)=>frames.push({label:"Turn "+turn.turn+" · step "+(i+1),units,plans:turn.plans}));
+    frames.push({label:"Turn "+turn.turn+" · resolved",units:turn.units,plans:turn.plans});
+  }
+  $("frame").max=frames.length-1;$("frame").value=0;render();
+}
+function render(){
+  if(!trace)return;
+  const index=Number($("frame").value),f=frames[index],radius=trace.grid_radius;
+  $("step").textContent=f.label;$("prev").disabled=index===0;$("next").disabled=index===frames.length-1;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const scale=Math.min(canvas.width/(Math.sqrt(3)*(2*radius+2)),canvas.height/(3*radius+3));
+  const xy=p=>[canvas.width/2+Math.sqrt(3)*scale*(p.q+p.r/2),canvas.height/2+1.5*scale*p.r];
+  function hex(p,fill,stroke){
+    const [x,y]=xy(p);ctx.beginPath();
+    for(let i=0;i<6;i++){const a=Math.PI/6+i*Math.PI/3;const X=x+scale*Math.cos(a),Y=y+scale*Math.sin(a);if(i===0)ctx.moveTo(X,Y);else ctx.lineTo(X,Y);}
+    ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill();}ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.stroke();
+  }
+  for(let q=-radius;q<=radius;q++)for(let r=-radius;r<=radius;r++)if(Math.abs(q+r)<=radius)hex({q,r},null,"#22303c");
+  for(const zone of trace.zones)for(const p of zone.cells)hex(p,"#573b75","#b690e8");
+  for(const g of trace.groups){
+    const [x,y]=xy(g.target);ctx.beginPath();ctx.arc(x,y,scale*.38,0,2*Math.PI);
+    ctx.strokeStyle="#91b9e8";ctx.lineWidth=2;ctx.stroke();
+  }
+  const moving=new Set(trace.groups.flatMap(g=>g.ids));
+  const colours=["#36d39d","#f7aa5c"];
+  for(const [i,plan] of f.plans.entries()){
+    ctx.beginPath();ctx.setLineDash([6,5]);ctx.strokeStyle=colours[i%2];ctx.lineWidth=2;
+    ctx.moveTo(...xy(plan.origin));for(const p of plan.legs[0]?.steps??[])ctx.lineTo(...xy(p.cell));ctx.stroke();ctx.setLineDash([]);
+  }
+  const dirs={north_east:[0,1],east:[1,0],south_east:[1,-1],south_west:[0,-1],west:[-1,0],north_west:[-1,1]};
+  for(const u of f.units){
+    const color=moving.has(u.id)?colours[u.team_id%2]:"#788695";
+    for(const p of u.occupied_cells)hex(p,color+"33",color);
+    const [x,y]=xy(u.pos),[dq,dr]=dirs[u.heading];const [tx,ty]=xy({q:u.pos.q+dq,r:u.pos.r+dr});
+    const a=Math.atan2(ty-y,tx-x);ctx.save();ctx.translate(x,y);ctx.rotate(a);
+    ctx.beginPath();ctx.moveTo(scale*.75,0);ctx.lineTo(-scale*.35,scale*.36);ctx.lineTo(-scale*.35,-scale*.36);ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.restore();
+    ctx.fillStyle="#e4eaf0";ctx.font="12px system-ui";ctx.fillText(String(u.id),x+5,y-8);
+  }
+  $("status").textContent=JSON.stringify({metrics:trace.metrics,groups:trace.groups},null,2);
+}
+$("file").onchange=async()=>{
+  try{
+    const file=$("file").files[0];if(!file)return;
+    const data=await file.text();try{const parsed=JSON.parse(data);traces=Array.isArray(parsed)?parsed:[parsed]}catch{traces=data.trim().split(/\r?\n/).filter(Boolean).map(JSON.parse)}
+    if(!traces.length||traces.some(t=>t.schema!==1||!Array.isArray(t.frames)))throw Error("Unsupported trace schema");
+    $("scenario").replaceChildren(...traces.map((t,i)=>new Option(t.scenario+" · seed "+t.seed,i)));
+    $("scenario").disabled=false;$("frame").disabled=false;load(0);
+  }catch(e){$("status").textContent=String(e);}
+};
+$("scenario").onchange=()=>load(Number($("scenario").value));$("frame").oninput=render;
+$("prev").onclick=()=>{$("frame").value=Number($("frame").value)-1;render()};
+$("next").onclick=()=>{$("frame").value=Number($("frame").value)+1;render()};
+</script>
+</html>
