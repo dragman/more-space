@@ -14,8 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: rigid-diagnostics
-            ref: 342aa260d7173959b98a70aa00a1eefbfbe970b7
+          - variant: rigid-reserved-deployment
+            ref: 93febc64aba0472db09b2d29e9d3943d302c729d
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
