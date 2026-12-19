@@ -11,10 +11,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - name: baseline
-            ref: c1bb5ec85b88cf75e0a5c47e585c08b9732f6d7e
-          - name: extended
-            ref: 245d8f3908b5d30626d4a754d725bd8945e78e59
+          - name: oriented
+            ref: e21104f50ac268d079d1fbac53c486ee3dd87358
     steps:
       - uses: actions/checkout@v4
         with:
