@@ -106,9 +106,23 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: chromium-ubuntu-24.04-playwright-1.51.1
+      - name: Restore generated asset images
+        id: asset-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            generated-assets
+            asset-previews
+          key: asset-render-v1-${{ runner.os }}-${{ hashFiles('www/assets/**', 'www/asset-render.ts', 'asset-render.html', 'scripts/render-assets.cjs', 'package-lock.json') }}
       - name: Render inventory icons and asset previews
+        if: steps.asset-cache.outputs.cache-hit != 'true'
         run: node scripts/render-assets.cjs
+      - name: Include cached inventory icons in production build
+        run: |
+          mkdir -p dist/assets/inventory
+          cp generated-assets/*.png dist/assets/inventory/
       - name: Upload asset previews
+        if: steps.asset-cache.outputs.cache-hit != 'true' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: asset-previews
