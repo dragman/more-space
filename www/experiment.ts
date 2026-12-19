@@ -815,6 +815,22 @@ const gestureTrace=(event:string,details:unknown)=>{if(traceGesture)console.log(
 if(traceGesture)for(const type of ["pointerdown","pointermove","pointerup","pointercancel"] as const)canvas.addEventListener(type,e=>{if(e.pointerType==="touch")gestureTrace(type,{id:e.pointerId,x:e.clientX,y:e.clientY});},{capture:true,signal});
 const cameraPointers=cam.inputs.attached.pointers as ArcRotateCameraPointersInput|undefined;
 if(cameraPointers){
+ if(traceGesture){
+  // Diagnostic only: inspect Babylon's internal pointer slots without mutating them.
+  const internals=cameraPointers as unknown as Record<string,unknown>;
+  const slots=()=>Object.fromEntries(Object.entries(internals).filter(([key])=>/point[ab]|pointerid|buttons|multitouch/i.test(key)).map(([key,value])=>[key,value&&typeof value==="object"?Object.fromEntries(Object.entries(value).filter(([k,v])=>["x","y","pointerId","type","button"].includes(k)&&typeof v!=="object")):value]));
+  const observer=scene.onPointerObservable.add(info=>{
+   const e=info.event;
+   if(e.pointerType==="touch")gestureTrace("babylonPointer",{type:info.type,id:e.pointerId,slots:slots()});
+  });
+  signal.addEventListener("abort",()=>scene.onPointerObservable.remove(observer),{once:true});
+  for(const type of ["pointerdown","pointermove","pointerup","pointercancel","gotpointercapture","lostpointercapture"] as const){
+   canvas.addEventListener(type,e=>{
+    if(e.pointerType==="touch")gestureTrace("afterCanvasPointer",{type,id:e.pointerId,captured:canvas.hasPointerCapture(e.pointerId),focused:document.activeElement===canvas,slots:slots()});
+   },{signal});
+  }
+  gestureTrace("pointerInputFields",{keys:Object.keys(internals),slots:slots()});
+ }
  const originalTouch=cameraPointers.onTouch.bind(cameraPointers);
  const originalMultiTouch=cameraPointers.onMultiTouch.bind(cameraPointers);
  let angle:number|undefined;
