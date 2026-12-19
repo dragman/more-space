@@ -1,3 +1,4 @@
+import { buildCargoCapsule } from "./assets/procedural/cargo-capsule";
 import { ArcRotateCamera, Axis, Color3, Color4, Engine, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import { ArcRotateCameraPointersInput } from "@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
@@ -382,23 +383,7 @@ const recalc=(rebuildGrid=true)=>{
  for(const {pos,open} of confirmed.values()){
   const mat=open?openSalvageMat:salvageMat;
   const root=new Mesh("cargo-capsule",scene);root.position=world(pos,.78);root.isPickable=false;extras.push(root);cargoRoots.push(root);
-  const part=(m:Mesh,x:number,y:number,z:number,mat:typeof cargoHullMat)=>{m.parent=root;m.position.set(x,y,z);m.material=mat;m.isPickable=false;return m;};
-  const cylinder=(name:string,length:number,diameter:number,x:number,mat:typeof cargoHullMat)=>{
-   const m=part(MeshBuilder.CreateCylinder(name,{height:length,diameter,tessellation:12},scene),x,0,0,mat);m.rotation.z=Math.PI/2;return m;
-  };
-  cylinder("cargo-pressure-hull",1.34,.68,0,cargoHullMat);
-  for(const x of [-.62,0,.62])cylinder("cargo-reinforcement",.065,.75,x,cargoFrameMat);
-  for(const x of [-.76,.76]){
-   cylinder("cargo-docking-collar",.19,.49,x,cargoFrameMat);
-   cylinder("cargo-docking-port",.08,.32,x+Math.sign(x)*.11,mat);
-  }
-  for(const z of [-.32,.32]){
-   part(MeshBuilder.CreateBox("cargo-longeron",{width:1.4,height:.09,depth:.09},scene),0,-.16,z,cargoFrameMat);
-   const hatch=part(MeshBuilder.CreateBox("cargo-hatch",{width:.66,height:.055,depth:.30},scene),0,open?.39:.29,z*.48,open?cargoFrameMat:cargoHullMat);
-   hatch.rotation.x=open?Math.sign(z)*.95:0;
-   part(MeshBuilder.CreateBox("cargo-beacon",{width:.13,height:.065,depth:.07},scene),.43,.30,z*.65,mat);
-  }
-  if(open)part(MeshBuilder.CreateBox("cargo-open-bay",{width:.52,height:.07,depth:.30},scene),0,.32,0,cargoFrameMat);
+  buildCargoCapsule(scene,root,open,cargoHullMat,cargoFrameMat,mat);
   const ring=MeshBuilder.CreateTorus(open?"opened-salvage-ring":"salvage-ring",{diameter:open?2.02:1.9,thickness:open?.17:.09,tessellation:24},scene);ring.position=world(pos,.08);ring.material=mat;ring.isPickable=false;extras.push(ring);
  }
  for(const x of log.exits.filter(x=>!zoneByCell.has(x.pos.id))){const m=MeshBuilder.CreateCylinder("extraction",{height:.06,diameter:.8,tessellation:3},scene);m.position=world(x.pos,.05);m.material=ownedMat;m.isPickable=false;extras.push(m);}
