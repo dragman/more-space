@@ -18,6 +18,8 @@ jobs:
             ref: c1bb5ec85b88cf75e0a5c47e585c08b9732f6d7e
           - variant: extended
             ref: 245d8f3908b5d30626d4a754d725bd8945e78e59
+          - variant: overlap
+            ref: e65ebbd1595ab72ead6e14133418f44dd31f34b8
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -35,14 +37,11 @@ jobs:
             native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
       - name: Build existing headless simulation
         run: cargo build --release --bin playtest
-      - name: Matched tactical expeditions (100 seeds per policy)
+      - name: Record pinned commit and toolchain
         run: |
           mkdir -p balance-artifacts
           git rev-parse HEAD > balance-artifacts/commit.txt
           rustc --version > balance-artifacts/rustc.txt
-          for agent in fleet-ai opportunist selective-hunter; do
-            target/release/playtest batch --agent "$agent" --seed-start 0 --runs 100 --max-turns 60 > "balance-artifacts/$agent.jsonl"
-          done
       - name: Persistent campaigns and rival economies (10 matched starts, 10 expeditions each)
         run: |
           mkdir -p balance-artifacts/campaign balance-artifacts/economy
