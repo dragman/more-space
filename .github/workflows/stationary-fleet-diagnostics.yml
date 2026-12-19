@@ -1,0 +1,57 @@
+name: Stationary fleet diagnostics
+on:
+  push:
+    branches:
+      - experiment/stationary-fleet-diagnostics
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [30, 40, 70]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-${{ github.sha }}
+          restore-keys: |
+            native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
+      - name: Build diagnostic simulator
+        run: cargo build --release --bin playtest
+      - name: Run pinned economy seed with traces
+        env:
+          MORE_SPACE_TRACE_STALLS: "1"
+        run: |
+          mkdir -p trace
+          target/release/playtest economy --seed "${{ matrix.seed }}" --expeditions 10 --max-turns 60 --scenario equal --rule pressure > trace/economy.json 2> trace/decisions.jsonl
+          python3 - <<'PY'
+          import json, collections
+          e=json.load(open("trace/economy.json"))
+          counts=collections.Counter()
+          for r in e["rounds"]:
+              for o in r["owners"]:
+                  counts.update(o["stranded_diagnostics"])
+          print("STRANDING",dict(counts))
+          for prefix in ["STALL_PLAN","STALL_MOVE"]:
+              counts=collections.Counter()
+              for line in open("trace/decisions.jsonl"):
+                  if line.startswith(prefix+" "):
+                      d=json.loads(line.split(" ",1)[1])
+                      if d["turn"]>=55:
+                          counts[d.get("classification",d.get("reason"))]+=1
+              print(prefix,dict(counts))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stationary-fleet-trace-${{ matrix.seed }}
+          path: trace/
+          retention-days: 7

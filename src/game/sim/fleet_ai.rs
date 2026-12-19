@@ -452,6 +452,57 @@ impl SimState {
                 )
             })
             .collect();
+        // Diagnostic branch only: log decisions without changing RNG or policy.
+        #[cfg(not(target_arch = "wasm32"))]
+        if std::env::var_os("MORE_SPACE_TRACE_STALLS").is_some()
+            && self.environment.is_some()
+            && (self.turn == 0 || self.turn >= 50 || (goal.kind == Goal::Extract && goal.target == anchor && !charge))
+        {
+            let mut classification = if charge {"charging"} else if goal.target != anchor {"move_order"} else {"hold_other_goal"};
+            let mut unrestricted_targets = None;
+            let mut clear_targets = None;
+            if goal.kind == Goal::Extract && goal.target == anchor && !charge {
+                let empty = HashSet::new();
+                if members.len()>1 && body.is_none() {
+                    classification = if FormationBody::join(&self.grid,&members,&empty).is_ok() {
+                        "join_blocked_by_known_occupancy"
+                    } else if FormationBody::join(&Grid::new(self.grid.radius+10),&members,&empty).is_ok() {
+                        "join_blocked_by_boundary"
+                    } else {"join_no_disjoint_heading"};
+                } else {
+                    let unrestricted = if let Some(b)=&body {
+                        self.rigid_extraction_targets(b,&members,&occupied,|p|fits(p),|_|true).len()
+                    } else {
+                        let ranked=self.ranked_extraction_targets(anchor,&members,&footprint,&occupied,|p|fits(p),|_|true);
+                        self.reachable_extraction_targets(anchor,&members,&footprint,&occupied,ranked).len()
+                    };
+                    unrestricted_targets=Some(unrestricted);
+                    if unrestricted>0 {classification="all_destinations_temporarily_rejected";}
+                    else {
+                        let clear = if let Some(b)=&body {
+                            self.rigid_extraction_targets(b,&members,&empty,|p|b.fits_any(&self.grid,p,&empty),|_|true).len()
+                        } else {
+                            let ranked=self.ranked_extraction_targets(anchor,&members,&footprint,&empty,|p|footprint.fits_any(&self.grid,p,&empty),|_|true);
+                            self.reachable_extraction_targets(anchor,&members,&footprint,&empty,ranked).len()
+                        };
+                        clear_targets=Some(clear);
+                        classification=if clear>0 {"no_route_with_known_blockers"}else{"no_route_even_on_empty_grid"};
+                    }
+                }
+            }
+            eprintln!("STALL_PLAN {}",serde_json::json!({
+                "location":self.environment.as_ref().map(|e|&e.location_id),
+                "turn":self.turn,"team":team,"goal":format!("{:?}",goal.kind),"target":[goal.target.x,goal.target.z],
+                "anchor":[anchor.x,anchor.z],"classification":classification,
+                "unrestricted_targets":unrestricted_targets,"clear_targets":clear_targets,
+                "members":members.iter().map(|u|serde_json::json!({
+                    "id":u.id,"pos":[u.pos.x,u.pos.z],"heading":format!("{:?}",u.heading),
+                    "hull":format!("{:?}",u.archetype),"zone":self.unit_zone_at(u,u.pos),
+                    "hp":u.hp,"movement_range":u.stats.movement_range,
+                })).collect::<Vec<_>>(),
+                "known_blockers":occupied.len(),
+            }));
+        }
         brain.goal = Some(goal);
         let target = goal.target;
         let extraction_order = formation::ExtractionOrder {

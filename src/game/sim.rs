@@ -1052,6 +1052,21 @@ impl SimState {
             self.apply_active_scans(rng, &mut events);
             self.update_contact_memory();
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.turn>=51 && self.environment.is_some() && std::env::var_os("MORE_SPACE_TRACE_STALLS").is_some(){
+            let status=self.extraction_status();
+            for &team in self.rival_fleets.keys(){
+                let units:Vec<_>=self.units.iter().filter(|u|u.team_id==team&&u.hp>0).collect();
+                if units.is_empty(){continue;}
+                let ids:Vec<_>=units.iter().map(|u|u.id).collect();
+                eprintln!("STALL_END {}",serde_json::json!({
+                    "location":self.environment.as_ref().map(|e|&e.location_id),"turn":self.turn,"team":team,
+                    "members":units.iter().map(|u|serde_json::json!({"id":u.id,"pos":[u.pos.x,u.pos.z],"heading":format!("{:?}",u.heading),"zone":self.unit_zone_at(u,u.pos)})).collect::<Vec<_>>(),
+                    "moved":events.iter().filter(|e|matches!(e,SimEvent::UnitMoved{unit_id,..} if ids.contains(unit_id))).count(),
+                    "charge":status.iter().filter(|s|ids.contains(&s.unit_id)).collect::<Vec<_>>(),
+                }));
+            }
+        }
         self.build_turn_log(events)
     }
 
@@ -1422,20 +1437,28 @@ impl SimState {
                 events.push(SimEvent::UnitDecision{unit_id:self.units[i].id,intent:meta.as_ref().map_or(DecisionIntent::Advance,|m|m.intent_kind),reason:meta.map_or_else(||"formation move".to_string(),|m|m.reason),target:Some(CellRef::from_coord(&target))});
             }
             let budget=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
+            let trace_turn=self.turn;
+            let trace_team=members.first().map(|&i|self.units[i].team_id);
+            let trace_failure=|reason:&str| {
+                #[cfg(not(target_arch = "wasm32"))]
+                if trace_turn>=51 && std::env::var_os("MORE_SPACE_TRACE_STALLS").is_some(){
+                    eprintln!("STALL_MOVE {}",serde_json::json!({"turn":trace_turn,"team":trace_team,"members":order.unit_ids,"target":[target.x,target.z],"reason":reason}));
+                }
+            };
             if members.len()>1 {
                 let blocked=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Actual);
                 let known=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Preview(self.units[members[0]].team_id));
                 let refs:Vec<_>=members.iter().map(|&i|&self.units[i]).collect();
-                let Ok(mut body)=formation_body::FormationBody::join(&self.grid,&refs,&known) else {continue;};
-                if !body.fits(&self.grid,body.pose(),&blocked){continue;}
-                let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {continue;};
+                let Ok(mut body)=formation_body::FormationBody::join(&self.grid,&refs,&known) else {trace_failure("join_preview_failed");continue;};
+                if !body.fits(&self.grid,body.pose(),&blocked){trace_failure("initial_pose_blocked_actual");continue;}
+                let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {trace_failure("preview_no_route");continue;};
                 for step in route.into_iter().take(movement_steps(budget)) {
                     let Some(heading)=step.heading else {break;};
                     let anchor=CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r);
                     let next=formation_body::BodyPose::at(anchor,heading);
                     let from_pose=body.pose();
                     let assemble=members.iter().any(|&i|self.units[i].heading!=from_pose.heading);
-                    if !body.advance(&self.grid,next,&blocked){break;}
+                    if !body.advance(&self.grid,next,&blocked){trace_failure("transition_blocked_actual");break;}
                     let motion=FormationMotion{pivot_from:CellRef::from_coord(&from_pose.anchor()),pivot_to:CellRef::from_coord(&next.anchor()),aligned_heading:from_pose.heading,assemble};
                     for (id,at,_) in body.member_cells(next) {
                         let unit=self.units.iter_mut().find(|u|u.id==id).unwrap();
@@ -1446,7 +1469,7 @@ impl SimState {
                 }
                 continue;
             }
-            let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {continue;};
+            let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {trace_failure("preview_no_route");continue;};
             let origin=formation::anchor(&members.iter().map(|&i|self.units[i].pos).collect::<Vec<_>>());
             let footprint=FormationFootprint::new(origin,members.iter().map(|&i| &self.units[i]));
             let blocked=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Actual);
@@ -1457,7 +1480,7 @@ impl SimState {
                 let anchor=formation::anchor(&positions);
                 let next_pose=FormationFootprint::step_pose(anchor,target_anchor);
                 let after=step.turn_after_move.unwrap_or(false);
-                if !footprint.transition_fits_order(&self.grid,anchor,pose,target_anchor,next_pose,&blocked,after){break;}
+                if !footprint.transition_fits_order(&self.grid,anchor,pose,target_anchor,next_pose,&blocked,after){trace_failure("singleton_transition_blocked_actual");break;}
                 // All formation members use the same phase timing, including
                 // scouts and members already facing the travel heading.
                 let shared_turn=(members.len()>1&&footprint.is_extended()
