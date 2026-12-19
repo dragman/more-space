@@ -50,15 +50,68 @@ async function extractionSeed() {
 async function cargoFixture(){
  const wasm=await import("../pkg/more_space.js");
  const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
- for(let seed=42;seed<500;seed++){
+ for(let seed=0;seed<1000;seed++){
   unwrap(wasm.init_campaign());
   const log=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
-  const own=log.units.filter(u=>u.team_id===0);
-  const item=log.loot.find(l=>l.required===2&&own.every(u=>distance(l.pos,u.pos)===1)&&
-   log.units.filter(u=>u.team_id!==0).every(u=>distance(u.pos,own[0].pos)>10));
-  if(item)return {seed,id:item.id,required:item.required};
+  const [scout,dread]=log.units.filter(u=>u.team_id===0);
+  if(log.units.some(u=>u.team_id!==0&&distance(u.pos,scout.pos)<=10))continue;
+  const occupied=new Set(log.units.flatMap(u=>u.occupied_cells??[u.pos]).map(c=>c.id));
+  const loot=new Set(log.loot.filter(l=>!l.claimed).map(l=>l.pos.id));
+  const candidates=JSON.parse(wasm.hex_window(0,0,log.grid_radius)).cells
+   .filter(c=>distance(c,dread.pos)===1&&distance(c,scout.pos)<=scout.movement_range&&!occupied.has(c.id)&&!loot.has(c.id));
+  for(const target of candidates){
+   const item=log.loot.find(l=>l.required===2&&distance(l.pos,target)===1&&distance(l.pos,dread.pos)===1);
+   if(!item)continue;
+   const route=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[scout.id],targets:[Number(target.id)]})));
+   if(!route.legs[0].steps?.length||route.legs[0].steps.length>scout.movement_range)continue;
+   const resolved=unwrap(wasm.campaign_submit_formed(1n,0n,JSON.stringify({moves:[{unit_ids:[scout.id],to_cell_id:Number(target.id)}]}))).resolved_turn;
+   if(resolved.units.some(u=>u.id===scout.id&&u.pos.id===target.id)&&resolved.units.some(u=>u.id===dread.id)&&resolved.loot.some(l=>l.id===item.id&&!l.claimed&&l.progress===0))return {seed,id:item.id,required:item.required,target:target.id};
+   break;
+  }
  }
  throw Error("No adjacent cargo fixture");
+}
+// Pick the exploration stop and subsequent combat turn using the exact
+// canonical movement and visibility rules rather than a hardcoded old route.
+async function combatFixture(){
+ const wasm=await import("../pkg/more_space.js");
+ const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
+ const contacts=log=>log.units.filter(e=>e.team_id!==0&&e.hp>0&&log.units.some(u=>{
+  const q=u.pos.q-e.pos.q,r=u.pos.r-e.pos.r;
+  return u.team_id===0&&u.hp>0&&q*q+q*r+r*r<=u.visible_radius*u.visible_radius;
+ }));
+ for(const seed of [247,...Array.from({length:80},(_,i)=>42+i)]){
+  unwrap(wasm.init_campaign());
+  let initial=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
+  if(contacts(initial).length)continue;
+  const ids=initial.units.filter(u=>u.team_id===0).map(u=>u.id);
+  const anchor=unwrap(wasm.campaign_deployment_status()).formations[0].anchor;
+  const nearest=initial.units.filter(u=>u.team_id!==0).sort((a,b)=>distance(a.pos,anchor)-distance(b.pos,anchor))[0];
+  const cells=JSON.parse(wasm.hex_window(0,0,initial.grid_radius)).cells;
+  const occupied=new Set(initial.units.flatMap(u=>u.occupied_cells??[u.pos]).map(p=>p.id));
+  const blocked=new Set(initial.loot.filter(l=>!l.claimed).map(l=>l.pos.id));
+  const candidates=cells.filter(c=>distance(c,anchor)>=6&&distance(c,anchor)<=10&&!occupied.has(c.id)&&!blocked.has(c.id))
+   .sort((a,b)=>distance(a,nearest.pos)-distance(b,nearest.pos)||distance(a,anchor)-distance(b,anchor)||a.q-b.q||a.r-b.r);
+  if(seed===247){const old=cells.find(c=>c.id==="73014444058");if(old&&!blocked.has(old.id)&&!occupied.has(old.id))candidates.unshift(old);}
+  for(const target of candidates.slice(0,3)){
+   unwrap(wasm.init_campaign());
+   initial=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
+   const preview=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:ids,targets:[Number(target.id)]})));
+   if(!preview.legs[0].steps||preview.legs[0].steps.length<3)continue;
+   let firstContact=0,log=initial;
+   for(let turn=1;turn<=Math.min(10,preview.legs[0].steps.length);turn++){
+    log=unwrap(wasm.campaign_submit_formed(BigInt(turn),BigInt(turn-1),JSON.stringify({moves:[{unit_ids:ids,to_cell_id:Number(target.id)}]}))).resolved_turn;
+    if(!ids.every(id=>log.units.some(u=>u.id===id))||!log.events.some(e=>e.type==="unit_moved"&&ids.includes(e.unit_id)))break;
+    const shot=log.events.some(e=>e.type==="attack"&&(ids.includes(e.attacker_id)||ids.includes(e.target_id)));
+    if(!firstContact&&contacts(log).length){if(shot||turn<2)break;firstContact=turn;}
+    if(shot&&firstContact&&turn>firstContact){
+     console.log(`[smoke] combat fixture seed ${seed}, contact ${firstContact}, combat ${turn}`);
+     return {seed,target:target.id,contactTurn:firstContact,combatTurn:turn};
+    }
+   }
+  }
+ }
+ throw Error("No deterministic exploration/combat fixture");
 }
 function watchErrors(page) {
  const errors=[];
@@ -107,6 +160,7 @@ async function waitTurn(page,turn) {
  let browser,page;
  try {
   const seed=await phase("WASM fixture",extractionSeed);
+  const combat=await phase("WASM combat fixture",combatFixture);
   browser=await chromium.launch({headless:true,args:["--enable-webgl","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
   await phase("standalone preview boot",async()=>{
    // Still verify the old bookmark and real model loading. The complete
@@ -126,6 +180,24 @@ async function waitTurn(page,turn) {
    const deployed=JSON.parse(wasm.campaign_deploy(42n,"[1,2]"));
    assert.equal(deployed.ok,true);
    const log=deployed.value;
+   // Actual loaded model transform must match the canonical body axis.
+   const dread=log.units.find(u=>u.team_id===0&&u.archetype==="dreadnaught");
+   const occupancy=JSON.parse(await canvas.getAttribute("data-test-occupancy")).filter(o=>o.id===dread.id);
+   assert.deepEqual(new Set(occupancy.map(o=>o.cell)),new Set(dread.occupied_cells.map(c=>c.id)));
+   const scale=JSON.parse(await canvas.getAttribute("data-test-model-scales"))[dread.id];
+   assert.deepEqual(dread.hull_dimensions,{length:2,width:1});
+   assert.deepEqual(scale,{x:1.2,y:1.2,z:1.2});
+   const scout=log.units.find(u=>u.team_id===0&&u.archetype==="scout");
+   assert.deepEqual(scout.hull_dimensions,{length:1,width:1});
+   const scoutScale=JSON.parse(await canvas.getAttribute("data-test-model-scales"))[scout.id];
+   assert.deepEqual(scoutScale,{x:1.5,y:1.5,z:1.5});
+   const forward=JSON.parse(await canvas.getAttribute("data-test-model-forward"))[dread.id];
+   const axis=dread.occupied_cells.filter(c=>c.id!==dread.pos.id).map(c=>{
+    const q=c.q-dread.pos.q,r=c.r-dread.pos.r;
+    const x=Math.sqrt(3)*(q+r/2),z=1.5*r,n=Math.hypot(x,z);
+    return (x*forward.x+z*forward.z)/n;
+   });
+   assert.ok(Math.max(...axis)>.999);
    const cells=JSON.parse(wasm.hex_window(0,0,log.grid_radius)).cells;
    const visible=cells.filter(c=>log.units.some(u=>{
     if(u.team_id!==0||u.hp<=0)return false;
@@ -195,7 +267,7 @@ async function waitTurn(page,turn) {
   await phase("continuous exploration until hostile contact",async()=>{
    page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
    const errors=watchErrors(page);
-   await page.goto(base+"/campaign-3d.html?seed=247&test=1&lite=1&testTargetCell=73014444058");
+   await page.goto(base+`/campaign-3d.html?seed=${combat.seed}&test=1&lite=1&testTargetCell=${combat.target}`);
    await page.locator("#deployBtn").tap();
    const canvas=await ready(page);
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
@@ -206,10 +278,10 @@ async function waitTurn(page,turn) {
     const d=document.querySelector("#scene").dataset;
     return Number(d.turn)>=2&&d.mode==="tactical"&&d.playing==="false";
    },null,{timeout,polling:100});
-   assert.equal(await canvas.getAttribute("data-turn"),"3");
+   assert.equal(await canvas.getAttribute("data-turn"),String(combat.contactTurn));
    assert.equal(await canvas.getAttribute("data-auto-advancing"),"false");
    const overlays=JSON.parse(await canvas.getAttribute("data-test-travel-overlays"));
-   assert.deepEqual(overlays,[1,2,3].map(turn=>({turn,perception:true,route:true})));
+   assert.deepEqual(overlays,Array.from({length:combat.contactTurn},(_,i)=>({turn:i+1,perception:true,route:true})));
    assert.match(await page.locator("#modeReason").innerText(),/New hostile contact/);
    assert.deepEqual(errors,[]);
    await page.close();
@@ -219,7 +291,7 @@ async function waitTurn(page,turn) {
    const errors=watchErrors(page);
    // The compact rival fleets now start well apart. A purposeful five-turn
    // approach to a hunter provides real combat without artificially close spawns.
-   await page.goto(base+"/campaign-3d.html?seed=247&test=1&lite=1&testTargetCell=73014444058");
+   await page.goto(base+`/campaign-3d.html?seed=${combat.seed}&test=1&lite=1&testTargetCell=${combat.target}`);
    const group=page.locator('select[data-formation-ship="2"]');
    await group.selectOption("2");
    assert.equal(await group.inputValue(),"2");
@@ -260,7 +332,7 @@ async function waitTurn(page,turn) {
     console.error("[smoke] mobile destination",JSON.stringify({target,actual:await canvas.getAttribute("data-order"),camera:await canvas.getAttribute("data-camera"),projection:await canvas.getAttribute("data-test-destination")}));
     throw error;
    }
-   for(let turn=1;turn<=5;turn++){
+   for(let turn=1;turn<=combat.combatTurn;turn++){
     await page.locator("#endTurn").tap();
     await waitTurn(page,turn);
    }
@@ -285,13 +357,23 @@ async function waitTurn(page,turn) {
    await page.close();
   });
   await phase("instant cargo mouse and touch drag",async()=>{
-   const {seed,id,required}=await cargoFixture();
+   const {seed,id,required,target}=await cargoFixture();
    page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
    const errors=watchErrors(page);
-   await page.goto(base+`/campaign-3d.html?seed=${seed}&test=1&lite=1`);
+   await page.goto(base+`/campaign-3d.html?seed=${seed}&test=1&lite=1&testTargetCell=${target}`);
    await page.locator("#deployBtn").tap();
    const canvas=await ready(page);
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
+   await page.locator("#fleetToggleBtn").tap();
+   await page.locator("#unitList .fleet-row").first().tap();
+   assert.deepEqual(JSON.parse(await canvas.getAttribute("data-selected-units")),[1]);
+   const adjacent=await projectedTarget(page,"testDestination");
+   await page.touchscreen.tap(adjacent.x,adjacent.y);
+   await waitOrder(page,adjacent.id);
+   await page.locator("#endTurn").tap();
+   await waitTurn(page,1);
+   const positions=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
+   assert.equal(distance(positions["1"].to,positions["2"].to),1);
    const point=await page.evaluate(async({id,timeout})=>{
     const deadline=performance.now()+timeout;
     let previous="",stable=0;
@@ -314,7 +396,7 @@ async function waitTurn(page,turn) {
    assert.equal(await unlocking.getAttribute("data-phase"),"queued");
    assert.equal(await unlocking.getAttribute("data-progress"),"0");
    await page.locator("#endTurn").tap();
-   await waitTurn(page,1);
+   await waitTurn(page,2);
    assert.equal(await unlocking.getAttribute("data-phase"),"active");
    assert.equal(await unlocking.getAttribute("data-progress"),"1");
    assert.equal(await unlocking.getAttribute("data-required"),String(required));
@@ -331,7 +413,7 @@ async function waitTurn(page,turn) {
    await checkAnchor();
    await page.locator("#modeBtn").tap();
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
-   await waitTurn(page,required);
+   await waitTurn(page,required+1);
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
    assert.equal(await canvas.getAttribute("data-auto-advancing"),"false");
    assert.equal(await unlocking.getAttribute("data-phase"),"ready");
@@ -347,7 +429,7 @@ async function waitTurn(page,turn) {
    const cargoKey=await dread.getAttribute("data-source");
    assert.ok(cargoKey?.startsWith("cargo:"),"Collected item must occupy destination cargo cell");
    assert.equal(await source.count(),0);
-   assert.equal(await canvas.getAttribute("data-turn"),String(required));
+   assert.equal(await canvas.getAttribute("data-turn"),String(required+1));
    // Touch drag between ships using the same pointer implementation.
    await dread.scrollIntoViewIfNeeded();await scout.scrollIntoViewIfNeeded();
    const a=await dread.boundingBox(),b=await scout.boundingBox();
@@ -359,7 +441,7 @@ async function waitTurn(page,turn) {
    await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
    assert.equal(await scout.getAttribute("data-source"),cargoKey,"Transferred item must retain its identity");
    assert.equal(await dread.getAttribute("data-source"),null,"Source cargo cell must be vacated");
-   assert.equal(await canvas.getAttribute("data-turn"),String(required));
+   assert.equal(await canvas.getAttribute("data-turn"),String(required+1));
    await page.locator("#closeLoot").tap();
    assert.deepEqual(errors,[]);
    await page.close();

@@ -10,7 +10,7 @@ export type MovementStep = {
     from_heading: HexHeading; to_heading: HexHeading;
 };
 export type PlaybackUnit = MovementUnit & { heading: HexHeading };
-export type MovementTrack = { unitId: number; steps: MovementStep[] };
+export type MovementTrack = { unitId: number; steps: MovementStep[]; extended?:boolean };
 export type PlaybackPose = { q: number; r: number; yaw: number };
 
 export function buildMovementTracks(
@@ -39,7 +39,7 @@ export function buildMovementTracks(
             if (step.from.id!==last.id || step.from_heading!==heading) return [];
             last=step.to;heading=step.to_heading;
         }
-        return [{unitId:unit.id,steps}];
+        return [{unitId:unit.id,steps,...((unit.occupied_cells?.length??1)>1?{extended:true}:{})}];
     });
 }
 
@@ -60,10 +60,16 @@ export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=M
     const index=Math.min(count-1,Math.floor(elapsed/stepMs));
     const step=track.steps[index];
     const fraction=(elapsed-index*stepMs)/stepMs;
-    const t=cruising?fraction:smooth(fraction);
-    const a=headingYaw(step.from_heading), b=headingYaw(step.to_heading);
-    const angle=Math.atan2(Math.sin(b-a),Math.cos(b-a));
-    return {q:step.from.q+(step.to.q-step.from.q)*t,r:step.from.r+(step.to.r-step.from.r)*t,yaw:a+angle*smooth(fraction)};
+    const a=headingYaw(step.from_heading),b=headingYaw(step.to_heading);
+    let angle=Math.atan2(Math.sin(b-a),Math.cos(b-a));
+    // Match Rust's clockwise tie-break for a half turn. Rotate at the
+    // source before moving an extended hull into its validated destination.
+    if(track.extended&&Math.abs(Math.abs(angle)-Math.PI)<1e-8)angle=Math.PI;
+    const pivot=track.extended&&step.from_heading!==step.to_heading ? .4 : 0;
+    const travel=Math.max(0,(fraction-pivot)/(1-pivot));
+    const t=cruising?travel:smooth(travel);
+    const yawFraction=pivot?Math.min(1,fraction/pivot):fraction;
+    return {q:step.from.q+(step.to.q-step.from.q)*t,r:step.from.r+(step.to.r-step.from.r)*t,yaw:a+angle*smooth(yawFraction)};
 }
 
 // Retire only the executed prefix of the current preview leg. A canonical

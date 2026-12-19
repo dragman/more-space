@@ -688,7 +688,8 @@ mod tests {
         let dq=(own[0].pos.q-own[1].pos.q).abs();
         let dr=(own[0].pos.r-own[1].pos.r).abs();
         let ds=(own[0].pos.q+own[0].pos.r-own[1].pos.q-own[1].pos.r).abs();
-        assert_eq!(dq.max(dr).max(ds),1);
+        // The scout and three-cell hull need two-hex anchor spacing to pivot.
+        assert_eq!(dq.max(dr).max(ds),2);
         let status=c.deployment_status().unwrap();
         assert_eq!(status["formations"].as_array().unwrap().len(),1);
         assert_eq!(status["formations"][0]["movement_range"],1);

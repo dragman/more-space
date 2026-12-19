@@ -3,7 +3,7 @@ import ts from "typescript";
 import assert from "node:assert/strict";
 const source=fs.readFileSync(new URL("../www/ship-heading.ts",import.meta.url),"utf8");
 const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
-const {headingYaw}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+const {headingYaw,modelScale,MODEL_SCALE}=await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
 const directions={
  north_east:[0,1],east:[1,0],south_east:[1,-1],
  south_west:[0,-1],west:[-1,0],north_west:[-1,1],
@@ -46,3 +46,8 @@ export function verifyCanonicalHeading(previous,resolved){
  console.log("Canonical movement/combat event replay reconciles with final snapshot");
 }
 console.log("All six canonical headings map correctly to Babylon's XZ plane");
+
+// Visual scale is a standalone per-archetype setting.
+assert.equal(modelScale("scout"),MODEL_SCALE.scout);
+assert.equal(modelScale("dreadnaught"),MODEL_SCALE.dreadnaught);
+assert.ok(Object.values(MODEL_SCALE).every(s=>Number.isFinite(s)&&s>0));

@@ -61,3 +61,12 @@ export function verifyMovementPlayback(previous,resolved,before,after,scout){
  console.log("Movement playback reconciles with canonical WASM snapshot and coverage");
 }
 console.log("Movement interpolation, wraparound, visibility and reduced motion checks passed");
+
+const [large]=buildMovementTracks([first],[{...ship,occupied_cells:[a,b,c]}],all,all);
+assert.ok(large.extended);
+const turning=sampleMovement(large,MOVE_STEP_MS*.2,MOVE_STEP_MS,true);
+assert.equal(turning.q,a.q);assert.equal(turning.r,a.r);
+const departed=sampleMovement(large,MOVE_STEP_MS*.7,MOVE_STEP_MS,true);
+assert.ok(Math.abs(departed.r+.5)<1e-10);
+assert.ok(Math.abs(Math.cos(departed.yaw)-Math.cos(headingYaw(first.to_heading)))<1e-10);
+assert.deepEqual(sampleMovement(large,MOVE_STEP_MS),{q:b.q,r:b.r,yaw:headingYaw(first.to_heading)});

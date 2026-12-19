@@ -153,7 +153,7 @@ impl SimState {
             .collect();
         let occupied = self.movement_blockers(&ids, BlockerKnowledge::FleetAi(team));
         let footprint = FormationFootprint::new(anchor, members.iter().copied());
-        let fits = |p| footprint.fits(&self.grid, p, &occupied);
+        let fits = |p| footprint.fits_any(&self.grid, p, &occupied);
         let range = members
             .iter()
             .map(|u| u.stats.movement_range)
@@ -304,8 +304,9 @@ impl SimState {
                 charge = true;
                 goal_at(Goal::Extract, anchor)
             } else {
-                let target=self.ranked_extraction_targets(anchor,&members,&valid,&safe)
-                    .into_iter().next().unwrap_or(anchor);
+                let ranked=self.ranked_extraction_targets(anchor,&members,&footprint,&occupied,&valid,&safe);
+                let reachable=if footprint.is_extended(){self.reachable_extraction_targets(anchor,&members,&footprint,&occupied,ranked)}else{ranked};
+                let target=reachable.into_iter().next().unwrap_or(anchor);
                 goal_at(Goal::Extract, target)
             }
         } else if can_hunt {
@@ -800,6 +801,7 @@ mod tests {
         sim.turn = 30;
         sim.units[1].archetype=AiArchetype::Dreadnaught;
         sim.units[1].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        sim.units[1].heading=HexHeading::East;
         sim.units[1].pos=c(5,0);
         sim.units[2].pos=c(5,1);
         sim.extraction_zones[0].cells=vec![CellRef::from_coord(&c(8,0))];

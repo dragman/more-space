@@ -16,3 +16,9 @@ export function headingYaw(heading: HexHeading): number {
     if (yaw === undefined) throw new Error("Invalid canonical heading: " + heading);
     return yaw;
 }
+
+// Visual-only tuning, independent of collision dimensions and grid resolution.
+export const MODEL_SCALE = { scout: 1.5, dreadnaught: 1.2 } as const;
+export function modelScale(archetype: string): number {
+    return archetype === "scout" ? MODEL_SCALE.scout : MODEL_SCALE.dreadnaught;
+}

@@ -2,8 +2,10 @@
 // Mirror the integer scale in src/hex.rs; keep balance and wire values unchanged.
 export const TICKS_PER_REFERENCE = 60;
 export const CELL_STEP_TICKS = TICKS_PER_REFERENCE;
-export const REFERENCE_HEX_SIZE = 2.3;
-export const HEX_SIZE = REFERENCE_HEX_SIZE * (CELL_STEP_TICKS / TICKS_PER_REFERENCE);
+// A physical hull world unit is the original hex circumradius in scene units.
+export const WORLD_UNIT_TO_SCENE = 2.3;
+export const REFERENCE_HEX_SIZE = WORLD_UNIT_TO_SCENE;
+export const HEX_SIZE = WORLD_UNIT_TO_SCENE * (CELL_STEP_TICKS / TICKS_PER_REFERENCE);
 type Axial = {q:number;r:number};
 export function cellDistance(a:Axial,b:Axial):number {
     return Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));

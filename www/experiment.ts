@@ -12,7 +12,8 @@ import { MovementOverlay } from "./movement-overlay";
 import { collectMovementTrails } from "./movement-trails";
 import { buildMovementTracks, completedRouteSteps, coverageChanges, MOVE_STEP_MS, COVERAGE_FADE_MS, movementDuration, sampleMovement, MovementStep, MovementTrack } from "./movement-playback";
 import type { HexHeading } from "./bindings/HexHeading";
-import { headingYaw } from "./ship-heading";
+import type { HullDimensions } from "./bindings/HullDimensions";
+import { headingYaw, modelScale } from "./ship-heading";
 import { CampaignUI } from "./campaign-ui";
 import { ShipModels } from "./ship-models";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
@@ -35,7 +36,7 @@ import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
 import type { CommandReply } from "./bindings/CommandReply";
 
 type Cell = { id:string; q:number; r:number };
-type Unit = {id:number; team_id:number; archetype:string; hp:number; hp_max:number; movement_range:number; attack_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell; occupied_cells?:Cell[]};
+type Unit = {id:number; team_id:number; archetype:string; hull_dimensions:HullDimensions; hp:number; hp_max:number; movement_range:number; attack_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell; occupied_cells?:Cell[]};
 type Log = {last_contacts?:LastContact[];extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|SimEvent)[];turn:number; grid_radius:number; units:Unit[]; loot:LootView[]; exits:{pos:Cell}[]};
 
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -204,7 +205,7 @@ edgeButton.onclick=()=>focusSelection();
 const legend=element("tacticalLegend");
 function updateSelectionHighlight(){
  const members=selectedUnits();
- tacticalOverlay.select(members.map(u=>u.pos));
+ tacticalOverlay.select(members.flatMap(u=>u.occupied_cells??[u.pos]));
  tacticalOverlay.showPerception(log,visible,byId,campaign&&!tactical?selectedAnchor():undefined,members);
  canvas.dataset.selected=String(members.some(u=>u.id===selected)?selected:(members[0]?.id??0));
  canvas.dataset.selectedCell=selectedAnchor()?.id??"";
@@ -365,6 +366,8 @@ function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
   root.setEnabled(true);
   root.position.copyFrom(world(u.pos,.35));
   root.rotation.y=headingYaw(u.heading);
+  const scale=modelScale(u.archetype);
+  root.scaling.set(scale,scale,scale);
  }
 }
 const recalc=(rebuildGrid=true)=>{
@@ -441,7 +444,7 @@ function focusSelection(){
  // full-height portrait canvas has a much narrower horizontal field of view.
  const aspect=canvas.clientWidth&&canvas.clientHeight?canvas.clientWidth/canvas.clientHeight:1;
  const halfFov=Math.atan(Math.tan(cam.fov/2)*Math.min(1,aspect));
- const extent=Math.max(HEX_SIZE,...selectedUnits().map(u=>Vector3.Distance(centre,world(u.pos))+HEX_SIZE));
+ const extent=Math.max(HEX_SIZE,...selectedUnits().flatMap(u=>(u.occupied_cells??[u.pos]).map(p=>Vector3.Distance(centre,world(p))+HEX_SIZE)));
  cam.radius=Math.min(maxZoom,Math.max(20,extent/Math.sin(halfFov)));
 }
 function focus(id:number){if(playback||!friendly().some(u=>u.id===id))return;selectShip(id);focusSelection();}
@@ -864,7 +867,10 @@ canvas.addEventListener("pointerup",e=>{
  if(multiTouch){if(!pointers.size)multiTouch=false;down=undefined;return;}
  if(!down||down.id!==e.pointerId||Math.hypot(e.clientX-down.x,e.clientY-down.y)>6){down=undefined;return;}
  down=undefined;if(playback)return;const c=pick(e.clientX,e.clientY);if(!c)return;
- const u=friendly().find(u=>u.pos.id===c.id);if(u){if(multiSelect)toggleMember(u.id);else activateShip(u.id);return;}
+ const u=friendly().find(u=>(u.occupied_cells??[u.pos]).some(p=>p.id===c.id));
+ // A hull is selectable across its footprint. Queued orders may still
+ // target a selected hull's non-anchor cell for a one-hex advance.
+ if(u&&!(selectedIds.includes(u.id)&&u.pos.id!==c.id&&(queueMode||e.shiftKey))){if(multiSelect)toggleMember(u.id);else activateShip(u.id);return;}
  if(queueSalvage(c))return;
  issueDestination(c,queueMode||e.shiftKey);
 },{signal});
@@ -1147,6 +1153,7 @@ engine.runRenderLoop(()=>{
     const delta=nose.getAbsolutePosition().subtract(root.getAbsolutePosition()).normalize();
     return [[id,{x:delta.x,z:delta.z}]];
    })));
+   canvas.dataset.testModelScales=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,{x:root.scaling.x,y:root.scaling.y,z:root.scaling.z}])));
    canvas.dataset.testHeadings=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,root.rotation.y])));
    const u=friendly().find(s=>s.id===selected);
    
@@ -1155,12 +1162,13 @@ engine.runRenderLoop(()=>{
    // are not covered by HUD controls. The browser still clicks the canvas.
    const clickable=(c:Cell)=>{const p=project(c);return document.elementFromPoint(p.x,p.y)===canvas&&pick(p.x,p.y)?.id===c.id;};
    const testLootBlocked=(c:Cell)=>!!campaign&&visible.has(c.id)&&log.loot.some(l=>!l.claimed&&l.pos.id===c.id);
-   const target=u&&cells.find(c=>!testLootBlocked(c)&&distance(c,u.pos)===1&&!log.units.some(s=>s.hp>0&&s.pos.id===c.id)&&(!campaign||!log.exits.some(e=>e.pos.id===c.id))&&clickable(c));
+   const testOccupied=(c:Cell)=>log.units.some(s=>s.hp>0&&(s.occupied_cells??[s.pos]).some(p=>p.id===c.id));
+   const target=u&&cells.find(c=>!testLootBlocked(c)&&distance(c,u.pos)===1&&!testOccupied(c)&&(!campaign||!log.exits.some(e=>e.pos.id===c.id))&&clickable(c));
    canvas.dataset.testLootTargets=JSON.stringify(Object.fromEntries(log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id)&&clickable(l.pos)&&!friendly().some(u=>u.pos.id===l.pos.id)).map(l=>[l.container_id,project(l.pos)])));
    canvas.dataset.testShipPositions=JSON.stringify(Object.fromEntries(friendly().map(ship=>[ship.id,project(ship.pos)])));
    canvas.dataset.testFormations=JSON.stringify(formations());
    const anchor=selectedAnchor();
-   const groupTarget=anchor&&cells.find(c=>!testLootBlocked(c)&&distance(c,anchor)===1&&clickable(c)&&!log.units.some(s=>s.pos.id===c.id)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)&&!log.loot.some(l=>!l.claimed&&visible.has(l.pos.id)&&l.pos.q===u.pos.q+c.q-anchor.q&&l.pos.r===u.pos.r+c.r-anchor.r)));
+   const groupTarget=anchor&&cells.find(c=>!testLootBlocked(c)&&distance(c,anchor)===1&&clickable(c)&&!testOccupied(c)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)&&!log.loot.some(l=>!l.claimed&&visible.has(l.pos.id)&&l.pos.q===u.pos.q+c.q-anchor.q&&l.pos.r===u.pos.r+c.r-anchor.r)));
    if(groupTarget)canvas.dataset.testGroupTarget=JSON.stringify(project(groupTarget));else delete canvas.dataset.testGroupTarget;
    // A deterministic smoke fixture can specify a more distant grid coordinate;
    // the harness still has to click the actual rendered/pickable cell.
