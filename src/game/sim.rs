@@ -1428,9 +1428,11 @@ impl SimState {
                 let refs:Vec<_>=members.iter().map(|&i|&self.units[i]).collect();
                 let Ok(mut body)=formation_body::FormationBody::join(&self.grid,&refs,&known) else {continue;};
                 if !body.fits(&self.grid,body.pose(),&blocked){continue;}
-                let (arrivals,previous)=body.search(&self.grid,&known,&[target]);
-                let Some(route)=body.route_from_search(target,&arrivals,&previous) else {continue;};
-                for next in route.into_iter().take(movement_steps(budget)) {
+                let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {continue;};
+                for step in route.into_iter().take(movement_steps(budget)) {
+                    let Some(heading)=step.heading else {break;};
+                    let anchor=CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r);
+                    let next=formation_body::BodyPose::at(anchor,heading);
                     if !body.advance(&self.grid,next,&blocked){break;}
                     for (id,at,_) in body.member_cells(next) {
                         let unit=self.units.iter_mut().find(|u|u.id==id).unwrap();
