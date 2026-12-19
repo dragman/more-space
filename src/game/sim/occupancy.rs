@@ -8,8 +8,152 @@ fn offset(p: CubeCoord, origin: CubeCoord) -> CubeCoord {
     CubeCoord::new(p.x - origin.x, p.y - origin.y, p.z - origin.z)
 }
 
+fn rotate_offset(mut p: CubeCoord, turns: usize) -> CubeCoord {
+    for _ in 0..turns%6 { p=CubeCoord::new(-p.y,-p.z,-p.x); }
+    p
+}
+
 fn add(p: CubeCoord, delta: CubeCoord) -> CubeCoord {
     CubeCoord::new(p.x + delta.x, p.y + delta.y, p.z + delta.z)
+}
+
+
+// Exact coordinates in Q(sqrt(3)). All vertices are expressed in four
+ // times physical ticks, avoiding fractions at every 60-degree orientation.
+ // Keep the geometry independent of the renderer and of the hex resolution.
+mod convex {
+    use super::{CubeCoord, HexHeading, HullDimensions, TICKS_PER_REFERENCE, heading_index};
+    use std::cmp::Ordering;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Exact(i128, i128);
+
+    impl Exact {
+        fn sub(self, rhs: Self) -> Self { Self(self.0-rhs.0, self.1-rhs.1) }
+        fn add(self, rhs: Self) -> Self { Self(self.0+rhs.0, self.1+rhs.1) }
+        fn mul(self, rhs: Self) -> Self {
+            Self(self.0*rhs.0+3*self.1*rhs.1, self.0*rhs.1+self.1*rhs.0)
+        }
+        fn scale(self, n: i128) -> Self { Self(self.0*n,self.1*n) }
+        fn sign(self) -> Ordering {
+            match (self.0.signum(), self.1.signum()) {
+                (0, _) => self.1.cmp(&0),
+                (_, 0) => self.0.cmp(&0),
+                (a, b) if a == b => a.cmp(&0),
+                (a, _) => {
+                    let magnitude=(self.0*self.0).cmp(&(3*self.1*self.1));
+                    if a>0 { magnitude } else { magnitude.reverse() }
+                }
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Point { x: Exact, y: Exact }
+
+    impl Point {
+        fn plus(self, rhs: Self) -> Self {
+            Self { x:self.x.add(rhs.x), y:self.y.add(rhs.y) }
+        }
+    }
+
+    fn centre(p: CubeCoord, cell: i128) -> Point {
+        Point { x: Exact(0,2*(2*i128::from(p.x)+i128::from(p.z))*cell),
+                y: Exact(6*i128::from(p.z)*cell,0) }
+    }
+
+    fn cross(a: Point, b: Point, c: Point) -> Ordering {
+        b.x.sub(a.x).mul(c.y.sub(a.y))
+            .sub(b.y.sub(a.y).mul(c.x.sub(a.x))).sign()
+    }
+
+    fn rectangle(p: CubeCoord, d: HullDimensions, heading: HexHeading, cell: i128) -> [Point;4] {
+        let (cos,sin)=match (heading_index(heading)+5)%6 {
+            0 => (Exact(2,0),Exact(0,0)),
+            1 => (Exact(1,0),Exact(0,-1)),
+            2 => (Exact(-1,0),Exact(0,-1)),
+            3 => (Exact(-2,0),Exact(0,0)),
+            4 => (Exact(-1,0),Exact(0,1)),
+            _ => (Exact(1,0),Exact(0,1)),
+        };
+        let length=i128::from(d.length)*i128::from(TICKS_PER_REFERENCE);
+        let width=i128::from(d.width)*i128::from(TICKS_PER_REFERENCE);
+        let origin=centre(p,cell);
+        [(-length,-width),(length,-width),(length,width),(-length,width)].map(|(x,y)|{
+            origin.plus(Point { x:cos.scale(x).sub(sin.scale(y)), y:sin.scale(x).add(cos.scale(y)) })
+        })
+    }
+
+    fn hexagon(p: CubeCoord, cell: i128) -> [Point;6] {
+        let origin=centre(p,cell);
+        [(0,-4),(2,-2),(2,2),(0,4),(-2,2),(-2,-2)].map(|(x,y)|{
+            origin.plus(Point { x:Exact(0,x*cell), y:Exact(y*cell,0) })
+        })
+    }
+
+    fn hull(mut points: Vec<Point>) -> Vec<Point> {
+        points.sort_by(|a,b|a.x.sub(b.x).sign().then_with(||a.y.sub(b.y).sign()));
+        points.dedup();
+        fn half(points: impl Iterator<Item=Point>) -> Vec<Point> {
+            let mut result=Vec::new();
+            for p in points {
+                while result.len()>=2 && cross(result[result.len()-2],result[result.len()-1],p)!=Ordering::Greater {
+                    result.pop();
+                }
+                result.push(p);
+            }
+            result
+        }
+        let mut lower=half(points.iter().copied());
+        let mut upper=half(points.iter().rev().copied());
+        lower.pop();
+        upper.pop();
+        lower.extend(upper);
+        lower
+    }
+
+    // Both polygons are convex and consistently wound. An edge that has no
+    // strictly interior vertex of the other polygon separates their interiors.
+    fn separated(a: &[Point], b: &[Point]) -> bool {
+        a.iter().zip(a.iter().cycle().skip(1)).any(|(&p,&q)|
+            b.iter().all(|&r|cross(p,q,r)!=Ordering::Greater))
+    }
+
+    /// Rasterise the convex hull of physical rectangles, not the convex hull
+    /// of their already rasterised cells. This avoids compounding cell-size
+    /// approximation when several ships form a single navigation body.
+    /// Contact at just an edge or vertex does not occupy a cell.
+    pub(super) fn envelope(members: &[(CubeCoord,HullDimensions,HexHeading)], cell_ticks:u64) -> Vec<CubeCoord> {
+        assert!(cell_ticks>0 && !members.is_empty());
+        let cell=i128::from(cell_ticks);
+        let mut vertices=Vec::new();
+        let mut min_q=i32::MAX;
+        let mut max_q=i32::MIN;
+        let mut min_r=i32::MAX;
+        let mut max_r=i32::MIN;
+        for &(p,d,h) in members {
+            assert!(d.length>0 && d.width>0);
+            let extent=i128::from(d.length.max(d.width))*i128::from(TICKS_PER_REFERENCE);
+            let bound=i32::try_from((extent+cell-1)/cell+2).expect("footprint too large");
+            min_q=min_q.min(p.x-bound);
+            max_q=max_q.max(p.x+bound);
+            min_r=min_r.min(p.z-bound);
+            max_r=max_r.max(p.z+bound);
+            vertices.extend(rectangle(p,d,h,cell));
+        }
+        let polygon=hull(vertices);
+        let mut cells=Vec::new();
+        for q in min_q..=max_q {
+            for r in min_r..=max_r {
+                let p=CubeCoord::new(q,-q-r,r);
+                let hex=hexagon(p,cell);
+                if !separated(&polygon,&hex) && !separated(&hex,&polygon) {
+                    cells.push(p);
+                }
+            }
+        }
+        cells
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -42,33 +186,7 @@ impl Footprint {
     /// The cell circumradius is cell_ticks / TICKS_PER_REFERENCE world units.
     /// Positive-area overlap counts; mere edge/corner contact does not.
     pub(super) fn from_dimensions(dimensions: HullDimensions, cell_ticks: u64) -> Self {
-        assert!(cell_ticks > 0 && dimensions.length > 0 && dimensions.width > 0);
-        let cell = i128::from(cell_ticks);
-        let length = i128::from(dimensions.length) * i128::from(TICKS_PER_REFERENCE);
-        let width = i128::from(dimensions.width) * i128::from(TICKS_PER_REFERENCE);
-        // Conservative candidate bounds, independent of lattice resolution.
-        let bound = i32::try_from((length.max(width) + cell - 1) / cell + 2)
-            .expect("footprint too large");
-
-        // Compare sqrt(3)*a < b exactly, without floating-point rounding.
-        let within = |a: i128, b: i128| a <= 0 || 3*a*a < b*b;
-        let mut offsets = Vec::new();
-        for q in -bound..=bound {
-            for r in -bound..=bound {
-                // Hex centre: (sqrt(3)*(2q+r)*cell/2, 3*r*cell/2).
-                // Separating axes are the rectangle X/Y and the two
-                // remaining hex face normals (60 and 120 degrees).
-                let x = (2*i128::from(q) + i128::from(r))*cell;
-                let y = 3*i128::from(r)*cell;
-                if within(x.abs()-cell, length)
-                    && y.abs() < width + 2*cell
-                    && within((x+y).abs()-width-2*cell, length)
-                    && within((x-y).abs()-width-2*cell, length)
-                {
-                    offsets.push(CubeCoord::new(q, -q-r, r));
-                }
-            }
-        }
+        let mut offsets=convex::envelope(&[(CubeCoord::new(0,0,0),dimensions,HexHeading::East)],cell_ticks);
         // Preserve the original anchor/rear/front order at reference scale.
         offsets.sort_by_key(|p| (p.distance_from_origin(), p.x, p.z));
         Self::from_offsets(offsets).expect("valid rasterised footprint")
@@ -77,9 +195,7 @@ impl Footprint {
     pub(super) fn cells_at(&self,anchor:CubeCoord,heading:HexHeading)->impl Iterator<Item=CubeCoord>+'_ {
         let turns=(heading_index(heading)+5)%6;
         self.offsets.iter().map(move |&delta|{
-            let mut p=delta;
-            for _ in 0..turns {p=CubeCoord::new(-p.y,-p.z,-p.x);}
-            add(anchor,p)
+            add(anchor,rotate_offset(delta,turns))
         })
     }
     pub(super) fn fits(&self,grid:&Grid,anchor:CubeCoord,heading:HexHeading,blocked:&HashSet<CubeCoord>)->bool {
@@ -204,5 +320,68 @@ impl SimState {
             }).map(|l| l.pos));
         }
         blocked
+    }
+}
+
+#[cfg(test)]
+mod convex_tests {
+    use super::*;
+
+    fn c(q:i32,r:i32)->CubeCoord { CubeCoord::new(q,-q-r,r) }
+
+    #[test]
+    fn convex_raster_matches_previous_rectangle_sat() {
+        // Independent reference: the original east-facing rectangle SAT.
+        for archetype in [AiArchetype::Scout,AiArchetype::Dreadnaught] {
+            let dimensions=archetype.hull_dimensions();
+            for cell_ticks in [15,30,60,120] {
+                let cell=i128::from(cell_ticks);
+                let l=i128::from(dimensions.length)*i128::from(TICKS_PER_REFERENCE);
+                let w=i128::from(dimensions.width)*i128::from(TICKS_PER_REFERENCE);
+                let within=|a:i128,b:i128|a<=0||3*a*a<b*b;
+                let mut expected=HashSet::new();
+                for q in -12..=12 {
+                    for r in -12..=12 {
+                        let x=(2*i128::from(q)+i128::from(r))*cell;
+                        let y=3*i128::from(r)*cell;
+                        if within(x.abs()-cell,l) && y.abs()<w+2*cell
+                            && within((x+y).abs()-w-2*cell,l)
+                            && within((x-y).abs()-w-2*cell,l) {
+                            expected.insert(c(q,r));
+                        }
+                    }
+                }
+                let actual:HashSet<_>=convex::envelope(&[(c(0,0),dimensions,HexHeading::East)],cell_ticks).into_iter().collect();
+                assert_eq!(actual,expected);
+            }
+        }
+    }
+
+    #[test]
+    fn convex_envelope_fills_gap_and_is_equivariant_under_rigid_rotation() {
+        let scout=AiArchetype::Scout.hull_dimensions();
+        let dread=AiArchetype::Dreadnaught.hull_dimensions();
+        let members=[(c(-2,0),scout,HexHeading::East),(c(2,0),dread,HexHeading::NorthWest),(c(0,2),scout,HexHeading::SouthEast)];
+        for cell_ticks in [30,60] {
+            let initial:HashSet<_>=convex::envelope(&members,cell_ticks).into_iter().collect();
+            assert!(initial.contains(&c(0,0)));
+            for turns in 0..6 {
+                let rotated=members.map(|(p,d,h)|(rotate_offset(p,turns),d,HexHeading::ALL[(heading_index(h)+turns)%6]));
+                let actual:HashSet<_>=convex::envelope(&rotated,cell_ticks).into_iter().collect();
+                let expected:HashSet<_>=initial.iter().map(|&p|rotate_offset(p,turns)).collect();
+                assert_eq!(actual,expected);
+            }
+        }
+    }
+
+    #[test]
+    fn convex_envelope_translates_without_quantisation_drift() {
+        let d=AiArchetype::Scout.hull_dimensions();
+        let members=[(c(-1,0),d,HexHeading::East),(c(1,1),d,HexHeading::SouthEast)];
+        let delta=c(7,-3);
+        let original=convex::envelope(&members,CELL_STEP_TICKS);
+        let shifted=members.map(|(p,d,h)|(add(p,delta),d,h));
+        let expected:HashSet<_>=original.into_iter().map(|p|add(p,delta)).collect();
+        assert_eq!(convex::envelope(&shifted,CELL_STEP_TICKS).into_iter().collect::<HashSet<_>>(),expected);
     }
 }
