@@ -33,6 +33,32 @@ jobs:
           key: native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-${{ matrix.ref }}
           restore-keys: |
             native-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}-
+      - name: Instrument campaign orders without changing resolution
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("src/playtest.rs")
+          s=p.read_text()
+          old="""            if !matches!(campaign.step_agent(agent.decide(&obs))?, CommandReply::Accepted(_)) {
+                          return Err("agent command rejected");
+                      }"""
+          old='            if !matches!(campaign.step_agent(agent.decide(&obs))?, CommandReply::Accepted(_)) {\n                return Err("agent command rejected");\n            }'
+          new='''            let intent=agent.decide(&obs);
+                      let reply=campaign.step_agent(intent.clone())?;
+                      if let CommandReply::Accepted(ref accepted)=reply {
+                          if std::env::var_os("EXTRACTION_TRACE").is_some() {
+                              let observation=serde_json::to_value(&obs).unwrap();
+                              let log=accepted.resolved_turn.as_ref().unwrap();
+                              eprintln!("{}",serde_json::json!({"start":seed,"round":offset,"turn":obs.turn,
+                                "units":obs.own_units,"charge":obs.extraction_status,
+                                "targets":observation.get("extraction_targets"),"orders":intent,
+                                "after":log.units.iter().filter(|u|u.team_id==0).collect::<Vec<_>>(),
+                                "after_charge":log.extraction_status}));
+                          }
+                      } else {return Err("agent command rejected");}'''
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
       - name: Build existing headless simulation
         run: cargo build --release --bin playtest
       - name: Record pinned commit and toolchain
@@ -44,7 +70,7 @@ jobs:
         run: |
           mkdir -p balance-artifacts/campaign balance-artifacts/economy
           for seed in 0 10 20 30 40 50 60 70 80 90; do
-            target/release/playtest campaign --seed "$seed" --expeditions 10 --max-turns 60 --agent opportunist --strategy fixed --module-salvage > "balance-artifacts/campaign/$seed.json"
+            EXTRACTION_TRACE=1 target/release/playtest campaign --seed "$seed" --expeditions 10 --max-turns 60 --agent opportunist --strategy fixed --module-salvage > "balance-artifacts/campaign/$seed.json" 2> "balance-artifacts/campaign/$seed.trace.jsonl"
             target/release/playtest economy --seed "$seed" --expeditions 10 --max-turns 60 --scenario equal --rule pressure > "balance-artifacts/economy/$seed.json"
           done
       - name: Summarise matched results
@@ -72,6 +98,25 @@ jobs:
                       for item in row["settlement"][k]:
                           sid=item["id"] if isinstance(item,dict) else item
                           hulls[types[sid]][k]+=1
+          for seed in range(0,100,10):
+              data=[json.loads(line) for line in (root/"campaign"/f"{seed}.trace.jsonl").read_text().splitlines() if line.startswith("{")]
+              for rnd in sorted({x["round"] for x in data}):
+                  rows=[x for x in data if x["round"]==rnd]
+                  last=rows[-1]
+                  if last["turn"]!=59: continue
+                  for ship in last["after"]:
+                      if ship["archetype"]!="dreadnaught": continue
+                      uid=ship["id"]
+                      tail=[]
+                      for row in rows[-12:]:
+                          u=next((v for v in row["units"] if v["id"]==uid),None)
+                          if not u: continue
+                          orders=row["orders"]["unit_intents"]
+                          order=next((v for v in orders if v["unit_id"]==uid),None)
+                          charge=next((v for v in row["charge"] if v["unit_id"]==uid),None)
+                          targets=(row["targets"] or {}).get(str(uid),[])
+                          tail.append([row["turn"],u["pos"]["q"],u["pos"]["r"],order,charge,len(targets)])
+                      print("STRANDED",seed,rnd,uid,json.dumps(tail,separators=(",",":")))
           result={"economy":economy,"economy_hashes":hashes,"campaign_hulls":hulls,"campaign_terminal":terminal,"mean_assets":sum(assets)/len(assets)}
           summary=json.dumps(result,sort_keys=True)
           print(summary)
