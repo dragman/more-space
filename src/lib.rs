@@ -268,11 +268,3 @@ pub fn campaign_hull_catalogue() -> String {
         "max_fleet":MAX_FLEET,"repair_per_hp":REPAIR_PER_HP
     }).to_string()
 }
-
-#[wasm_bindgen]
-pub fn navigation_sandbox(raw:&str)->String {
-    match game::sim::navigation_harness::sandbox(raw) {
-        Ok(value)=>serde_json::json!({"ok":true,"value":value}).to_string(),
-        Err(error)=>serde_json::json!({"ok":false,"error":error}).to_string(),
-    }
-}
