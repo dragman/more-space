@@ -106,15 +106,8 @@ impl FormationBody {
     // suffice. Cartesian centre delta: (sqrt(3)*(2q+r)/2, 3r/2).
     // Boundary contact is legal. World dimensions are independent of cell size.
     pub(super) fn physically_disjoint(&self)->bool{
-        let reference=i128::from(TICKS_PER_REFERENCE);
-        self.members.iter().enumerate().all(|(i,a)|self.members[i+1..].iter().all(|b|{
-            let d=b.local.sub(a.local);
-            let x=2*i128::from(d.q)+i128::from(d.r);
-            let y=3*i128::from(d.r);
-            let length=(i128::from(a.dimensions.length)+i128::from(b.dimensions.length))*reference;
-            let width=(i128::from(a.dimensions.width)+i128::from(b.dimensions.width))*reference;
-            3*x*x>=length*length||y.abs()>=width
-        }))
+        self.members.iter().enumerate().all(|(i,a)|self.members[i+1..].iter().all(|b|
+            hulls_disjoint(a.dimensions,b.dimensions,b.local.sub(a.local))))
     }
     pub(super) fn member_positions(&self,pose:BodyPose)->Vec<(u32,WorldTicks)>{
         // Rotate physical centres around the pivot hull's centre. Rebase
@@ -178,4 +171,64 @@ impl FormationBody {
         positions.iter().enumerate().flat_map(|(i,(_,a))|
             positions[i+1..].iter().map(move |(_,b)|a.squared_distance(*b))).collect()
     }
+}
+
+
+/// Deployment-only layout in relative lattice coordinates. Larger hulls are
+/// placed first; IDs break ties. Candidate berths minimise the enclosing
+/// anchor radius, then distance to existing hulls. Physical overlap uses
+/// the same exact separating-axis predicate as rigid-body navigation.
+#[allow(dead_code)]
+pub(super) fn deployment_layout(
+    members: &[(u32, HullDimensions)],
+    heading: HexHeading,
+    max_radius: i32,
+) -> Option<Vec<(u32, CubeCoord)>> {
+    if max_radius < 0 { return None; }
+    let mut sorted = members.to_vec();
+    sorted.sort_by_key(|(id, d)| (std::cmp::Reverse(i64::from(d.length) * i64::from(d.width)), *id));
+    let mut ids = HashSet::new();
+    if sorted.iter().any(|(id, _)| !ids.insert(*id)) { return None; }
+    let mut placed: Vec<(u32, CubeCoord, HullDimensions, WorldTicks)> = Vec::new();
+    let orientation = turns(heading);
+    for (id, dimensions) in sorted {
+        let mut best = None;
+        for radius in 0..=max_radius {
+            for q in -radius..=radius {
+                for r in -radius..=radius {
+                    if q.abs().max(r.abs()).max((q+r).abs()) != radius { continue; }
+                    let at = CubeCoord::new(q, -q-r, r);
+                    let centre = WorldTicks::from_cell(at)
+                        .add(centre_offset(dimensions, heading))
+                        .rotated((6-orientation)%6);
+                    if !placed.iter().all(|(_, _, d, c)| hulls_disjoint(*d, dimensions, centre.sub(*c))) { continue; }
+                    let distance: i128 = placed.iter().map(|(_, _, _, c)| {
+                        let delta = centre.sub(*c);
+                        let q = i128::from(delta.q);
+                        let r = i128::from(delta.r);
+                        q*q+q*r+r*r
+                    }).sum();
+                    let key = (distance, q, r);
+                    if best.as_ref().map_or(true, |(old, _, _)| key < *old) {
+                        best = Some((key, at, centre));
+                    }
+                }
+            }
+            if best.is_some() { break; }
+        }
+        let (_, at, centre) = best?;
+        placed.push((id, at, dimensions, centre));
+    }
+    let mut result: Vec<_> = placed.into_iter().map(|(id, at, _, _)| (id, at)).collect();
+    result.sort_by_key(|(id, _)| *id);
+    Some(result)
+}
+
+fn hulls_disjoint(a: HullDimensions, b: HullDimensions, d: WorldTicks) -> bool {
+    let reference = i128::from(TICKS_PER_REFERENCE);
+    let x = 2*i128::from(d.q)+i128::from(d.r);
+    let y = 3*i128::from(d.r);
+    let length = (i128::from(a.length)+i128::from(b.length))*reference;
+    let width = (i128::from(a.width)+i128::from(b.width))*reference;
+    3*x*x >= length*length || y.abs() >= width
 }
