@@ -296,6 +296,37 @@ mod deployment_layout_tests {
     }
 
     #[test]
+    fn deployment_fits_edges_and_external_blockers() {
+        let grid = Grid::new(24);
+        let members = [(1, AiArchetype::Dreadnaught.hull_dimensions()),
+                       (2, AiArchetype::Scout.hull_dimensions())];
+        let preferred = CubeCoord::new(24, -24, 0);
+        for heading in HexHeading::ALL {
+            let empty = HashSet::new();
+            let first = fit_deployment_layout(&grid, &members, heading, preferred, &empty)
+                .expect("room near edge");
+            let blocked: HashSet<_> = first.iter().flat_map(|(id, at)| {
+                let d = members.iter().find(|(member, _)| member == id).unwrap().1;
+                Footprint::from_dimensions(d, CELL_STEP_TICKS).cells_at(*at, heading).collect::<Vec<_>>()
+            }).collect();
+            let second = fit_deployment_layout(&grid, &members, heading, preferred, &blocked)
+                .expect("room away from blocker");
+            assert_ne!(first, second);
+            assert_eq!(Some(second.clone()), fit_deployment_layout(&grid, &members, heading, preferred, &blocked));
+            for (id, at) in second {
+                let d = members.iter().find(|(member, _)| *member == id).unwrap().1;
+                assert!(grid.orderable(&at));
+                assert!(Footprint::from_dimensions(d, CELL_STEP_TICKS).cells_at(at, heading)
+                    .all(|p| grid.in_bounds(&p) && !blocked.contains(&p)));
+            }
+            let full: HashSet<_> = grid.cells.iter().map(|c| c.coord).collect();
+            assert!(fit_deployment_layout(&grid, &members, heading, preferred, &full).is_none());
+            assert!(fit_deployment_layout(&Grid::new(0), &members, heading,
+                CubeCoord::new(0,0,0), &empty).is_none());
+        }
+    }
+
+    #[test]
     fn mixed_hulls_are_disjoint_and_order_independent() {
         let scout = AiArchetype::Scout.hull_dimensions();
         let dread = AiArchetype::Dreadnaught.hull_dimensions();
