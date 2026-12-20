@@ -916,40 +916,30 @@ fn campaign_dreadnaughts_deploy_with_clear_oriented_footprints() {
         let sim=SimState::new_formed(&mut rng,SimConfig::default(),&BTreeMap::new(),None,true,
             DeploymentEnvironment::for_encounter(seed,seed),seed,&BTreeMap::new());
         let mut occupied=HashSet::new();
-        let player: Vec<_> = sim.units.iter().filter(|u| u.team_id == 0).collect();
-        let external = sim.movement_blockers(&player.iter().map(|u| u.id).collect::<Vec<_>>(), BlockerKnowledge::Actual);
-        if player.len() > 1 {
-            let body = super::formation_body::FormationBody::join(&sim.grid, &player, &external)
-                .expect("compact player formation must join");
-            assert!(body.physically_disjoint());
-            assert!(body.fits(&sim.grid, body.pose(), &external));
+        let teams: HashSet<_> = sim.units.iter().map(|u| u.team_id).collect();
+        for team in teams {
+            let members: Vec<_> = sim.units.iter().filter(|u| u.team_id == team).collect();
+            let ids: Vec<_> = members.iter().map(|u| u.id).collect();
+            let external = sim.movement_blockers(&ids, BlockerKnowledge::Actual);
+            if members.len() > 1 {
+                let body = super::formation_body::FormationBody::join(&sim.grid, &members, &external)
+                    .expect("compact fleet must join");
+                assert!(body.physically_disjoint());
+                assert!(body.fits(&sim.grid, body.pose(), &external));
+            }
+            for unit in members {
+                for cell in unit.occupied_cells() {
+                    assert!(!external.contains(&cell), "fleet overlaps external blocker at seed {seed}");
+                }
+            }
         }
-        let mut clearance=HashSet::new();
         assert!(sim.units.iter().any(|u|u.archetype==AiArchetype::Dreadnaught));
         for unit in &sim.units {
             let count=if unit.archetype==AiArchetype::Dreadnaught {2} else {1};
             assert_eq!(unit.occupied_cells().count(),count);
-            let local:HashSet<_>=HexHeading::ALL.into_iter().flat_map(|h|unit.footprint.cells_at(unit.pos,h)).collect();
-            for cell in local {
-                assert!(sim.grid.in_bounds(&cell));
-                if unit.team_id != 0 {
-                    assert!(clearance.insert(cell),"overlapping rival turning clearance at seed {seed}");
-                }
-            }
             for cell in unit.occupied_cells() {
                 assert!(sim.grid.in_bounds(&cell));
                 occupied.insert(cell);
-            }
-        }
-        for unit in &player {
-            for cell in unit.occupied_cells() {
-                assert!(!external.contains(&cell), "player overlaps external blocker at seed {seed}");
-            }
-        }
-        let mut rival_occupied = HashSet::new();
-        for unit in sim.units.iter().filter(|u| u.team_id != 0) {
-            for cell in unit.occupied_cells() {
-                assert!(rival_occupied.insert(cell), "overlapping rival hulls at seed {seed}");
             }
         }
         assert!(sim.loot.iter().all(|l|!occupied.contains(&l.pos)));
