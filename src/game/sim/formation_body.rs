@@ -232,3 +232,48 @@ fn hulls_disjoint(a: HullDimensions, b: HullDimensions, d: WorldTicks) -> bool {
     let width = (i128::from(a.width)+i128::from(b.width))*reference;
     3*x*x >= length*length || y.abs() >= width
 }
+
+
+#[cfg(test)]
+mod deployment_layout_tests {
+    use super::*;
+    use super::super::AiArchetype;
+
+    #[test]
+    fn singleton_and_empty_layouts() {
+        let scout = AiArchetype::Scout.hull_dimensions();
+        for heading in HexHeading::ALL {
+            assert_eq!(deployment_layout(&[], heading, 0), Some(vec![]));
+            assert_eq!(deployment_layout(&[(7, scout)], heading, 0),
+                Some(vec![(7, CubeCoord::new(0, 0, 0))]));
+            assert!(deployment_layout(&[(7, scout), (7, scout)], heading, 20).is_none());
+            assert!(deployment_layout(&[(7, scout), (8, scout)], heading, 0).is_none());
+        }
+    }
+
+    #[test]
+    fn mixed_hulls_are_disjoint_and_order_independent() {
+        let scout = AiArchetype::Scout.hull_dimensions();
+        let dread = AiArchetype::Dreadnaught.hull_dimensions();
+        let members = [(3, scout), (1, dread), (4, dread), (2, scout)];
+        let reversed = [members[3], members[2], members[1], members[0]];
+        for heading in HexHeading::ALL {
+            let layout = deployment_layout(&members, heading, 100).expect("mixed fleet fits");
+            assert_eq!(Some(layout.clone()), deployment_layout(&reversed, heading, 100));
+            assert_eq!(layout.len(), members.len());
+            let orientation = turns(heading);
+            let centres: Vec<_> = layout.iter().map(|(id, at)| {
+                let dimensions = members.iter().find(|(member, _)| member == id).unwrap().1;
+                let centre = WorldTicks::from_cell(*at)
+                    .add(centre_offset(dimensions, heading))
+                    .rotated((6-orientation)%6);
+                (dimensions, centre)
+            }).collect();
+            for (i, (a, ca)) in centres.iter().enumerate() {
+                for (b, cb) in &centres[i+1..] {
+                    assert!(hulls_disjoint(*a, *b, cb.sub(*ca)));
+                }
+            }
+        }
+    }
+}
