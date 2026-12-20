@@ -2,6 +2,7 @@
 //! Planning uses own hull/cargo state, direct observations, and own sensor
 //! beliefs; actual hidden occupancy is checked only by the shared movement resolver.
 use super::*;
+#[cfg(test)]
 use super::formation_body::FormationBody;
 use std::collections::{HashMap, HashSet};
 
@@ -153,7 +154,7 @@ impl SimState {
             .filter(|u| u.team_id != team && u.hp > 0 && visible(u.pos))
             .collect();
         let occupied = self.movement_blockers(&ids, BlockerKnowledge::FleetAi(team));
-        let body=if members.len()>1 {FormationBody::join(&self.grid,&members,&occupied).ok()} else {None};
+        let body=if members.len()>1 {self.body_for_members(&members,&occupied).ok()} else {None};
         let anchor=body.as_ref().map_or(centroid,|b|b.pose().anchor());
         let footprint = FormationFootprint::new(anchor, members.iter().copied());
         let fits = |p| if let Some(b)=&body {b.fits_any(&self.grid,p,&occupied)}
@@ -294,15 +295,8 @@ impl SimState {
                     let ranked=self.ranked_extraction_targets(anchor,&members,&footprint,&occupied,&valid,&safe);
                     self.reachable_extraction_targets(anchor,&members,&footprint,&occupied,ranked)
                 } else {Vec::new()};
-                // Keep a reachable extraction berth across formation rotations.
-                // Re-ranking every turn can alternate between equally viable berths.
-                if let Some(g) = prev.filter(|g| g.kind == Goal::Extract
-                    && reachable.contains(&g.target)) {
-                    g
-                } else {
-                    let target=reachable.into_iter().next().unwrap_or(anchor);
-                    goal_at(Goal::Extract, target)
-                }
+                let target=reachable.into_iter().next().unwrap_or(anchor);
+                goal_at(Goal::Extract, target)
             }
         } else if can_hunt {
             // Prefer an isolated, weaker contact, and stop at weapons range.

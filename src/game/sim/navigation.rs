@@ -242,7 +242,7 @@ impl SimState {
             return Ok(Some(SalvageApproach{unit_id:u.id,target:None}));
         }
         let occupied=self.movement_blockers(&request.unit_ids,BlockerKnowledge::Preview(0));
-        let body=if members.len()>1 {FormationBody::join(&self.grid,&members,&occupied).ok()}else{None};
+        let body=if members.len()>1 {self.body_for_members(&members,&occupied).ok()}else{None};
         Ok(approach(&self.grid,&members,body.as_ref(),&occupied,target,1,|_|true)
             .map(|(unit_id,p)|SalvageApproach{unit_id,target:Some(CellRef::from_coord(&p))}))
     }
@@ -263,8 +263,7 @@ impl SimState {
         let visible = |p: CubeCoord| self.is_directly_visible(team, p);
         let occupied = self.movement_blockers(&request.unit_ids, BlockerKnowledge::Preview(team));
         if members.len()>1 {
-            use super::formation_body::FormationBody;
-            let mut body=FormationBody::join(&self.grid,&members,&occupied)?;
+            let mut body=self.body_for_members(&members,&occupied)?;
             let origin=body.pose().anchor();
             let mut legs=Vec::new();
             let mut failed=false;

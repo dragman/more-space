@@ -1103,7 +1103,8 @@ fn formation_rotates_around_shared_pivot_and_detours_when_blocked(){
     wing.footprint=Footprint::for_campaign_hull(AiArchetype::Scout);
     wing.pos=CubeCoord::new(3,-3,0);
     sim.units.push(wing);
-    sim.units[1].pos=CubeCoord::new(0,-3,3);
+    // The scout crosses this cell during rotation about the virtual origin.
+    sim.units[1].pos=CubeCoord::new(1,-3,2);
     let blocked=sim.movement_blockers(&[1,3],BlockerKnowledge::Actual);
     let body=FormationBody::join(&sim.grid,&[&sim.units[0],&sim.units[2]],&blocked).unwrap();
     let origin=body.pose().anchor();
@@ -1175,4 +1176,47 @@ fn formation_salvage_approach_reaches_loot_in_actual_arrival_pose() {
     let route=body.route_from_search(anchor,&arrivals,&previous).unwrap();
     let pose=route.last().copied().unwrap_or_else(||body.pose());
     assert!(body.member_cells(BodyPose::at(anchor,pose.heading)).iter().any(|(_,p,_)|cube_distance(p,&target)<=1));
+}
+
+#[test]
+fn rigid_body_keeps_virtual_origin_between_live_turns_and_attrition() {
+    let mut sim=make_test_state();
+    let template=sim.units[0].clone();
+    sim.units.clear();
+    // Seed 7's mixed layout, translated into an empty fixture.
+    for (id,q,r,archetype) in [(1,0,1,AiArchetype::Scout),(2,1,0,AiArchetype::Dreadnaught),
+        (3,0,0,AiArchetype::Scout),(4,1,-1,AiArchetype::Scout)] {
+        let mut unit=template.clone();
+        unit.id=id;unit.pos=CubeCoord::new(q,-q-r,r);unit.heading=HexHeading::NorthEast;
+        unit.archetype=archetype;unit.footprint=Footprint::for_campaign_hull(archetype);
+        unit.stats.movement_range=1;
+        sim.units.push(unit);
+    }
+    let ids=vec![1,2,3,4];
+    sim.extraction_groups=vec![ids.clone()];
+    let mut origin=sim.formation_origin(&ids).unwrap();
+    let initial_origin=origin.clone();
+    let directions=[(1,0),(0,1),(-1,1),(-1,0),(0,-1),(1,-1)];
+    let mut signature=None;
+    for (dq,dr) in directions {
+        let target=pack_id(origin.q+dq,origin.r+dr);
+        let preview=sim.preview_route(&RouteRequest{unit_ids:ids.clone(),targets:vec![target]}).unwrap();
+        assert_eq!(preview.origin.id,origin.id);
+        let steps=preview.legs[0].steps.as_ref().unwrap();
+        assert_eq!(steps.len(),1);
+        sim.formation_moves=vec![FormationMove{unit_ids:ids.clone(),to_cell_id:target}];
+        sim.move_formations(&mut Vec::new());
+        let body=&sim.formation_bodies[&ids];
+        let separation=body.separation_signature(body.pose());
+        if let Some(previous)=&signature {assert_eq!(previous,&separation);}
+        signature=Some(separation);
+        origin=sim.formation_origin(&ids).unwrap();
+        assert_eq!(origin.id,target.to_string());
+    }
+    assert_eq!(origin.id,initial_origin.id);
+    let survivors:Vec<_>=sim.units.iter().filter(|u|u.id!=2).map(|u|(u.id,u.pos)).collect();
+    sim.units.retain(|u|u.id!=2);
+    sim.retain_live_bodies();
+    assert_eq!(sim.formation_origin(&[1,3,4]).unwrap().id,origin.id);
+    assert_eq!(survivors,sim.units.iter().map(|u|(u.id,u.pos)).collect::<Vec<_>>());
 }

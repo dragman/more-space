@@ -221,7 +221,7 @@ impl Campaign {
     }
     pub fn deployment_status(&self) -> Result<serde_json::Value, &'static str> {
         let a = self.active.as_ref().ok_or("no active expedition")?;
-        let formations=a.formations.as_ref().and_then(|book|a.game.as_ref().map(|game|book.views(&game.snapshot().units))).unwrap_or_default();
+        let formations=a.formations.as_ref().and_then(|book|a.game.as_ref().map(|game|book.views(&game.snapshot().units,|ids|game.formation_origin(ids)))).unwrap_or_default();
         Ok(serde_json::json!({
             "formations":formations,
             "ships": a.ships.iter().map(|(unit_id, ship)| serde_json::json!({

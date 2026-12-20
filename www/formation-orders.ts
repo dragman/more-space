@@ -31,10 +31,17 @@ export function findFormation(ids:readonly number[],formations:readonly Formatio
 export function groupAnchor(ids:readonly number[],units:readonly MovementUnit[],formations:readonly FormationView[]):MovementCell|undefined{
  const existing=findFormation(ids,formations);if(existing)return existing.anchor;
  const members=units.filter(u=>ids.includes(u.id));if(!members.length)return;
- // Match the canonical nearest-member pivot, including deterministic ties.
- const n=members.length,sq=members.reduce((s,u)=>s+u.pos.q,0),sr=members.reduce((s,u)=>s+u.pos.r,0);
- const distance=(u:MovementUnit)=>{const q=n*u.pos.q-sq,r=n*u.pos.r-sr;return q*q+q*r+r*r;};
- return [...members].sort((a,b)=>distance(a)-distance(b)||a.id-b.id)[0].pos;
+ // Only a not-yet-assembled selection needs a provisional origin. Match
+ // Rust's integer cube centroid, including its deterministic tie order.
+ const n=members.length;
+ const sums=[members.reduce((s,u)=>s+u.pos.q,0),members.reduce((s,u)=>s-u.pos.q-u.pos.r,0),members.reduce((s,u)=>s+u.pos.r,0)];
+ const rounded=sums.map(s=>Math.floor((2*s+n)/(2*n)));
+ const errors=rounded.map((v,i)=>Math.abs(v*n-sums[i]));
+ const i=errors[0]>=errors[1]&&errors[0]>=errors[2]?0:errors[1]>=errors[2]?1:2;
+ rounded[i]=-rounded[(i+1)%3]-rounded[(i+2)%3];
+ const [q,,r]=rounded;
+ const zig=(v:number)=>BigInt(v<0?-2*v-1:2*v);
+ return {q,r,id:((zig(q)<<32n)|zig(r)).toString()};
 }
 export class FormationOrders {
  private groups=new Map<string,GroupQueue>();

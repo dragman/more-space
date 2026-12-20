@@ -93,10 +93,9 @@ fn assembly(units: [&Unit;2], heading: HexHeading, order: [usize;2]) -> Vec<Samp
     }
     out
 }
-fn rigid(mut hulls:[Hull;2], from:BodyPose, to:BodyPose, pivot_id:u32) -> Vec<Sample> {
-    let hull=hulls.iter().find(|h|h.id==pivot_id).unwrap();
-    let pivot=hull.centre;
-    let translation=sub(add(xy(to.anchor()),hull.centre_offset(to.heading)),pivot);
+fn rigid(mut hulls:[Hull;2], from:BodyPose, to:BodyPose) -> Vec<Sample> {
+    let pivot=xy(from.anchor());
+    let translation=sub(xy(to.anchor()),pivot);
     let d=delta(from.heading,to.heading);
     let original=hulls;
     let mut out=Vec::new();
@@ -163,7 +162,7 @@ fn navigation_traces_are_repeatable_and_safe_sampled_manoeuvres() {
                     let heading=HexHeading::from_step(&origin,&target).unwrap();
                     let to=BodyPose::at(target,heading);
                     assert!(body.transition_fits(&grid,body.pose(),to,&empty));
-                    let travel=rigid(aligned,body.pose(),to,body.pivot_id());
+                    let travel=rigid(aligned,body.pose(),to);
                     for s in &travel {
                         let x=sub(s.hulls[0].centre,s.hulls[1].centre);
                         assert!((dot(x,x)-separation).abs()<EPS,"rigid spacing");

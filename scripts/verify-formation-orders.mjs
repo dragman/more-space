@@ -42,6 +42,7 @@ assert.equal(formationCanReach(1,cell(3,0),units,groups),true);
 assert.equal(formationCanReach(1,cell(3,0),units,[]),false);
 assert.deepEqual(interactionMembers(1,units,groups).map(u=>u.id),[1,2,3]);
 assert.equal(groupAnchor([1,2],units,[]).id,units[0].pos.id);
+assert.deepEqual(groupAnchor([1,3],[units[0],{...units[2],pos:cell(4,0)}],[]),cell(2,0));
 console.log("Canonical salvage approach and whole-formation interaction range passed");
 const zones=[{id:1,cells:[cell(2,0)]},{id:2,cells:[cell(5,0)]}];
 const hull={pos:cell(1,0),occupied_cells:[cell(0,0),cell(1,0),cell(2,0)]};

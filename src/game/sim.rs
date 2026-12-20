@@ -287,6 +287,8 @@ pub struct SimState {
     executing_intent_meta: Option<HashMap<u32, IntentMeta>>,
     command_history: HashMap<u64, CommandReply>,
     formation_moves: Vec<FormationMove>,
+    // Canonical live rigid bodies keyed by sorted, globally unique member IDs.
+    formation_bodies: std::collections::BTreeMap<Vec<u32>,formation_body::FormationBody>,
     charges: HashMap<u32, extraction::Charge>,
     extraction_groups: Vec<Vec<u32>>,
     loot_orders:Vec<formation::LootOrder>,
@@ -358,6 +360,7 @@ impl SimState {
             executing_intent_meta: None,
             command_history: HashMap::new(),
             formation_moves: Vec::new(),
+            formation_bodies: Default::default(),
             charges: HashMap::new(),
             extraction_groups: Vec::new(),
             pending_extraction: None,
@@ -394,6 +397,7 @@ impl SimState {
     pub(crate) fn abandon_team(&mut self,team:TeamId){
         self.units.retain(|u|u.team_id!=team);
         self.rival_fleets.remove(&team);
+        self.retain_live_bodies();
     }
 
     pub fn revision(&self) -> u64 {
@@ -1074,6 +1078,9 @@ impl SimState {
             }
             self.extraction_groups=groups;
         }
+        // Regrouping invalidates only bodies whose membership changed.
+        let partitions:std::collections::BTreeSet<_>=self.extraction_groups().into_iter().map(|mut ids|{ids.sort_unstable();ids}).collect();
+        self.formation_bodies.retain(|ids,_|partitions.contains(ids));
         self.begin_extraction_turn(extraction);
         self.move_units(rng, &mut events);
         self.resolve_combat(rng, &mut events);
@@ -1082,6 +1089,7 @@ impl SimState {
         if self.environment.is_some(){self.resolve_deliberate_loot(&mut events);}else{self.resolve_loot(&mut events);}
         if self.environment.is_some() {self.resolve_charging(rng,&mut events);}
         else {self.resolve_exits(&mut events);}
+        self.retain_live_bodies();
 
         if self.environment.is_some() {
             self.apply_visual_scans(&mut events);
@@ -1437,6 +1445,38 @@ impl SimState {
         (enemy_present, loot_present)
     }
 
+    fn body_for_members(&self,members:&[&Unit],blocked:&std::collections::HashSet<CubeCoord>)->Result<formation_body::FormationBody,&'static str>{
+        let mut ids:Vec<_>=members.iter().map(|u|u.id).collect();
+        ids.sort_unstable();
+        if let Some(body)=self.formation_bodies.get(&ids).filter(|b|b.matches_members(members)){
+            // A preview clones only the pose and an Arc to immutable geometry.
+            if !body.fits(&self.grid,body.pose(),blocked){return Err("formation origin blocked");}
+            return Ok(body.clone());
+        }
+        formation_body::FormationBody::join(&self.grid,members,blocked)
+    }
+
+    pub(crate) fn formation_origin(&self,ids:&[u32])->Option<CellRef>{
+        let mut key=ids.to_vec();key.sort_unstable();
+        let members:Vec<_>=self.units.iter().filter(|u|u.hp>0&&key.contains(&u.id)).collect();
+        if members.len()!=key.len()||members.is_empty(){return None;}
+        if let Some(body)=self.formation_bodies.get(&key).filter(|b|b.matches_members(&members)){
+            return Some(CellRef::from_coord(&body.pose().anchor()));
+        }
+        Some(CellRef::from_coord(&formation::anchor(&members.iter().map(|u|u.pos).collect::<Vec<_>>())))
+    }
+
+    // Attrition changes geometry but must not move the surviving formation.
+    fn retain_live_bodies(&mut self){
+        let live:std::collections::HashSet<_>=self.units.iter().filter(|u|u.hp>0).map(|u|u.id).collect();
+        for (mut ids,mut body) in std::mem::take(&mut self.formation_bodies){
+            let old_len=ids.len();ids.retain(|id|live.contains(id));
+            if ids.len()<2{continue;}
+            if ids.len()!=old_len{body.retain_members(&live);}
+            self.formation_bodies.insert(ids,body);
+        }
+    }
+
     // Route all explicit campaign orders (including singletons) through the
     // same knowledge-limited planner used by the client preview.
     fn move_formations(&mut self,events:&mut Vec<SimEvent>)->std::collections::BTreeSet<u32> {
@@ -1464,9 +1504,10 @@ impl SimState {
                 let blocked=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Actual);
                 let known=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Preview(self.units[members[0]].team_id));
                 let refs:Vec<_>=members.iter().map(|&i|&self.units[i]).collect();
-                let Ok(mut body)=formation_body::FormationBody::join(&self.grid,&refs,&known) else {continue;};
+                let Ok(mut body)=self.body_for_members(&refs,&known) else {continue;};
                 if !body.fits(&self.grid,body.pose(),&blocked){continue;}
                 let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {continue;};
+                let mut advanced=false;
                 for step in route.into_iter().take(movement_steps(budget)) {
                     let Some(heading)=step.heading else {break;};
                     let anchor=CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r);
@@ -1474,6 +1515,7 @@ impl SimState {
                     let from_pose=body.pose();
                     let assemble=members.iter().any(|&i|self.units[i].heading!=from_pose.heading);
                     if !body.advance(&self.grid,next,&blocked){break;}
+                    advanced=true;
                     let motion=FormationMotion{pivot_from:CellRef::from_coord(&from_pose.anchor()),pivot_to:CellRef::from_coord(&next.anchor()),aligned_heading:from_pose.heading,assemble};
                     for (id,at,_) in body.member_cells(next) {
                         let unit=self.units.iter_mut().find(|u|u.id==id).unwrap();
@@ -1481,6 +1523,10 @@ impl SimState {
                         unit.pos=at;unit.heading=next.heading;
                         events.push(SimEvent::UnitMoved{unit_id:id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&at),from_heading,to_heading:next.heading,movement_range:unit.stats.movement_range,formation_turn_after_move:Some(false),formation_motion:Some(motion.clone())});
                     }
+                }
+                if advanced{
+                    let mut ids=order.unit_ids.clone();ids.sort_unstable();
+                    self.formation_bodies.insert(ids,body);
                 }
                 continue;
             }

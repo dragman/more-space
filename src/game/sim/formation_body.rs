@@ -5,6 +5,7 @@ use super::{CubeCoord, Grid, HexHeading, HullDimensions, Unit, Footprint};
 use super::occupancy::{heading_index, axis_heading, rotation_path};
 use crate::hex::{CELL_STEP_TICKS,TICKS_PER_REFERENCE};
 use std::collections::HashSet;
+use std::sync::Arc;
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub(super) struct WorldTicks { q:i64, r:i64 }
@@ -64,52 +65,66 @@ struct MemberGeometry {
 /// the current anchors. If no common orientation is legal, reject the join.
 #[derive(Debug,Clone)]
 pub(super) struct FormationBody {
-    pivot_id:u32,
-    members:Vec<MemberGeometry>,
-    pivot_dimensions:HullDimensions,
-    // Relative external occupancy, indexed by the six canonical headings.
-    // This is immutable for the lifetime of a rigid body.
-    occupied_offsets:[Vec<CubeCoord>;6],
+    geometry:Arc<BodyGeometry>,
     pose:BodyPose,
+}
+
+#[derive(Debug,Clone)]
+struct BodyGeometry {
+    members:Vec<MemberGeometry>,
+    // Relative external occupancy, shared by all previews of the same body.
+    occupied_offsets:[Vec<CubeCoord>;6],
 }
 
 impl FormationBody {
     pub(super) fn pose(&self)->BodyPose{self.pose}
-    pub(super) fn pivot_id(&self)->u32{self.pivot_id}
+    pub(super) fn matches_members(&self,members:&[&Unit])->bool {
+        self.geometry.members.len()==members.len() &&
+            self.member_positions(self.pose).iter().all(|(id,at)|
+                members.iter().any(|u|u.id==*id&&Some(u.pos)==at.cell()&&u.heading==self.pose.heading))
+            && self.geometry.members.iter().all(|m|
+                members.iter().any(|u|u.id==m.id&&u.archetype.hull_dimensions()==m.dimensions))
+    }
+    pub(super) fn retain_members(&mut self,live:&HashSet<u32>){
+        Arc::make_mut(&mut self.geometry).members.retain(|m|live.contains(&m.id));
+        self.cache_occupancy();
+    }
+    fn cache_occupancy(&mut self){
+        let zero=CubeCoord::new(0,0,0);
+        let offsets=std::array::from_fn(|i|{
+            self.member_cells(BodyPose::at(zero,HexHeading::ALL[i])).into_iter()
+                .flat_map(|(_,_,cells)|cells).collect()
+        });
+        Arc::make_mut(&mut self.geometry).occupied_offsets=offsets;
+    }
     pub(super) fn join(grid:&Grid,members:&[&Unit],blocked:&HashSet<CubeCoord>)->Result<Self,&'static str>{
         if members.len()<2{return Err("body requires multiple members");}
         let mut sorted=members.to_vec();
         sorted.sort_by_key(|u|u.id);
         if sorted.windows(2).any(|p|p[0].id==p[1].id){return Err("duplicate member");}
         if sorted.iter().any(|u|u.hp<=0||u.team_id!=sorted[0].team_id){return Err("invalid member");}
-        // Closest actual member to the exact centroid; tie by stable ID.
-        // Keep the pivot for the body's lifetime, including across rotations.
-        let pivot_id=super::formation::navigation_pivot(&sorted.iter().map(|u|(u.id,u.pos)).collect::<Vec<_>>());
-        let pivot=sorted.iter().find(|u|u.id==pivot_id).expect("nonempty formation");
-        let base=heading_index(pivot.heading);
-        let origin=WorldTicks::from_cell(pivot.pos);
+        // Choose a lattice reference once at assembly. It need not be occupied
+        // by a member; rotations are about this virtual point, not a hull.
+        let origin=WorldTicks::from_cell(super::formation::anchor(&sorted.iter().map(|u|u.pos).collect::<Vec<_>>()));
+        // Stable ID only breaks the initial alignment preference.
+        let base=heading_index(sorted[0].heading);
         // Nearest orientation first. No per-member hex rotation or internal
         // cell intersection is used to decide if the resolved geometry fits.
         for delta in [0usize,1,5,2,4,3] {
             let heading=HexHeading::ALL[(base+delta)%6];
             let orientation=turns(heading);
-            let pivot_dimensions=pivot.archetype.hull_dimensions();
-            let pivot_centre=origin.add(centre_offset(pivot_dimensions,heading));
+            // Store physical centres relative to the virtual origin.
             let geometry=sorted.iter().map(|u|MemberGeometry{
-                id:u.id,local:WorldTicks::from_cell(u.pos).add(centre_offset(u.archetype.hull_dimensions(),heading)).sub(pivot_centre).rotated((6-orientation)%6),
+                id:u.id,local:WorldTicks::from_cell(u.pos).add(centre_offset(u.archetype.hull_dimensions(),heading)).sub(origin).rotated((6-orientation)%6),
                 dimensions:u.archetype.hull_dimensions(),
                 raster:Footprint::from_dimensions(u.archetype.hull_dimensions(),CELL_STEP_TICKS),
             }).collect();
-            let mut body=Self{pivot_id:pivot.id,members:geometry,pivot_dimensions,
-                occupied_offsets:Default::default(),pose:BodyPose{position:origin,heading}};
+            let mut body=Self{geometry:Arc::new(BodyGeometry{members:geometry,
+                occupied_offsets:Default::default()}),pose:BodyPose{position:origin,heading}};
             // Keep the original join checks; only cache a legal body.
             if body.physically_disjoint()&&body.member_cells(body.pose).iter().all(|(_,_,cells)|
                 cells.iter().all(|p|grid.in_bounds(p)&&!blocked.contains(p))) {
-                let zero=CubeCoord::new(0,0,0);
-                body.occupied_offsets=std::array::from_fn(|i|{
-                    body.member_cells(BodyPose::at(zero,HexHeading::ALL[i])).into_iter()
-                        .flat_map(|(_,_,cells)|cells).collect()
-                });
+                body.cache_occupancy();
                 return Ok(body);
             }
         }
@@ -119,20 +134,19 @@ impl FormationBody {
     // suffice. Cartesian centre delta: (sqrt(3)*(2q+r)/2, 3r/2).
     // Boundary contact is legal. World dimensions are independent of cell size.
     pub(super) fn physically_disjoint(&self)->bool{
-        self.members.iter().enumerate().all(|(i,a)|self.members[i+1..].iter().all(|b|
+        self.geometry.members.iter().enumerate().all(|(i,a)|self.geometry.members[i+1..].iter().all(|b|
             hulls_disjoint(a.dimensions,b.dimensions,b.local.sub(a.local))))
     }
     pub(super) fn member_positions(&self,pose:BodyPose)->Vec<(u32,WorldTicks)>{
-        // Rotate physical centres around the pivot hull's centre. Rebase
-        // each anchor onto its undirected occupied axis after rotation.
-        let pivot_centre=pose.position.add(centre_offset(self.pivot_dimensions,pose.heading));
-        self.members.iter().map(|m|(m.id,pivot_centre.add(m.local.rotated(turns(pose.heading))).sub(centre_offset(m.dimensions,pose.heading)))).collect()
+        // Rotate physical centres around the virtual origin. Rebase each
+        // member's hull reference cell onto its undirected occupied axis.
+        self.geometry.members.iter().map(|m|(m.id,pose.position.add(m.local.rotated(turns(pose.heading))).sub(centre_offset(m.dimensions,pose.heading)))).collect()
     }
     /// Adapter for existing hex obstacles and extraction cells. Individual
     /// masks may overlap; they are not used to detect member collisions.
     /// Do not rasterise gaps in a convex envelope as solid map blockers.
     pub(super) fn member_cells(&self,pose:BodyPose)->Vec<(u32,CubeCoord,Vec<CubeCoord>)>{
-        self.members.iter().zip(self.member_positions(pose)).map(|(m,(_,p))|{
+        self.geometry.members.iter().zip(self.member_positions(pose)).map(|(m,(_,p))|{
             let at=p.cell().expect("member anchors on lattice");
             let cells=m.raster.cells_at(at,pose.heading).collect();
             (m.id,at,cells)
@@ -140,7 +154,7 @@ impl FormationBody {
     }
     pub(super) fn fits(&self,grid:&Grid,pose:BodyPose,blocked:&HashSet<CubeCoord>)->bool{
         let anchor=pose.anchor();
-        self.occupied_offsets[heading_index(pose.heading)].iter().all(|p|{
+        self.geometry.occupied_offsets[heading_index(pose.heading)].iter().all(|p|{
             let cell=CubeCoord::new(anchor.x+p.x,anchor.y+p.y,anchor.z+p.z);
             grid.in_bounds(&cell)&&!blocked.contains(&cell)
         })
@@ -183,8 +197,7 @@ impl FormationBody {
     }
     #[cfg(test)]
     pub(super) fn separation_signature(&self,pose:BodyPose)->Vec<i128>{
-        let pivot=pose.position.add(centre_offset(self.pivot_dimensions,pose.heading));
-        let positions:Vec<_>=self.members.iter().map(|m|(m.id,pivot.add(m.local.rotated(turns(pose.heading))))).collect();
+        let positions:Vec<_>=self.geometry.members.iter().map(|m|(m.id,pose.position.add(m.local.rotated(turns(pose.heading))))).collect();
         positions.iter().enumerate().flat_map(|(i,(_,a))|
             positions[i+1..].iter().map(move |(_,b)|a.squared_distance(*b))).collect()
     }

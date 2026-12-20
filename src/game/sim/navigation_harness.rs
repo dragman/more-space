@@ -279,6 +279,7 @@ mod tests{
             for scout_pos in perimeter {
                 for scout_heading in HexHeading::ALL {
                     for delta in dirs {
+                        sim.formation_bodies.clear(); // independent fixture, not another turn
                         sim.units=vec![dread.clone(),unit(2,0,AiArchetype::Scout,scout_pos,scout_heading)];
                         let body=super::super::formation_body::FormationBody::join(&sim.grid,&[&sim.units[0],&sim.units[1]],&HashSet::new()).unwrap();
                         let origin=body.pose().anchor();
@@ -307,12 +308,12 @@ mod tests{
                             assert_eq!(motion.aligned_heading,body.pose().heading);
                             assert_eq!(motion.assemble,dread_heading!=body.pose().heading||scout_heading!=body.pose().heading);
                         }
-                        let moved=sim.units[0].pos!=dread.pos;
+                        let moved=sim.formation_bodies.get(&vec![1,2]).is_some_and(|b|b.pose().anchor()!=origin);
                         if !moved{
                             *counts.entry("no_movement").or_default()+=1;
                             if ahead{*counts.entry("forward_no_movement").or_default()+=1;}
                         }
-                        let at_target=sim.units.iter().find(|u|u.id==body.pivot_id()).unwrap().pos==target;
+                        let at_target=sim.formation_bodies.get(&vec![1,2]).is_some_and(|b|b.pose().anchor()==target);
                         if !at_target{*counts.entry("not_at_target").or_default()+=1;}
                         if length!=Some(1)&&failures.len()<12{
                             failures.push(json!({"dread_heading":dread_heading,"scout_heading":scout_heading,"scout":CellRef::from_coord(&scout_pos),
@@ -356,7 +357,6 @@ mod tests{
                     let initial=FormationBody::join(&grid,&[&dread,&scout],&blocked).expect("legal tight pair resolves alignment");
                     let reversed=FormationBody::join(&grid,&[&scout,&dread],&blocked).unwrap();
                     assert_eq!(initial.pose(),reversed.pose());
-                    assert_eq!(initial.pivot_id(),reversed.pivot_id());
                     assert_eq!(initial.member_positions(initial.pose()),reversed.member_positions(reversed.pose()));
                     let origin=initial.pose().anchor();
                     let signature=initial.separation_signature(initial.pose());
@@ -381,9 +381,8 @@ mod tests{
                         }
                         assert!(body.advance(&grid,next,&blocked));
                         assert_eq!(body.pose().anchor(),target);
-                        assert_eq!(body.pivot_id(),initial.pivot_id());
                         // Membership and physical centre separation remain rigid;
-                        // non-pivot reference cells may rebase on reversal.
+                        // hull reference cells may rebase on reversal.
                         for ((id,_,_),(next_id,_,_)) in positions.iter().zip(body.member_cells(body.pose())) {
                             assert_eq!(*id,next_id);
                         }
@@ -402,7 +401,7 @@ mod tests{
         println!("RIGID_BODY_TIGHT_MATRIX {}",json!({"cases":cases,"rotations":rotations,"failures":0}));
     }
     #[test]
-    fn navigation_traces_are_repeatable_and_safe_pivot_reversal_keeps_dread_hull_centre(){
+    fn navigation_traces_are_repeatable_and_safe_virtual_origin_full_rotation(){
         use super::super::formation_body::{FormationBody,BodyPose};
         let grid=Grid::new(8);
         for heading in HexHeading::ALL {
@@ -410,13 +409,15 @@ mod tests{
             let scout=unit(2,0,AiArchetype::Scout,c(3,0),heading);
             let body=FormationBody::join(&grid,&[&dread,&scout],&HashSet::new()).unwrap();
             assert_eq!(body.pose().heading,heading);
-            assert_eq!(body.pivot_id(),1);
-            let opposite=HexHeading::ALL[(occupancy::heading_index(heading)+3)%6];
-            let reversed=BodyPose::at(body.pose().anchor(),opposite);
+            assert_ne!(body.pose().anchor(),dread.pos);
+            assert_ne!(body.pose().anchor(),scout.pos);
+            let origin=body.pose().anchor();
             let before=body.member_cells(body.pose());
-            let after=body.member_cells(reversed);
-            assert_eq!(before[0],after[0],"pivot dread retains both occupied cells");
-            assert_eq!(body.separation_signature(body.pose()),body.separation_signature(reversed));
+            for turn in 1..=6 {
+                let rotated=BodyPose::at(origin,HexHeading::ALL[(occupancy::heading_index(heading)+turn)%6]);
+                assert_eq!(body.separation_signature(body.pose()),body.separation_signature(rotated));
+                if turn==6 {assert_eq!(before,body.member_cells(rotated));}
+            }
         }
     }
     #[test]
