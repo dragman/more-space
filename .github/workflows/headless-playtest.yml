@@ -70,10 +70,26 @@ jobs:
                   'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
               }, f, indent=2)
           PY
-      - name: Native tests
-        run: cargo test --all-targets
       - name: Release build
         run: cargo build --release --bin playtest
+      - name: Compare compact rival deployment performance
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --depth=1 origin 02fccd57834e01d2e8deff2dcf6af6c0fe1742f9
+          git worktree add --detach /tmp/player-only FETCH_HEAD
+          (cd /tmp/player-only && CARGO_TARGET_DIR=/tmp/player-only-target cargo build --release --bin playtest)
+          for variant in player-only compact-rivals; do
+            binary=target/release/playtest
+            if [ "$variant" = player-only ]; then binary=/tmp/player-only-target/release/playtest; fi
+            for cap in 0 1 10 60; do
+              for repeat in 1 2 3; do
+                /usr/bin/time -f "$variant cap=$cap repeat=$repeat elapsed=%e user=%U" "$binary" run --seed 42 --max-turns "$cap" --timeline > "/tmp/$variant-$cap-$repeat.json"
+              done
+              python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(sys.argv[1], {k:v for k,v in d.items() if "turn" in k and isinstance(v,(int,float))})' "/tmp/$variant-$cap-1.json"
+            done
+          done
+      - name: Native tests
+        run: cargo test --all-targets
       - name: Check repeatability
         run: |
           target/release/playtest run --seed 42 --max-turns 60 --timeline > playtest-artifacts/seed-42.json
