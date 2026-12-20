@@ -536,7 +536,6 @@ impl SimState {
         Some(super::agent::TeamObservation {
             turn: self.turn, revision: self.revision, team_id,
             grid_radius: self.config.grid_radius,
-            manoeuvre_radius: (self.grid.clearance_radius > self.grid.radius).then_some(self.grid.clearance_radius),
             own_units: snapshot.units.into_iter().filter(|u| u.team_id == team_id).collect(),
             visible_contacts: self.units.iter().filter(|enemy| enemy.team_id != team_id && enemy.hp > 0 && self.is_directly_visible(team_id, enemy.pos)).map(|enemy| {
                 let weapon = enemy.weapon_profile();
@@ -1143,6 +1142,7 @@ impl SimState {
             extraction_zones: self.extraction_zones.clone(),
             extraction_status: self.extraction_status(),
             grid_radius: self.config.grid_radius,
+            manoeuvre_radius: (self.grid.clearance_radius > self.grid.radius).then_some(self.grid.clearance_radius),
         }
     }
 
