@@ -782,6 +782,35 @@ impl SimState {
             }
         }
 
+        // Reassemble player groups before generating salvage or extraction zones.
+        // Keep the validated legacy deployment if a compact body cannot fit.
+        if campaign {
+            if let Some(groups) = groups {
+                let mut partition = std::collections::BTreeMap::<u32, Vec<u32>>::new();
+                for (unit, &group) in self.units.iter().filter(|u| u.team_id == 0).zip(groups) {
+                    partition.entry(group).or_default().push(unit.id);
+                }
+                for ids in partition.into_values() {
+                    if ids.len() < 2 { continue; }
+                    let members: Vec<_> = self.units.iter().filter(|u| ids.contains(&u.id))
+                        .map(|u| (u.id, u.archetype.hull_dimensions())).collect();
+                    let first = self.units.iter().find(|u| u.id == ids[0]).unwrap();
+                    let preferred = first.pos;
+                    let heading = first.heading;
+                    let blocked = self.movement_blockers(&ids, BlockerKnowledge::Actual);
+                    if let Some(layout) = formation_body::fit_deployment_layout(
+                        &self.grid, &members, heading, preferred, &blocked
+                    ) {
+                        for (id, pos) in layout {
+                            let unit = self.units.iter_mut().find(|u| u.id == id).unwrap();
+                            unit.pos = pos;
+                            unit.heading = heading;
+                        }
+                    }
+                }
+            }
+        }
+
         if let Some(seed)=layout_seed {
             let mut loot_rng=rand_chacha::ChaCha8Rng::seed_from_u64(seed^0xdc11_6d4b_a0eb_33c1);
             for _ in 0..self.config.max_loot {
