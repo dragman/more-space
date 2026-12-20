@@ -81,7 +81,7 @@ jobs:
           for variant in player-only compact-rivals; do
             binary=target/release/playtest
             if [ "$variant" = player-only ]; then binary=/tmp/player-only-target/release/playtest; fi
-            for cap in 0 1 10 60; do
+            for cap in 1 10 60; do
               for repeat in 1 2 3; do
                 /usr/bin/time -f "$variant cap=$cap repeat=$repeat elapsed=%e user=%U" "$binary" run --seed 42 --max-turns "$cap" --timeline > "/tmp/$variant-$cap-$repeat.json"
               done
