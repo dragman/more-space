@@ -108,6 +108,8 @@ jobs:
         run: |
           git fetch origin "$BASE_SHA" --depth=1
           git worktree add --detach /tmp/playtest-base "$BASE_SHA"
+          # Both executables must use the same resolved dependencies.
+          cp Cargo.lock /tmp/playtest-base/Cargo.lock
           (cd /tmp/playtest-base && CARGO_TARGET_DIR=/tmp/playtest-base-target cargo build --release --locked --bin playtest)
           /tmp/playtest-base-target/release/playtest batch --seed-start "$SEED_START" --runs "$RUNS" --max-turns 60 > playtest-artifacts/base-runs.jsonl
           python3 - <<'PY'
