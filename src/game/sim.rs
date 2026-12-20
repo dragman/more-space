@@ -691,6 +691,7 @@ impl SimState {
             let anchor = paired_anchors.as_ref().map_or_else(||self.pick_team_anchor(rng,&anchors),|a|a[team_idx]);
             anchors.push(anchor);
             let mut has_dread = false;
+            let mut staged = Vec::new();
             let mut group_positions:std::collections::BTreeMap<u32,Vec<CubeCoord>>=std::collections::BTreeMap::new();
             for idx in 0..*unit_count {
                 let mut archetype = random_archetype_for_team(*team_id, rng);
@@ -725,6 +726,14 @@ impl SimState {
                     }
                 }
                 let footprint = if campaign { Footprint::for_campaign_hull(archetype) } else { Footprint::default() };
+                if campaign && *team_id == 0 && groups.is_some() {
+                    let mut unit = self.make_unit(*team_id, archetype, anchor, stats);
+                    unit.footprint = footprint;
+                    unit.fitted_modules = fitted;
+                    if let Some(ship) = supplied { unit.hp = ship.hp.clamp(1, unit.stats.hp_max); }
+                    staged.push(unit);
+                    continue;
+                }
                 let mut blocked = self.movement_blockers(&[], BlockerKnowledge::Actual);
                 // Deployment must leave clearance for every member to pivot.
                 // Reserve the possible local poses of already placed hulls,
@@ -780,32 +789,29 @@ impl SimState {
                 unit.fitted_modules = fitted;
                 if let Some(ship) = supplied { unit.hp = ship.hp.clamp(1, unit.stats.hp_max); }
             }
-        }
-
-        // Assemble player groups before generating salvage or extraction zones.
-        if campaign {
-            if let Some(groups) = groups {
-                let mut partition = std::collections::BTreeMap::<u32, Vec<u32>>::new();
-                for (unit, &group) in self.units.iter().filter(|u| u.team_id == 0).zip(groups) {
-                    partition.entry(group).or_default().push(unit.id);
+            if !staged.is_empty() {
+                let mut partition = std::collections::BTreeMap::<u32, Vec<usize>>::new();
+                for (idx, &group) in groups.unwrap().iter().enumerate() {
+                    partition.entry(group).or_default().push(idx);
                 }
-                for ids in partition.into_values() {
-                    if ids.len() < 2 { continue; }
-                    let members: Vec<_> = self.units.iter().filter(|u| ids.contains(&u.id))
-                        .map(|u| (u.id, u.archetype.hull_dimensions())).collect();
-                    let first = self.units.iter().find(|u| u.id == ids[0]).unwrap();
-                    let preferred = first.pos;
-                    let heading = first.heading;
-                    let blocked = self.movement_blockers(&ids, BlockerKnowledge::Actual);
+                let mut blocked = self.movement_blockers(&[], BlockerKnowledge::Actual);
+                for indices in partition.into_values() {
+                    let members: Vec<_> = indices.iter().map(|&i| {
+                        let u = &staged[i];
+                        (u.id, u.archetype.hull_dimensions())
+                    }).collect();
+                    let heading = staged[indices[0]].heading;
                     let layout = formation_body::fit_deployment_layout(
-                        &self.grid, &members, heading, preferred, &blocked
+                        &self.grid, &members, heading, anchor, &blocked
                     ).expect("deployment grid has room for compact player formation");
                     for (id, pos) in layout {
-                            let unit = self.units.iter_mut().find(|u| u.id == id).unwrap();
-                            unit.pos = pos;
-                            unit.heading = heading;
+                        let unit = staged.iter_mut().find(|u| u.id == id).unwrap();
+                        unit.pos = pos;
+                        unit.heading = heading;
+                        blocked.extend(unit.occupied_cells());
                     }
                 }
+                self.units.extend(staged);
             }
         }
 
@@ -867,9 +873,14 @@ impl SimState {
         pos: CubeCoord,
         stats: UnitStats,
     ) {
+        let unit = self.make_unit(team_id, archetype, pos, stats);
+        self.units.push(unit);
+    }
+
+    fn make_unit(&mut self, team_id: TeamId, archetype: AiArchetype, pos: CubeCoord, stats: UnitStats) -> Unit {
         let id = self.next_unit_id;
         self.next_unit_id += 1;
-        self.units.push(Unit {
+        Unit {
             id,
             team_id,
             archetype,
@@ -883,7 +894,7 @@ impl SimState {
             module_cargo: Vec::new(),
             stats,
             active_scan_cd: 0,
-        });
+        }
     }
 
     fn pick_team_anchor<R: Rng>(&self, rng: &mut R, existing: &[CubeCoord]) -> CubeCoord {
