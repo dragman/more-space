@@ -61,7 +61,7 @@ jobs:
           path: |
             pkg
             www/bindings
-          key: wasm-v1-${{ runner.os }}-${{ hashFiles('src/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', '.cargo/**', 'rust-toolchain*', 'package.json') }}
+          key: wasm-v1-issue94-targeted-${{ runner.os }}-${{ hashFiles('src/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', '.cargo/**', 'rust-toolchain*', 'package.json') }}
       - name: Cache Rust compilation
         if: steps.wasm-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
@@ -70,7 +70,7 @@ jobs:
           cache-on-failure: true
       - name: Regenerate Rust TypeScript bindings
         if: steps.wasm-cache.outputs.cache-hit != 'true'
-        run: cargo test --all-targets
+        run: cargo test --lib export_bindings_
       - name: Install wasm-pack
         if: steps.wasm-cache.outputs.cache-hit != 'true'
         run: curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
