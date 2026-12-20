@@ -105,6 +105,7 @@ const enemyMat=material("hostile",new Color3(.8,.2,.2));enemyMat.emissiveColor=n
 let selected=0;let selectedIds:number[]=[];let multiSelect=false;const groupOrders=new FormationOrders();let visible=new Set<string>();let orders=new Map<number,string[]>();let units=new Map<number,TransformNode>();
 let sensorGrid:Mesh|null=null,planningGrid:Mesh|null=null,highlight:Mesh|null=null,signatureGrid:Mesh|null=null,chargingGrid:Mesh|null=null;let extras:Mesh[]=[];let cargoRoots:Mesh[]=[];let lastHover="";
 const friendly=()=>log.units.filter(u=>u.hp>0&&u.team_id===0);
+const friendlyAtCell=(id:string)=>friendly().find(u=>(u.occupied_cells??[u.pos]).some(p=>p.id===id));
 const formations=()=>campaign?.deployment?.formations??[];
 const interactionGroup=(id:number)=>interactionMembers(id,friendly(),formations());
 const canReachLoot=(id:number,cell:Cell)=>formationCanReach(id,cell,friendly(),formations());
@@ -820,7 +821,7 @@ canvas.addEventListener("pointerup",e=>{
  e.stopImmediatePropagation();const start=boxStart;boxStart=undefined;selectionBox.hidden=true;
  if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
  if(Math.hypot(start.x-e.clientX,start.y-e.clientY)<6){
-  const cell=pick(e.clientX,e.clientY),u=cell&&friendly().find(u=>(u.occupied_cells??[u.pos]).some(p=>p.id===cell.id));
+  const cell=pick(e.clientX,e.clientY),u=cell&&friendlyAtCell(cell.id);
   if(u)toggleMember(u.id);else if(cell&&!queueSalvage(cell))issueDestination(cell,true);return;
  }
  const rect=canvas.getBoundingClientRect(),left=Math.min(start.x,e.clientX),right=Math.max(start.x,e.clientX),top=Math.min(start.y,e.clientY),bottom=Math.max(start.y,e.clientY);
@@ -890,7 +891,7 @@ canvas.addEventListener("pointerup",e=>{
  if(multiTouch){if(!pointers.size)multiTouch=false;down=undefined;return;}
  if(!down||down.id!==e.pointerId||Math.hypot(e.clientX-down.x,e.clientY-down.y)>6){down=undefined;return;}
  down=undefined;if(playback)return;const c=pick(e.clientX,e.clientY);if(!c)return;
- const u=friendly().find(u=>(u.occupied_cells??[u.pos]).some(p=>p.id===c.id));
+ const u=friendlyAtCell(c.id);
  // Any canonical occupied tile selects its ship, even in waypoint mode.
  if(u){if(multiSelect||e.shiftKey)toggleMember(u.id);else activateShip(u.id);return;}
  if(queueSalvage(c))return;

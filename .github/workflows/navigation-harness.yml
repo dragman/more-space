@@ -6,6 +6,7 @@ on:
       - 'src/game/sim.rs'
       - 'src/game/sim/**'
       - 'src/game/formation.rs'
+      - 'src/game/campaign.rs'
       - 'src/hex.rs'
       - 'fixtures/navigation/**'
       - 'src/playtest.rs'
