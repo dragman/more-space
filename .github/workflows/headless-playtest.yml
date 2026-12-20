@@ -72,22 +72,6 @@ jobs:
           PY
       - name: Release build
         run: cargo build --release --bin playtest
-      - name: Compare compact rival deployment performance
-        if: github.event_name == 'pull_request'
-        run: |
-          git fetch --depth=1 origin 02fccd57834e01d2e8deff2dcf6af6c0fe1742f9
-          git worktree add --detach /tmp/player-only FETCH_HEAD
-          (cd /tmp/player-only && CARGO_TARGET_DIR=/tmp/player-only-target cargo build --release --bin playtest)
-          for variant in player-only compact-rivals; do
-            binary=target/release/playtest
-            if [ "$variant" = player-only ]; then binary=/tmp/player-only-target/release/playtest; fi
-            for cap in 1 10 60; do
-              for repeat in 1 2 3; do
-                /usr/bin/time -f "$variant cap=$cap repeat=$repeat elapsed=%e user=%U" "$binary" run --seed 42 --max-turns "$cap" --timeline > "/tmp/$variant-$cap-$repeat.json"
-              done
-              python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(sys.argv[1], {k:v for k,v in d.items() if "turn" in k and isinstance(v,(int,float))})' "/tmp/$variant-$cap-1.json"
-            done
-          done
       - name: Native tests
         run: cargo test --all-targets
       - name: Check repeatability
@@ -221,5 +205,103 @@ jobs:
         with:
           name: headless-playtest-${{ github.run_id }}-${{ github.run_attempt }}
           path: playtest-artifacts/
+          retention-days: 7
+          if-no-files-found: warn
+
+  # Temporary matched diagnostic for #92; remove before merge.
+  profile-compact-deployment:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: native-profile-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain*') }}
+      - name: Prepare identical temporary instrumentation
+        run: |
+          git fetch --depth=1 origin 02fccd57834e01d2e8deff2dcf6af6c0fe1742f9
+          git worktree add --detach "$RUNNER_TEMP/player-only" FETCH_HEAD
+          git worktree add --detach "$RUNNER_TEMP/compact-rivals" HEAD
+          cat > "$RUNNER_TEMP/profile.py" <<'PY'
+          from pathlib import Path
+          import json
+          specs = json.loads("[[\"sim.rs\",\"    fn new_with_rosters_and_groups<R:Rng>(rng:&mut R,config:SimConfig,rosters:&std::collections::BTreeMap<TeamId,&[DeploymentShip]>,module_salvage:bool,groups:Option<&[u32]>,deployment:Option<(DeploymentEnvironment,u64)>,layout_seed:Option<u64>)->Self {\",\"initialise\",true],[\"sim.rs\",\"    fn spawn_defaults<R: Rng>(&mut self, rng: &mut R, rosters: &std::collections::BTreeMap<TeamId, &[DeploymentShip]>, groups:Option<&[u32]>,layout_seed:Option<u64>,campaign:bool) {\",\"spawn_defaults\",false],[\"sim.rs\",\"    fn resolve_turn_with_ai<R: Rng>(&mut self, rng: &mut R) -> TurnLog {\",\"turn\",true],[\"sim.rs\",\"    pub fn tick<R: Rng>(&mut self, rng: &mut R) -> TurnLog {\",\"tick\",false],[\"sim.rs\",\"    fn move_formations(&mut self,events:&mut Vec<SimEvent>)->std::collections::BTreeSet<u32> {\",\"move_formations\",false],[\"sim/fleet_ai.rs\",\"    pub(super) fn plan_rival_turn<R: Rng>(\\n        &mut self,\\n        rng: &mut R,\\n        team: TeamId,\\n    ) -> (TeamTurnIntent, HashMap<u32, IntentMeta>) {\",\"TEAM\",false],[\"sim/formation_body.rs\",\"    pub(super) fn join(grid:&Grid,members:&[&Unit],blocked:&HashSet<CubeCoord>)->Result<Self,&'static str>{\",\"body_join\",false],[\"sim/formation_body.rs\",\"pub(super) fn fit_deployment_layout(\\n    grid: &Grid,\\n    members: &[(u32, HullDimensions)],\\n    heading: HexHeading,\\n    preferred: CubeCoord,\\n    blocked: &HashSet<CubeCoord>,\\n) -> Option<Vec<(u32, CubeCoord)>> {\",\"deployment_fit\",false],[\"sim/formation_body.rs\",\"pub(super) fn deployment_layout(\\n    members: &[(u32, HullDimensions)],\\n    heading: HexHeading,\\n    max_radius: i32,\\n) -> Option<Vec<(u32, CubeCoord)>> {\",\"relative_layout\",false],[\"sim/formation_body.rs\",\"    pub(super) fn search(&self,grid:&Grid,blocked:&HashSet<CubeCoord>,targets:&[CubeCoord])\\n        ->(std::collections::HashMap<CubeCoord,usize>,std::collections::HashMap<super::navigation::Pose,super::navigation::Pose>){\",\"body_search\",false],[\"sim/navigation.rs\",\"pub(super) fn search_poses_with(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:&[CubeCoord],\\n    fits_any:impl Fn(CubeCoord)->bool,transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)\\n    ->(HashMap<CubeCoord,usize>,HashMap<Pose,Pose>){\",\"pose_search\",false],[\"sim/navigation.rs\",\"pub(super) fn approach(grid:&Grid,members:&[&Unit],body:Option<&FormationBody>,\\n    blocked:&HashSet<CubeCoord>,target:CubeCoord,reach:u32,valid:impl Fn(CubeCoord)->bool)\\n    ->Option<(u32,CubeCoord)> {\",\"approach\",false],[\"sim/navigation.rs\",\"    pub(super) fn preview_route_for_team(&self, request: &RouteRequest, team: super::TeamId) -> Result<RoutePreview, &'static str> {\",\"route_preview\",false],[\"sim/extraction.rs\",\"    pub(super) fn rigid_extraction_targets(&self,body:&super::formation_body::FormationBody,members:&[&Unit],\\n        blocked:&std::collections::HashSet<CubeCoord>,valid:impl Fn(CubeCoord)->bool,safe:impl Fn(CubeCoord)->bool)->Vec<CubeCoord>{\",\"rigid_extraction\",false],[\"sim/extraction.rs\",\"    pub(super) fn reachable_extraction_targets(&self,anchor:CubeCoord,members:&[&Unit],footprint:&FormationFootprint,\\n        blocked:&std::collections::HashSet<CubeCoord>,ranked:Vec<CubeCoord>)->Vec<CubeCoord>{\",\"single_extraction\",false]]")
+          root = Path("src/game")
+          (root / "sim/profile.rs").write_text("use std::{cell::RefCell, collections::BTreeMap, time::Instant};\n\n#[derive(Default)]\nstruct Data {\n    stack: Vec<&'static str>,\n    records: BTreeMap<String, (u64, u128, usize, usize)>,\n}\nthread_local! { static DATA: RefCell<Data> = RefCell::new(Data::default()); }\n\npub(super) struct Scope {\n    start: Instant,\n    pub(super) visited: usize,\n    pub(super) targets: usize,\n}\nimpl Scope {\n    pub(super) fn new(name: &'static str) -> Self {\n        DATA.with(|d| d.borrow_mut().stack.push(name));\n        Self { start: Instant::now(), visited: 0, targets: 0 }\n    }\n}\nimpl Drop for Scope {\n    fn drop(&mut self) {\n        let elapsed = self.start.elapsed().as_nanos();\n        DATA.with(|d| {\n            let mut d = d.borrow_mut();\n            let path = d.stack.join(\"/\");\n            d.stack.pop();\n            let row = d.records.entry(path).or_default();\n            row.0 += 1;\n            row.1 += elapsed;\n            row.2 += self.visited;\n            row.3 += self.targets;\n        });\n    }\n}\npub(super) struct Flush;\nimpl Drop for Flush {\n    fn drop(&mut self) {\n        DATA.with(|d| {\n            for (path, (calls, ns, visited, targets)) in std::mem::take(&mut d.borrow_mut().records) {\n                eprintln!(\"PROFILE {path} {calls} {ns} {visited} {targets}\");\n            }\n        });\n    }\n}\n")
+          for file, signature, label, flush in specs:
+              path = root / file
+              source = path.read_text()
+              assert source.count(signature) == 1, (file, signature)
+              prefix = "profile" if file == "sim.rs" else "super::profile"
+              guard = "\n        let _profile_flush = " + prefix + "::Flush;" if flush else ""
+              name = 'if team == 0 { "player_plan" } else { "rival_plan" }' if label == "TEAM" else '"' + label + '"'
+              variable = "mut profile_scope" if label == "pose_search" else "_profile_scope"
+              guard += "\n        let " + variable + " = " + prefix + "::Scope::new(" + name + ");"
+              path.write_text(source.replace(signature, signature + guard, 1))
+          path = root / "sim.rs"
+          source = path.read_text()
+          assert source.count("mod navigation;") == 1
+          path.write_text(source.replace("mod navigation;", "mod navigation;\nmod profile;", 1))
+          path = root / "sim/navigation.rs"
+          source = path.read_text()
+          needle = "    (arrivals,previous)"
+          assert source.count(needle) == 1
+          path.write_text(source.replace(needle, "    profile_scope.visited = visited.len();\n    profile_scope.targets = targets.len();\n" + needle, 1))
+          PY
+          cat > "$RUNNER_TEMP/summarise-profile.py" <<'PY'
+          from collections import defaultdict
+          from pathlib import Path
+          import sys
+          full = defaultdict(lambda: [0, 0, 0, 0])
+          early = defaultdict(lambda: [0, 0, 0, 0])
+          turn = 0
+          for line in Path(sys.argv[1]).read_text().splitlines():
+              if not line.startswith("PROFILE "):
+                  continue
+              _, path, *values = line.split()
+              if path == "turn":
+                  turn += 1
+              values = list(map(int, values))
+              for i, v in enumerate(values):
+                  full[path][i] += v
+                  if turn <= 10:
+                      early[path][i] += v
+          assert turn > 0 and "initialise" in full and any(p.endswith("/pose_search") for p in full), "missing profile data"
+          print(f"Resolved turns: {turn}")
+          print("Phase (inclusive) | calls | ms | first 10 ms | visited poses | first 10 poses | requested targets")
+          for path, (calls, ns, visited, targets) in sorted(full.items()):
+              print(f"{path} | {calls} | {ns/1e6:.3f} | {early[path][1]/1e6:.3f} | {visited} | {early[path][2]} | {targets}")
+          PY
+      - name: Profile matched seeds without changing gameplay
+        run: |
+          out="$GITHUB_WORKSPACE/deployment-profile"
+          mkdir -p "$out"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/profile-target"
+          for variant in player-only compact-rivals; do
+            cd "$RUNNER_TEMP/$variant"
+            git rev-parse HEAD
+            cargo build --release --bin playtest
+            for seed in 42 7 103; do
+              /usr/bin/time -f "$variant seed=$seed uninstrumented elapsed=%e user=%U" "$CARGO_TARGET_DIR/release/playtest" run --seed "$seed" --max-turns 60 --timeline > "$out/$variant-$seed-plain.json"
+            done
+            python3 "$RUNNER_TEMP/profile.py"
+            cargo build --release --bin playtest
+            for seed in 42 7 103; do
+              "$CARGO_TARGET_DIR/release/playtest" run --seed "$seed" --max-turns 60 --timeline > "$out/$variant-$seed-profile.json" 2> "$out/$variant-$seed-profile.log"
+              cmp "$out/$variant-$seed-plain.json" "$out/$variant-$seed-profile.json"
+              echo "=== $variant seed=$seed (identical JSON with instrumentation) ==="
+              python3 "$RUNNER_TEMP/summarise-profile.py" "$out/$variant-$seed-profile.log"
+            done
+          done
+      - name: Upload profile data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-profile-${{ github.run_id }}
+          path: deployment-profile/
           retention-days: 7
           if-no-files-found: warn
