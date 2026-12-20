@@ -313,36 +313,37 @@ fn module_salvage_uses_cargo_slot_and_is_claimed_once() {
     assert_eq!(events.len(), 1);
     assert!(matches!(events[0], SimEvent::ModuleRecovered { unit_id, module: m, .. } if unit_id == id && m == module));
     assert!(sim.loot[0].claimed);
-    let observation = sim.observation(sim.units[0].team_id).unwrap();
-    assert_eq!(observation.carried_modules[&id], vec![module]);
-    let enemy = sim.observation(sim.units[1].team_id).unwrap();
-    assert!(!enemy.carried_modules.contains_key(&id));
 }
 
 #[test]
-fn visible_contacts_are_range_limited_and_health_is_quantised() {
+fn fleet_movement_blockers_are_range_limited() {
     let mut sim = make_test_state();
-    sim.units[1].hp = 10;
-    let obs = sim.observation(0).unwrap();
-    assert_eq!(obs.visible_contacts.len(), 1);
-    assert_eq!(obs.visible_contacts[0].health_band, 50);
+    let enemy = sim.units[1].pos;
+    assert!(sim.movement_blockers(&[1], BlockerKnowledge::FleetAi(0)).contains(&enemy));
     sim.units[0].stats.scan_range = 2;
-    assert!(sim.observation(0).unwrap().visible_contacts.is_empty());
+    assert!(!sim.movement_blockers(&[1], BlockerKnowledge::FleetAi(0)).contains(&enemy));
+    assert!(sim.movement_blockers(&[1], BlockerKnowledge::Actual).contains(&enemy));
 }
 
 #[test]
-fn joint_turn_rejects_partial_or_foreign_orders_without_advancing() {
+fn submitted_orders_reject_foreign_and_duplicate_units_without_advancing() {
     let mut sim = make_test_state();
     let mut rng = ChaCha8Rng::seed_from_u64(42);
-    let order = |id| TeamTurnIntent { unit_intents: vec![UnitIntent::Hold { unit_id: id }] };
     let before = serde_json::to_string(&sim.snapshot()).unwrap();
-    assert!(sim.step_joint(&mut rng, vec![(0, order(1))]).is_err());
-    assert!(sim.step_joint(&mut rng, vec![(0, order(2)), (1, order(1))]).is_err());
-    assert!(sim.step_joint(&mut rng, vec![(0, order(1)), (0, order(1))]).is_err());
-    assert_eq!(serde_json::to_string(&sim.snapshot()).unwrap(), before);
-    let log = sim.step_joint(&mut rng, vec![(0, order(1)), (1, order(2))]).unwrap();
+    for (command_id, ids) in [(1, vec![2]), (2, vec![1, 1])] {
+        let reply = sim.submit_command(&mut rng, CommandEnvelope {
+            command_id, expected_revision: 0,
+            command: SimCommand::SubmitTeamIntent {
+                team_id: 0,
+                intent: TeamTurnIntent { unit_intents: ids.into_iter().map(|unit_id| UnitIntent::Hold { unit_id }).collect() },
+            },
+        });
+        assert!(matches!(reply, CommandReply::Rejected(RejectedReply { reason: RejectReason::InvalidIntent, .. })));
+        assert_eq!(serde_json::to_string(&sim.snapshot()).unwrap(), before);
+    }
+    assert!(sim.pending_intents.is_empty());
+    let log = sim.step_fleet_ai(&mut rng);
     assert_eq!(log.turn, 1);
-    assert_eq!(log.events.iter().filter(|e| matches!(e, SimEvent::UnitDecision { reason, .. } if reason == "intent hold")).count(), 2);
     assert!(sim.pending_intents.is_empty());
 }
 
@@ -558,7 +559,7 @@ fn campaign_visibility_is_circular_and_uses_fitted_range() {
     sim.units[1].pos=CubeCoord::new(4,-8,4);
     assert_eq!(cube_distance(&sim.units[0].pos,&sim.units[1].pos),8);
     assert!(sim.is_directly_visible(0,sim.units[1].pos));
-    assert_eq!(sim.observation(0).unwrap().visible_contacts.len(),1);
+    assert!(sim.movement_blockers(&[1],BlockerKnowledge::FleetAi(0)).contains(&sim.units[1].pos));
     sim.scan_team_visual(0);
     let idx=sim.grid.cell_index(pack_id(4,4)).unwrap();
     assert_eq!(sim.knowledge[0].beliefs[idx].enemy,1.0);

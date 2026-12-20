@@ -714,6 +714,41 @@ mod tests {
     }
 
     #[test]
+    fn opportunist_profile_uses_canonical_salvage_orders() {
+        let (mut sim, mut rng) = fixture(Role::Scavenger);
+        sim.set_fleet_profile(1, FleetProfile::Opportunist);
+        let loot = sim.spawn_loot_with_value(c(1, 0), 100);
+        sim.loot[0].required = 2;
+        let first = step(&mut sim, &mut rng);
+        assert!(first.events.iter().any(|e| matches!(e,
+            SimEvent::LootProgress { loot_id, progress: 1, .. } if *loot_id == loot)));
+        let second = step(&mut sim, &mut rng);
+        assert!(second.events.iter().any(|e| matches!(e,
+            SimEvent::LootRecovered { loot_id, .. } if *loot_id == loot)));
+        assert!(sim.loot[0].claimed);
+    }
+
+    #[test]
+    fn selective_hunter_accounts_for_visible_escorts() {
+        let (mut sim, mut rng) = fixture(Role::Hunter);
+        sim.set_fleet_profile(1, FleetProfile::SelectiveHunter);
+        sim.units[0].pos = c(3, 0);
+        sim.units[0].hp = 5;
+        sim.plan_rival_turn(&mut rng, 1);
+        assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Engage);
+
+        let (mut sim, mut rng) = fixture(Role::Hunter);
+        sim.set_fleet_profile(1, FleetProfile::SelectiveHunter);
+        sim.units[0].pos = c(3, 0);
+        sim.units[0].hp = 5;
+        let mut escort = unit_stats_for(AiArchetype::Dreadnaught, 4);
+        escort.bonus_damage = 10;
+        sim.spawn_unit(0, AiArchetype::Dreadnaught, c(3, 1), escort);
+        sim.plan_rival_turn(&mut rng, 1);
+        assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Evade);
+    }
+
+    #[test]
     fn encounters_are_selective_and_sensor_driven() {
         let (mut sim, mut rng) = fixture(Role::Scavenger);
         sim.units[0].pos = c(3, 0);

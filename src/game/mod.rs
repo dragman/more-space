@@ -5,7 +5,6 @@ pub mod environment;
 pub mod formation;
 pub mod strategy;
 pub mod rival_economy;
-pub mod agent;
 pub mod hazard;
 pub mod naming;
 pub mod protocol;
@@ -96,18 +95,6 @@ impl Game {
 
     pub(crate) fn step_fleet_ai(&mut self) -> TurnLog {
         self.sim.step_fleet_ai(&mut self.rng)
-    }
-
-    pub(crate) fn observation(&self, team_id: u8) -> Option<agent::TeamObservation> {
-        self.sim.observation(team_id)
-    }
-
-    pub(crate) fn step_joint(&mut self, orders: Vec<(u8, TeamTurnIntent)>) -> Result<TurnLog, &'static str> {
-        self.sim.step_joint(&mut self.rng, orders)
-    }
-
-    pub(crate) fn step_agent(&mut self, team_id: u8, intent: TeamTurnIntent) -> CommandReply {
-        self.sim.step_agent(&mut self.rng, team_id, intent)
     }
 
     pub(crate) fn config(&self) -> &SimConfig {

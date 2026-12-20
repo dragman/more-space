@@ -1,8 +1,6 @@
 //! Native, offline runner using the same fleet encounters as the game.
 use crate::game::{sim::{CellRef, SimConfig, SimEvent, UnitView}, Game};
 use serde::Serialize;
-#[cfg(test)]
-use crate::game::{agent::{Agent, ExtractionFirst}, protocol::CommandReply};
 pub use crate::game::sim::FleetProfile as Policy;
 
 use std::collections::BTreeMap;
@@ -326,20 +324,6 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: P
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn legacy_restricted_observation_and_extraction_adapter() {
-        let mut game = Game::new(42);
-        let obs = game.observation(0).unwrap();
-        assert!(obs.own_units.iter().all(|u| u.team_id == 0));
-        assert!(game.observation(u8::MAX).is_none());
-        let json = serde_json::to_value(&obs).unwrap();
-        for key in ["units", "loot", "events", "teams"] { assert!(json.get(key).is_none()); }
-        let intent = ExtractionFirst::default().decide(&obs);
-        assert_eq!(intent.unit_intents.len(), obs.own_units.len());
-        assert!(matches!(game.step_agent(0, intent), CommandReply::Accepted(_)));
-        assert_eq!(game.revision(), 1);
-    }
 
     #[test]
     fn extraction_policy_is_repeatable() {

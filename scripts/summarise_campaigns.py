@@ -142,6 +142,8 @@ if __name__ == '__main__':
     groups = defaultdict(list)
     seeds = defaultdict(set)
     for path in sorted(root.glob("*.json")):
+        if path.name == "provenance.json":
+            continue
         report = json.loads(path.read_text())
         key = (report["agent"],report["fitting"],report["module_salvage"],report["strategy"])
         assert report["seed"] not in seeds[key]

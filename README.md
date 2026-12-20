@@ -120,7 +120,7 @@ Each completed seed/profile is written atomically, and repeating the same comman
 completed reports if the commit, binary and configuration match. Separate fitting,
 strategy, cash-only and module-enabled runs use different output directories.
 The rival-economy sweep remains available via `scripts/run_rival_economy.py`.
-See [the implementation plan](docs/headless-playtesting.md) for historical context.
+The legacy singleton policies and their migration-only matched comparison have been removed.
 
 ## Persistent deployments
 

@@ -101,42 +101,6 @@ jobs:
         run: |
           target/release/playtest campaign --seed 42 --expeditions 1 --max-turns 60 --profile fleet-ai > playtest-artifacts/campaign-smoke.json
           target/release/playtest run --seed 42 --max-turns 60 --profile fleet-ai --population mixed > playtest-artifacts/ecosystem-smoke.json
-      - name: Compare default controller against PR base on matched seeds (#97 migration)
-        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'issue-97-')
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          git fetch origin "$BASE_SHA" --depth=1
-          git worktree add --detach /tmp/playtest-base "$BASE_SHA"
-          # Both executables must use the same resolved dependencies.
-          cp Cargo.lock /tmp/playtest-base/Cargo.lock
-          (cd /tmp/playtest-base && CARGO_TARGET_DIR=/tmp/playtest-base-target cargo build --release --locked --bin playtest)
-          /tmp/playtest-base-target/release/playtest batch --seed-start "$SEED_START" --runs "$RUNS" --max-turns 60 > playtest-artifacts/base-runs.jsonl
-          python3 - <<'PY'
-          import json
-          def read(path):
-              with open(path) as f:
-                  return [json.loads(line) for line in f]
-          base = read('playtest-artifacts/base-runs.jsonl')
-          head = read('playtest-artifacts/runs.jsonl')
-          assert len(base) == len(head)
-          for a, b in zip(base, head):
-              # Only the descriptive controller label changed.
-              a.pop('information_model')
-              b.pop('information_model')
-              assert a == b, f"default controller changed at seed {a['seed']}"
-          print(f'Matched default controller results on {len(base)} seeds')
-          PY
-          # Diagnose the legacy salvage anomaly without making balance a CI gate.
-          /tmp/playtest-base-target/release/playtest batch --seed-start "$SEED_START" --runs "$RUNS" --max-turns 60 --agent opportunist > playtest-artifacts/base-opportunist.jsonl
-          target/release/playtest batch --seed-start "$SEED_START" --runs "$RUNS" --max-turns 60 --profile opportunist > playtest-artifacts/profile-opportunist.jsonl
-          python3 - <<'PY'
-          import json
-          for path in ('base-runs', 'runs', 'base-opportunist', 'profile-opportunist'):
-              with open(f'playtest-artifacts/{path}.jsonl') as f:
-                  runs = [json.loads(line) for line in f]
-              print(path, [(r['seed'], r['terminal'], r['teams'][0]['recovered_value'], r['teams'][0]['extracted_value']) for r in runs])
-          PY
       - name: Summarise selected batch
         if: github.event_name != 'pull_request'
         run: python3 scripts/summarise_playtests.py playtest-artifacts target/release/playtest
