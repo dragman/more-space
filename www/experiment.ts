@@ -1224,6 +1224,15 @@ engine.runRenderLoop(()=>{
    canvas.dataset.error=String(error);
   }
  }
+ // Test-only framing: the smoke still has to pick and click the real cell.
+ if(params.has("test")&&canvas.dataset.testCameraFocusCell!==undefined){
+  const cell=byId.get(canvas.dataset.testCameraFocusCell);
+  delete canvas.dataset.testCameraFocusCell;
+  if(cell){
+   cam.inertialPanningX=0;cam.inertialPanningY=0;
+   cam.target.copyFrom(world(cell));cam.getViewMatrix(true);
+  }
+ }
  if(params.has("test")&&canvas.dataset.testCameraRadius!==undefined){
   const radius=Number(canvas.dataset.testCameraRadius);
   delete canvas.dataset.testCameraRadius;
@@ -1249,9 +1258,10 @@ engine.runRenderLoop(()=>{
    // Only publish targets that the actual input handler can pick, and that
    // are not covered by HUD controls. The browser still clicks the canvas.
    const clickable=(c:Cell)=>{const p=project(c);return document.elementFromPoint(p.x,p.y)===canvas&&pick(p.x,p.y)?.id===c.id;};
-   const testLootBlocked=(c:Cell)=>!!campaign&&visible.has(c.id)&&log.loot.some(l=>!l.claimed&&l.pos.id===c.id);
+   // Visible salvage clicks request looting rather than a plain move.
+   const testSalvageClick=(c:Cell)=>!!campaign&&visible.has(c.id)&&log.loot.some(l=>!l.claimed&&l.pos.id===c.id);
    const testOccupied=(c:Cell)=>log.units.some(s=>s.hp>0&&(s.occupied_cells??[s.pos]).some(p=>p.id===c.id));
-   const target=u&&cells.find(c=>orderable(c)&&!testLootBlocked(c)&&distance(c,u.pos)===1&&!testOccupied(c)&&(!campaign||!log.exits.some(e=>e.pos.id===c.id))&&clickable(c));
+   const target=u&&cells.find(c=>orderable(c)&&!testSalvageClick(c)&&distance(c,u.pos)===1&&!testOccupied(c)&&(!campaign||!log.exits.some(e=>e.pos.id===c.id))&&clickable(c));
    canvas.dataset.testLootTargets=JSON.stringify(Object.fromEntries(log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id)&&clickable(l.pos)&&!friendly().some(u=>u.pos.id===l.pos.id)).map(l=>[l.container_id,project(l.pos)])));
    canvas.dataset.testShipPositions=JSON.stringify(Object.fromEntries(friendly().map(ship=>{
     // Report the physical centre independently of reference-cell rebasing.
@@ -1262,7 +1272,7 @@ engine.runRenderLoop(()=>{
    canvas.dataset.testOccupiedTargets=JSON.stringify(friendly().flatMap(ship=>(ship.occupied_cells??[ship.pos]).filter(clickable).map(p=>({unitId:ship.id,anchor:p.id===ship.pos.id,...project(p)}))));
    canvas.dataset.testFormations=JSON.stringify(formations());
    const anchor=selectedAnchor();
-   const groupTarget=anchor&&cells.find(c=>orderable(c)&&!testLootBlocked(c)&&distance(c,anchor)===1&&clickable(c)&&!testOccupied(c)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)&&!log.loot.some(l=>!l.claimed&&visible.has(l.pos.id)&&l.pos.q===u.pos.q+c.q-anchor.q&&l.pos.r===u.pos.r+c.r-anchor.r)));
+   const groupTarget=anchor&&cells.find(c=>orderable(c)&&!testSalvageClick(c)&&distance(c,anchor)===1&&clickable(c)&&!testOccupied(c)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)));
    if(groupTarget)canvas.dataset.testGroupTarget=JSON.stringify(project(groupTarget));else delete canvas.dataset.testGroupTarget;
    // A deterministic smoke fixture can specify a more distant grid coordinate;
    // the harness still has to click the actual rendered/pickable cell.

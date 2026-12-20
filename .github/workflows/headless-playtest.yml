@@ -70,10 +70,10 @@ jobs:
                   'run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
               }, f, indent=2)
           PY
-      - name: Native tests
-        run: cargo test --all-targets
       - name: Release build
         run: cargo build --release --bin playtest
+      - name: Native tests
+        run: cargo test --all-targets
       - name: Check repeatability
         run: |
           target/release/playtest run --seed 42 --max-turns 60 --timeline > playtest-artifacts/seed-42.json

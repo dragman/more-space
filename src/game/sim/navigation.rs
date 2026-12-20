@@ -151,38 +151,81 @@ pub(super) fn pose_path(grid:&Grid, footprint:&FormationFootprint, blocked:&Hash
 
 // Shared interaction planner. Reach is a property of the resolved group
 // pose, not of the member chosen to open a container or store cargo.
+fn immediate_approach(members:&[&Unit],anchor:CubeCoord,target:CubeCoord,reach:u32,
+    valid:&impl Fn(CubeCoord)->bool)->Option<(u32,CubeCoord)> {
+    if !valid(anchor) { return None; }
+    members.iter().filter(|u|cube_distance(&u.pos,&target)<=reach)
+        .min_by_key(|u|u.id).map(|u|(u.id,anchor))
+}
+
+fn body_approach_targets(grid:&Grid,body:&FormationBody,target:CubeCoord,reach:u32,
+    valid:&impl Fn(CubeCoord)->bool)->Vec<CubeCoord> {
+    let anchor=body.pose().anchor();
+    let berths:Vec<_>=grid.cells.iter().map(|c|c.coord).filter(|p|cube_distance(p,&target)<=reach).collect();
+    let mut candidates=HashSet::new();
+    for heading in HexHeading::ALL {
+        for (_,at,_) in body.member_cells(BodyPose::at(anchor,heading)) {
+            candidates.extend(berths.iter().map(|&p|CubeCoord::new(p.x+anchor.x-at.x,p.y+anchor.y-at.y,p.z+anchor.z-at.z)));
+        }
+    }
+    candidates.into_iter().filter(|&p|grid.orderable(&p)&&valid(p)).collect()
+}
+
+fn body_approach_choice(body:&FormationBody,target:CubeCoord,reach:u32,targets:Vec<CubeCoord>,
+    arrivals:&HashMap<CubeCoord,usize>)->Option<(u32,CubeCoord)> {
+    let anchor=body.pose().anchor();
+    targets.into_iter().filter_map(|p|{
+        let heading=HexHeading::ALL[*arrivals.get(&p)?];
+        let id=body.member_cells(BodyPose::at(p,heading)).iter().filter(|(_,at,_)|cube_distance(at,&target)<=reach)
+            .map(|(id,_,_)|*id).min()?;
+        Some((id,p))
+    }).min_by_key(|(_,p)|(cube_distance(p,&anchor),cube_distance(p,&target),p.x,p.z))
+}
+
 pub(super) fn approach(grid:&Grid,members:&[&Unit],body:Option<&FormationBody>,
     blocked:&HashSet<CubeCoord>,target:CubeCoord,reach:u32,valid:impl Fn(CubeCoord)->bool)
     ->Option<(u32,CubeCoord)> {
     let anchor=body.map_or_else(||members.first().expect("nonempty approach").pos,|b|b.pose().anchor());
-    if valid(anchor) {
-        if let Some(unit)=members.iter().filter(|u|cube_distance(&u.pos,&target)<=reach).min_by_key(|u|u.id) {
-            return Some((unit.id,anchor));
-        }
+    if let Some(result)=immediate_approach(members,anchor,target,reach,&valid) {
+        return Some(result);
     }
-    let berths:Vec<_>=grid.cells.iter().map(|c|c.coord).filter(|p|cube_distance(p,&target)<=reach).collect();
     if let Some(b)=body {
-        let mut candidates=HashSet::new();
-        for heading in HexHeading::ALL {
-            for (_,at,_) in b.member_cells(BodyPose::at(anchor,heading)) {
-                candidates.extend(berths.iter().map(|&p|CubeCoord::new(p.x+anchor.x-at.x,p.y+anchor.y-at.y,p.z+anchor.z-at.z)));
-            }
-        }
-        let targets:Vec<_>=candidates.into_iter().filter(|&p|grid.orderable(&p)&&valid(p)).collect();
+        let targets=body_approach_targets(grid,b,target,reach,&valid);
         let (arrivals,_)=b.search(grid,blocked,&targets);
-        targets.into_iter().filter_map(|p|{
-            let heading=HexHeading::ALL[*arrivals.get(&p)?];
-            let id=b.member_cells(BodyPose::at(p,heading)).iter().filter(|(_,at,_)|cube_distance(at,&target)<=reach)
-                .map(|(id,_,_)|*id).min()?;
-            Some((id,p))
-        }).min_by_key(|(_,p)|(cube_distance(p,&anchor),cube_distance(p,&target),p.x,p.z))
+        body_approach_choice(b,target,reach,targets,&arrivals)
     } else if members.len()==1 {
         let footprint=FormationFootprint::new(anchor,members.iter().copied());
-        let targets:Vec<_>=berths.into_iter().filter(|&p|valid(p)&&footprint.fits_any(grid,p,blocked)).collect();
+        let targets:Vec<_>=grid.cells.iter().map(|c|c.coord)
+            .filter(|p|cube_distance(p,&target)<=reach)
+            .filter(|&p|valid(p)&&footprint.fits_any(grid,p,blocked)).collect();
         let arrivals=pose_arrivals(grid,&footprint,blocked,anchor,&targets);
         targets.into_iter().filter(|p|arrivals.contains_key(p)).min_by_key(|p|(cube_distance(p,&anchor),cube_distance(p,&target),p.x,p.z))
             .map(|p|(members[0].id,p))
     } else {None}
+}
+
+// Evaluate competing interaction targets against one immutable fleet pose and
+// blocker set. BFS visits poses in target-independent order, so the first
+// arrival heading for every anchor is identical to an independent search.
+// Preserve the per-target candidate sets and ranking, including immediate
+// interactions; only the reachability traversal is shared.
+pub(super) fn approaches(grid:&Grid,members:&[&Unit],body:Option<&FormationBody>,
+    blocked:&HashSet<CubeCoord>,targets:&[CubeCoord],reach:u32,valid:impl Fn(CubeCoord)->bool)
+    ->Vec<Option<(u32,CubeCoord)>> {
+    let Some(body)=body.filter(|_|targets.len()>1) else {
+        return targets.iter().map(|&target|approach(grid,members,body,blocked,target,reach,&valid)).collect();
+    };
+    let anchor=body.pose().anchor();
+    let immediate:Vec<_>=targets.iter().map(|&target|immediate_approach(members,anchor,target,reach,&valid)).collect();
+    let candidates:Vec<_>=targets.iter().zip(&immediate).map(|(&target,result)|{
+        if result.is_some() { Vec::new() } else { body_approach_targets(grid,body,target,reach,&valid) }
+    }).collect();
+    let union:HashSet<_>=candidates.iter().flatten().copied().collect();
+    if union.is_empty() { return immediate; }
+    let (arrivals,_)=body.search(grid,blocked,&union.into_iter().collect::<Vec<_>>());
+    targets.iter().zip(immediate).zip(candidates).map(|((&target,result),options)|{
+        result.or_else(||body_approach_choice(body,target,reach,options,&arrivals))
+    }).collect()
 }
 
 impl SimState {
@@ -199,7 +242,7 @@ impl SimState {
             return Ok(Some(SalvageApproach{unit_id:u.id,target:None}));
         }
         let occupied=self.movement_blockers(&request.unit_ids,BlockerKnowledge::Preview(0));
-        let body=if members.len()>1 {FormationBody::join(&self.grid,&members,&occupied).ok()}else{None};
+        let body=if members.len()>1 {self.body_for_members(&members,&occupied).ok()}else{None};
         Ok(approach(&self.grid,&members,body.as_ref(),&occupied,target,1,|_|true)
             .map(|(unit_id,p)|SalvageApproach{unit_id,target:Some(CellRef::from_coord(&p))}))
     }
@@ -220,8 +263,7 @@ impl SimState {
         let visible = |p: CubeCoord| self.is_directly_visible(team, p);
         let occupied = self.movement_blockers(&request.unit_ids, BlockerKnowledge::Preview(team));
         if members.len()>1 {
-            use super::formation_body::FormationBody;
-            let mut body=FormationBody::join(&self.grid,&members,&occupied)?;
+            let mut body=self.body_for_members(&members,&occupied)?;
             let origin=body.pose().anchor();
             let mut legs=Vec::new();
             let mut failed=false;

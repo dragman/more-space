@@ -2,8 +2,9 @@
 //! Planning uses own hull/cargo state, direct observations, and own sensor
 //! beliefs; actual hidden occupancy is checked only by the shared movement resolver.
 use super::*;
+#[cfg(test)]
 use super::formation_body::FormationBody;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
@@ -153,7 +154,7 @@ impl SimState {
             .filter(|u| u.team_id != team && u.hp > 0 && visible(u.pos))
             .collect();
         let occupied = self.movement_blockers(&ids, BlockerKnowledge::FleetAi(team));
-        let body=if members.len()>1 {FormationBody::join(&self.grid,&members,&occupied).ok()} else {None};
+        let body=if members.len()>1 {self.body_for_members(&members,&occupied).ok()} else {None};
         let anchor=body.as_ref().map_or(centroid,|b|b.pose().anchor());
         let footprint = FormationFootprint::new(anchor, members.iter().copied());
         let fits = |p| if let Some(b)=&body {b.fits_any(&self.grid,p,&occupied)}
@@ -339,10 +340,13 @@ impl SimState {
                 .into_iter()
                 .filter(|l| members.iter().any(|u| slot(u, l).is_some()))
                 .collect();
+            let targets:Vec<_>=candidates.iter().map(|l|l.pos).collect();
+            let approaches=navigation::approaches(&self.grid,&members,body.as_ref(),&occupied,
+                &targets,1,|p|valid(p)&&safe(p));
             let chosen = candidates
-                .iter()
-                .copied()
-                .filter_map(|l| approach(l.pos, 1, true).map(|p| (l, p)))
+                .into_iter()
+                .zip(approaches)
+                .filter_map(|(l, result)| result.map(|(_,p)| (l, p)))
                 .min_by_key(|(l, p)| (cube_distance(p, &anchor), l.container_id, l.id));
             if let Some((l, destination)) = chosen {
                 if let Some((u, cell)) = members
@@ -564,6 +568,27 @@ mod tests {
             CommandReply::Accepted(r) => r.resolved_turn.unwrap(),
             _ => panic!("turn rejected"),
         }
+    }
+
+    #[test]
+    fn batched_approaches_match_independent_searches() {
+        let (sim, _)=fixture(Role::Scavenger);
+        let members:Vec<_>=sim.units.iter().filter(|u|u.team_id==1).collect();
+        let ids:Vec<_>=members.iter().map(|u|u.id).collect();
+        let mut blocked=sim.movement_blockers(&ids,BlockerKnowledge::FleetAi(1));
+        blocked.insert(c(3,0));
+        let body=FormationBody::join(&sim.grid,&members,&blocked).expect("legal fleet");
+        let targets=[c(0,0),c(5,0),c(-4,2),c(100,0),c(5,0)];
+        let valid=|p|p!=c(2,0);
+        let independent:Vec<_>=targets.iter().map(|&target|
+            navigation::approach(&sim.grid,&members,Some(&body),&blocked,target,1,valid)).collect();
+        assert!(independent[0].is_some());
+        assert!(independent[1].is_some());
+        assert!(independent[3].is_none());
+        assert_eq!(navigation::approaches(&sim.grid,&members,Some(&body),&blocked,&targets,1,valid),independent);
+        let reversed:Vec<_>=targets.iter().rev().copied().collect();
+        assert_eq!(navigation::approaches(&sim.grid,&members,Some(&body),&blocked,&reversed,1,valid),
+            independent.into_iter().rev().collect::<Vec<_>>());
     }
 
     #[test]

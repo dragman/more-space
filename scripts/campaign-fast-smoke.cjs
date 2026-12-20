@@ -89,10 +89,11 @@ async function combatFixture(){
   const nearest=initial.units.filter(u=>u.team_id!==0).sort((a,b)=>distance(a.pos,anchor)-distance(b.pos,anchor))[0];
   const cells=JSON.parse(wasm.hex_window(0,0,initial.grid_radius)).cells;
   const occupied=new Set(initial.units.flatMap(u=>u.occupied_cells??[u.pos]).map(p=>p.id));
-  const blocked=new Set(initial.loot.filter(l=>!l.claimed).map(l=>l.pos.id));
-  const candidates=cells.filter(c=>distance(c,anchor)>=6&&distance(c,anchor)<=10&&!occupied.has(c.id)&&!blocked.has(c.id))
+  // A visible salvage click opens the loot interaction, not a move order.
+  const salvageClicks=new Set(initial.loot.filter(l=>!l.claimed).map(l=>l.pos.id));
+  const candidates=cells.filter(c=>distance(c,anchor)>=6&&distance(c,anchor)<=10&&!occupied.has(c.id)&&!salvageClicks.has(c.id))
    .sort((a,b)=>distance(a,nearest.pos)-distance(b,nearest.pos)||distance(a,anchor)-distance(b,anchor)||a.q-b.q||a.r-b.r);
-  if(seed===247){const old=cells.find(c=>c.id==="73014444058");if(old&&!blocked.has(old.id)&&!occupied.has(old.id))candidates.unshift(old);}
+  if(seed===247){const old=cells.find(c=>c.id==="73014444058");if(old&&!salvageClicks.has(old.id)&&!occupied.has(old.id))candidates.unshift(old);}
   for(const target of candidates.slice(0,3)){
    unwrap(wasm.init_campaign());
    initial=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
@@ -100,12 +101,17 @@ async function combatFixture(){
    if(!preview.legs[0].steps||preview.legs[0].steps.length<3)continue;
    let firstContact=0,log=initial;
    for(let turn=1;turn<=Math.min(10,preview.legs[0].steps.length);turn++){
-    log=unwrap(wasm.campaign_submit_formed(BigInt(turn),BigInt(turn-1),JSON.stringify({moves:[{unit_ids:ids,to_cell_id:Number(target.id)}]}))).resolved_turn;
+    const reply=unwrap(wasm.campaign_submit_formed(BigInt(turn),BigInt(turn-1),JSON.stringify({moves:[{unit_ids:ids,to_cell_id:Number(target.id)}]})));
+    if(!reply.resolved_turn){
+     console.log("[smoke] combat candidate rejected",JSON.stringify({seed,target:target.id,turn,reply}));
+     break;
+    }
+    log=reply.resolved_turn;
     if(!ids.every(id=>log.units.some(u=>u.id===id))||!log.events.some(e=>e.type==="unit_moved"&&ids.includes(e.unit_id)))break;
     const shot=log.events.some(e=>e.type==="attack"&&(ids.includes(e.attacker_id)||ids.includes(e.target_id)));
     if(!firstContact&&contacts(log).length){if(shot||turn<2)break;firstContact=turn;}
     if(shot&&firstContact&&turn>firstContact){
-     console.log(`[smoke] combat fixture seed ${seed}, contact ${firstContact}, combat ${turn}`);
+     console.log(`[smoke] combat fixture seed ${seed}, target ${target.id}, contact ${firstContact}, combat ${turn}`);
      return {seed,target:target.id,contactTurn:firstContact,combatTurn:turn};
     }
    }
@@ -136,12 +142,15 @@ async function projectedTarget(page,key) {
  try { return await handle.jsonValue(); } finally { await handle.dispose(); }
 }
 // Camera gestures belong in a separate control-scheme smoke suite.
-async function positionCampaignCamera(page,canvas){
+async function positionCampaignCamera(page,canvas,targetId){
  const before=Number((await canvas.getAttribute("data-camera")).split(":")[2]);
- await canvas.evaluate((c,radius)=>{c.dataset.testCameraRadius=String(radius);},before*1.6**3);
+ await canvas.evaluate((c,{radius,targetId})=>{
+  c.dataset.testCameraRadius=String(radius);
+  if(targetId)c.dataset.testCameraFocusCell=targetId;
+ },{radius:before*1.6**3,targetId});
  await page.waitForFunction(before=>{
   const d=document.querySelector("#scene").dataset;
-  return d.testCameraRadius===undefined&&Number(d.camera.split(":")[2])>before+.01;
+  return d.testCameraRadius===undefined&&d.testCameraFocusCell===undefined&&Number(d.camera.split(":")[2])>before+.01;
  },before,{timeout,polling:100});
 }
 async function waitOrder(page,id) {
@@ -281,7 +290,7 @@ async function waitTurn(page,turn) {
    await page.locator("#deployBtn").tap();
    const canvas=await ready(page);
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
-   await positionCampaignCamera(page,canvas);
+   await positionCampaignCamera(page,canvas,combat.target);
    const target=await projectedTarget(page,"testDestination");
    await page.touchscreen.tap(target.x,target.y);
    await page.waitForFunction(()=>{
@@ -316,7 +325,7 @@ async function waitTurn(page,turn) {
    // One real touchscreen order, then the persistent route flies five turns.
    // Reduced motion avoids adding animation time to the CI browser gate.
    // Position the camera independently of gesture recognition.
-   await positionCampaignCamera(page,canvas);
+   await positionCampaignCamera(page,canvas,combat.target);
    const before=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    // Camera and layout can update on different frames. Require a stable,
    // hittable projection before sending the actual touchscreen input.

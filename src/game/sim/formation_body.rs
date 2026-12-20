@@ -5,6 +5,7 @@ use super::{CubeCoord, Grid, HexHeading, HullDimensions, Unit, Footprint};
 use super::occupancy::{heading_index, axis_heading, rotation_path};
 use crate::hex::{CELL_STEP_TICKS,TICKS_PER_REFERENCE};
 use std::collections::HashSet;
+use std::sync::Arc;
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub(super) struct WorldTicks { q:i64, r:i64 }
@@ -64,41 +65,68 @@ struct MemberGeometry {
 /// the current anchors. If no common orientation is legal, reject the join.
 #[derive(Debug,Clone)]
 pub(super) struct FormationBody {
-    pivot_id:u32,
-    members:Vec<MemberGeometry>,
-    pivot_dimensions:HullDimensions,
+    geometry:Arc<BodyGeometry>,
     pose:BodyPose,
+}
+
+#[derive(Debug,Clone)]
+struct BodyGeometry {
+    members:Vec<MemberGeometry>,
+    // Relative external occupancy, shared by all previews of the same body.
+    occupied_offsets:[Vec<CubeCoord>;6],
 }
 
 impl FormationBody {
     pub(super) fn pose(&self)->BodyPose{self.pose}
-    pub(super) fn pivot_id(&self)->u32{self.pivot_id}
+    pub(super) fn matches_members(&self,members:&[&Unit])->bool {
+        self.geometry.members.len()==members.len() &&
+            self.member_positions(self.pose).iter().all(|(id,at)|
+                members.iter().any(|u|u.id==*id&&Some(u.pos)==at.cell()&&u.heading==self.pose.heading))
+            && self.geometry.members.iter().all(|m|
+                members.iter().any(|u|u.id==m.id&&u.archetype.hull_dimensions()==m.dimensions))
+    }
+    pub(super) fn retain_members(&mut self,live:&HashSet<u32>){
+        Arc::make_mut(&mut self.geometry).members.retain(|m|live.contains(&m.id));
+        self.cache_occupancy();
+    }
+    fn cache_occupancy(&mut self){
+        let zero=CubeCoord::new(0,0,0);
+        let offsets=std::array::from_fn(|i|{
+            self.member_cells(BodyPose::at(zero,HexHeading::ALL[i])).into_iter()
+                .flat_map(|(_,_,cells)|cells).collect()
+        });
+        Arc::make_mut(&mut self.geometry).occupied_offsets=offsets;
+    }
     pub(super) fn join(grid:&Grid,members:&[&Unit],blocked:&HashSet<CubeCoord>)->Result<Self,&'static str>{
         if members.len()<2{return Err("body requires multiple members");}
         let mut sorted=members.to_vec();
         sorted.sort_by_key(|u|u.id);
         if sorted.windows(2).any(|p|p[0].id==p[1].id){return Err("duplicate member");}
         if sorted.iter().any(|u|u.hp<=0||u.team_id!=sorted[0].team_id){return Err("invalid member");}
-        // Closest actual member to the exact centroid; tie by stable ID.
-        // Keep the pivot for the body's lifetime, including across rotations.
-        let pivot_id=super::formation::navigation_pivot(&sorted.iter().map(|u|(u.id,u.pos)).collect::<Vec<_>>());
-        let pivot=sorted.iter().find(|u|u.id==pivot_id).expect("nonempty formation");
-        let base=heading_index(pivot.heading);
-        let origin=WorldTicks::from_cell(pivot.pos);
+        // Choose a lattice reference once at assembly. It need not be occupied
+        // by a member; rotations are about this virtual point, not a hull.
+        let origin=WorldTicks::from_cell(super::formation::anchor(&sorted.iter().map(|u|u.pos).collect::<Vec<_>>()));
+        // Stable ID only breaks the initial alignment preference.
+        let base=heading_index(sorted[0].heading);
         // Nearest orientation first. No per-member hex rotation or internal
         // cell intersection is used to decide if the resolved geometry fits.
         for delta in [0usize,1,5,2,4,3] {
             let heading=HexHeading::ALL[(base+delta)%6];
             let orientation=turns(heading);
-            let pivot_dimensions=pivot.archetype.hull_dimensions();
-            let pivot_centre=origin.add(centre_offset(pivot_dimensions,heading));
+            // Store physical centres relative to the virtual origin.
             let geometry=sorted.iter().map(|u|MemberGeometry{
-                id:u.id,local:WorldTicks::from_cell(u.pos).add(centre_offset(u.archetype.hull_dimensions(),heading)).sub(pivot_centre).rotated((6-orientation)%6),
+                id:u.id,local:WorldTicks::from_cell(u.pos).add(centre_offset(u.archetype.hull_dimensions(),heading)).sub(origin).rotated((6-orientation)%6),
                 dimensions:u.archetype.hull_dimensions(),
                 raster:Footprint::from_dimensions(u.archetype.hull_dimensions(),CELL_STEP_TICKS),
             }).collect();
-            let body=Self{pivot_id:pivot.id,members:geometry,pivot_dimensions,pose:BodyPose{position:origin,heading}};
-            if body.physically_disjoint()&&body.fits(grid,body.pose,blocked){return Ok(body);}
+            let mut body=Self{geometry:Arc::new(BodyGeometry{members:geometry,
+                occupied_offsets:Default::default()}),pose:BodyPose{position:origin,heading}};
+            // Keep the original join checks; only cache a legal body.
+            if body.physically_disjoint()&&body.member_cells(body.pose).iter().all(|(_,_,cells)|
+                cells.iter().all(|p|grid.in_bounds(p)&&!blocked.contains(p))) {
+                body.cache_occupancy();
+                return Ok(body);
+            }
         }
         Err("no legal common orientation at member anchors")
     }
@@ -106,34 +134,30 @@ impl FormationBody {
     // suffice. Cartesian centre delta: (sqrt(3)*(2q+r)/2, 3r/2).
     // Boundary contact is legal. World dimensions are independent of cell size.
     pub(super) fn physically_disjoint(&self)->bool{
-        let reference=i128::from(TICKS_PER_REFERENCE);
-        self.members.iter().enumerate().all(|(i,a)|self.members[i+1..].iter().all(|b|{
-            let d=b.local.sub(a.local);
-            let x=2*i128::from(d.q)+i128::from(d.r);
-            let y=3*i128::from(d.r);
-            let length=(i128::from(a.dimensions.length)+i128::from(b.dimensions.length))*reference;
-            let width=(i128::from(a.dimensions.width)+i128::from(b.dimensions.width))*reference;
-            3*x*x>=length*length||y.abs()>=width
-        }))
+        self.geometry.members.iter().enumerate().all(|(i,a)|self.geometry.members[i+1..].iter().all(|b|
+            hulls_disjoint(a.dimensions,b.dimensions,b.local.sub(a.local))))
     }
     pub(super) fn member_positions(&self,pose:BodyPose)->Vec<(u32,WorldTicks)>{
-        // Rotate physical centres around the pivot hull's centre. Rebase
-        // each anchor onto its undirected occupied axis after rotation.
-        let pivot_centre=pose.position.add(centre_offset(self.pivot_dimensions,pose.heading));
-        self.members.iter().map(|m|(m.id,pivot_centre.add(m.local.rotated(turns(pose.heading))).sub(centre_offset(m.dimensions,pose.heading)))).collect()
+        // Rotate physical centres around the virtual origin. Rebase each
+        // member's hull reference cell onto its undirected occupied axis.
+        self.geometry.members.iter().map(|m|(m.id,pose.position.add(m.local.rotated(turns(pose.heading))).sub(centre_offset(m.dimensions,pose.heading)))).collect()
     }
     /// Adapter for existing hex obstacles and extraction cells. Individual
     /// masks may overlap; they are not used to detect member collisions.
     /// Do not rasterise gaps in a convex envelope as solid map blockers.
     pub(super) fn member_cells(&self,pose:BodyPose)->Vec<(u32,CubeCoord,Vec<CubeCoord>)>{
-        self.members.iter().zip(self.member_positions(pose)).map(|(m,(_,p))|{
+        self.geometry.members.iter().zip(self.member_positions(pose)).map(|(m,(_,p))|{
             let at=p.cell().expect("member anchors on lattice");
             let cells=m.raster.cells_at(at,pose.heading).collect();
             (m.id,at,cells)
         }).collect()
     }
     pub(super) fn fits(&self,grid:&Grid,pose:BodyPose,blocked:&HashSet<CubeCoord>)->bool{
-        self.member_cells(pose).iter().all(|(_,_,cells)|cells.iter().all(|p|grid.in_bounds(p)&&!blocked.contains(p)))
+        let anchor=pose.anchor();
+        self.geometry.occupied_offsets[heading_index(pose.heading)].iter().all(|p|{
+            let cell=CubeCoord::new(anchor.x+p.x,anchor.y+p.y,anchor.z+p.z);
+            grid.in_bounds(&cell)&&!blocked.contains(&cell)
+        })
     }
     pub(super) fn fits_any(&self,grid:&Grid,anchor:CubeCoord,blocked:&HashSet<CubeCoord>)->bool{
         HexHeading::ALL.into_iter().any(|h|self.fits(grid,BodyPose::at(anchor,h),blocked))
@@ -173,9 +197,205 @@ impl FormationBody {
     }
     #[cfg(test)]
     pub(super) fn separation_signature(&self,pose:BodyPose)->Vec<i128>{
-        let pivot=pose.position.add(centre_offset(self.pivot_dimensions,pose.heading));
-        let positions:Vec<_>=self.members.iter().map(|m|(m.id,pivot.add(m.local.rotated(turns(pose.heading))))).collect();
+        let positions:Vec<_>=self.geometry.members.iter().map(|m|(m.id,pose.position.add(m.local.rotated(turns(pose.heading))))).collect();
         positions.iter().enumerate().flat_map(|(i,(_,a))|
             positions[i+1..].iter().map(move |(_,b)|a.squared_distance(*b))).collect()
+    }
+}
+
+
+/// Deployment-only layout in relative lattice coordinates. Larger hulls are
+/// placed first; IDs break ties. Candidate berths minimise the enclosing
+/// anchor radius, then distance to existing hulls. Physical overlap uses
+/// the same exact separating-axis predicate as rigid-body navigation.
+/// Translate a compact layout as a whole, preserving relative berths.
+/// Search orderable anchors nearest the preferred deployment point first.
+#[allow(dead_code)]
+pub(super) fn fit_deployment_layout(
+    grid: &Grid,
+    members: &[(u32, HullDimensions)],
+    heading: HexHeading,
+    preferred: CubeCoord,
+    blocked: &HashSet<CubeCoord>,
+) -> Option<Vec<(u32, CubeCoord)>> {
+    let layout = deployment_layout(members, heading, grid.radius as i32)?;
+    let mut anchors: Vec<_> = grid.cells.iter().map(|c| c.coord).collect();
+    anchors.sort_by_key(|c| (super::cube_distance(c, &preferred), c.x, c.z));
+    for anchor in anchors {
+        let translated: Vec<_> = layout.iter().map(|(id, p)| {
+            (*id, CubeCoord::new(p.x+anchor.x, p.y+anchor.y, p.z+anchor.z))
+        }).collect();
+        if translated.iter().all(|(id, at)| {
+            let dimensions = members.iter().find(|(member, _)| member == id).unwrap().1;
+            grid.orderable(at) && Footprint::from_dimensions(dimensions, CELL_STEP_TICKS)
+                .fits(grid, *at, heading, blocked)
+        }) {
+            return Some(translated);
+        }
+    }
+    None
+}
+
+#[allow(dead_code)]
+pub(super) fn deployment_layout(
+    members: &[(u32, HullDimensions)],
+    heading: HexHeading,
+    max_radius: i32,
+) -> Option<Vec<(u32, CubeCoord)>> {
+    if max_radius < 0 { return None; }
+    let mut sorted = members.to_vec();
+    sorted.sort_by_key(|(id, d)| (std::cmp::Reverse(i64::from(d.length) * i64::from(d.width)), *id));
+    let mut ids = HashSet::new();
+    if sorted.iter().any(|(id, _)| !ids.insert(*id)) { return None; }
+    let mut placed: Vec<(u32, CubeCoord, HullDimensions, WorldTicks)> = Vec::new();
+    let mut occupied = HashSet::<CubeCoord>::new();
+    let orientation = turns(heading);
+    for (id, dimensions) in sorted {
+        let raster = Footprint::from_dimensions(dimensions, CELL_STEP_TICKS);
+        let mut best = None;
+        for radius in 0..=max_radius {
+            for q in -radius..=radius {
+                for r in -radius..=radius {
+                    if q.abs().max(r.abs()).max((q+r).abs()) != radius { continue; }
+                    let at = CubeCoord::new(q, -q-r, r);
+                    let centre = WorldTicks::from_cell(at)
+                        .add(centre_offset(dimensions, heading))
+                        .rotated((6-orientation)%6);
+                    if !placed.iter().all(|(_, _, d, c)| hulls_disjoint(*d, dimensions, centre.sub(*c))) { continue; }
+                    // Require the new raster to touch the existing union.
+                    // Raster overlap is legal when physical hulls are disjoint.
+                    if !occupied.is_empty() && !raster.cells_at(at, heading).any(|p| {
+                        occupied.contains(&p) || [(1,-1,0),(1,0,-1),(0,1,-1),(-1,1,0),(-1,0,1),(0,-1,1)]
+                            .iter().any(|&(x,y,z)| occupied.contains(&CubeCoord::new(p.x+x,p.y+y,p.z+z)))
+                    }) { continue; }
+                    let distance: i128 = placed.iter().map(|(_, _, _, c)| {
+                        let delta = centre.sub(*c);
+                        let q = i128::from(delta.q);
+                        let r = i128::from(delta.r);
+                        q*q+q*r+r*r
+                    }).sum();
+                    // Prefer a centroid near the initial hull centre among
+                    // equally compact candidates. Use physical centres, not anchors.
+                    let origin = placed.first().map(|(_, _, _, c)| *c).unwrap_or(centre);
+                    let sum = placed.iter().fold(centre.sub(origin), |sum, (_, _, _, c)| sum.add(c.sub(origin)));
+                    let x = i128::from(sum.q);
+                    let y = i128::from(sum.r);
+                    let imbalance = x*x+x*y+y*y;
+                    let key = (distance, imbalance, q, r);
+                    if best.as_ref().map_or(true, |(old, _, _)| key < *old) {
+                        best = Some((key, at, centre));
+                    }
+                }
+            }
+            if best.is_some() { break; }
+        }
+        let (_, at, centre) = best?;
+        occupied.extend(raster.cells_at(at, heading));
+        placed.push((id, at, dimensions, centre));
+    }
+    let mut result: Vec<_> = placed.into_iter().map(|(id, at, _, _)| (id, at)).collect();
+    result.sort_by_key(|(id, _)| *id);
+    Some(result)
+}
+
+fn hulls_disjoint(a: HullDimensions, b: HullDimensions, d: WorldTicks) -> bool {
+    let reference = i128::from(TICKS_PER_REFERENCE);
+    let x = 2*i128::from(d.q)+i128::from(d.r);
+    let y = 3*i128::from(d.r);
+    let length = (i128::from(a.length)+i128::from(b.length))*reference;
+    let width = (i128::from(a.width)+i128::from(b.width))*reference;
+    3*x*x >= length*length || y.abs() >= width
+}
+
+
+#[cfg(test)]
+mod deployment_layout_tests {
+    use super::*;
+    use super::super::AiArchetype;
+
+    #[test]
+    fn singleton_and_empty_layouts() {
+        let scout = AiArchetype::Scout.hull_dimensions();
+        for heading in HexHeading::ALL {
+            assert_eq!(deployment_layout(&[], heading, 0), Some(vec![]));
+            assert_eq!(deployment_layout(&[(7, scout)], heading, 0),
+                Some(vec![(7, CubeCoord::new(0, 0, 0))]));
+            assert!(deployment_layout(&[(7, scout), (7, scout)], heading, 20).is_none());
+            assert!(deployment_layout(&[(7, scout), (8, scout)], heading, 0).is_none());
+        }
+    }
+
+    #[test]
+    fn deployment_fits_edges_and_external_blockers() {
+        let grid = Grid::new(24);
+        let members = [(1, AiArchetype::Dreadnaught.hull_dimensions()),
+                       (2, AiArchetype::Scout.hull_dimensions())];
+        let preferred = CubeCoord::new(24, -24, 0);
+        for heading in HexHeading::ALL {
+            let empty = HashSet::new();
+            let first = fit_deployment_layout(&grid, &members, heading, preferred, &empty)
+                .expect("room near edge");
+            let blocked: HashSet<_> = first.iter().flat_map(|(id, at)| {
+                let d = members.iter().find(|(member, _)| member == id).unwrap().1;
+                Footprint::from_dimensions(d, CELL_STEP_TICKS).cells_at(*at, heading).collect::<Vec<_>>()
+            }).collect();
+            let second = fit_deployment_layout(&grid, &members, heading, preferred, &blocked)
+                .expect("room away from blocker");
+            assert_ne!(first, second);
+            assert_eq!(Some(second.clone()), fit_deployment_layout(&grid, &members, heading, preferred, &blocked));
+            for (id, at) in second {
+                let d = members.iter().find(|(member, _)| *member == id).unwrap().1;
+                assert!(grid.orderable(&at));
+                assert!(Footprint::from_dimensions(d, CELL_STEP_TICKS).cells_at(at, heading)
+                    .all(|p| grid.in_bounds(&p) && !blocked.contains(&p)));
+            }
+            let full: HashSet<_> = grid.cells.iter().map(|c| c.coord).collect();
+            assert!(fit_deployment_layout(&grid, &members, heading, preferred, &full).is_none());
+            assert!(fit_deployment_layout(&Grid::new(0), &members, heading,
+                CubeCoord::new(0,0,0), &empty).is_none());
+        }
+    }
+
+    #[test]
+    fn mixed_hulls_are_disjoint_and_order_independent() {
+        let scout = AiArchetype::Scout.hull_dimensions();
+        let dread = AiArchetype::Dreadnaught.hull_dimensions();
+        let members = [(3, scout), (1, dread), (4, dread), (2, scout)];
+        let reversed = [members[3], members[2], members[1], members[0]];
+        for heading in HexHeading::ALL {
+            let layout = deployment_layout(&members, heading, 100).expect("mixed fleet fits");
+            assert_eq!(Some(layout.clone()), deployment_layout(&reversed, heading, 100));
+            assert_eq!(layout.len(), members.len());
+            let orientation = turns(heading);
+            let centres: Vec<_> = layout.iter().map(|(id, at)| {
+                let dimensions = members.iter().find(|(member, _)| member == id).unwrap().1;
+                let centre = WorldTicks::from_cell(*at)
+                    .add(centre_offset(dimensions, heading))
+                    .rotated((6-orientation)%6);
+                (dimensions, centre)
+            }).collect();
+            let occupied: HashSet<_> = layout.iter().flat_map(|(id, at)| {
+                let dimensions = members.iter().find(|(member, _)| member == id).unwrap().1;
+                Footprint::from_dimensions(dimensions, CELL_STEP_TICKS)
+                    .cells_at(*at, heading).collect::<Vec<_>>()
+            }).collect();
+            let start = *occupied.iter().next().unwrap();
+            let mut visited = HashSet::from([start]);
+            let mut pending = vec![start];
+            while let Some(p) = pending.pop() {
+                for (x,y,z) in [(1,-1,0),(1,0,-1),(0,1,-1),(-1,1,0),(-1,0,1),(0,-1,1)] {
+                    let next = CubeCoord::new(p.x+x,p.y+y,p.z+z);
+                    if occupied.contains(&next) && visited.insert(next) {
+                        pending.push(next);
+                    }
+                }
+            }
+            assert_eq!(visited, occupied, "formation footprint must be connected");
+            for (i, (a, ca)) in centres.iter().enumerate() {
+                for (b, cb) in &centres[i+1..] {
+                    assert!(hulls_disjoint(*a, *b, cb.sub(*ca)));
+                }
+            }
+        }
     }
 }

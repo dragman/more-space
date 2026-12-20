@@ -93,7 +93,7 @@ fn rigid_body_probe(sim:&SimState,members:&[&Unit],blocked:&HashSet<CubeCoord>)-
             }
         }
     }
-    json!({"joined":true,"pivot_id":body.pivot_id(),"initial_anchor":CellRef::from_coord(&body.pose().anchor()),
+    json!({"joined":true,"initial_anchor":CellRef::from_coord(&body.pose().anchor()),
         "initial_heading":body.pose().heading,"candidate_endpoints":candidates.len(),"reachable_endpoints":reachable,"first_route":first})
 }
 

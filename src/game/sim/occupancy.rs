@@ -213,7 +213,9 @@ pub(super) enum BlockerKnowledge {
 impl SimState {
     pub(super) fn movement_blockers(&self, excluded: &[u32], knowledge: BlockerKnowledge) -> HashSet<CubeCoord> {
         let visible = |team, pos| self.is_directly_visible(team, pos);
-        let mut blocked: HashSet<_> = self.units.iter()
+        // Salvage is interactable, not collision geometry. Wrecks, containers
+        // and floating cargo remain passable until physical obstacles are modelled.
+        self.units.iter()
             .filter(|u| u.hp > 0 && !excluded.contains(&u.id))
             .filter(|u| match knowledge {
                 BlockerKnowledge::Actual => true,
@@ -221,16 +223,6 @@ impl SimState {
                 BlockerKnowledge::FleetAi(team) => u.team_id != team && visible(team, u.pos),
             })
             .flat_map(Unit::occupied_cells)
-            .collect();
-
-        // Campaign salvage physically blocks movement. Preserve the legacy
-        // rival policy's avoidance of visible loot even in point-map fixtures.
-        if self.environment.is_some() || matches!(knowledge, BlockerKnowledge::FleetAi(_)) {
-            blocked.extend(self.loot.iter().filter(|l| !l.claimed).filter(|l| match knowledge {
-                BlockerKnowledge::Actual => true,
-                BlockerKnowledge::Preview(team) | BlockerKnowledge::FleetAi(team) => visible(team, l.pos),
-            }).map(|l| l.pos));
-        }
-        blocked
+            .collect()
     }
 }

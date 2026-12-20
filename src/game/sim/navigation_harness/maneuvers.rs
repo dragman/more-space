@@ -93,10 +93,9 @@ fn assembly(units: [&Unit;2], heading: HexHeading, order: [usize;2]) -> Vec<Samp
     }
     out
 }
-fn rigid(mut hulls:[Hull;2], from:BodyPose, to:BodyPose, pivot_id:u32) -> Vec<Sample> {
-    let hull=hulls.iter().find(|h|h.id==pivot_id).unwrap();
-    let pivot=hull.centre;
-    let translation=sub(add(xy(to.anchor()),hull.centre_offset(to.heading)),pivot);
+fn rigid(mut hulls:[Hull;2], from:BodyPose, to:BodyPose) -> Vec<Sample> {
+    let pivot=xy(from.anchor());
+    let translation=sub(xy(to.anchor()),pivot);
     let d=delta(from.heading,to.heading);
     let original=hulls;
     let mut out=Vec::new();
@@ -163,7 +162,7 @@ fn navigation_traces_are_repeatable_and_safe_sampled_manoeuvres() {
                     let heading=HexHeading::from_step(&origin,&target).unwrap();
                     let to=BodyPose::at(target,heading);
                     assert!(body.transition_fits(&grid,body.pose(),to,&empty));
-                    let travel=rigid(aligned,body.pose(),to,body.pivot_id());
+                    let travel=rigid(aligned,body.pose(),to);
                     for s in &travel {
                         let x=sub(s.hulls[0].centre,s.hulls[1].centre);
                         assert!((dot(x,x)-separation).abs()<EPS,"rigid spacing");
@@ -222,8 +221,10 @@ fn navigation_traces_are_repeatable_and_safe_disband_singleton() {
     sim.loot.clear();sim.exits.clear();sim.rival_fleets.clear();
     sim.units=vec![unit(1,0,AiArchetype::Dreadnaught,c(0,0),HexHeading::East),
         unit(2,0,AiArchetype::Scout,c(0,2),HexHeading::East)];
-    let order=Order{ids:vec![1,2],target:c(1,0),extraction:false};
-    sim.formation_moves=vec![FormationMove{unit_ids:order.ids,to_cell_id:pack_id(1,0)}];
+    // Order a forward translation of the virtual body, not of its first hull.
+    let origin=sim.formation_origin(&[1,2]).unwrap();
+    let target=c(origin.q+1,origin.r);
+    sim.formation_moves=vec![FormationMove{unit_ids:vec![1,2],to_cell_id:pack_id(target.x,target.z)}];
     sim.move_formations(&mut Vec::new());
     assert_eq!(sim.units[0].pos,c(1,0));
     assert_eq!(sim.units[1].pos,c(1,2));

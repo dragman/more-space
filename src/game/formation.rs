@@ -90,27 +90,16 @@ impl FormationBook {
         self.groups.retain(|_,g|!g.is_empty());
     }
 
-    pub(crate) fn views(&self, units:&[UnitView]) -> Vec<FormationView> {
+    pub(crate) fn views(&self, units:&[UnitView], origin:impl Fn(&[u32])->Option<CellRef>) -> Vec<FormationView> {
         self.groups.iter().filter_map(|(&id,group)| {
             let members:Vec<_>=units.iter().filter(|u|group.contains(&u.id)&&u.hp>0).collect();
             if members.is_empty(){return None;}
-            let positions:Vec<_>=members.iter().map(|u|CubeCoord::new(u.pos.q,-u.pos.q-u.pos.r,u.pos.r)).collect();
-            let pivot=navigation_pivot(&members.iter().zip(&positions).map(|(u,p)|(u.id,*p)).collect::<Vec<_>>());
-            let origin=members.iter().position(|u|u.id==pivot).expect("formation pivot");
-            Some(FormationView{id,unit_ids:members.iter().map(|u|u.id).collect(),anchor:CellRef::from_coord(&positions[origin]),
+            let unit_ids:Vec<_>=members.iter().map(|u|u.id).collect();
+            let anchor=origin(&unit_ids)?;
+            Some(FormationView{id,unit_ids,anchor,
                 movement_range:members.iter().map(|u|u.movement_range).min().unwrap_or(0)})
         }).collect()
     }
-}
-
-/// Shared resolver/UI reference: the actual member nearest the exact centroid.
-pub(crate) fn navigation_pivot(members:&[(u32,CubeCoord)])->u32{
-    let n=members.len() as i128;
-    let (sq,sr)=members.iter().fold((0i128,0i128),|(q,r),(_,p)|(q+i128::from(p.x),r+i128::from(p.z)));
-    members.iter().min_by_key(|(id,p)|{
-        let q=i128::from(p.x)*n-sq;let r=i128::from(p.z)*n-sr;
-        (q*q+q*r+r*r,*id)
-    }).expect("nonempty formation").0
 }
 
 /// Integer cube rounding of the centroid, using translation-invariant floor
