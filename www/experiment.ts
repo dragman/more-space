@@ -105,6 +105,7 @@ const enemyMat=material("hostile",new Color3(.8,.2,.2));enemyMat.emissiveColor=n
 let selected=0;let selectedIds:number[]=[];let multiSelect=false;const groupOrders=new FormationOrders();let visible=new Set<string>();let orders=new Map<number,string[]>();let units=new Map<number,TransformNode>();
 let sensorGrid:Mesh|null=null,planningGrid:Mesh|null=null,highlight:Mesh|null=null,signatureGrid:Mesh|null=null,chargingGrid:Mesh|null=null;let extras:Mesh[]=[];let cargoRoots:Mesh[]=[];let lastHover="";
 const friendly=()=>log.units.filter(u=>u.hp>0&&u.team_id===0);
+const friendlyAtCell=(id:string)=>friendly().find(u=>(u.occupied_cells??[u.pos]).some(p=>p.id===id));
 const formations=()=>campaign?.deployment?.formations??[];
 const interactionGroup=(id:number)=>interactionMembers(id,friendly(),formations());
 const canReachLoot=(id:number,cell:Cell)=>formationCanReach(id,cell,friendly(),formations());
@@ -479,6 +480,15 @@ function issueDestination(c:Cell,append:boolean){
  clearDrill(true);lastActivation=undefined;
  if(!selectedIds.length)return;
  if(campaign){
+  const current=groupOrders.get(selectedIds)?.targets??[];
+  const cancelling=!append&&current.length===1&&current[0]===c.id;
+  if(!cancelling){
+   const targets=append?(current.at(-1)===c.id?current:[...current,c.id]):[c.id];
+   try{
+    const preview=campaign.previewRoute({unitIds:[...selectedIds],targets});
+    if(routeSummary(preview).blocked){status.textContent="Destination unreachable";return;}
+   }catch{status.textContent="Destination unreachable";return;}
+  }
   cancelLootApproaches(selectedIds);
   lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));
   extractionOrders=extractionOrders.filter(o=>!o.start||!o.unit_ids.some(id=>selectedIds.includes(id))||groupKey(o.unit_ids)===groupKey(selectedIds));
@@ -811,7 +821,7 @@ canvas.addEventListener("pointerup",e=>{
  e.stopImmediatePropagation();const start=boxStart;boxStart=undefined;selectionBox.hidden=true;
  if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
  if(Math.hypot(start.x-e.clientX,start.y-e.clientY)<6){
-  const cell=pick(e.clientX,e.clientY),u=friendly().find(u=>u.pos.id===cell?.id);
+  const cell=pick(e.clientX,e.clientY),u=cell&&friendlyAtCell(cell.id);
   if(u)toggleMember(u.id);else if(cell&&!queueSalvage(cell))issueDestination(cell,true);return;
  }
  const rect=canvas.getBoundingClientRect(),left=Math.min(start.x,e.clientX),right=Math.max(start.x,e.clientX),top=Math.min(start.y,e.clientY),bottom=Math.max(start.y,e.clientY);
@@ -881,10 +891,9 @@ canvas.addEventListener("pointerup",e=>{
  if(multiTouch){if(!pointers.size)multiTouch=false;down=undefined;return;}
  if(!down||down.id!==e.pointerId||Math.hypot(e.clientX-down.x,e.clientY-down.y)>6){down=undefined;return;}
  down=undefined;if(playback)return;const c=pick(e.clientX,e.clientY);if(!c)return;
- const u=friendly().find(u=>(u.occupied_cells??[u.pos]).some(p=>p.id===c.id));
- // A hull is selectable across its footprint. Queued orders may still
- // target a selected hull's non-anchor cell for a one-hex advance.
- if(u&&!(selectedIds.includes(u.id)&&u.pos.id!==c.id&&(queueMode||e.shiftKey))){if(multiSelect)toggleMember(u.id);else activateShip(u.id);return;}
+ const u=friendlyAtCell(c.id);
+ // Any canonical occupied tile selects its ship, even in waypoint mode.
+ if(u){if(multiSelect||e.shiftKey)toggleMember(u.id);else activateShip(u.id);return;}
  if(queueSalvage(c))return;
  issueDestination(c,queueMode||e.shiftKey);
 },{signal});
@@ -1055,11 +1064,21 @@ function advanceTurn(){
  if(playback||lootDialog?.open)return;
  if(campaign&&!tactical){const ready=progressLootApproaches(true);if(ready){updateOrders();openLootPanel(ready.cellId,ready.unitId);return;}}
  clearAuto();
+ if(campaign){
+  const blocked=groupOrders.values().filter(g=>{
+   try{return campaign.previewRoute({unitIds:g.unitIds,targets:g.targets.slice(0,1)}).legs[0]?.steps==null;}
+   catch{return true;}
+  });
+  if(blocked.length){
+   for(const g of blocked){cancelLootApproaches(g.unitIds);groupOrders.cancel(g.unitIds);}
+   setTactical("Destination unreachable");updateOrders();status.textContent="Unreachable orders cancelled; no turn elapsed";return;
+  }
+ }
  try{
   const previousUnits=log.units,beforeVisible=new Set(visible),activities=plannedActivities(),openingOrders=[...lootOrders];
   const intent:TeamTurnIntent={unit_intents:friendly().map(u=>orders.has(u.id)?{type:"move",unit_id:u.id,to_cell_id:Number(orders.get(u.id)![0])}:{type:"hold",unit_id:u.id})};
   const reply=campaign?campaign.submitFormations(command++,groupOrders.commands(),extractionOrders,lootOrders):unwrap<CommandReply>(campaign_submit(command++,BigInt(unwrap<string>(campaign_revision())),JSON.stringify(intent)));
-  if(reply.status==="rejected"){if(campaign)setTactical("Order rejected");status.textContent="Command rejected: "+reply.reason;return;}
+  if(reply.status==="rejected"){if(campaign)setTactical("Order rejected");status.textContent="Command rejected: "+(reply.detail??reply.reason);return;}
   if(!reply.resolved_turn){if(campaign)setTactical("Turn did not resolve");status.textContent="Turn did not resolve";return;}
   extractionOrders=[];
   const resolved=reply.resolved_turn as unknown as Log,afterVisible=coverage(resolved);
@@ -1188,6 +1207,7 @@ engine.runRenderLoop(()=>{
     const centre={q:occupied.reduce((sum,p)=>sum+p.q,0)/occupied.length,r:occupied.reduce((sum,p)=>sum+p.r,0)/occupied.length};
     return [ship.id,{...project(ship.pos),centre}];
    })));
+   canvas.dataset.testOccupiedTargets=JSON.stringify(friendly().flatMap(ship=>(ship.occupied_cells??[ship.pos]).filter(clickable).map(p=>({unitId:ship.id,anchor:p.id===ship.pos.id,...project(p)}))));
    canvas.dataset.testFormations=JSON.stringify(formations());
    const anchor=selectedAnchor();
    const groupTarget=anchor&&cells.find(c=>!testLootBlocked(c)&&distance(c,anchor)===1&&clickable(c)&&!testOccupied(c)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)&&!log.loot.some(l=>!l.claimed&&visible.has(l.pos.id)&&l.pos.q===u.pos.q+c.q-anchor.q&&l.pos.r===u.pos.r+c.r-anchor.r)));

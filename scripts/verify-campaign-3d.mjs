@@ -112,6 +112,31 @@ assert.ok(next.extraction_zones.flatMap(z=>z.cells).every(c=>Math.max(Math.abs(c
 console.log("3D campaign contract: extraction, combat, settlement, repair, redeployment, holding and waypoint queues verified");
 
 const salvageDistance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
+// Known occupied destinations must be rejected by the canonical API, not
+// simply ignored by the browser. Neither turn, revision nor membership changes.
+{
+ unwrap(wasm.init_campaign());
+ const initial=unwrap(wasm.campaign_deploy_formed(42n,"[1,2]"));
+ const [scout,dread]=initial.units.filter(u=>u.team_id===0);
+ const nose=dread.occupied_cells.find(c=>c.id!==dread.pos.id);
+ assert.ok(nose);
+ const before=unwrap(wasm.campaign_deployment_status());
+ const preview=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[scout.id],targets:[Number(nose.id)]})));
+ assert.equal(preview.legs[0].steps,null);
+ const order={moves:[{unit_ids:[scout.id],to_cell_id:Number(nose.id)}]};
+ const rejected=unwrap(wasm.campaign_submit_formed(1n,0n,JSON.stringify(order)));
+ assert.equal(rejected.status,"rejected");
+ assert.equal(rejected.reason,"invalid_intent");
+ assert.match(rejected.detail,/unreachable/);
+ assert.equal(unwrap(wasm.campaign_revision()),"0");
+ assert.deepEqual(unwrap(wasm.campaign_deployment_status()),before);
+ assert.deepEqual(unwrap(wasm.campaign_submit_formed(1n,0n,JSON.stringify(order))),rejected);
+ // Holding is still an intentional turn.
+ const hold=unwrap(wasm.campaign_submit_formed(2n,0n,JSON.stringify({moves:[]})));
+ assert.equal(hold.status,"accepted");
+ assert.equal(hold.resolved_turn.turn,1);
+ console.log("Known blocked non-anchor tile rejects atomically; explicit hold still resolves");
+}
 // Exercise the same approach selector used by the click handler against
 // real WASM routes, then open from the adjacent cell without taking cargo.
 {
