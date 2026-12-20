@@ -1224,6 +1224,15 @@ engine.runRenderLoop(()=>{
    canvas.dataset.error=String(error);
   }
  }
+ // Test-only framing: the smoke still has to pick and click the real cell.
+ if(params.has("test")&&canvas.dataset.testCameraFocusCell!==undefined){
+  const cell=byId.get(canvas.dataset.testCameraFocusCell);
+  delete canvas.dataset.testCameraFocusCell;
+  if(cell){
+   cam.inertialPanningX=0;cam.inertialPanningY=0;
+   cam.target.copyFrom(world(cell));cam.getViewMatrix(true);
+  }
+ }
  if(params.has("test")&&canvas.dataset.testCameraRadius!==undefined){
   const radius=Number(canvas.dataset.testCameraRadius);
   delete canvas.dataset.testCameraRadius;

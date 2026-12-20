@@ -4,7 +4,7 @@
 use super::*;
 #[cfg(test)]
 use super::formation_body::FormationBody;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {

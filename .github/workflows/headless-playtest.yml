@@ -76,6 +76,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           target/release/playtest run --seed 7 --max-turns 60 --timeline > playtest-artifacts/seed-7.json
+          target/release/playtest run --seed 17 --max-turns 60 --timeline > playtest-artifacts/seed-17.json
           target/release/playtest batch --seed-start 0 --runs 20 --max-turns 60 > playtest-artifacts/formation-20.jsonl
           python3 - <<'PY'
           import json, collections
@@ -86,6 +87,14 @@ jobs:
           for row in rows:
               print('CANONICAL',row['seed'],row['terminal'],row['turns'],next(t for t in row['teams'] if t['team_id']==0))
           print('TERMINALS',dict(collections.Counter(row['terminal'] for row in rows)))
+          stalled=json.load(open('playtest-artifacts/seed-17.json'))
+          for t in stalled['timeline']:
+              c=t['controlled'][0]
+              print('SEED17 TURN',t['turn'],'damage',c['damage_taken'],'attacks',c['attacks'],'extracted',c['extracted'])
+              for d in c['decisions']:
+                  print(' decision',d['unit_id'],d['intent'],d['target'],d['reason'])
+              for u in c['units']:
+                  print(' unit',u['unit_id'],'before',u['before']['pos'],u['before']['heading'],'after',None if u['after'] is None else (u['after']['pos'],u['after']['heading']))
           PY
       - name: Native tests
         run: cargo test --all-targets

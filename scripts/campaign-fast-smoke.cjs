@@ -110,7 +110,7 @@ async function combatFixture(){
     const shot=log.events.some(e=>e.type==="attack"&&(ids.includes(e.attacker_id)||ids.includes(e.target_id)));
     if(!firstContact&&contacts(log).length){if(shot||turn<2)break;firstContact=turn;}
     if(shot&&firstContact&&turn>firstContact){
-     console.log(`[smoke] combat fixture seed ${seed}, contact ${firstContact}, combat ${turn}`);
+     console.log(`[smoke] combat fixture seed ${seed}, target ${target.id}, contact ${firstContact}, combat ${turn}`);
      return {seed,target:target.id,contactTurn:firstContact,combatTurn:turn};
     }
    }
@@ -141,12 +141,15 @@ async function projectedTarget(page,key) {
  try { return await handle.jsonValue(); } finally { await handle.dispose(); }
 }
 // Camera gestures belong in a separate control-scheme smoke suite.
-async function positionCampaignCamera(page,canvas){
+async function positionCampaignCamera(page,canvas,targetId){
  const before=Number((await canvas.getAttribute("data-camera")).split(":")[2]);
- await canvas.evaluate((c,radius)=>{c.dataset.testCameraRadius=String(radius);},before*1.6**3);
+ await canvas.evaluate((c,{radius,targetId})=>{
+  c.dataset.testCameraRadius=String(radius);
+  if(targetId)c.dataset.testCameraFocusCell=targetId;
+ },{radius:before*1.6**3,targetId});
  await page.waitForFunction(before=>{
   const d=document.querySelector("#scene").dataset;
-  return d.testCameraRadius===undefined&&Number(d.camera.split(":")[2])>before+.01;
+  return d.testCameraRadius===undefined&&d.testCameraFocusCell===undefined&&Number(d.camera.split(":")[2])>before+.01;
  },before,{timeout,polling:100});
 }
 async function waitOrder(page,id) {
@@ -286,7 +289,7 @@ async function waitTurn(page,turn) {
    await page.locator("#deployBtn").tap();
    const canvas=await ready(page);
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
-   await positionCampaignCamera(page,canvas);
+   await positionCampaignCamera(page,canvas,combat.target);
    const target=await projectedTarget(page,"testDestination");
    await page.touchscreen.tap(target.x,target.y);
    await page.waitForFunction(()=>{
@@ -321,7 +324,7 @@ async function waitTurn(page,turn) {
    // One real touchscreen order, then the persistent route flies five turns.
    // Reduced motion avoids adding animation time to the CI browser gate.
    // Position the camera independently of gesture recognition.
-   await positionCampaignCamera(page,canvas);
+   await positionCampaignCamera(page,canvas,combat.target);
    const before=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
    // Camera and layout can update on different frames. Require a stable,
    // hittable projection before sending the actual touchscreen input.

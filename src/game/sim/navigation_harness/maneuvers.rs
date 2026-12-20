@@ -221,8 +221,10 @@ fn navigation_traces_are_repeatable_and_safe_disband_singleton() {
     sim.loot.clear();sim.exits.clear();sim.rival_fleets.clear();
     sim.units=vec![unit(1,0,AiArchetype::Dreadnaught,c(0,0),HexHeading::East),
         unit(2,0,AiArchetype::Scout,c(0,2),HexHeading::East)];
-    let order=Order{ids:vec![1,2],target:c(1,0),extraction:false};
-    sim.formation_moves=vec![FormationMove{unit_ids:order.ids,to_cell_id:pack_id(1,0)}];
+    // Order a forward translation of the virtual body, not of its first hull.
+    let origin=sim.formation_origin(&[1,2]).unwrap();
+    let target=c(origin.q+1,origin.r);
+    sim.formation_moves=vec![FormationMove{unit_ids:vec![1,2],to_cell_id:pack_id(target.x,target.z)}];
     sim.move_formations(&mut Vec::new());
     assert_eq!(sim.units[0].pos,c(1,0));
     assert_eq!(sim.units[1].pos,c(1,2));
