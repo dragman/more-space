@@ -199,7 +199,11 @@ async function waitTurn(page,turn) {
     return (x*forward.x+z*forward.z)/n;
    });
    assert.ok(Math.max(...axis.map(Math.abs))>.999);
-   const cells=JSON.parse(wasm.hex_window(0,0,log.grid_radius)).cells;
+   // Sensor geometry includes physically traversable clearance, while
+   // canonical beliefs and orderable coordinates retain their original radius.
+   assert.ok(log.manoeuvre_radius>log.grid_radius);
+   const cells=JSON.parse(wasm.hex_window(0,0,log.manoeuvre_radius)).cells;
+   const orderable=JSON.parse(wasm.hex_window(0,0,log.grid_radius)).cells;
    const visible=cells.filter(c=>log.units.some(u=>{
     if(u.team_id!==0||u.hp<=0)return false;
     const q=c.q-u.pos.q,r=c.r-u.pos.r;
@@ -207,6 +211,11 @@ async function waitTurn(page,turn) {
    }));
    assert.ok(visible.length>0);
    assert.equal(await canvas.getAttribute("data-visible-cells"),String(visible.length));
+   const orderableIds=new Set(orderable.map(c=>c.id));
+   const clearance=visible.find(c=>!orderableIds.has(c.id));
+   assert.ok(clearance,"fixture must observe the clearance band");
+   const rejected=JSON.parse(wasm.campaign_preview_route(JSON.stringify({unit_ids:[scout.id],targets:[Number(clearance.id)]})));
+   assert.equal(rejected.ok,false,"clearance must not be a legal movement destination");
    assert.deepEqual(errors,[]);
    await page.close();
   });
