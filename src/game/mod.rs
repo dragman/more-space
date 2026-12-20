@@ -90,6 +90,10 @@ impl Game {
         self.sim.step_fleet_ai(&mut self.rng)
     }
 
+    pub(crate) fn set_fleet_profile(&mut self, team: u8, profile: sim::FleetProfile) {
+        self.sim.set_fleet_profile(team, profile);
+    }
+
     pub(crate) fn step_fleet_ai(&mut self) -> TurnLog {
         self.sim.step_fleet_ai(&mut self.rng)
     }

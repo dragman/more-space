@@ -540,6 +540,23 @@ impl Campaign {
         Ok(log)
     }
 
+    // Native automation uses the same formed controller as live rivals.
+    pub(crate) fn set_fleet_profile(&mut self, profile: super::sim::FleetProfile) -> Result<(), &'static str> {
+        self.active.as_mut().and_then(|a| a.game.as_mut()).ok_or("no active expedition")?
+            .set_fleet_profile(0, profile);
+        Ok(())
+    }
+
+    pub(crate) fn step_fleet_ai(&mut self) -> Result<TurnLog, &'static str> {
+        let active = self.active.as_mut().ok_or("no active expedition")?;
+        let log = active.game.as_mut().ok_or("shared expedition")?.step_fleet_ai();
+        active.record(&log);
+        for &owner in &self.active_rivals {
+            self.rivals[owner].record_shared(&log);
+        }
+        Ok(log)
+    }
+
     pub(crate) fn step_agent(&mut self, intent:TeamTurnIntent)->Result<CommandReply,&'static str>{
         // Policy agents have move/hold intents. Convert deliberate holds at
         // adjacent containers into the same open and instant-take actions.

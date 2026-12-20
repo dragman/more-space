@@ -27,6 +27,7 @@ pub(crate) use extraction::DestinationMemory;
 pub use types::*;
 mod ai;
 mod fleet_ai;
+pub use fleet_ai::FleetProfile;
 use ai::IntentMeta;
 
 

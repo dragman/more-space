@@ -99,12 +99,33 @@ its own sensor beliefs and canonical formation orders. Recovered cargo is not ex
 cargo; a native event ledger separates extracted, lost and still-carried value.
 The optional timeline contains controlled-team unit paths and decision records,
 not full replay data or a player-visible observation. No network or inference required.
-See [the implementation plan](docs/headless-playtesting.md) for remaining work.
+All native encounter modes use the same fleet planner as live rivals. Select a deterministic
+profile using `--profile` (`--agent` remains a compatibility spelling). The default
+`fleet-ai` preserves the live doctrine; extraction-first, explorer, opportunist,
+cautious, greedy, hunter and selective-hunter are preference presets, not separate
+controllers. Profiles deliberately do not reproduce the experimental singleton agents'
+movement, looting or extraction behaviour.
+
+Routine CI checks a small canonical batch and repeatability. The scheduled/manual
+workflow runs a canonical batch only. Larger research jobs are local and independent:
+
+```bash
+cargo build --release --bin playtest
+python3 scripts/run_sim.py run --profiles fleet-ai opportunist --seeds 20 --out results/paired
+python3 scripts/run_sim.py ecosystem --population mixed --profiles cautious hunter --seeds 10 --out results/mixed
+python3 scripts/run_sim.py campaign --profiles fleet-ai --fitting salvage --strategy balanced --expeditions 50 --seeds 5 --out results/progression
+```
+
+Each completed seed/profile is written atomically, and repeating the same command skips
+completed reports if the commit, binary and configuration match. Separate fitting,
+strategy, cash-only and module-enabled runs use different output directories.
+The rival-economy sweep remains available via `scripts/run_rival_economy.py`.
+See [the implementation plan](docs/headless-playtesting.md) for historical context.
 
 ## Persistent deployments
 
 ```bash
-cargo run --release --bin playtest -- campaign --seed 42 --expeditions 10 --agent opportunist
+cargo run --release --bin playtest -- campaign --seed 42 --expeditions 10 --profile opportunist
 ```
 
 Campaigns start with a scout, a dreadnaught and 200 credits. Extracted loot
@@ -130,10 +151,10 @@ Moving onto an extraction zone does not initiate extraction. Select a ship or fo
 
 Empty scouts take one turn in deep space and two in orbit or belts. Dreadnaughts take five or six before additional cargo, equipment, formation and partial-coverage penalties. Improved propulsion reduces the requirement by one turn. These are provisional game-balance units, not a physical gravity calculation.
 
-To exercise these mechanics in an observation-based headless campaign (individual ship agent orders), use:
+To exercise these mechanics in a canonical autonomous headless campaign, use:
 
 ```bash
-cargo run --release --bin playtest -- campaign --seed 42 --expeditions 10 --agent opportunist
+cargo run --release --bin playtest -- campaign --seed 42 --expeditions 10 --profile opportunist
 ```
 
 All playable and native encounters use the same formed simulation, sensors, deliberate salvage and gravity-drive extraction. The old `--formed` spelling is accepted as a no-op.

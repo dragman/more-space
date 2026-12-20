@@ -15,7 +15,7 @@ mod native {
     use more_space::playtest;
     use std::io::{self, Write};
 
-    const USAGE: &str = "playtest run|batch|campaign|economy|navigation [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--cash-only] [--strategy fixed|conservative|expansionist|quality|balanced] [--max-turns N] [--agent fleet-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--population mixed|salvagers|predators|cautious] [--scenario equal|wealthy|heavy|underdog|predation|wealthy-scavenger|heavy-scavenger] [--rule baseline|pressure|linear|progressive] [--format json] [--timeline]";
+    const USAGE: &str = "playtest run|batch|campaign|economy|navigation [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--cash-only] [--strategy fixed|conservative|expansionist|quality|balanced] [--max-turns N] [--profile fleet-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--population mixed|salvagers|predators|cautious] [--scenario equal|wealthy|heavy|underdog|predation|wealthy-scavenger|heavy-scavenger] [--rule baseline|pressure|linear|progressive] [--format json] [--timeline]";
 
     fn navigation(mut args:impl Iterator<Item=String>)->Result<(),Box<dyn std::error::Error>> {
         let mut capture=None;
@@ -66,7 +66,7 @@ mod native {
         let mut runs: u64 = if mode == "batch" { 10 } else { 1 };
         let mut max_turns: u32 = 60;
         let mut timeline = false;
-        let mut policy = if mode == "campaign" { playtest::Policy::Opportunist } else { playtest::Policy::Fleet };
+        let mut policy = playtest::Policy::Fleet;
         let mut expeditions: u32 = 10;
         let mut fitting = playtest::Fitting::Budget;
         let mut module_salvage = true;
@@ -117,14 +117,14 @@ mod native {
                     "baseline"=>playtest::EconomyRule::Baseline,"pressure"=>playtest::EconomyRule::Pressure,"linear"=>playtest::EconomyRule::Linear,"progressive"=>playtest::EconomyRule::Progressive,_=>return Err("unknown economy rule".into())
                 },
                 "--max-turns" => max_turns = value.parse()?,
-                "--agent" if value == "fleet-ai" => policy = playtest::Policy::Fleet,
-                "--agent" if value == "extraction-first" => policy = playtest::Policy::ExtractionFirst,
-                "--agent" if value == "explorer" => policy = playtest::Policy::Explorer,
-                "--agent" if value == "opportunist" => policy = playtest::Policy::Opportunist,
-                "--agent" if value == "cautious" => policy = playtest::Policy::Cautious,
-                "--agent" if value == "greedy" => policy = playtest::Policy::Greedy,
-                "--agent" if value == "hunter" => policy = playtest::Policy::Hunter,
-                "--agent" if value == "selective-hunter" => policy = playtest::Policy::SelectiveHunter,
+                "--agent" | "--profile" if value == "fleet-ai" => policy = playtest::Policy::Fleet,
+                "--agent" | "--profile" if value == "extraction-first" => policy = playtest::Policy::ExtractionFirst,
+                "--agent" | "--profile" if value == "explorer" => policy = playtest::Policy::Explorer,
+                "--agent" | "--profile" if value == "opportunist" => policy = playtest::Policy::Opportunist,
+                "--agent" | "--profile" if value == "cautious" => policy = playtest::Policy::Cautious,
+                "--agent" | "--profile" if value == "greedy" => policy = playtest::Policy::Greedy,
+                "--agent" | "--profile" if value == "hunter" => policy = playtest::Policy::Hunter,
+                "--agent" | "--profile" if value == "selective-hunter" => policy = playtest::Policy::SelectiveHunter,
                 "--format" if value == "json" => {},
                 _ => return Err(format!("unsupported argument {arg} {value}").into()),
             }
@@ -147,7 +147,6 @@ mod native {
         if mode == "batch" && timeline {
             return Err("use run --timeline for selected seeds; batch is summary-only".into());
         }
-        if population.is_some() && policy == playtest::Policy::Fleet { return Err("population requires an observation-based agent".into()); }
         seed.checked_add(runs - 1).ok_or("seed range overflows u64")?;
         let stdout = io::stdout();
         let mut out = stdout.lock();
