@@ -61,7 +61,7 @@ jobs:
           path: |
             pkg
             www/bindings
-          key: wasm-v1-issue94-targeted-${{ runner.os }}-${{ hashFiles('src/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', '.cargo/**', 'rust-toolchain*', 'package.json') }}
+          key: wasm-v1-${{ runner.os }}-${{ hashFiles('src/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', '.cargo/**', 'rust-toolchain*', 'package.json') }}
       - name: Cache Rust compilation
         if: steps.wasm-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
