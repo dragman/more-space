@@ -329,7 +329,7 @@ function renderFleet(){
   const ship=d!.ships.find(x=>x.unit_id===u.id)!;
   const row=document.createElement("button");row.className="fleet-row";row.dataset.shipId=String(ship.ship_id);row.dataset.unitId=String(u.id);row.disabled=!!playback;
   row.setAttribute("aria-pressed",String(selectedIds.includes(u.id)));
-  const head=document.createElement("span");head.className="fleet-row-head";head.textContent=u.archetype+" #"+ship.ship_id+" · "+(groupOrders.forUnit(u.id)?.targets.length?"Moving ("+groupOrders.forUnit(u.id)!.targets.length+")":"Idle");
+  const head=document.createElement("span");head.className="fleet-row-head";head.textContent=(ship.ship_id===campaign?.deployment?.capital_ship_id?"Capital ship":u.archetype)+" #"+ship.ship_id+" · "+(groupOrders.forUnit(u.id)?.targets.length?"Moving ("+groupOrders.forUnit(u.id)!.targets.length+")":"Idle");
   const bar=document.createElement("span");bar.className="hull-track";const fill=document.createElement("span");fill.className="hull-fill";const ratio=Math.max(0,Math.min(1,u.hp/ship.max_hp));fill.style.width=ratio*100+"%";fill.style.background=ratio<.33?"#f26363":ratio<.66?"#f4c97a":"#81eca2";bar.append(fill);
   const detail=document.createElement("span");detail.className="fleet-row-detail";detail.textContent="Hull "+u.hp+"/"+ship.max_hp+" · Cargo "+u.inventory_used+"/"+u.inventory_slots;
   const cargo=document.createElement("span");cargo.className="fleet-row-detail";cargo.textContent=ship.cash_cargo+" CR · "+ship.modules.length+" modules unsecured";

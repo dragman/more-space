@@ -60,6 +60,9 @@ pub struct Settlement {
 #[derive(Debug, Clone, Serialize)]
 pub struct CampaignView {
     pub galaxy_seed: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capital_ship_id: Option<u32>,
+    pub campaign_over: bool,
     pub credits: u64,
     pub fleet: Vec<Ship>,
     pub formation_groups: BTreeMap<u32,u32>,
@@ -159,6 +162,7 @@ impl Active {
 
 pub struct Campaign {
     galaxy_seed: Option<u64>,
+    capital_ship_id: Option<u32>,
     credits: u64,
     fleet: BTreeMap<u32, Ship>,
     loadout_groups: BTreeMap<u32,u32>,
@@ -179,11 +183,34 @@ impl Default for Campaign {
     fn default() -> Self {
         let fleet = [(1, AiArchetype::Scout), (2, AiArchetype::Dreadnaught)]
             .into_iter().map(|(id, archetype)| (id, Ship { id, archetype, hp: max_hp(archetype), modules: BTreeMap::new() })).collect();
-        Self { galaxy_seed: None, credits: STARTING_CREDITS, fleet, loadout_groups:BTreeMap::new(), next_ship_id: 3, next_module_id: 1, module_salvage: true, stash: BTreeMap::new(), expeditions: 0, active: None, last_settlement: None, rivals:Vec::new(), active_rivals:Vec::new() }
+        Self { galaxy_seed: None, capital_ship_id: None, credits: STARTING_CREDITS, fleet, loadout_groups:BTreeMap::new(), next_ship_id: 3, next_module_id: 1, module_salvage: true, stash: BTreeMap::new(), expeditions: 0, active: None, last_settlement: None, rivals:Vec::new(), active_rivals:Vec::new() }
     }
 }
 
 impl Campaign {
+    /// The playable mobile-base campaign. Reuse the existing dreadnaught
+    /// geometry and fitting rules for the first capital ship, without changing
+    /// the independent fleet/economy fixtures or rival starting portfolios.
+    pub fn with_capital_ship() -> Self {
+        let mut campaign = Self::default();
+        let id = campaign.next_ship_id;
+        campaign.next_ship_id += 1;
+        let archetype = AiArchetype::Dreadnaught;
+        campaign.fleet.insert(id, Ship { id, archetype, hp: max_hp(archetype), modules: BTreeMap::new() });
+        campaign.capital_ship_id = Some(id);
+        campaign
+    }
+
+    fn capital_lost(&self) -> bool {
+        self.capital_ship_id.is_some_and(|id| {
+            if let Some(active) = &self.active {
+                active.destroyed.contains(&id)
+            } else {
+                !self.fleet.contains_key(&id)
+            }
+        })
+    }
+
     pub(crate) fn rival_owner(owner: u8) -> Self {
         // Globally distinct allocation ranges; recovered modules keep their IDs across owners.
         Self { next_module_id: (u32::from(owner) << 24) + 1, ..Self::default() }
@@ -233,21 +260,24 @@ impl Campaign {
             "secured_modules": a.extracted_modules.len(),
             "returned": a.returned.iter().map(|s| s.id).collect::<Vec<_>>(),
             "destroyed": a.destroyed,
-            "ready": a.ships.is_empty()
+            "ready": self.ready_to_settle(),
+            "capital_ship_id": self.capital_ship_id,
+            "capital_at_risk": self.capital_ship_id.is_some_and(|id| a.ships.values().any(|ship| ship.id == id)),
+            "campaign_over": self.capital_lost()
         }))
     }
     pub fn carried_modules(&self) -> BTreeMap<u32, Vec<ModuleCargo>> {
         self.active.as_ref().map(|a| a.module_cargo.clone()).unwrap_or_default()
     }
     pub fn view(&self) -> CampaignView {
-        CampaignView { galaxy_seed: self.galaxy_seed.map(|seed| seed.to_string()), credits: self.credits, fleet: self.fleet.values().cloned().collect(),
+        CampaignView { capital_ship_id: self.capital_ship_id, campaign_over: self.capital_lost(), galaxy_seed: self.galaxy_seed.map(|seed| seed.to_string()), credits: self.credits, fleet: self.fleet.values().cloned().collect(),
             formation_groups:self.fleet.keys().map(|&id|(id,self.loadout_groups.get(&id).copied().unwrap_or(1))).collect(),
             stash: self.stash.values().cloned().collect(),
             asset_value: self.credits + self.fleet.values().map(Ship::value).sum::<u64>() + self.stash.values().map(OwnedModule::value).sum::<u64>() + self.active.as_ref().map_or(0, |a| a.ships.values().chain(a.returned.iter()).map(Ship::value).sum::<u64>() + a.extracted_value + a.extracted_modules.iter().map(|m| m.value()).sum::<u64>()),
             expeditions: self.expeditions, active: self.active.is_some(), last_settlement: self.last_settlement.clone() }
     }
     fn require_hangar(&self) -> Result<(), &'static str> {
-        if self.active.is_some() { Err("expedition active") } else { Ok(()) }
+        if self.capital_lost() { Err("capital ship lost; campaign over") } else if self.active.is_some() { Err("expedition active") } else { Ok(()) }
     }
     pub fn set_loadout_group(&mut self,ship_id:u32,group:u32)->Result<(), &'static str> {
         self.require_hangar()?;
@@ -319,6 +349,20 @@ impl Campaign {
         self.deploy_formed(seed,ids)
     }
     pub fn deploy_formed(&mut self,seed:u64,ids:&[u32])->Result<TurnLog,&'static str>{
+        if self.capital_ship_id.is_some_and(|id| ids.contains(&id)) {
+            return Err("capital ship requires all-in deployment");
+        }
+        self.deploy_roster(seed, ids)
+    }
+    pub fn deploy_all_in(&mut self, seed:u64, escorts:&[u32])->Result<TurnLog,&'static str> {
+        self.require_hangar()?;
+        let capital = self.capital_ship_id.ok_or("no capital ship")?;
+        if escorts.contains(&capital) { return Err("capital ship is already included"); }
+        let mut ids = escorts.to_vec();
+        ids.push(capital);
+        self.deploy_roster(seed, &ids)
+    }
+    fn deploy_roster(&mut self,seed:u64,ids:&[u32])->Result<TurnLog,&'static str>{
         self.require_hangar()?;
         if ids.is_empty() || ids.len() > MAX_FLEET { return Err("invalid deployment size"); }
         let unique: BTreeSet<_> = ids.iter().copied().collect();
@@ -431,6 +475,7 @@ impl Campaign {
     }
 
     fn resolve_formation_turn(&mut self,command_id:u64,expected_revision:u64,turn:super::formation::FormationTurn)->Result<CommandReply,&'static str>{
+        if self.capital_lost() { return Err("capital ship lost; campaign over"); }
         let orders=turn.moves;
         let active=self.active.as_mut().ok_or("no active expedition")?;
         if let Some(reply)=active.formation_replies.get(&command_id){return Ok(reply.clone());}
@@ -525,6 +570,7 @@ impl Campaign {
     }
 
     pub fn cargo_action(&mut self, expected_revision:u64, action:super::formation::CargoAction)->Result<TurnLog,&'static str> {
+        if self.capital_lost() { return Err("capital ship lost; campaign over"); }
         let active=self.active.as_mut().ok_or("no active expedition")?;
         if active.formations.is_none(){return Err("no formed expedition");}
         let log=active.game.as_mut().ok_or("shared expedition")?.cargo_action(expected_revision,action)?;
@@ -542,6 +588,7 @@ impl Campaign {
     }
 
     pub(crate) fn step_fleet_ai(&mut self) -> Result<TurnLog, &'static str> {
+        if self.capital_lost() { return Err("capital ship lost; campaign over"); }
         let active = self.active.as_mut().ok_or("no active expedition")?;
         let log = active.game.as_mut().ok_or("shared expedition")?.step_fleet_ai();
         active.record(&log);
@@ -572,13 +619,13 @@ impl Campaign {
         self.resolve_formation_turn(command_id,revision,orders)
     }
     pub fn ready_to_settle(&self) -> bool {
-        self.active.as_ref().is_some_and(|a| a.ships.is_empty())
+        self.active.as_ref().is_some_and(|a| a.ships.is_empty() || self.capital_lost())
     }
     /// Voluntary abandonment (or harness timeout) forfeits every unextracted ship
     /// and its cargo. No free recall or resurrection.
     pub fn settle(&mut self, abandon: bool) -> Result<Settlement, &'static str> {
         let active = self.active.as_ref().ok_or("no active expedition")?;
-        if !active.ships.is_empty() && !abandon { return Err("ships still deployed"); }
+        if !active.ships.is_empty() && !abandon && !self.capital_lost() { return Err("ships still deployed"); }
         let credits_after = self.credits.checked_add(active.extracted_value).ok_or("credit overflow")?;
         let expedition = self.expeditions.checked_add(1).ok_or("expedition count overflow")?;
         // Allocate fresh IDs only for newly discovered items; reclaimed own
@@ -627,6 +674,53 @@ impl Campaign {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normal_sortie_keeps_capital_safe_and_all_in_is_explicit() {
+        let mut c = Campaign::with_capital_ship();
+        let capital = c.view().capital_ship_id.unwrap();
+        assert!(c.deploy_formed(42, &[1, capital]).is_err());
+        assert!(c.deploy_all_in(42, &[capital]).is_err());
+        assert!(!c.view().active);
+        c.deploy_formed(42, &[1]).unwrap();
+        assert!(c.view().fleet.iter().any(|s| s.id == capital));
+        c.settle(true).unwrap();
+        assert!(!c.view().campaign_over);
+        c.deploy_all_in(43, &[]).unwrap();
+        assert_eq!(c.active.as_ref().unwrap().deployed, vec![capital]);
+        c.settle(true).unwrap();
+        assert!(c.view().campaign_over);
+        assert!(c.buy(AiArchetype::Scout).is_err());
+        assert!(c.deploy_formed(44, &[2]).is_err());
+    }
+
+    #[test]
+    fn losing_capital_ends_expedition_even_with_surviving_escorts() {
+        let mut c = Campaign::with_capital_ship();
+        let capital = c.view().capital_ship_id.unwrap();
+        c.deploy_all_in(42, &[1]).unwrap();
+        let active = c.active.as_mut().unwrap();
+        let id = *active.ships.iter().find(|(_, s)| s.id == capital).unwrap().0;
+        active.record_events(&[SimEvent::UnitDestroyed { unit_id: id }]);
+        assert!(c.ready_to_settle());
+        assert!(c.view().campaign_over);
+        assert!(c.step_fleet_ai().is_err());
+        assert_eq!(c.settle(false).unwrap().stranded, vec![1]);
+        assert!(c.view().campaign_over);
+    }
+
+    #[test]
+    fn extracted_capital_returns_to_home_and_preserves_campaign() {
+        let mut c = Campaign::with_capital_ship();
+        let capital = c.view().capital_ship_id.unwrap();
+        c.deploy_all_in(42, &[]).unwrap();
+        let active = c.active.as_mut().unwrap();
+        let id = *active.ships.keys().next().unwrap();
+        active.record_events(&[SimEvent::UnitExited { unit_id: id, exit_id: 0 }]);
+        c.settle(false).unwrap();
+        assert!(!c.view().campaign_over);
+        assert!(c.view().fleet.iter().any(|s| s.id == capital));
+    }
 
     #[test]
     fn persistent_rivals_settle_and_redeploy_without_fees_or_free_replacements() {

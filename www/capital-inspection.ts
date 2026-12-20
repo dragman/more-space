@@ -1,0 +1,57 @@
+// A separate, short-lived inspection scene. Uses the same owned hull models
+// as tactical rendering; no simulation state or collision geometry here.
+import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, MeshBuilder, Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { ShipModels } from "./ship-models";
+
+export class CapitalInspection {
+    readonly canvas=document.createElement("canvas");
+    private engine:Engine;
+    private scene:Scene;
+    private camera:ArcRotateCamera;
+    private models:ShipModels;
+    private root:TransformNode;
+    private resizeObserver:ResizeObserver;
+    private disposed=false;
+    private archetype="";
+    constructor() {
+        this.canvas.id="capitalInspection";
+        this.canvas.setAttribute("aria-label","3D ship inspection: drag to orbit, scroll or pinch to zoom");
+        this.canvas.tabIndex=0;
+        this.engine=new Engine(this.canvas,true,{stencil:true});
+        this.engine.setHardwareScalingLevel(Math.max(1,window.devicePixelRatio/1.5));
+        this.scene=new Scene(this.engine);
+        this.scene.clearColor=new Color4(.025,.045,.065,1);
+        this.camera=new ArcRotateCamera("inspection",Math.PI*.72,Math.PI*.34,7,Vector3.Zero(),this.scene);
+        this.camera.lowerRadiusLimit=2.8;this.camera.upperRadiusLimit=14;
+        this.camera.lowerBetaLimit=.12;this.camera.upperBetaLimit=Math.PI-.12;
+        this.camera.panningSensibility=0;this.camera.wheelDeltaPercentage=.09;
+        this.camera.attachControl(this.canvas,true);
+        const fill=new HemisphericLight("fill",Vector3.Up(),this.scene);
+        fill.intensity=1.1;fill.groundColor=new Color3(.26,.35,.48);
+        const key=new DirectionalLight("key",new Vector3(-.7,-1,-.4),this.scene);key.intensity=2.5;
+        const rim=new DirectionalLight("rim",new Vector3(.6,.4,1),this.scene);rim.intensity=1.4;rim.diffuse=new Color3(.40,.68,1);
+        this.root=new TransformNode("inspected-hull",this.scene);
+        this.models=new ShipModels(this.scene);
+        this.resizeObserver=new ResizeObserver(()=>{if(!this.disposed)this.engine.resize();});
+        this.resizeObserver.observe(this.canvas);
+        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected)this.scene.render();});
+        void this.models.load().then(()=>{if(!this.disposed)this.show(this.archetype,true);});
+    }
+    show(archetype:string,force=false) {
+        if(this.disposed||(!force&&this.archetype===archetype))return;
+        this.archetype=archetype;
+        for(const child of this.root.getChildren())child.dispose();
+        const loaded=this.models.attach(this.root,archetype,true);
+        this.canvas.dataset.model=loaded?archetype:"placeholder";
+        if(!loaded){
+            const length=archetype==="scout"?1.48:3.78;
+            const keel=MeshBuilder.CreateCylinder("keel",{height:length,diameterTop:length*.16,diameterBottom:length*.52,tessellation:4},this.scene);
+            keel.rotation.x=Math.PI/2;keel.scaling.z=.4;keel.parent=this.root;
+            const material=new StandardMaterial("inspection-fallback",this.scene);
+            material.diffuseColor=new Color3(.38,.50,.62);keel.material=material;
+        }
+        if(!force)this.reset();
+    }
+    reset(){this.camera.setTarget(Vector3.Zero());this.camera.alpha=Math.PI*.72;this.camera.beta=Math.PI*.34;this.camera.radius=this.archetype==="scout"?4.2:7;}
+    dispose(){if(this.disposed)return;this.disposed=true;this.resizeObserver.disconnect();this.engine.stopRenderLoop();this.camera.detachControl();this.root.dispose();this.models.dispose();this.scene.dispose();this.engine.dispose();}
+}

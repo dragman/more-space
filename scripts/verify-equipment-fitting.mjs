@@ -17,7 +17,7 @@ const state=()=>unwrap(wasm.campaign_state());
 const distance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
 function recoverFixture(){
  for(const seed of [597,...Array.from({length:1200},(_,i)=>i)]){
-  unwrap(wasm.init_campaign());
+  unwrap(wasm.init_capital_campaign());
   const start=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1]"));
   const scout=start.units.find(u=>u.id===1);
   const salvage=start.loot.filter(l=>l.required>1&&distance(l.pos,scout.pos)<=1).sort((a,b)=>a.id-b.id)[0];
@@ -92,10 +92,12 @@ const root=new Node("root");root.append(panel,app);
 const previousDocument=globalThis.document;
 globalThis.document={getElementById:id=>find(root,n=>n.id===id),createElement:tag=>new Node(tag),createTextNode:text=>({textContent:text})};
 try{
- const source=compile("campaign-ui").replace('"../pkg/more_space.js"',JSON.stringify(new URL("../pkg/more_space.js",import.meta.url).href)).replace('"./equipment-fitting"',JSON.stringify(fittingUrl));
+ const inspectionStub=url("export class CapitalInspection { constructor(){ this.canvas=document.createElement(\"canvas\"); } show(){} reset(){} dispose(){} }");
+ const source=compile("campaign-ui").replace('"../pkg/more_space.js"',JSON.stringify(new URL("../pkg/more_space.js",import.meta.url).href)).replace('"./equipment-fitting"',JSON.stringify(fittingUrl)).replace('"./capital-inspection"',JSON.stringify(inspectionStub));
  const {CampaignUI}=await import(url(source));
  const ui=new CampaignUI(()=>{},()=>{});
  ui.hangar();
+ find(root,n=>n.dataset?.inspectShip==="1").click();
  const budget=()=>find(root,n=>n.id==="fittingBudget").textContent;
  const stash=()=>find(root,n=>n.dataset?.stashedModule===String(module.id));
  const slot=()=>find(root,n=>n.dataset?.fittingSlot==="propulsion");
@@ -117,8 +119,7 @@ try{
  find(slot(),n=>n.tag==="button"&&n.textContent==="Remove").click();
  assert.equal(state().stash[0].id,module.id);
  assert.equal(budget(),"0 / 3 fitting points");
- const selector=find(root,n=>n.id==="fittingShip");
- selector.value="2";selector.onchange();
+ find(root,n=>n.dataset?.inspectShip==="2").click();
  assert.equal(budget(),"0 / 5 fitting points");
  assert.ok(find(root,n=>n.dataset?.fittingSlot==="weapon"));
  assert.ok(find(root,n=>n.dataset?.fittingSlot==="defence"));

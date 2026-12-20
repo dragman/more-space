@@ -189,6 +189,7 @@ async function shortExtractionSeed(){
   mobile.setDefaultTimeout(60000);
   mobile.on("pageerror",e=>errors.push(e.message));
   await mobile.goto("http://127.0.0.1:4173/more-space/campaign-3d.html?seed="+nextSeed+"&test=1&lite=1");
+  await mobile.locator('select[data-formation-ship="2"]').locator("..").locator("summary").tap();
   await mobile.locator('select[data-formation-ship="2"]').selectOption("2");
   assert.equal(await mobile.locator('select[data-formation-ship="2"]').inputValue(),"2");
   await mobile.locator("#deployBtn").tap();

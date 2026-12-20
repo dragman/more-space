@@ -128,7 +128,7 @@ The legacy singleton policies and their migration-only matched comparison have b
 cargo run --release --bin playtest -- campaign --seed 42 --expeditions 10 --profile opportunist
 ```
 
-Campaigns start with a scout, a dreadnaught and 200 credits. Extracted loot
+The playable 3D campaign starts aboard an inspectable capital ship with a scout, a dreadnaught escort and 200 credits. The capital ship currently uses the existing dreadnaught hull and fitting rules. Launch expeditions using escorts, or explicitly choose All in to deploy the capital ship with any selected escorts. Destruction or abandonment of the capital ship ends the campaign, even if other ships survive. Native fleet/economy experiments retain their existing starting portfolios. Extracted loot
 converts to credits at 1:1. Repairs cost 2 credits/HP; replacement scout and
 dreadnaught hulls cost 100 and 160. The native campaign automatically repairs
 when affordable and tries to restore the two-ship roster. Unextracted ships
