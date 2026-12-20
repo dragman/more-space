@@ -67,6 +67,9 @@ pub(super) struct FormationBody {
     pivot_id:u32,
     members:Vec<MemberGeometry>,
     pivot_dimensions:HullDimensions,
+    // Relative external occupancy, indexed by the six canonical headings.
+    // This is immutable for the lifetime of a rigid body.
+    occupied_offsets:[Vec<CubeCoord>;6],
     pose:BodyPose,
 }
 
@@ -97,8 +100,18 @@ impl FormationBody {
                 dimensions:u.archetype.hull_dimensions(),
                 raster:Footprint::from_dimensions(u.archetype.hull_dimensions(),CELL_STEP_TICKS),
             }).collect();
-            let body=Self{pivot_id:pivot.id,members:geometry,pivot_dimensions,pose:BodyPose{position:origin,heading}};
-            if body.physically_disjoint()&&body.fits(grid,body.pose,blocked){return Ok(body);}
+            let mut body=Self{pivot_id:pivot.id,members:geometry,pivot_dimensions,
+                occupied_offsets:Default::default(),pose:BodyPose{position:origin,heading}};
+            // Keep the original join checks; only cache a legal body.
+            if body.physically_disjoint()&&body.member_cells(body.pose).iter().all(|(_,_,cells)|
+                cells.iter().all(|p|grid.in_bounds(p)&&!blocked.contains(p))) {
+                let zero=CubeCoord::new(0,0,0);
+                body.occupied_offsets=std::array::from_fn(|i|{
+                    body.member_cells(BodyPose::at(zero,HexHeading::ALL[i])).into_iter()
+                        .flat_map(|(_,_,cells)|cells).collect()
+                });
+                return Ok(body);
+            }
         }
         Err("no legal common orientation at member anchors")
     }
@@ -126,7 +139,11 @@ impl FormationBody {
         }).collect()
     }
     pub(super) fn fits(&self,grid:&Grid,pose:BodyPose,blocked:&HashSet<CubeCoord>)->bool{
-        self.member_cells(pose).iter().all(|(_,_,cells)|cells.iter().all(|p|grid.in_bounds(p)&&!blocked.contains(p)))
+        let anchor=pose.anchor();
+        self.occupied_offsets[heading_index(pose.heading)].iter().all(|p|{
+            let cell=CubeCoord::new(anchor.x+p.x,anchor.y+p.y,anchor.z+p.z);
+            grid.in_bounds(&cell)&&!blocked.contains(&cell)
+        })
     }
     pub(super) fn fits_any(&self,grid:&Grid,anchor:CubeCoord,blocked:&HashSet<CubeCoord>)->bool{
         HexHeading::ALL.into_iter().any(|h|self.fits(grid,BodyPose::at(anchor,h),blocked))

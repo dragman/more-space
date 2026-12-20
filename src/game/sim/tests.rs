@@ -1055,6 +1055,42 @@ fn physical_hull_dimensions_rasterise_independently_of_grid_resolution() {
 }
 
 #[test]
+fn cached_formation_occupancy_matches_translated_member_cells() {
+    use super::formation_body::{FormationBody,BodyPose};
+    let mut sim=make_test_state();
+    sim.units[0].archetype=AiArchetype::Dreadnaught;
+    sim.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+    sim.units[0].heading=HexHeading::East;
+    let mut wing=sim.units[0].clone();
+    wing.id=3;
+    wing.archetype=AiArchetype::Scout;
+    wing.footprint=Footprint::for_campaign_hull(AiArchetype::Scout);
+    wing.pos=CubeCoord::new(3,-3,0);
+    sim.units.push(wing);
+    let empty=HashSet::new();
+    let body=FormationBody::join(&sim.grid,&[&sim.units[0],&sim.units[2]],&empty).unwrap();
+    let blockers=HashSet::from([CubeCoord::new(0,0,0),CubeCoord::new(1,-2,1)]);
+    let mut saw_fit=false;
+    let mut saw_blocked=false;
+    for cell in &sim.grid.cells {
+        for heading in HexHeading::ALL {
+            let pose=BodyPose::at(cell.coord,heading);
+            let cells=body.member_cells(pose);
+            // Both changing blockers and the grid boundary must still be
+            // tested against each exact translated raster, not its envelope.
+            for blocked in [&empty,&blockers] {
+                let reference=cells.iter().all(|(_,_,cells)|
+                    cells.iter().all(|p|sim.grid.in_bounds(p)&&!blocked.contains(p)));
+                assert_eq!(body.fits(&sim.grid,pose,blocked),reference,"{pose:?}");
+                saw_fit|=reference;
+                saw_blocked|=!reference;
+            }
+        }
+    }
+    assert!(saw_fit&&saw_blocked);
+}
+
+#[test]
 fn formation_rotates_around_shared_pivot_and_detours_when_blocked(){
     use super::formation_body::{FormationBody,BodyPose};
     let mut sim=make_test_state();

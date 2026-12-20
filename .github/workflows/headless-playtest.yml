@@ -209,7 +209,7 @@ jobs:
           if-no-files-found: warn
 
   # Temporary matched diagnostic for #92; remove before merge.
-  benchmark-approaches:
+  benchmark-geometry:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -224,15 +224,15 @@ jobs:
       - name: Build pre-optimisation and current release binaries
         run: |
           git fetch --depth=1 origin f3bf3c6efa6082ce069cdc7be63250994ee14db7
-          git worktree add --detach "$RUNNER_TEMP/approach-baseline" FETCH_HEAD
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/approach-target"
-          (cd "$RUNNER_TEMP/approach-baseline" && cargo build --release --bin playtest)
+          git worktree add --detach "$RUNNER_TEMP/geometry-baseline" FETCH_HEAD
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/geometry-target"
+          (cd "$RUNNER_TEMP/geometry-baseline" && cargo build --release --bin playtest)
           cp "$CARGO_TARGET_DIR/release/playtest" "$RUNNER_TEMP/before"
           cargo build --release --bin playtest
           cp "$CARGO_TARGET_DIR/release/playtest" "$RUNNER_TEMP/after"
       - name: Compare speed and exact outcomes
         run: |
-          out="$GITHUB_WORKSPACE/approach-benchmark"
+          out="$GITHUB_WORKSPACE/geometry-benchmark"
           mkdir -p "$out"
           for seed in 42 7 103; do
             for repeat in 1 2 3; do
@@ -258,7 +258,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: approach-benchmark-${{ github.run_id }}
-          path: approach-benchmark/
+          name: geometry-benchmark-${{ github.run_id }}
+          path: geometry-benchmark/
           retention-days: 7
           if-no-files-found: warn
