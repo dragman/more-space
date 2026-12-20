@@ -90,9 +90,8 @@ jobs:
               else
                 "$bin" batch --seed-start 0 --runs 20 --max-turns 60 --agent "$agent" > "$out/runs.jsonl"
               fi
-              python3 scripts/summarise_playtests.py "$out" "$bin"
               echo "=== $version $agent ==="
-              cat "$out/review.md"
+              python3 -c 'import json,sys,collections,statistics; rows=[json.loads(l) for l in open(sys.argv[1])]; assert len(rows)==20 and [int(r["seed"]) for r in rows]==list(range(20)); teams=[next(t for t in r["teams"] if t["team_id"]==r["controlled_team"]) for r in rows]; print("outcomes",dict(collections.Counter(r["terminal"] for r in rows))); print("median turns",statistics.median(r["turns"] for r in rows)); print("totals",{k:sum(t[k] for t in teams) for k in ("recovered_value","extracted_value","destroyed","extracted","attacks")}); print("seed 7",rows[7]["terminal"],teams[7])' "$out/runs.jsonl"
             done
           done
       - name: Native tests
