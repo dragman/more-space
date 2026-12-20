@@ -74,7 +74,7 @@ impl SimState {
         let candidates:std::collections::HashSet<_>=self.extraction_zones.iter()
             .flat_map(|z|z.cells.iter()).flat_map(|c|occupied.iter().map(move |&p|
                 translated(anchor,p,CubeCoord::new(c.q,-c.q-c.r,c.r)))).collect();
-        let mut ranked:Vec<_>=candidates.into_iter().filter(|&p|valid(p)).filter_map(|p|{
+        let mut ranked:Vec<_>=candidates.into_iter().filter(|&p|self.grid.orderable(&p)&&valid(p)).filter_map(|p|{
             let n=poses.iter().filter(|&&h|footprint.fits_pose(&self.grid,p,h,blocked))
                 .filter_map(|&h|self.arrival_coverage(anchor,members,p,h)).max()?;
             Some((p,(cube_distance(&p,&anchor)+2*(members.len()-n) as u32+if safe(p){0}else{8},std::cmp::Reverse(n),p.x,p.z)))
@@ -108,7 +108,7 @@ impl SimState {
             body.member_cells(BodyPose::at(origin,heading)).into_iter().flat_map(|(_,_,cells)|cells)).collect();
         let candidates:std::collections::HashSet<_>=self.extraction_zones.iter()
             .flat_map(|z|z.cells.iter()).flat_map(|c|offsets.iter().map(move |&p|
-                translated(origin,p,CubeCoord::new(c.q,-c.q-c.r,c.r)))).filter(|&p|valid(p)).collect();
+                translated(origin,p,CubeCoord::new(c.q,-c.q-c.r,c.r)))).filter(|&p|self.grid.orderable(&p)&&valid(p)).collect();
         let targets:Vec<_>=candidates.into_iter().collect();
         let (arrivals,_)=body.search(&self.grid,blocked,&targets);
         let mut ranked:Vec<_>=targets.into_iter().filter_map(|p|{

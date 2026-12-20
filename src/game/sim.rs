@@ -39,6 +39,7 @@ struct GridCell {
 #[derive(Debug, Clone)]
 struct Grid {
     radius: u32,
+    clearance_radius: u32,
     cells: Vec<GridCell>,
     id_to_index: HashMap<u64, usize>,
 }
@@ -61,13 +62,24 @@ impl Grid {
             .collect();
         Self {
             radius,
+            clearance_radius: radius,
             cells,
             id_to_index,
         }
     }
 
-    fn in_bounds(&self, coord: &CubeCoord) -> bool {
+    // The orderable map is unchanged. Hulls and intermediate poses may use
+    // an additional finite clearance band in campaign deployments.
+    fn enable_manoeuvre_clearance(&mut self) {
+        self.clearance_radius = self.radius + 6;
+    }
+
+    fn orderable(&self, coord: &CubeCoord) -> bool {
         coord.distance_from_origin() <= self.radius
+    }
+
+    fn in_bounds(&self, coord: &CubeCoord) -> bool {
+        coord.distance_from_origin() <= self.clearance_radius
     }
 
     fn cell_index(&self, id: u64) -> Option<usize> {
@@ -361,6 +373,7 @@ impl SimState {
         }
         if let Some((environment, seed)) = deployment {
             state.spawn_extraction_zones(environment, seed);
+            state.grid.enable_manoeuvre_clearance();
             state.initialise_rival_fleets(seed);
         } else {
             // Minimal point-map fixtures use the same fleet planner.
@@ -523,6 +536,7 @@ impl SimState {
         Some(super::agent::TeamObservation {
             turn: self.turn, revision: self.revision, team_id,
             grid_radius: self.config.grid_radius,
+            manoeuvre_radius: (self.grid.clearance_radius > self.grid.radius).then_some(self.grid.clearance_radius),
             own_units: snapshot.units.into_iter().filter(|u| u.team_id == team_id).collect(),
             visible_contacts: self.units.iter().filter(|enemy| enemy.team_id != team_id && enemy.hp > 0 && self.is_directly_visible(team_id, enemy.pos)).map(|enemy| {
                 let weapon = enemy.weapon_profile();

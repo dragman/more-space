@@ -364,6 +364,9 @@ pub struct TurnLog {
     pub teams: Vec<TeamView>,
     pub exits: Vec<ExitPointView>,
     pub grid_radius: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub manoeuvre_radius: Option<u32>,
 }
 
 impl UnitView {

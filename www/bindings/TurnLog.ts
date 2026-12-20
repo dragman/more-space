@@ -10,4 +10,4 @@ import type { TeamBeliefView } from "./TeamBeliefView";
 import type { TeamView } from "./TeamView";
 import type { UnitView } from "./UnitView";
 
-export type TurnLog = { last_contacts: Array<LastContact>, environment: DeploymentEnvironment | null, extraction_zones: Array<ExtractionZone>, extraction_status: Array<ExtractionStatus>, turn: number, events: Array<SimEvent>, units: Array<UnitView>, loot: Array<LootView>, beliefs: Array<TeamBeliefView>, teams: Array<TeamView>, exits: Array<ExitPointView>, grid_radius: number, };
+export type TurnLog = { last_contacts: Array<LastContact>, environment: DeploymentEnvironment | null, extraction_zones: Array<ExtractionZone>, extraction_status: Array<ExtractionStatus>, turn: number, events: Array<SimEvent>, units: Array<UnitView>, loot: Array<LootView>, beliefs: Array<TeamBeliefView>, teams: Array<TeamView>, exits: Array<ExitPointView>, grid_radius: number, manoeuvre_radius?: number, };

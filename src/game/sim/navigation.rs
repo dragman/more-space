@@ -168,7 +168,7 @@ pub(super) fn approach(grid:&Grid,members:&[&Unit],body:Option<&FormationBody>,
                 candidates.extend(berths.iter().map(|&p|CubeCoord::new(p.x+anchor.x-at.x,p.y+anchor.y-at.y,p.z+anchor.z-at.z)));
             }
         }
-        let targets:Vec<_>=candidates.into_iter().filter(|&p|valid(p)).collect();
+        let targets:Vec<_>=candidates.into_iter().filter(|&p|grid.orderable(&p)&&valid(p)).collect();
         let (arrivals,_)=b.search(grid,blocked,&targets);
         targets.into_iter().filter_map(|p|{
             let heading=HexHeading::ALL[*arrivals.get(&p)?];
@@ -190,7 +190,9 @@ impl SimState {
         let ids:HashSet<_>=request.unit_ids.iter().copied().collect();
         let members:Vec<_>=self.units.iter().filter(|u|ids.contains(&u.id)&&u.team_id==0&&u.hp>0).collect();
         if ids.is_empty()||ids.len()!=request.unit_ids.len()||members.len()!=ids.len(){return Err("invalid route members");}
-        let target=self.grid.cells[self.grid.cell_index(request.target_cell_id).ok_or("invalid route target")?].coord;
+        let target=if let Some(idx)=self.grid.cell_index(request.target_cell_id) {self.grid.cells[idx].coord}
+            else if let Some(loot)=self.loot.iter().find(|l|super::pack_id(l.pos.x,l.pos.z)==request.target_cell_id&&self.grid.in_bounds(&l.pos)){loot.pos}
+            else {return Err("invalid route target");};
         if !self.is_directly_visible(0,target)||!self.loot.iter().any(|l|!l.claimed&&l.pos==target){return Ok(None);}
         // Immediate interaction does not require a movement/assembly step.
         if let Some(u)=members.iter().filter(|u|cube_distance(&u.pos,&target)<=1).min_by_key(|u|u.id){
