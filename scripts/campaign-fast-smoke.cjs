@@ -89,10 +89,11 @@ async function combatFixture(){
   const nearest=initial.units.filter(u=>u.team_id!==0).sort((a,b)=>distance(a.pos,anchor)-distance(b.pos,anchor))[0];
   const cells=JSON.parse(wasm.hex_window(0,0,initial.grid_radius)).cells;
   const occupied=new Set(initial.units.flatMap(u=>u.occupied_cells??[u.pos]).map(p=>p.id));
-  const blocked=new Set(initial.loot.filter(l=>!l.claimed).map(l=>l.pos.id));
-  const candidates=cells.filter(c=>distance(c,anchor)>=6&&distance(c,anchor)<=10&&!occupied.has(c.id)&&!blocked.has(c.id))
+  // A visible salvage click opens the loot interaction, not a move order.
+  const salvageClicks=new Set(initial.loot.filter(l=>!l.claimed).map(l=>l.pos.id));
+  const candidates=cells.filter(c=>distance(c,anchor)>=6&&distance(c,anchor)<=10&&!occupied.has(c.id)&&!salvageClicks.has(c.id))
    .sort((a,b)=>distance(a,nearest.pos)-distance(b,nearest.pos)||distance(a,anchor)-distance(b,anchor)||a.q-b.q||a.r-b.r);
-  if(seed===247){const old=cells.find(c=>c.id==="73014444058");if(old&&!blocked.has(old.id)&&!occupied.has(old.id))candidates.unshift(old);}
+  if(seed===247){const old=cells.find(c=>c.id==="73014444058");if(old&&!salvageClicks.has(old.id)&&!occupied.has(old.id))candidates.unshift(old);}
   for(const target of candidates.slice(0,3)){
    unwrap(wasm.init_campaign());
    initial=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));

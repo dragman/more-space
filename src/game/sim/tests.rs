@@ -576,34 +576,39 @@ fn campaign_scan_emission_does_not_overwrite_direct_observation() {
 }
 
 #[test]
-fn campaign_salvage_blocks_routes_until_emptied() {
-    let mut sim=make_test_state();
-    sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
-    sim.units.truncate(1);
-    let middle=CubeCoord::new(1,-1,0);
-    let goal=CubeCoord::new(2,-2,0);
-    sim.spawn_loot_with_value(middle,32);
-    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(goal.x,goal.z)]};
-    let steps=sim.preview_route(&request).unwrap().legs.remove(0).steps.unwrap();
-    assert_eq!(steps.len(),3);
-    assert!(steps.iter().all(|s| (s.cell.q,s.cell.r)!=(middle.x,middle.z)));
-    let blocked=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(middle.x,middle.z)]};
-    assert!(sim.preview_route(&blocked).unwrap().legs[0].steps.is_none());
-    sim.loot[0].progress=sim.loot[0].required;
-    assert!(sim.preview_route(&blocked).unwrap().legs[0].steps.is_none());
-    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:blocked.targets[0]}];
-    let mut events=Vec::new();
-    sim.move_formations(&mut events);
-    assert_eq!(sim.units[0].pos,CubeCoord::new(0,0,0));
-    assert_eq!(sim.units[0].inventory_used,0);
-    sim.loot[0].claimed=true;
-    assert_eq!(sim.preview_route(&blocked).unwrap().legs[0].steps.as_ref().unwrap().len(),1);
-    sim.move_formations(&mut events);
-    assert_eq!(sim.units[0].pos,middle);
+fn all_campaign_salvage_is_passable_without_automatic_collection() {
+    for kind in [LootKind::FloatingCargo,LootKind::SealedContainer,LootKind::MilitaryCache,LootKind::Wreck] {
+        let mut sim=make_test_state();
+        sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
+        sim.units.truncate(1);
+        let middle=CubeCoord::new(1,-1,0);
+        let goal=CubeCoord::new(2,-2,0);
+        sim.spawn_loot_with_value(middle,32);
+        sim.spawn_loot_with_value(goal,42);
+        for node in &mut sim.loot {node.kind=kind;node.required=kind.required();}
+        let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(goal.x,goal.z)]};
+        let before=serde_json::to_value(sim.preview_route(&request).unwrap()).unwrap();
+        let steps=sim.preview_route(&request).unwrap().legs.remove(0).steps.unwrap();
+        assert_eq!(steps.len(),2);
+        assert_eq!((steps[0].cell.q,steps[0].cell.r),(middle.x,middle.z));
+        for knowledge in [BlockerKnowledge::Actual,BlockerKnowledge::Preview(0),BlockerKnowledge::FleetAi(0)] {
+            let blocked=sim.movement_blockers(&[1],knowledge);
+            assert!(!blocked.contains(&middle)&&!blocked.contains(&goal));
+        }
+        sim.loot[0].progress=sim.loot[0].required;
+        assert_eq!(before,serde_json::to_value(sim.preview_route(&request).unwrap()).unwrap());
+        sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
+        let mut events=Vec::new();
+        sim.move_formations(&mut events);
+        sim.resolve_deliberate_loot(&mut events);
+        assert_eq!(sim.units[0].pos,goal);
+        assert_eq!(sim.units[0].inventory_used,0);
+        assert!(sim.loot.iter().all(|l|!l.claimed));
+    }
 }
 
 #[test]
-fn hidden_salvage_does_not_leak_into_preview_but_blocks_execution() {
+fn hidden_salvage_does_not_change_preview_or_execution() {
     let mut sim=make_test_state();
     sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
     sim.units.truncate(1);
@@ -615,7 +620,7 @@ fn hidden_salvage_does_not_leak_into_preview_but_blocks_execution() {
     assert_eq!(before,serde_json::to_value(sim.preview_route(&request).unwrap()).unwrap());
     sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
     sim.move_formations(&mut Vec::new());
-    assert_eq!(sim.units[0].pos,CubeCoord::new(0,0,0));
+    assert_eq!(sim.units[0].pos,target);
 }
 
 #[test]
@@ -1219,4 +1224,40 @@ fn rigid_body_keeps_virtual_origin_between_live_turns_and_attrition() {
     sim.retain_live_bodies();
     assert_eq!(sim.formation_origin(&[1,3,4]).unwrap().id,origin.id);
     assert_eq!(survivors,sim.units.iter().map(|u|(u.id,u.pos)).collect::<Vec<_>>());
+}
+
+#[test]
+fn surviving_formation_can_move_through_its_own_wreck() {
+    use super::formation_body::FormationBody;
+    let mut sim=make_test_state();
+    sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
+    let template=sim.units[0].clone();
+    sim.units.clear();
+    // Seed 17 at the instant of the first loss, translated to the fixture origin.
+    for (id,q,r,archetype) in [(1,-1,1,AiArchetype::Scout),(2,-1,0,AiArchetype::Dreadnaught),
+        (3,0,-1,AiArchetype::Dreadnaught),(4,0,1,AiArchetype::Scout),(5,1,0,AiArchetype::Scout)] {
+        let mut u=template.clone();
+        u.id=id;u.pos=CubeCoord::new(q,-q-r,r);u.heading=HexHeading::West;
+        u.archetype=archetype;u.footprint=Footprint::for_campaign_hull(archetype);
+        u.stats.movement_range=1;sim.units.push(u);
+    }
+    let ids=vec![1,2,3,4,5];
+    let body=FormationBody::join(&sim.grid,&sim.units.iter().collect::<Vec<_>>(),&HashSet::new()).unwrap();
+    assert_eq!(body.pose().anchor(),CubeCoord::new(0,0,0));
+    sim.formation_bodies.insert(ids,body);
+    let wreck=sim.units[0].pos;
+    sim.units.remove(0);
+    sim.spawn_loot_with_value(wreck,32);
+    sim.loot[0].kind=LootKind::Wreck;
+    sim.loot[0].required=LootKind::Wreck.required();
+    sim.retain_live_bodies();
+    let ids=vec![2,3,4,5];
+    let target=pack_id(-1,0);
+    let preview=sim.preview_route(&RouteRequest{unit_ids:ids.clone(),targets:vec![target]}).unwrap();
+    assert_eq!(preview.legs[0].steps.as_ref().unwrap().len(),1);
+    sim.formation_moves=vec![FormationMove{unit_ids:ids.clone(),to_cell_id:target}];
+    sim.move_formations(&mut Vec::new());
+    assert_eq!(sim.formation_origin(&ids).unwrap().id,target.to_string());
+    assert_eq!(sim.units.iter().find(|u|u.id==4).unwrap().pos,wreck);
+    assert!(!sim.loot[0].claimed);
 }
