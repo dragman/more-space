@@ -1,6 +1,6 @@
 //! Persistent fleet ownership across fresh tactical encounters.
 //! Economy values are deliberately provisional; only extracted cargo is banked.
-use super::{Game, protocol::{CommandReply, TeamTurnIntent, UnitIntent}, sim::{AiArchetype, SimEvent, TurnLog}};
+use super::{Game, protocol::{CommandReply, RejectReason, RejectedReply, TeamTurnIntent, UnitIntent}, sim::{AiArchetype, SimEvent, TurnLog}};
 use super::formation::{FormationBook,FormationMove};
 use serde::Serialize;
 use super::equipment::{self, ModuleKind, OwnedModule, Slot, ModuleCargo, DeploymentShip};
@@ -443,7 +443,29 @@ impl Campaign {
                 if !active.ships.contains_key(&id)||targets.insert(id,order.to_cell_id).is_some(){return Err("overlapping formation orders");}
             }
         }
-        let snapshot=active.game.as_ref().ok_or("shared expedition")?.snapshot();
+        // Validate against the same player-visible occupancy as route preview.
+        // Hidden contacts may still interrupt execution; never consult actual
+        // hidden occupancy here or reject a legitimate uncertain route.
+        let game=active.game.as_ref().ok_or("shared expedition")?;
+        let revision=game.revision();
+        let rejection=if expected_revision!=revision {
+            Some((RejectReason::RevisionMismatch,None))
+        } else {
+            orders.iter().find_map(|order|{
+                let request=super::sim::RouteRequest{unit_ids:order.unit_ids.clone(),targets:vec![order.to_cell_id]};
+                match game.preview_route(&request) {
+                    Ok(route) if route.legs.first().is_some_and(|leg|leg.steps.is_some())=>None,
+                    Ok(_)=>Some((RejectReason::InvalidIntent,Some("destination unreachable with known occupancy".to_string()))),
+                    Err(reason)=>Some((RejectReason::InvalidIntent,Some(reason.to_string()))),
+                }
+            })
+        };
+        if let Some((reason,detail))=rejection {
+            let reply=CommandReply::Rejected(RejectedReply{current_revision:revision,reason,detail});
+            active.formation_replies.insert(command_id,reply.clone());
+            return Ok(reply);
+        }
+        let snapshot=game.snapshot();
         let mut extraction_ids=BTreeSet::new();
         for order in &turn.extraction {
             if order.unit_ids.is_empty() || order.unit_ids.iter().any(|id|!active.ships.contains_key(id)||!extraction_ids.insert(*id)) {
@@ -711,6 +733,16 @@ mod tests {
         assert_eq!(c.revision().unwrap(),rev);
         assert!(matches!(c.submit_formed(2,rev,vec![FormationMove{unit_ids:vec![unit],to_cell_id:u64::MAX}]).unwrap(),CommandReply::Rejected(_)));
         assert_eq!(c.deployment_status().unwrap()["formations"],status["formations"]);
+        // A non-reference cell occupied by another friendly hull is a known
+        // blocker. Reject atomically, including membership, revision and turn.
+        let nose=b.iter().find(|p|p.id!=own[1].pos.id).unwrap();
+        let blocked=FormationMove{unit_ids:vec![unit],to_cell_id:nose.id.parse().unwrap()};
+        let reply=c.submit_formed(4,rev,vec![blocked.clone()]).unwrap();
+        assert!(matches!(reply,CommandReply::Rejected(RejectedReply{reason:RejectReason::InvalidIntent,..})));
+        assert_eq!(c.revision().unwrap(),rev);
+        assert_eq!(c.snapshot().unwrap().turn,snapshot.turn);
+        assert_eq!(c.deployment_status().unwrap(),status);
+        assert!(matches!(c.submit_formed(4,rev,vec![blocked]).unwrap(),CommandReply::Rejected(_)));
         assert!(matches!(c.submit_formed(3,rev,vec![order.clone()]).unwrap(),CommandReply::Accepted(_)));
         let after=c.deployment_status().unwrap();
         assert_eq!(after["formations"].as_array().unwrap().len(),2);
