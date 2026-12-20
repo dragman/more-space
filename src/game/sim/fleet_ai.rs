@@ -236,7 +236,7 @@ impl SimState {
             }
         }
         let not_rejected=|p:CubeCoord|brain.navigation.not_rejected(p,self.turn);
-        let valid = |p: CubeCoord| fits(p) && not_rejected(p);
+        let valid = |p: CubeCoord| self.grid.orderable(&p) && fits(p) && not_rejected(p);
         let goal_at = |kind, target| Objective {
             kind,
             target,

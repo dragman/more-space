@@ -253,3 +253,39 @@ fn navigation_traces_are_repeatable_and_safe_disband_singleton() {
         std::fs::write(format!("{path}.disband.jsonl"),trace("Disband to independent travel",&frames,None).to_string()+"\n").unwrap();
     }
 }
+
+#[test]
+fn map_edge_clearance_keeps_orders_inside_and_allows_rigid_turns() {
+    let config=SimConfig{grid_radius:8,team_count:2,min_units_per_team:1,max_units_per_team:1,max_loot:0,..SimConfig::default()};
+    let mut rng=ChaCha8Rng::seed_from_u64(0);
+    let mut sim=SimState::new_with_rosters_and_groups(&mut rng,config,&BTreeMap::new(),false,None,None,None);
+    sim.units=vec![unit(1,0,AiArchetype::Dreadnaught,c(7,0),HexHeading::East),
+        unit(2,0,AiArchetype::Scout,c(7,1),HexHeading::East)];
+    sim.loot.clear();sim.exits.clear();sim.rival_fleets.clear();
+    let original_cells=sim.grid.cells.len();
+    let blocked=HashSet::new();
+    let body=FormationBody::join(&sim.grid,&[&sim.units[0],&sim.units[1]],&blocked).unwrap();
+    sim.grid.enable_manoeuvre_clearance();
+    assert_eq!(sim.grid.cells.len(),original_cells);
+    assert!(sim.grid.in_bounds(&c(9,0)));
+    assert!(!sim.grid.orderable(&c(9,0)));
+    assert!(sim.grid.cell_index(pack_id(9,0)).is_none());
+    assert!(!sim.grid.in_bounds(&c(15,0)));
+    let origin=body.pose().anchor();
+    // Every in-map adjacent direction is available in empty space.
+    for target in sim.grid.neighbors(&origin).into_iter().filter(|p|sim.grid.orderable(p)) {
+        let heading=HexHeading::from_step(&origin,&target).unwrap();
+        let pose=BodyPose::at(target,heading);
+        assert!(body.transition_fits(&sim.grid,body.pose(),pose,&blocked));
+    }
+    let request=RouteRequest{unit_ids:vec![1,2],targets:vec![pack_id(9,0)]};
+    assert!(sim.preview_route(&request).is_err());
+    let order=Order{ids:vec![1,2],target:c(6,1),extraction:false};
+    let before=spacings(&sim.units,&[order.clone()]);
+    let plan=preview(&sim,&order);
+    assert!(plan.legs[0].steps.as_ref().is_some_and(|steps|!steps.is_empty()));
+    sim.formation_moves=vec![FormationMove{unit_ids:order.ids.clone(),to_cell_id:pack_id(6,1)}];
+    sim.move_formations(&mut Vec::new());
+    assert_eq!(before,spacings(&sim.units,&[order]));
+    assert!(sim.units.iter().flat_map(Unit::occupied_cells).all(|p|sim.grid.in_bounds(&p)));
+}

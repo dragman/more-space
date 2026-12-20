@@ -37,7 +37,7 @@ import type { CommandReply } from "./bindings/CommandReply";
 
 type Cell = { id:string; q:number; r:number };
 type Unit = {id:number; team_id:number; archetype:string; hull_dimensions:HullDimensions; hp:number; hp_max:number; movement_range:number; attack_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell; occupied_cells?:Cell[]};
-type Log = {last_contacts?:LastContact[];extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|SimEvent)[];turn:number; grid_radius:number; units:Unit[]; loot:LootView[]; exits:{pos:Cell}[]};
+type Log = {last_contacts?:LastContact[];extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|SimEvent)[];turn:number; grid_radius:number; manoeuvre_radius?:number; units:Unit[]; loot:LootView[]; exits:{pos:Cell}[]};
 
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
 const status=document.querySelector<HTMLElement>("#status")!;
@@ -66,7 +66,9 @@ document.getElementById("queueBtn")?.setAttribute("aria-pressed","false");
 const element=(id:string)=>document.getElementById(id);
 const setText=(id:string,text:string)=>{const e=element(id);if(e)e.textContent=text;};
 const disable=(id:string,value:boolean)=>{const e=element(id) as HTMLButtonElement|null;if(e)e.disabled=value;};
-const cells=(JSON.parse(hex_window(0,0,log.grid_radius)).cells as Cell[]);
+const manoeuvreRadius=log.manoeuvre_radius??log.grid_radius;
+const orderable=(c:Cell)=>Math.max(Math.abs(c.q),Math.abs(c.r),Math.abs(c.q+c.r))<=log.grid_radius;
+const cells=(JSON.parse(hex_window(0,0,manoeuvreRadius)).cells as Cell[]);
 const byCoord=new Map(cells.map(c=>[key(c.q,c.r),c]));
 const byId=new Map(cells.map(c=>[c.id,c]));
 
@@ -80,7 +82,7 @@ let modelsSettled=false;
 scene.clearColor=new Color4(.02,.04,.08,1);
 scene.fogMode=Scene.FOGMODE_EXP2;scene.fogDensity=.0005;scene.fogColor=new Color3(.02,.04,.08);scene.fogStart=2000;
 const cam=new ArcRotateCamera("hex-cam",Math.PI/2,Math.PI/3.2,28,Vector3.Zero(),scene);
-const maxZoom=campaign?Math.max(120,log.grid_radius*9):120;
+const maxZoom=campaign?Math.max(120,manoeuvreRadius*9):120;
 cam.lowerRadiusLimit=7;cam.upperRadiusLimit=maxZoom;cam.lowerBetaLimit=.65;cam.upperBetaLimit=Math.PI/2.05;
 cam.allowUpsideDown=false;cam.panningAxis=new Vector3(1,0,1);cam.panningSensibility=850;cam.minZ=.1;cam.maxZ=18000;
 cam.inputs.removeByType("ArcRotateCameraMouseWheelInput");cam.inputs.removeByType("ArcRotateCameraKeyboardMoveInput");cam.attachControl(canvas,true);
@@ -225,6 +227,7 @@ function updateTacticalGrid(){
  if(params.has("test"))canvas.dataset.testOccupancy=JSON.stringify(data.occupancy.map(o=>({id:o.unitId,team:o.teamId,cell:o.cell.id})));
  if(legend){
   legend.replaceChildren();
+  if(manoeuvreRadius>log.grid_radius){const label=document.createElement("span");label.textContent="⬡ Manoeuvre clearance";label.style.color="#A65359";legend.append(label);}
   if(zones.length){const label=document.createElement("span");label.textContent="⬡ Extraction zone";label.style.color="#68E4E9";legend.append(label);}
   if(campaign){
    for(const [label,color] of [["Unidentified signal","#EAB45F"],["Possible salvage","#C9A2FA"],["Last known position","#829BB5"]]){
@@ -348,6 +351,14 @@ function showCombat(events:Log["events"]){
 }
 const loops=(locations:Cell[])=>locations.map(c=>{const center=world(c,.02);return Array.from({length:7},(_,i)=>{const a=Math.PI/6+i*Math.PI/3;return center.add(new Vector3(Math.cos(a)*HEX_SIZE,0,Math.sin(a)*HEX_SIZE));});});
 const makeGrid=(name:string,locations:Cell[],color:Color3,width:number)=>{if(!locations.length)return null;const m=CreateGreasedLine(name,{points:loops(locations)},{color,width},scene);m.isPickable=false;m.applyFog=true;return m;};
+// Persistent, non-pickable outline of the clearance band. Individual hull
+// cells are still selectable inside it, but it is not a destination surface.
+if(manoeuvreRadius>log.grid_radius){
+ const rim=cells.filter(c=>Math.max(Math.abs(c.q),Math.abs(c.r),Math.abs(c.q+c.r))===log.grid_radius+1);
+ makeGrid("manoeuvre-clearance",rim,new Color3(.42,.15,.18),.045);
+ const outer=cells.filter(c=>Math.max(Math.abs(c.q),Math.abs(c.r),Math.abs(c.q+c.r))===manoeuvreRadius);
+ makeGrid("manoeuvre-outer-limit",outer,new Color3(.30,.10,.13),.035);
+}
 const coverageMesh=(name:string,ids:ReadonlySet<string>)=>{
  if(!tactical)return null;
  const engaged=campaign?engagementZones(log,visible):[];
@@ -418,7 +429,7 @@ function mark(c:Cell|undefined){
  const salvage=visible.has(c.id)?log.loot.filter(l=>!l.claimed&&l.pos.id===c.id):[];
  const open=salvage.filter(l=>l.progress>=l.required);
  const salvageLabel=salvage.length?" · "+(open.length?open.length+" revealed items · Open container":"Sealed salvage"):"";
- hover.textContent="q "+c.q+" · r "+c.r+(visible.has(c.id)?" · directly observed":" · outside visual range")+
+ hover.textContent="q "+c.q+" · r "+c.r+(!orderable(c)?" · Manoeuvre clearance (no destinations)":"")+(visible.has(c.id)?" · directly observed":" · outside visual range")+
   (zoneByCell.has(c.id)?" · Extraction zone "+zoneByCell.get(c.id):"")+salvageLabel+
   (!campaign&&belief?" · enemy "+Math.round(belief.enemy*100)+"% · salvage "+Math.round(belief.loot*100)+"%":"");
  highlight=makeGrid("hover",[c],new Color3(.85,.98,1),.14);
@@ -479,6 +490,7 @@ function cancelLootApproaches(ids:readonly number[]){
 function issueDestination(c:Cell,append:boolean){
  clearDrill(true);lastActivation=undefined;
  if(!selectedIds.length)return;
+ if(campaign&&!orderable(c)){status.textContent="Manoeuvre clearance · select a destination inside the boundary";return;}
  if(campaign){
   const current=groupOrders.get(selectedIds)?.targets??[];
   const cancelling=!append&&current.length===1&&current[0]===c.id;
@@ -1199,7 +1211,7 @@ engine.runRenderLoop(()=>{
    const clickable=(c:Cell)=>{const p=project(c);return document.elementFromPoint(p.x,p.y)===canvas&&pick(p.x,p.y)?.id===c.id;};
    const testLootBlocked=(c:Cell)=>!!campaign&&visible.has(c.id)&&log.loot.some(l=>!l.claimed&&l.pos.id===c.id);
    const testOccupied=(c:Cell)=>log.units.some(s=>s.hp>0&&(s.occupied_cells??[s.pos]).some(p=>p.id===c.id));
-   const target=u&&cells.find(c=>!testLootBlocked(c)&&distance(c,u.pos)===1&&!testOccupied(c)&&(!campaign||!log.exits.some(e=>e.pos.id===c.id))&&clickable(c));
+   const target=u&&cells.find(c=>orderable(c)&&!testLootBlocked(c)&&distance(c,u.pos)===1&&!testOccupied(c)&&(!campaign||!log.exits.some(e=>e.pos.id===c.id))&&clickable(c));
    canvas.dataset.testLootTargets=JSON.stringify(Object.fromEntries(log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id)&&clickable(l.pos)&&!friendly().some(u=>u.pos.id===l.pos.id)).map(l=>[l.container_id,project(l.pos)])));
    canvas.dataset.testShipPositions=JSON.stringify(Object.fromEntries(friendly().map(ship=>{
     // Report the physical centre independently of reference-cell rebasing.
@@ -1210,12 +1222,12 @@ engine.runRenderLoop(()=>{
    canvas.dataset.testOccupiedTargets=JSON.stringify(friendly().flatMap(ship=>(ship.occupied_cells??[ship.pos]).filter(clickable).map(p=>({unitId:ship.id,anchor:p.id===ship.pos.id,...project(p)}))));
    canvas.dataset.testFormations=JSON.stringify(formations());
    const anchor=selectedAnchor();
-   const groupTarget=anchor&&cells.find(c=>!testLootBlocked(c)&&distance(c,anchor)===1&&clickable(c)&&!testOccupied(c)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)&&!log.loot.some(l=>!l.claimed&&visible.has(l.pos.id)&&l.pos.q===u.pos.q+c.q-anchor.q&&l.pos.r===u.pos.r+c.r-anchor.r)));
+   const groupTarget=anchor&&cells.find(c=>orderable(c)&&!testLootBlocked(c)&&distance(c,anchor)===1&&clickable(c)&&!testOccupied(c)&&selectedUnits().every(u=>byCoord.has(key(u.pos.q+c.q-anchor.q,u.pos.r+c.r-anchor.r))&&!log.units.some(other=>!selectedIds.includes(other.id)&&other.pos.q===u.pos.q+c.q-anchor.q&&other.pos.r===u.pos.r+c.r-anchor.r)&&!log.exits.some(e=>e.pos.q===u.pos.q+c.q-anchor.q&&e.pos.r===u.pos.r+c.r-anchor.r)&&!log.loot.some(l=>!l.claimed&&visible.has(l.pos.id)&&l.pos.q===u.pos.q+c.q-anchor.q&&l.pos.r===u.pos.r+c.r-anchor.r)));
    if(groupTarget)canvas.dataset.testGroupTarget=JSON.stringify(project(groupTarget));else delete canvas.dataset.testGroupTarget;
    // A deterministic smoke fixture can specify a more distant grid coordinate;
    // the harness still has to click the actual rendered/pickable cell.
    const fixtureDestination=byId.get(params.get("testTargetCell")??"");
-   if(fixtureDestination&&clickable(fixtureDestination))canvas.dataset.testDestination=JSON.stringify(project(fixtureDestination));else delete canvas.dataset.testDestination;
+   if(fixtureDestination&&orderable(fixtureDestination)&&clickable(fixtureDestination))canvas.dataset.testDestination=JSON.stringify(project(fixtureDestination));else delete canvas.dataset.testDestination;
    if(target)canvas.dataset.testTarget=JSON.stringify(project(target));
    else delete canvas.dataset.testTarget;
    const exit=u&&log.exits.map(e=>e.pos).sort((a,b)=>distance(u.pos,a)-distance(u.pos,b)).find(c=>!log.units.some(ship=>ship.pos.id===c.id)&&clickable(c));
