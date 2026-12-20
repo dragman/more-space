@@ -294,8 +294,15 @@ impl SimState {
                     let ranked=self.ranked_extraction_targets(anchor,&members,&footprint,&occupied,&valid,&safe);
                     self.reachable_extraction_targets(anchor,&members,&footprint,&occupied,ranked)
                 } else {Vec::new()};
-                let target=reachable.into_iter().next().unwrap_or(anchor);
-                goal_at(Goal::Extract, target)
+                // Keep a reachable extraction berth across formation rotations.
+                // Re-ranking every turn can alternate between equally viable berths.
+                if let Some(g) = prev.filter(|g| g.kind == Goal::Extract
+                    && reachable.contains(&g.target)) {
+                    g
+                } else {
+                    let target=reachable.into_iter().next().unwrap_or(anchor);
+                    goal_at(Goal::Extract, target)
+                }
             }
         } else if can_hunt {
             // Prefer an isolated, weaker contact, and stop at weapons range.
