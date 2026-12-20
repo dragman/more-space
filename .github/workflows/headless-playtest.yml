@@ -72,28 +72,21 @@ jobs:
           PY
       - name: Release build
         run: cargo build --release --bin playtest
-      - name: Temporary matched formation comparison
+      - name: Diagnose seed 7 extraction stall
         if: github.event_name == 'pull_request'
         run: |
-          git fetch --no-tags origin 3a8ab9d590652fac690b76f3f3bb7a7fd233ee77
-          git worktree add --detach /tmp/formation-base 3a8ab9d590652fac690b76f3f3bb7a7fd233ee77
-          cp Cargo.lock /tmp/formation-base/Cargo.lock
-          (cd /tmp/formation-base && CARGO_TARGET_DIR=/tmp/formation-base-target cargo build --locked --release --bin playtest)
-          for version in base branch; do
-            bin=target/release/playtest
-            if [ "$version" = base ]; then bin=/tmp/formation-base-target/release/playtest; fi
-            for agent in fleet opportunist; do
-              out="playtest-artifacts/matched-$version-$agent"
-              mkdir -p "$out"
-              if [ "$agent" = fleet ]; then
-                "$bin" batch --seed-start 0 --runs 20 --max-turns 60 > "$out/runs.jsonl"
-              else
-                "$bin" batch --seed-start 0 --runs 20 --max-turns 60 --agent "$agent" > "$out/runs.jsonl"
-              fi
-              echo "=== $version $agent ==="
-              python3 -c 'import json,sys,collections,statistics; rows=[json.loads(l) for l in open(sys.argv[1])]; assert len(rows)==20 and [int(r["seed"]) for r in rows]==list(range(20)); teams=[next(t for t in r["teams"] if t["team_id"]==r["controlled_team"]) for r in rows]; print("outcomes",dict(collections.Counter(r["terminal"] for r in rows))); print("median turns",statistics.median(r["turns"] for r in rows)); print("totals",{k:sum(t[k] for t in teams) for k in ("recovered_value","extracted_value","destroyed","extracted","attacks")}); print("seed 7",rows[7]["terminal"],teams[7])' "$out/runs.jsonl"
-            done
-          done
+          target/release/playtest run --seed 7 --max-turns 60 --timeline > playtest-artifacts/seed-7.json
+          python3 - <<'PY'
+          import json
+          r=json.load(open('playtest-artifacts/seed-7.json'))
+          for t in r['timeline']:
+              c=t['controlled']
+              print('TURN',t['turn'],'moves',c['moves'],'loot',c['recovered_value'],'exited',c['extracted'])
+              for d in c['decisions']:
+                  print(' decision',d['unit_id'],d['intent'],d['target'],d['reason'])
+              for u in c['units']:
+                  print(' unit',u['unit_id'],'path',u['path'],'distance',u['target_distance_before'],u['target_distance_after'])
+          PY
       - name: Native tests
         run: cargo test --all-targets
       - name: Check repeatability
