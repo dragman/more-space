@@ -216,7 +216,14 @@ pub(super) fn deployment_layout(
                         let r = i128::from(delta.r);
                         q*q+q*r+r*r
                     }).sum();
-                    let key = (distance, q, r);
+                    // Prefer a centroid near the initial hull centre among
+                    // equally compact candidates. Use physical centres, not anchors.
+                    let origin = placed.first().map(|(_, _, _, c)| *c).unwrap_or(centre);
+                    let sum = placed.iter().fold(centre.sub(origin), |sum, (_, _, _, c)| sum.add(c.sub(origin)));
+                    let x = i128::from(sum.q);
+                    let y = i128::from(sum.r);
+                    let imbalance = x*x+x*y+y*y;
+                    let key = (distance, imbalance, q, r);
                     if best.as_ref().map_or(true, |(old, _, _)| key < *old) {
                         best = Some((key, at, centre));
                     }
@@ -278,6 +285,23 @@ mod deployment_layout_tests {
                     .rotated((6-orientation)%6);
                 (dimensions, centre)
             }).collect();
+            let occupied: HashSet<_> = layout.iter().flat_map(|(id, at)| {
+                let dimensions = members.iter().find(|(member, _)| member == id).unwrap().1;
+                Footprint::from_dimensions(dimensions, CELL_STEP_TICKS)
+                    .cells_at(*at, heading).collect::<Vec<_>>()
+            }).collect();
+            let start = *occupied.iter().next().unwrap();
+            let mut visited = HashSet::from([start]);
+            let mut pending = vec![start];
+            while let Some(p) = pending.pop() {
+                for (x,y,z) in [(1,-1,0),(1,0,-1),(0,1,-1),(-1,1,0),(-1,0,1),(0,-1,1)] {
+                    let next = CubeCoord::new(p.x+x,p.y+y,p.z+z);
+                    if occupied.contains(&next) && visited.insert(next) {
+                        pending.push(next);
+                    }
+                }
+            }
+            assert_eq!(visited, occupied, "formation footprint must be connected");
             for (i, (a, ca)) in centres.iter().enumerate() {
                 for (b, cb) in &centres[i+1..] {
                     assert!(hulls_disjoint(*a, *b, cb.sub(*ca)));
