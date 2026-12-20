@@ -100,7 +100,12 @@ async function combatFixture(){
    if(!preview.legs[0].steps||preview.legs[0].steps.length<3)continue;
    let firstContact=0,log=initial;
    for(let turn=1;turn<=Math.min(10,preview.legs[0].steps.length);turn++){
-    log=unwrap(wasm.campaign_submit_formed(BigInt(turn),BigInt(turn-1),JSON.stringify({moves:[{unit_ids:ids,to_cell_id:Number(target.id)}]}))).resolved_turn;
+    const reply=unwrap(wasm.campaign_submit_formed(BigInt(turn),BigInt(turn-1),JSON.stringify({moves:[{unit_ids:ids,to_cell_id:Number(target.id)}]})));
+    if(!reply.resolved_turn){
+     console.log("[smoke] combat candidate rejected",JSON.stringify({seed,target:target.id,turn,reply}));
+     break;
+    }
+    log=reply.resolved_turn;
     if(!ids.every(id=>log.units.some(u=>u.id===id))||!log.events.some(e=>e.type==="unit_moved"&&ids.includes(e.unit_id)))break;
     const shot=log.events.some(e=>e.type==="attack"&&(ids.includes(e.attacker_id)||ids.includes(e.target_id)));
     if(!firstContact&&contacts(log).length){if(shot||turn<2)break;firstContact=turn;}
