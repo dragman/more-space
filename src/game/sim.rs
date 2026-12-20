@@ -297,6 +297,16 @@ pub struct SimState {
 
 impl SimState {
     #[cfg(test)]
+    pub(crate) fn test_body_only_extraction_zone(&mut self) -> u32 {
+        let unit=self.units.iter().find(|u|u.team_id==0&&u.archetype==AiArchetype::Dreadnaught).unwrap();
+        let id=unit.id;
+        let cell=unit.occupied_cells().find(|p|*p!=unit.pos).expect("extended hull");
+        self.exits=vec![cell];
+        self.extraction_zones=vec![ExtractionZone{id:1,cells:vec![CellRef::from_coord(&cell)]}];
+        id
+    }
+
+    #[cfg(test)]
     pub fn new<R: Rng>(rng: &mut R, config: SimConfig) -> Self {
         Self::new_with_roster(rng, config, None, false)
     }
