@@ -903,35 +903,20 @@ mod tests {
 
     #[test]
     fn scripted_campaign_starts_charge_at_body_only_overlap() {
-        use crate::game::agent::{Agent,ExpeditionAgent,ExpeditionStyle};
         let mut c=Campaign::default();
         c.deploy_formed(0,&[1,2]).unwrap();
-        let mut agent=ExpeditionAgent::new(ExpeditionStyle::Opportunist);
-        let mut checked=false;
-        for _ in 0..60 {
-            if c.ready_to_settle(){break;}
-            let obs=c.observation().unwrap();
-            let snapshot=c.snapshot().unwrap();
-            let body_only=obs.own_units.iter().find(|u|
-                u.archetype==AiArchetype::Dreadnaught
-                && !snapshot.extraction_zones.iter().any(|z|z.cells.iter().any(|p|p.id==u.pos.id))
-                && obs.extraction_targets.get(&u.id).is_some_and(|targets|targets.iter().any(|p|p.id==u.pos.id))
-            ).map(|u|u.id);
-            let orders=agent.decide(&obs);
-            if let Some(id)=body_only {
-                if orders.unit_intents.iter().any(|o|matches!(o,UnitIntent::Hold{unit_id} if *unit_id==id)) {
-                    let reply=c.step_agent(orders).unwrap();
-                    let CommandReply::Accepted(r)=reply else {panic!("body overlap charge rejected")};
-                    let log=r.resolved_turn.unwrap();
-                    assert!(log.extraction_status.iter().any(|s|s.unit_id==id&&s.zone_id.is_some()&&s.progress>0)
-                        ||log.events.iter().any(|e|matches!(e,SimEvent::UnitExited{unit_id,..} if *unit_id==id)));
-                    checked=true;
-                    break;
-                }
-            }
-            assert!(matches!(c.step_agent(orders).unwrap(),CommandReply::Accepted(_)));
-        }
-        assert!(checked,"seed must exercise body-only campaign charge");
+        let game=c.active.as_mut().unwrap().game.as_mut().unwrap();
+        let id=game.sim.test_body_only_extraction_zone();
+        let snapshot=c.snapshot().unwrap();
+        let unit=snapshot.units.iter().find(|u|u.id==id).unwrap();
+        assert!(!snapshot.extraction_zones.iter().any(|z|z.cells.iter().any(|p|p.id==unit.pos.id)));
+        assert!(c.observation().unwrap().extraction_targets.get(&id)
+            .is_some_and(|targets|targets.iter().any(|p|p.id==unit.pos.id)));
+        let reply=c.step_agent(TeamTurnIntent{unit_intents:vec![UnitIntent::Hold{unit_id:id}]}).unwrap();
+        let CommandReply::Accepted(r)=reply else {panic!("body overlap charge rejected")};
+        let log=r.resolved_turn.unwrap();
+        assert!(log.extraction_status.iter().any(|s|s.unit_id==id&&s.zone_id.is_some()&&s.progress>0)
+            ||log.events.iter().any(|e|matches!(e,SimEvent::UnitExited{unit_id,..} if *unit_id==id)));
     }
 
     #[test]
