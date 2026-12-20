@@ -89,7 +89,7 @@ jobs:
           print('TERMINALS',dict(collections.Counter(row['terminal'] for row in rows)))
           stalled=json.load(open('playtest-artifacts/seed-17.json'))
           for t in stalled['timeline']:
-              c=t['controlled'][0]
+              c=t['controlled']
               print('SEED17 TURN',t['turn'],'damage',c['damage_taken'],'attacks',c['attacks'],'extracted',c['extracted'])
               for d in c['decisions']:
                   print(' decision',d['unit_id'],d['intent'],d['target'],d['reason'])
