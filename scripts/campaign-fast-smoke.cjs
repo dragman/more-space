@@ -292,6 +292,7 @@ async function waitTurn(page,turn) {
    assert.equal(await canvas.getAttribute("data-auto-advancing"),"false");
    const overlays=JSON.parse(await canvas.getAttribute("data-test-travel-overlays"));
    assert.deepEqual(overlays,Array.from({length:combat.contactTurn},(_,i)=>({turn:i+1,perception:true,route:true})));
+   assert.deepEqual(JSON.parse(await canvas.getAttribute("data-test-visual-continuity")).failures,[]);
    assert.match(await page.locator("#modeReason").innerText(),/New hostile contact/);
    assert.deepEqual(errors,[]);
    await page.close();
@@ -421,6 +422,9 @@ async function waitTurn(page,turn) {
    await waitTurn(page,2);
    assert.equal(await unlocking.getAttribute("data-phase"),"active");
    assert.equal(await unlocking.getAttribute("data-progress"),"1");
+   const continuity=JSON.parse(await canvas.getAttribute("data-test-visual-continuity"));
+   assert.ok(continuity.checks>0,"unchanged scene objects must span rendered turn boundaries");
+   assert.deepEqual(continuity.failures,[],"persistent scene meshes must remain ready and retain identity at the turn boundary");
    assert.equal(await unlocking.getAttribute("data-required"),String(required));
    assert.equal(await unlocking.evaluate(el=>el.style.getPropertyValue("--activity-progress")),"50%");
    // HUD must be above its actual projected ship, and not part of the command bar.

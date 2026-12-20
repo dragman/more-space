@@ -105,7 +105,10 @@ const cargoKey=new DirectionalLight("cargo-key",new Vector3(-1,-2,-1),scene);car
 const openSalvageMat=material("opened-salvage",new Color3(.24,.95,.85));openSalvageMat.emissiveColor=new Color3(.05,.65,.53);
 const enemyMat=material("hostile",new Color3(.8,.2,.2));enemyMat.emissiveColor=new Color3(.25,.02,.02);
 let selected=0;let selectedIds:number[]=[];let multiSelect=false;const groupOrders=new FormationOrders();let visible=new Set<string>();let orders=new Map<number,string[]>();let units=new Map<number,TransformNode>();
-let sensorGrid:Mesh|null=null,planningGrid:Mesh|null=null,highlight:Mesh|null=null,signatureGrid:Mesh|null=null,chargingGrid:Mesh|null=null;let extras:Mesh[]=[];let cargoRoots:Mesh[]=[];let lastHover="";
+let sensorGrid:Mesh|null=null,planningGrid:Mesh|null=null,highlight:Mesh|null=null,signatureGrid:Mesh|null=null,chargingGrid:Mesh|null=null;type CargoVisual={root:Mesh;ring:Mesh;open:boolean;kind:LootKind};
+const cargoVisuals=new Map<string,CargoVisual>();
+const exitVisuals=new Map<string,Mesh>();
+let sensorKey="";let lastHover="";
 const friendly=()=>log.units.filter(u=>u.hp>0&&u.team_id===0);
 const friendlyAtCell=(id:string)=>friendly().find(u=>(u.occupied_cells??[u.pos]).some(p=>p.id===id));
 const formations=()=>campaign?.deployment?.formations??[];
@@ -156,8 +159,7 @@ function setTactical(reason:string){
  else {tacticalOverlay.beginMovement();movementOverlay.setRoutes([]);}
 }
 function refreshModeGrid(){
- sensorGrid?.dispose(false,true);
- sensorGrid=coverageMesh("sensor-coverage",visible);
+ syncSensorGrid();
  planningGrid?.dispose(false,true);planningGrid=null;
  lastHover="";
  updateTacticalGrid();
@@ -359,11 +361,19 @@ if(manoeuvreRadius>log.grid_radius){
  const outer=cells.filter(c=>Math.max(Math.abs(c.q),Math.abs(c.r),Math.abs(c.q+c.r))===manoeuvreRadius);
  makeGrid("manoeuvre-outer-limit",outer,new Color3(.30,.10,.13),.035);
 }
-const coverageMesh=(name:string,ids:ReadonlySet<string>)=>{
- if(!tactical)return null;
+const coverageCells=(ids:ReadonlySet<string>)=>{
+ if(!tactical)return [];
  const engaged=campaign?engagementZones(log,visible):[];
- return makeGrid(name,cells.filter(c=>ids.has(c.id)&&(!engaged.length||engaged.some(z=>travelDistance(c,z.ship.pos)<=z.radius))),new Color3(.17,.40,.58),.038);
+ return cells.filter(c=>ids.has(c.id)&&(!engaged.length||engaged.some(z=>travelDistance(c,z.ship.pos)<=z.radius)));
 };
+const coverageMesh=(name:string,ids:ReadonlySet<string>)=>makeGrid(name,coverageCells(ids),new Color3(.17,.40,.58),.038);
+function syncSensorGrid(){
+ const locations=coverageCells(visible),key=locations.map(c=>c.id).join(",");
+ if(key===sensorKey&&(sensorGrid!==null||!locations.length))return;
+ sensorGrid?.dispose(false,true);
+ sensorGrid=makeGrid("sensor-coverage",locations,new Color3(.17,.40,.58),.038);
+ sensorKey=key;
+}
 function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
  for(const [id,u] of units){if(!ships.some(s=>s.id===id&&s.hp>0&&(s.team_id===0||observed.has(s.pos.id)))){u.dispose();units.delete(id);}}
  for(const u of ships.filter(u=>u.hp>0&&(u.team_id===0||observed.has(u.pos.id)))){
@@ -391,8 +401,7 @@ const recalc=(rebuildGrid=true)=>{
  signatureGrid=makeGrid("extraction-signature",zones.filter(z=>detected.has(z.id)).flatMap(z=>z.cells),new Color3(1,.66,.25),.20);
  chargingGrid=makeGrid("charging-drives",friendly().filter(u=>chargeState(u.id)?.zone_id!=null).map(u=>u.pos),new Color3(.3,1,.95),.20);
  canvas.dataset.chargingCount=String(friendly().filter(u=>chargeState(u.id)?.zone_id!=null).length);
- if(rebuildGrid){sensorGrid?.dispose(false,true);sensorGrid=coverageMesh("sensor-coverage",visible);}
- for(const m of extras)m.dispose();extras=[];cargoRoots=[];
+ if(rebuildGrid)syncSensorGrid();
  // Shape and colour distinguish open, non-empty containers from sealed ones.
  const confirmed=new Map<string,{pos:Cell;open:boolean;kind:LootKind}>();
  for(const l of log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id))){
@@ -401,13 +410,23 @@ const recalc=(rebuildGrid=true)=>{
   confirmed.set(l.pos.id,{pos:l.pos,open:open||!!existing?.open,kind:existing?.kind??l.kind});
  }
  canvas.dataset.openLootCount=String([...confirmed.values()].filter(l=>l.open).length);
- for(const {pos,open,kind} of confirmed.values()){
-  const mat=open?openSalvageMat:salvageMat;
-  const root=new Mesh("cargo-capsule",scene);root.position=world(pos,.78);root.isPickable=false;extras.push(root);cargoRoots.push(root);
-  buildSalvage(scene,root,kind,open,cargoHullMat,cargoFrameMat,open?cargoMaterials.open:cargoMaterials.sealed);
-  const ring=MeshBuilder.CreateTorus(open?"opened-salvage-ring":"salvage-ring",{diameter:open?2.02:1.9,thickness:open?.17:.09,tessellation:24},scene);ring.position=world(pos,.08);ring.material=mat;ring.isPickable=false;extras.push(ring);
+ // Retain unchanged scene objects across snapshot reconciliation. Rebuilding
+ // their geometry each turn can leave a frame waiting for a new material/effect.
+ for(const [id,visual] of cargoVisuals){
+  const next=confirmed.get(id);
+  if(!next||next.open!==visual.open||next.kind!==visual.kind){visual.root.dispose();visual.ring.dispose();cargoVisuals.delete(id);}
  }
- for(const x of log.exits.filter(x=>!zoneByCell.has(x.pos.id))){const m=MeshBuilder.CreateCylinder("extraction",{height:.06,diameter:.8,tessellation:3},scene);m.position=world(x.pos,.05);m.material=ownedMat;m.isPickable=false;extras.push(m);}
+ for(const {pos,open,kind} of confirmed.values()){
+  if(cargoVisuals.has(pos.id))continue;
+  const mat=open?openSalvageMat:salvageMat;
+  const root=new Mesh("cargo-capsule",scene);root.position=world(pos,.78);root.isPickable=false;
+  buildSalvage(scene,root,kind,open,cargoHullMat,cargoFrameMat,open?cargoMaterials.open:cargoMaterials.sealed);
+  const ring=MeshBuilder.CreateTorus(open?"opened-salvage-ring":"salvage-ring",{diameter:open?2.02:1.9,thickness:open?.17:.09,tessellation:24},scene);ring.position=world(pos,.08);ring.material=mat;ring.isPickable=false;
+  cargoVisuals.set(pos.id,{root,ring,open,kind});
+ }
+ const exits=log.exits.filter(x=>!zoneByCell.has(x.pos.id));
+ for(const [id,mesh] of exitVisuals)if(!exits.some(x=>x.pos.id===id)){mesh.dispose();exitVisuals.delete(id);}
+ for(const x of exits)if(!exitVisuals.has(x.pos.id)){const m=MeshBuilder.CreateCylinder("extraction",{height:.06,diameter:.8,tessellation:3},scene);m.position=world(x.pos,.05);m.material=ownedMat;m.isPickable=false;exitVisuals.set(x.pos.id,m);}
  syncShips(log.units,visible);
  updateTacticalGrid();
  canvas.dataset.visibleCells=String(visible.size);canvas.dataset.shipCount=String(units.size);canvas.dataset.turn=String(log.turn);
@@ -965,8 +984,7 @@ function setResolvedTrails(p:Playback){
 function finishPlayback(p:Playback){
  combatEffects.clear();
  if(p.fade)for(const mesh of [p.fade.common,p.fade.leaving,p.fade.entering])mesh?.dispose(false,true);
- sensorGrid?.dispose(false,true);
- sensorGrid=coverageMesh("sensor-coverage",visible);
+ syncSensorGrid();
  playback=null;
  canvas.dataset.playing="false";
  canvas.dataset.playbackPhase="idle";
@@ -1055,7 +1073,7 @@ function tickPlayback(now:number){
   log=p.resolved;recalc(false);setResolvedTrails(p);
   const diff=coverageChanges(p.beforeVisible,p.afterVisible);
   if(!tactical||reducedMotion||(!diff.entering.size&&!diff.leaving.size)){finishPlayback(p);return;}
-  sensorGrid?.dispose(false,true);sensorGrid=null;
+  sensorGrid?.dispose(false,true);sensorGrid=null;sensorKey="";
   p.fade={common:coverageMesh("sensor-common",diff.common),leaving:coverageMesh("sensor-leaving",diff.leaving),entering:coverageMesh("sensor-entering",diff.entering),start:now};
   if(p.fade.entering)p.fade.entering.visibility=0;
   canvas.dataset.playbackPhase="coverage";
@@ -1138,6 +1156,27 @@ void shipModels.load().then(count=>{
  modelsSettled=true;
 });
 let ready=false;
+// Test-only observation of consecutive actual render frames. Compare unchanged
+// visual states, not merely snapshots at the beginning/end of playback.
+type VisualFrameEntry={identity:string;shown:boolean;state:string};
+let previousVisualFrame=new Map<string,VisualFrameEntry>(),previousVisualTurn=-1;
+let continuityChecks=0,continuityFailures:string[]=[];
+function observePersistentVisuals(){
+ const current=new Map<string,VisualFrameEntry>();
+ for(const [id,v] of cargoVisuals)current.set("cargo:"+id,{identity:v.root.uniqueId+":"+v.ring.uniqueId,state:v.kind+":"+v.open,shown:v.root.isEnabled()&&v.ring.isEnabled()&&v.ring.isVisible&&v.ring.isReady()&&v.root.getChildMeshes().every(m=>m.isEnabled()&&m.isVisible&&m.isReady())});
+ for(const [id,m] of exitVisuals)current.set("exit:"+id,{identity:String(m.uniqueId),state:"exit",shown:m.isEnabled()&&m.isVisible&&m.isReady()});
+ if(sensorGrid&&gridRevealStart===undefined&&!playback?.fade)current.set("sensor",{identity:String(sensorGrid.uniqueId),state:sensorKey,shown:sensorGrid.isEnabled()&&sensorGrid.isVisible&&sensorGrid.visibility>0&&sensorGrid.isReady()});
+ if(previousVisualTurn>=0){
+  for(const [id,v] of current){
+   const previous=previousVisualFrame.get(id);
+   if(!previous||previous.state!==v.state||!previous.shown)continue;
+   if(previousVisualTurn!==log.turn)continuityChecks++;
+   if(previous.identity!==v.identity||!v.shown)continuityFailures.push(id+" at turn "+log.turn);
+  }
+ }
+ previousVisualFrame=current;previousVisualTurn=log.turn;
+ canvas.dataset.testVisualContinuity=JSON.stringify({checks:continuityChecks,failures:continuityFailures});
+}
 engine.runRenderLoop(()=>{
  tickKeyboardCamera();
  try{tickPlayback(performance.now());}
@@ -1155,8 +1194,9 @@ engine.runRenderLoop(()=>{
   if(sensorGrid&&!playback)sensorGrid.visibility=progress;
   if(progress>=1)gridRevealStart=undefined;
  }
- if(!reducedMotion)for(const root of cargoRoots){root.rotation.x=performance.now()*.00016;root.rotation.y=.32;}
+ if(!reducedMotion)for(const {root} of cargoVisuals.values()){root.rotation.x=performance.now()*.00016;root.rotation.y=.32;}
  scene.render();
+ if(params.has("test"))observePersistentVisuals();
  audio.updateCamera(cam.radius);
  // Use rendered positions, not hidden canonical contacts. Blend the nearest
  // four hulls into a single engine bed rather than allocating per-ship voices.
