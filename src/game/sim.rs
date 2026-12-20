@@ -782,8 +782,7 @@ impl SimState {
             }
         }
 
-        // Reassemble player groups before generating salvage or extraction zones.
-        // Keep the validated legacy deployment if a compact body cannot fit.
+        // Assemble player groups before generating salvage or extraction zones.
         if campaign {
             if let Some(groups) = groups {
                 let mut partition = std::collections::BTreeMap::<u32, Vec<u32>>::new();
@@ -798,14 +797,13 @@ impl SimState {
                     let preferred = first.pos;
                     let heading = first.heading;
                     let blocked = self.movement_blockers(&ids, BlockerKnowledge::Actual);
-                    if let Some(layout) = formation_body::fit_deployment_layout(
+                    let layout = formation_body::fit_deployment_layout(
                         &self.grid, &members, heading, preferred, &blocked
-                    ) {
-                        for (id, pos) in layout {
+                    ).expect("deployment grid has room for compact player formation");
+                    for (id, pos) in layout {
                             let unit = self.units.iter_mut().find(|u| u.id == id).unwrap();
                             unit.pos = pos;
                             unit.heading = heading;
-                        }
                     }
                 }
             }
