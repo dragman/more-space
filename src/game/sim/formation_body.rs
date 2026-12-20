@@ -190,8 +190,10 @@ pub(super) fn deployment_layout(
     let mut ids = HashSet::new();
     if sorted.iter().any(|(id, _)| !ids.insert(*id)) { return None; }
     let mut placed: Vec<(u32, CubeCoord, HullDimensions, WorldTicks)> = Vec::new();
+    let mut occupied = HashSet::<CubeCoord>::new();
     let orientation = turns(heading);
     for (id, dimensions) in sorted {
+        let raster = Footprint::from_dimensions(dimensions, CELL_STEP_TICKS);
         let mut best = None;
         for radius in 0..=max_radius {
             for q in -radius..=radius {
@@ -202,6 +204,12 @@ pub(super) fn deployment_layout(
                         .add(centre_offset(dimensions, heading))
                         .rotated((6-orientation)%6);
                     if !placed.iter().all(|(_, _, d, c)| hulls_disjoint(*d, dimensions, centre.sub(*c))) { continue; }
+                    // Require the new raster to touch the existing union.
+                    // Raster overlap is legal when physical hulls are disjoint.
+                    if !occupied.is_empty() && !raster.cells_at(at, heading).any(|p| {
+                        occupied.contains(&p) || [(1,-1,0),(1,0,-1),(0,1,-1),(-1,1,0),(-1,0,1),(0,-1,1)]
+                            .iter().any(|&(x,y,z)| occupied.contains(&CubeCoord::new(p.x+x,p.y+y,p.z+z)))
+                    }) { continue; }
                     let distance: i128 = placed.iter().map(|(_, _, _, c)| {
                         let delta = centre.sub(*c);
                         let q = i128::from(delta.q);
@@ -217,6 +225,7 @@ pub(super) fn deployment_layout(
             if best.is_some() { break; }
         }
         let (_, at, centre) = best?;
+        occupied.extend(raster.cells_at(at, heading));
         placed.push((id, at, dimensions, centre));
     }
     let mut result: Vec<_> = placed.into_iter().map(|(id, at, _, _)| (id, at)).collect();
