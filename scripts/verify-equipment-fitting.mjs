@@ -34,10 +34,12 @@ let moved=taken;
 for(let i=0;i<25&&moved.units.find(u=>u.id===1)?.pos.id!==exit;i++)moved=turn({moves:[{unit_ids:[1],to_cell_id:Number(exit)}]});
 assert.equal(moved.units.find(u=>u.id===1).pos.id,exit);
 let charging=turn({moves:[],extraction:[{unit_ids:[1],start:true}]});
-for(let i=0;i<8&&charging.units.some(u=>u.id===1);i++)charging=turn({moves:[]});
+const trace=log=>console.log("[equipment extraction]",JSON.stringify({unit:log.units.find(u=>u.id===1),events:log.events}));
+trace(charging);
+for(let i=0;i<8&&charging.units.some(u=>u.id===1);i++){charging=turn({moves:[]});trace(charging);}
 assert.ok(!charging.units.some(u=>u.id===1));
 const settlement=unwrap(wasm.campaign_settle(false));
-assert.equal(settlement.recovered_modules.length,1);
+assert.equal(settlement.recovered_modules.length,1,JSON.stringify(settlement));
 const module=settlement.recovered_modules[0];
 assert.equal(module.kind,"improved_propulsion");
 assert.equal(state().stash[0].id,module.id);
