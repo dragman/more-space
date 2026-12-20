@@ -916,6 +916,14 @@ fn campaign_dreadnaughts_deploy_with_clear_oriented_footprints() {
         let sim=SimState::new_formed(&mut rng,SimConfig::default(),&BTreeMap::new(),None,true,
             DeploymentEnvironment::for_encounter(seed,seed),seed,&BTreeMap::new());
         let mut occupied=HashSet::new();
+        let player: Vec<_> = sim.units.iter().filter(|u| u.team_id == 0).collect();
+        let external = sim.movement_blockers(&player.iter().map(|u| u.id).collect::<Vec<_>>(), BlockerKnowledge::Actual);
+        if player.len() > 1 {
+            let body = super::formation_body::FormationBody::join(&sim.grid, &player, &external)
+                .expect("compact player formation must join");
+            assert!(body.physically_disjoint());
+            assert!(body.fits(&sim.grid, body.pose(), &external));
+        }
         let mut clearance=HashSet::new();
         assert!(sim.units.iter().any(|u|u.archetype==AiArchetype::Dreadnaught));
         for unit in &sim.units {
@@ -924,11 +932,24 @@ fn campaign_dreadnaughts_deploy_with_clear_oriented_footprints() {
             let local:HashSet<_>=HexHeading::ALL.into_iter().flat_map(|h|unit.footprint.cells_at(unit.pos,h)).collect();
             for cell in local {
                 assert!(sim.grid.in_bounds(&cell));
-                assert!(clearance.insert(cell),"overlapping turning clearance at seed {seed}");
+                if unit.team_id != 0 {
+                    assert!(clearance.insert(cell),"overlapping rival turning clearance at seed {seed}");
+                }
             }
             for cell in unit.occupied_cells() {
                 assert!(sim.grid.in_bounds(&cell));
-                assert!(occupied.insert(cell),"overlapping hulls at seed {seed}");
+                occupied.insert(cell);
+            }
+        }
+        for unit in &player {
+            for cell in unit.occupied_cells() {
+                assert!(!external.contains(&cell), "player overlaps external blocker at seed {seed}");
+            }
+        }
+        let mut rival_occupied = HashSet::new();
+        for unit in sim.units.iter().filter(|u| u.team_id != 0) {
+            for cell in unit.occupied_cells() {
+                assert!(rival_occupied.insert(cell), "overlapping rival hulls at seed {seed}");
             }
         }
         assert!(sim.loot.iter().all(|l|!occupied.contains(&l.pos)));
