@@ -178,6 +178,34 @@ impl FormationBody {
 /// placed first; IDs break ties. Candidate berths minimise the enclosing
 /// anchor radius, then distance to existing hulls. Physical overlap uses
 /// the same exact separating-axis predicate as rigid-body navigation.
+/// Translate a compact layout as a whole, preserving relative berths.
+/// Search orderable anchors nearest the preferred deployment point first.
+#[allow(dead_code)]
+pub(super) fn fit_deployment_layout(
+    grid: &Grid,
+    members: &[(u32, HullDimensions)],
+    heading: HexHeading,
+    preferred: CubeCoord,
+    blocked: &HashSet<CubeCoord>,
+) -> Option<Vec<(u32, CubeCoord)>> {
+    let layout = deployment_layout(members, heading, grid.radius as i32)?;
+    let mut anchors: Vec<_> = grid.cells.iter().map(|c| c.coord).collect();
+    anchors.sort_by_key(|c| (super::cube_distance(c, &preferred), c.x, c.z));
+    for anchor in anchors {
+        let translated: Vec<_> = layout.iter().map(|(id, p)| {
+            (*id, CubeCoord::new(p.x+anchor.x, p.y+anchor.y, p.z+anchor.z))
+        }).collect();
+        if translated.iter().all(|(id, at)| {
+            let dimensions = members.iter().find(|(member, _)| member == id).unwrap().1;
+            grid.orderable(at) && Footprint::from_dimensions(dimensions, CELL_STEP_TICKS)
+                .fits(grid, *at, heading, blocked)
+        }) {
+            return Some(translated);
+        }
+    }
+    None
+}
+
 #[allow(dead_code)]
 pub(super) fn deployment_layout(
     members: &[(u32, HullDimensions)],
