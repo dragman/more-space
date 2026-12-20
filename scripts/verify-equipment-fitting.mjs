@@ -56,11 +56,11 @@ function recoverFixture(){
   assert.equal(module.integrity,discovered.module.integrity);
   assert.equal(state().stash[0].id,module.id);
   console.log("Equipment recovery fixture seed",seed);
-  return module;
+  return {module, scoutMovementRange:scout.movement_range};
  }
  throw Error("No deterministic damaged propulsion recovery fixture");
 }
-const module=recoverFixture();
+const {module,scoutMovementRange}=recoverFixture();
 const def=definition(catalogue,module.kind);
 assert.match(moduleBonuses(def),/\+1 movement/);
 const scout=state().fleet.find(s=>s.id===1);
@@ -130,7 +130,7 @@ try{
  assert.equal(state().stash.length,0);
  const deployed=unwrap(wasm.campaign_deploy_formed(598n,"[1,2]"));
  assert.equal(deployed.units.find(u=>u.id===2).movement_range,2);
- assert.equal(deployed.units.find(u=>u.id===1).movement_range,start.units.find(u=>u.id===1).movement_range);
+ assert.equal(deployed.units.find(u=>u.id===1).movement_range,scoutMovementRange);
  assert.equal(JSON.parse(wasm.campaign_unfit(2,"propulsion")).ok,false,"cannot refit on expedition");
 }finally{if(previousDocument===undefined)delete globalThis.document;else globalThis.document=previousDocument;}
 unwrap(wasm.init_campaign());
