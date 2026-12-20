@@ -726,7 +726,7 @@ impl SimState {
                     }
                 }
                 let footprint = if campaign { Footprint::for_campaign_hull(archetype) } else { Footprint::default() };
-                if campaign && *team_id == 0 && groups.is_some() {
+                if campaign {
                     let mut unit = self.make_unit(*team_id, archetype, anchor, stats);
                     unit.footprint = footprint;
                     unit.fitted_modules = fitted;
@@ -734,24 +734,9 @@ impl SimState {
                     staged.push(unit);
                     continue;
                 }
-                let mut blocked = self.movement_blockers(&[], BlockerKnowledge::Actual);
-                // Deployment must leave clearance for every member to pivot.
-                // Reserve the possible local poses of already placed hulls,
-                // not just their initial heading. This prevents rigid fleets
-                // spawning in an immovable packed configuration.
-                if campaign {
-                    for unit in &self.units {
-                        for heading in HexHeading::ALL {
-                            blocked.extend(unit.footprint.cells_at(unit.pos,heading));
-                        }
-                    }
-                }
+                let blocked = self.movement_blockers(&[], BlockerKnowledge::Actual);
                 let id=self.next_unit_id;
-                let fits=|c:&CubeCoord| if campaign {
-                    HexHeading::ALL.into_iter().all(|heading|footprint.fits(&self.grid,*c,heading,&blocked))
-                } else {
-                    footprint.fits(&self.grid,*c,HexHeading::at_spawn(id,c),&blocked)
-                };
+                let fits=|c:&CubeCoord| footprint.fits(&self.grid,*c,HexHeading::at_spawn(id,c),&blocked);
                 let preferred = if idx == 0 {
                     anchor
                 } else if team_idx == 0 {
@@ -791,7 +776,8 @@ impl SimState {
             }
             if !staged.is_empty() {
                 let mut partition = std::collections::BTreeMap::<u32, Vec<usize>>::new();
-                for (idx, &group) in groups.unwrap().iter().enumerate() {
+                for idx in 0..staged.len() {
+                    let group = if *team_id == 0 { groups.map_or(0, |g| g[idx]) } else { 0 };
                     partition.entry(group).or_default().push(idx);
                 }
                 let mut blocked = self.movement_blockers(&[], BlockerKnowledge::Actual);
@@ -803,7 +789,7 @@ impl SimState {
                     let heading = staged[indices[0]].heading;
                     let layout = formation_body::fit_deployment_layout(
                         &self.grid, &members, heading, anchor, &blocked
-                    ).expect("deployment grid has room for compact player formation");
+                    ).expect("deployment grid has room for compact formation");
                     for (id, pos) in layout {
                         let unit = staged.iter_mut().find(|u| u.id == id).unwrap();
                         unit.pos = pos;
