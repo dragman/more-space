@@ -1,15 +1,8 @@
 //! Native, offline runner using the same fleet encounters as the game.
 use crate::game::{sim::{CellRef, SimConfig, SimEvent, UnitView}, Game};
 use serde::Serialize;
-use crate::game::{agent::{Agent, ExtractionFirst, ExpeditionAgent, ExpeditionStyle, SelectiveHunter}, protocol::CommandReply};
+pub use crate::game::sim::FleetProfile as Policy;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Policy { Fleet, ExtractionFirst, Explorer, Opportunist, Cautious, Greedy, Hunter, SelectiveHunter }
-impl Policy {
-    pub fn name(self) -> &'static str {
-        match self { Self::Fleet => "fleet-ai", Self::ExtractionFirst => "extraction-first", Self::Explorer => "explorer", Self::Opportunist => "opportunist", Self::Cautious => "cautious", Self::Greedy => "greedy", Self::Hunter => "hunter", Self::SelectiveHunter => "selective-hunter" }
-    }
-}
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,20 +156,18 @@ pub fn run_with_policy(seed: u64, max_turns: u32, timeline: bool, policy: Policy
 }
 
 pub fn run_ecosystem(seed: u64, max_turns: u32, timeline: bool, policy: Policy, population: Population) -> Report {
-    assert!(policy != Policy::Fleet, "ecosystem requires observation-based policies");
     run_game(Game::new(seed), seed, max_turns, timeline, policy, Some(population))
 }
 
 fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: Policy, population: Option<Population>) -> Report {
-    let mut agent = make_agent(policy);
     let initial = game.snapshot();
-    let mut joint_agents: Vec<(u8, Box<dyn Agent>)> = Vec::new();
+    game.set_fleet_profile(0, policy);
     let mut team_policies = BTreeMap::new();
     if let Some(pop) = population {
         for (index, team) in initial.teams.iter().enumerate() {
             let p = if team.id == 0 { policy } else { pop.opponent(index.saturating_sub(1), seed) };
             team_policies.insert(team.id, p.name());
-            joint_agents.push((team.id, make_agent(p)));
+            game.set_fleet_profile(team.id, p);
         }
     }
     let owners: BTreeMap<u32, u8> =
@@ -195,24 +186,7 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: P
     let mut turns = 0;
     let mut summaries = Vec::new();
     while turns < max_turns && if population.is_some() { teams.values().any(|t| t.remaining > 0) } else { teams[&0].remaining > 0 } {
-        let log = if population.is_some() {
-            // Collect every decision at the same revision before any mutation.
-            let orders = joint_agents.iter_mut().map(|(id, agent)| {
-                let obs = game.observation(*id).expect("team exists");
-                (*id, agent.decide(&obs))
-            }).collect();
-            game.step_joint(orders).expect("complete valid joint orders")
-        } else { match policy {
-            Policy::Fleet => game.step_fleet_ai(),
-            Policy::ExtractionFirst | Policy::Explorer | Policy::Opportunist | Policy::Cautious | Policy::Greedy | Policy::Hunter | Policy::SelectiveHunter => {
-                let observation = game.observation(0).expect("controlled team exists");
-                let intent = agent.decide(&observation);
-                match game.step_agent(0, intent) {
-                    CommandReply::Accepted(reply) => reply.resolved_turn.expect("resolved turn"),
-                    CommandReply::Rejected(reply) => panic!("invalid agent intent: {:?}", reply),
-                }
-            }
-        }};
+        let log = game.step_fleet_ai();
         turns = log.turn;
         let mut summary = TurnSummary {
             turn: turns, moves: 0, attacks: 0, destroyed: 0, extracted: 0,
@@ -335,10 +309,7 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: P
         agent: policy.name(),
         population: population.map(Population::name),
         team_policies,
-        information_model: if population.is_some() { "all teams use own units, known exits, team beliefs and current visible contacts; simultaneous movement orders" } else { match policy {
-            Policy::Fleet => "all teams use the canonical sensor-limited fleet controller",
-            Policy::ExtractionFirst | Policy::Explorer | Policy::Opportunist | Policy::Cautious | Policy::Greedy | Policy::Hunter | Policy::SelectiveHunter => "team 0 uses own units, known exits, team beliefs and current visible contacts; opponents use the canonical fleet AI",
-        }},
+        information_model: "all teams use the canonical sensor-limited fleet controller with simultaneous formed orders",
         config: game.config().clone(),
         max_turns,
         controlled_team: 0,
@@ -353,20 +324,6 @@ fn run_game(mut game: Game, seed: u64, max_turns: u32, timeline: bool, policy: P
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn restricted_observation_and_extraction_policy() {
-        let mut game = Game::new(42);
-        let obs = game.observation(0).unwrap();
-        assert!(obs.own_units.iter().all(|u| u.team_id == 0));
-        assert!(game.observation(u8::MAX).is_none());
-        let json = serde_json::to_value(&obs).unwrap();
-        for key in ["units", "loot", "events", "teams"] { assert!(json.get(key).is_none()); }
-        let intent = ExtractionFirst::default().decide(&obs);
-        assert_eq!(intent.unit_intents.len(), obs.own_units.len());
-        assert!(matches!(game.step_agent(0, intent), CommandReply::Accepted(_)));
-        assert_eq!(game.revision(), 1);
-    }
 
     #[test]
     fn extraction_policy_is_repeatable() {
@@ -448,18 +405,6 @@ mod tests {
     }
 }
 
-fn make_agent(policy: Policy) -> Box<dyn Agent> {
-    match policy {
-        Policy::Fleet | Policy::ExtractionFirst => Box::new(ExtractionFirst::default()),
-        Policy::Explorer => Box::new(ExpeditionAgent::new(ExpeditionStyle::Explorer)),
-        Policy::Opportunist => Box::new(ExpeditionAgent::new(ExpeditionStyle::Opportunist)),
-        Policy::Cautious => Box::new(ExpeditionAgent::new(ExpeditionStyle::Cautious)),
-        Policy::Greedy => Box::new(ExpeditionAgent::new(ExpeditionStyle::Greedy)),
-        Policy::Hunter => Box::new(ExpeditionAgent::new(ExpeditionStyle::Hunter)),
-        Policy::SelectiveHunter => Box::new(SelectiveHunter::default()),
-    }
-}
-
 pub use crate::game::strategy::{Fitting, Strategy};
 
 #[derive(Debug, Serialize)]
@@ -509,7 +454,6 @@ pub fn run_salvage_campaign(seed: u64, expeditions: u32, max_turns: u32, policy:
 pub fn run_strategic_campaign(seed:u64, expeditions:u32, max_turns:u32, policy:Policy, fitting:Fitting,
     module_salvage:bool, strategy:Strategy) -> Result<CampaignReport, &'static str> {
     use crate::game::campaign::Campaign;
-    if policy == Policy::Fleet { return Err("campaign requires an observation-based policy"); }
     if expeditions == 0 || max_turns == 0 { return Err("positive expedition and turn limits required"); }
     seed.checked_add(u64::from(expeditions - 1)).ok_or("seed range overflows")?;
     let mut campaign = if module_salvage { Campaign::default() } else { Campaign::cash_only() };
@@ -520,13 +464,10 @@ pub fn run_strategic_campaign(seed:u64, expeditions:u32, max_turns:u32, policy:P
         let (equipment_cost, module_repair_cost, fitting_repair_cost) = prepare_fleet(&mut campaign, &ids, fitting, strategy)?;
         let before = campaign.view();
         campaign.deploy_formed(seed + u64::from(offset), &ids)?;
-        let mut agent = make_agent(policy);
+        campaign.set_fleet_profile(policy)?;
         for _ in 0..max_turns {
             if campaign.ready_to_settle() { break; }
-            let obs = campaign.observation().ok_or("missing observation")?;
-            if !matches!(campaign.step_agent(agent.decide(&obs))?, CommandReply::Accepted(_)) {
-                return Err("agent command rejected");
-            }
+            campaign.step_fleet_ai()?;
         }
         let settlement = campaign.settle(true)?;
         let (repair_cost, replacement_cost, expansion_cost) = reinvest(&mut campaign, strategy)?;
@@ -543,6 +484,8 @@ mod strategic_tests {
     use super::*;
     #[test]
     fn formed_campaign_exercises_charging() {
+        let canonical = run_campaign(42, 1, 2, Policy::Fleet).unwrap();
+        assert_eq!(canonical.rounds.len(), 1);
         let a=run_strategic_campaign(42,1,12,Policy::ExtractionFirst,Fitting::Budget,false,Strategy::Fixed).unwrap();
         let b=run_strategic_campaign(42,1,12,Policy::ExtractionFirst,Fitting::Budget,false,Strategy::Fixed).unwrap();
         assert_eq!(serde_json::to_string(&a).unwrap(),serde_json::to_string(&b).unwrap());
@@ -572,12 +515,14 @@ mod ecosystem_tests {
     use super::*;
     #[test]
     fn all_team_experiment_is_repeatable_and_conserves_cargo() {
+        let canonical = run_ecosystem(42, 2, false, Policy::Fleet, Population::Mixed);
+        assert_eq!(canonical.team_policies[&0], "fleet-ai");
         for pop in [Population::Mixed, Population::Salvagers, Population::Predators, Population::Cautious] {
             let a = run_ecosystem(42, 60, true, Policy::Opportunist, pop);
             let b = run_ecosystem(42, 60, true, Policy::Opportunist, pop);
             assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap());
             assert_eq!(a.team_policies.len(), a.teams.len());
-            assert!(a.team_policies.values().all(|p| *p != "fleet-ai"));
+            assert_eq!(a.team_policies[&0], "opportunist");
             assert!(a.turns == 60 || a.teams.iter().all(|t| t.remaining == 0));
             for t in a.teams {
                 assert_eq!(t.initial_units, t.extracted+t.destroyed+t.remaining);

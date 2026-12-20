@@ -417,9 +417,6 @@ impl Campaign {
     pub fn snapshot(&self) -> Option<TurnLog> {
         self.active.as_ref()?.game.as_ref().map(Game::snapshot)
     }
-    pub(crate) fn observation(&self) -> Option<super::agent::TeamObservation> {
-        self.active.as_ref()?.game.as_ref()?.observation(0)
-    }
     pub fn submit(&mut self, command_id: u64, expected_revision: u64, intent: TeamTurnIntent) -> Result<CommandReply, &'static str> {
         self.submit_unit_orders(command_id,expected_revision,intent)
     }
@@ -430,13 +427,10 @@ impl Campaign {
         self.submit_formation_turn(command_id,expected_revision,super::formation::FormationTurn{moves:orders,extraction:Vec::new(),loot:Vec::new(),cargo_moves:Vec::new(),cargo_transfers:Vec::new()})
     }
     pub fn submit_formation_turn(&mut self,command_id:u64,expected_revision:u64,turn:super::formation::FormationTurn)->Result<CommandReply,&'static str>{
-        self.resolve_formation_turn(command_id,expected_revision,turn,true)
+        self.resolve_formation_turn(command_id,expected_revision,turn)
     }
 
-    // Human commands are transactional planning requests. Native policy agents
-    // instead choose once per simulation tick: a blocked attempt is an elapsed
-    // tick, just as before, rather than aborting the entire headless campaign.
-    fn resolve_formation_turn(&mut self,command_id:u64,expected_revision:u64,turn:super::formation::FormationTurn,validate_known_routes:bool)->Result<CommandReply,&'static str>{
+    fn resolve_formation_turn(&mut self,command_id:u64,expected_revision:u64,turn:super::formation::FormationTurn)->Result<CommandReply,&'static str>{
         let orders=turn.moves;
         let active=self.active.as_mut().ok_or("no active expedition")?;
         if let Some(reply)=active.formation_replies.get(&command_id){return Ok(reply.clone());}
@@ -457,7 +451,7 @@ impl Campaign {
         let revision=game.revision();
         let rejection=if expected_revision!=revision {
             Some((RejectReason::RevisionMismatch,None))
-        } else if validate_known_routes {
+        } else {
             orders.iter().find_map(|order|{
                 let request=super::sim::RouteRequest{unit_ids:order.unit_ids.clone(),targets:vec![order.to_cell_id]};
                 match game.preview_route(&request) {
@@ -466,7 +460,7 @@ impl Campaign {
                     Err(reason)=>Some((RejectReason::InvalidIntent,Some(reason.to_string()))),
                 }
             })
-        } else {None};
+        };
         if let Some((reason,detail))=rejection {
             let reply=CommandReply::Rejected(RejectedReply{current_revision:revision,reason,detail});
             active.formation_replies.insert(command_id,reply.clone());
@@ -540,47 +534,27 @@ impl Campaign {
         Ok(log)
     }
 
-    pub(crate) fn step_agent(&mut self, intent:TeamTurnIntent)->Result<CommandReply,&'static str>{
-        // Policy agents have move/hold intents. Convert deliberate holds at
-        // adjacent containers into the same open and instant-take actions.
-        let snapshot=self.snapshot().ok_or("no active expedition")?;
-        let mut open=Vec::new();
-        let mut containers=BTreeSet::new();
-        for action in &intent.unit_intents {
-            let id=match action {UnitIntent::Hold{unit_id}=>*unit_id,
-                UnitIntent::Move{unit_id,to_cell_id} if snapshot.units.iter().any(|u|u.id==*unit_id&&u.pos.id==to_cell_id.to_string())=>*unit_id,
-                _=>continue};
-            let Some(unit)=snapshot.units.iter().find(|u|u.id==id&&u.team_id==0)else{continue;};
-            if self.active.as_ref().and_then(|a|a.game.as_ref()).and_then(|g|g.extraction_zone(&[id])).is_some(){continue;}
-            let dist=|n:&super::sim::LootView|{let q=n.pos.q-unit.pos.q;let r=n.pos.r-unit.pos.r;q.abs().max(r.abs()).max((q+r).abs())};
-            for node in snapshot.loot.iter().filter(|n|!n.claimed&&dist(n)<=1){
-                if containers.contains(&node.container_id){continue;}
-                if node.progress<node.required {
-                    if unit.inventory_used<unit.inventory_slots||unit.cargo.iter().any(|c|c.module.is_none()){
-                        open.push(super::formation::LootOrder{unit_id:id,loot_id:node.id,cargo_cell:None});
-                        containers.insert(node.container_id);break;
-                    }
-                }else{
-                    for cell in 0..unit.inventory_slots{
-                        let rev=self.revision()?;
-                        if self.cargo_action(rev,super::formation::CargoAction::Take{unit_id:id,loot_id:node.id,cell}).is_ok(){break;}
-                    }
-                }
-            }
+    // Native automation uses the same formed controller as live rivals.
+    pub(crate) fn set_fleet_profile(&mut self, profile: super::sim::FleetProfile) -> Result<(), &'static str> {
+        self.active.as_mut().and_then(|a| a.game.as_mut()).ok_or("no active expedition")?
+            .set_fleet_profile(0, profile);
+        Ok(())
+    }
+
+    pub(crate) fn step_fleet_ai(&mut self) -> Result<TurnLog, &'static str> {
+        let active = self.active.as_mut().ok_or("no active expedition")?;
+        let log = active.game.as_mut().ok_or("shared expedition")?.step_fleet_ai();
+        active.record(&log);
+        for &owner in &self.active_rivals {
+            self.rivals[owner].record_shared(&log);
         }
-        let revision=self.revision()?;
-        self.submit_unit_orders_with_loot(revision+1,revision,intent,open,false)
+        Ok(log)
     }
 
-    // Older unit-order clients and native agents share the formed transaction.
     fn submit_unit_orders(&mut self,command_id:u64,revision:u64,intent:TeamTurnIntent)->Result<CommandReply,&'static str>{
-        self.submit_unit_orders_with_loot(command_id,revision,intent,Vec::new(),true)
-    }
-
-    fn submit_unit_orders_with_loot(&mut self,command_id:u64,revision:u64,intent:TeamTurnIntent,loot:Vec<super::formation::LootOrder>,validate_known_routes:bool)->Result<CommandReply,&'static str>{
         if let Some(reply)=self.active.as_ref().and_then(|a|a.formation_replies.get(&command_id)){return Ok(reply.clone());}
         let snapshot=self.snapshot().ok_or("no active expedition")?;
-        let mut orders=super::formation::FormationTurn{moves:Vec::new(),extraction:Vec::new(),loot,cargo_moves:Vec::new(),cargo_transfers:Vec::new()};
+        let mut orders=super::formation::FormationTurn{moves:Vec::new(),extraction:Vec::new(),loot:Vec::new(),cargo_moves:Vec::new(),cargo_transfers:Vec::new()};
         let mut seen=BTreeSet::new();
         for action in intent.unit_intents {
             let (id,target)=match action {
@@ -595,7 +569,7 @@ impl Campaign {
                 orders.extraction.push(super::formation::ExtractionOrder{unit_ids:vec![id],start:true});
             }
         }
-        self.resolve_formation_turn(command_id,revision,orders,validate_known_routes)
+        self.resolve_formation_turn(command_id,revision,orders)
     }
     pub fn ready_to_settle(&self) -> bool {
         self.active.as_ref().is_some_and(|a| a.ships.is_empty())
@@ -653,7 +627,6 @@ impl Campaign {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::agent::{Agent, ExtractionFirst};
 
     #[test]
     fn persistent_rivals_settle_and_redeploy_without_fees_or_free_replacements() {
@@ -715,7 +688,7 @@ mod tests {
     }
 
     #[test]
-    fn scripted_policy_ticks_can_resolve_blocked_attempts_without_weakening_player_validation() {
+    fn player_rejects_blocked_destination_without_advancing() {
         let mut c=Campaign::default();
         let snapshot=c.deploy_formed(42,&[1,2]).unwrap();
         let own:Vec<_>=snapshot.units.iter().filter(|u|u.team_id==0).collect();
@@ -723,12 +696,9 @@ mod tests {
         let nose=own[1].occupied_cells.as_ref().unwrap().iter().find(|p|p.id!=own[1].pos.id).unwrap();
         let target=nose.id.parse().unwrap();
         let command=TeamTurnIntent{unit_intents:vec![UnitIntent::Move{unit_id:scout,to_cell_id:target},UnitIntent::Hold{unit_id:own[1].id}]};
-        assert!(matches!(c.submit_unit_orders(99,0,command.clone()).unwrap(),CommandReply::Rejected(_)));
+        assert!(matches!(c.submit_unit_orders(99,0,command).unwrap(),CommandReply::Rejected(_)));
         assert_eq!(c.revision().unwrap(),0);
-        let CommandReply::Accepted(reply)=c.step_agent(command).unwrap() else {panic!("policy tick must resolve")};
-        let log=reply.resolved_turn.unwrap();
-        assert_eq!(log.turn,1);
-        assert_eq!(log.units.iter().find(|u|u.id==scout).unwrap().pos.id,own[0].pos.id);
+        assert_eq!(c.snapshot().unwrap().units.iter().find(|u|u.id==scout).unwrap().pos.id,own[0].pos.id);
     }
 
     #[test]
@@ -902,7 +872,7 @@ mod tests {
     }
 
     #[test]
-    fn scripted_campaign_starts_charge_at_body_only_overlap() {
+    fn formed_campaign_starts_charge_at_body_only_overlap() {
         let mut c=Campaign::default();
         c.deploy_formed(0,&[1,2]).unwrap();
         let game=c.active.as_mut().unwrap().game.as_mut().unwrap();
@@ -910,9 +880,7 @@ mod tests {
         let snapshot=c.snapshot().unwrap();
         let unit=snapshot.units.iter().find(|u|u.id==id).unwrap();
         assert!(!snapshot.extraction_zones.iter().any(|z|z.cells.iter().any(|p|p.id==unit.pos.id)));
-        assert!(c.observation().unwrap().extraction_targets.get(&id)
-            .is_some_and(|targets|targets.iter().any(|p|p.id==unit.pos.id)));
-        let reply=c.step_agent(TeamTurnIntent{unit_intents:vec![UnitIntent::Hold{unit_id:id}]}).unwrap();
+        let reply=c.submit_formation_turn(1,0,super::super::formation::FormationTurn{moves:Vec::new(),extraction:vec![super::super::formation::ExtractionOrder{unit_ids:vec![id],start:true}],loot:Vec::new(),cargo_moves:Vec::new(),cargo_transfers:Vec::new()}).unwrap();
         let CommandReply::Accepted(r)=reply else {panic!("body overlap charge rejected")};
         let log=r.resolved_turn.unwrap();
         assert!(log.extraction_status.iter().any(|s|s.unit_id==id&&s.zone_id.is_some()&&s.progress>0)
@@ -923,11 +891,10 @@ mod tests {
     fn real_expedition_redeploys_returned_ships_with_damage() {
         let mut c = Campaign::cash_only();
         c.deploy(42, &[1, 2]).unwrap();
-        let mut agent = ExtractionFirst::default();
+        c.set_fleet_profile(crate::game::sim::FleetProfile::ExtractionFirst).unwrap();
         for _ in 0..60 {
             if c.ready_to_settle() { break; }
-            let obs = c.observation().unwrap();
-            assert!(matches!(c.step_agent(agent.decide(&obs)).unwrap(), CommandReply::Accepted(_)));
+            c.step_fleet_ai().unwrap();
         }
         let result = c.settle(true).unwrap();
         assert_eq!(result.deployed.len(), result.returned.len() + result.destroyed.len() + result.stranded.len());

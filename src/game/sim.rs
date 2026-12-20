@@ -27,6 +27,7 @@ pub(crate) use extraction::DestinationMemory;
 pub use types::*;
 mod ai;
 mod fleet_ai;
+pub use fleet_ai::FleetProfile;
 use ai::IntentMeta;
 
 
@@ -491,9 +492,8 @@ impl SimState {
         })
     }
 
-    // Unit-order policy adapters: a hold on an exit means charge; a hold next
-    // to salvage means deliberately open/load. The main campaign sends richer
-    // explicit orders and never enters this adapter.
+    // Compatibility for the public unit-order protocol: a hold on an exit
+    // charges; a hold next to salvage opens/loads. Formed orders are explicit.
     fn prepare_unit_orders(&mut self) {
         if self.environment.is_none(){return;}
         let mut groups=self.extraction_groups();
@@ -523,51 +523,8 @@ impl SimState {
         self.loot_orders.extend(loot);
     }
 
-    /// Atomic joint turn. Every team supplies exactly one complete order set,
-    /// including empty orders for eliminated teams. Reject before mutating state.
-    pub(crate) fn step_joint<R: Rng>(&mut self, rng: &mut R, orders: Vec<(TeamId, TeamTurnIntent)>) -> Result<TurnLog, &'static str> {
-        if !self.pending_intents.is_empty() || orders.len() != self.teams.len() { return Err("incomplete joint turn"); }
-        let mut intents = HashMap::new();
-        for (team, intent) in orders {
-            if !self.teams.iter().any(|t| t.view.id == team) || !self.validate_intent(team, &intent) ||
-                intent.unit_intents.len() != self.units.iter().filter(|u| u.team_id == team && u.hp > 0).count() ||
-                intents.insert(team, intent).is_some() { return Err("invalid joint order"); }
-        }
-        self.pending_intents = intents;
-        // All teams supply explicit orders. Native policy orders use singleton
-        // movement, deliberate container opening and explicit warp charge.
-        self.prepare_unit_orders();
-        Ok(self.resolve_turn_with_ai(rng))
-    }
-
     pub(crate) fn step_fleet_ai<R: Rng>(&mut self, rng: &mut R) -> TurnLog {
         self.resolve_turn_with_ai(rng)
-    }
-
-    pub(crate) fn observation(&self, team_id: TeamId) -> Option<super::agent::TeamObservation> {
-        if !self.teams.iter().any(|t| t.view.id == team_id) { return None; }
-        let snapshot = self.snapshot();
-        Some(super::agent::TeamObservation {
-            turn: self.turn, revision: self.revision, team_id,
-            grid_radius: self.config.grid_radius,
-            own_units: snapshot.units.into_iter().filter(|u| u.team_id == team_id).collect(),
-            visible_contacts: self.units.iter().filter(|enemy| enemy.team_id != team_id && enemy.hp > 0 && self.is_directly_visible(team_id, enemy.pos)).map(|enemy| {
-                let weapon = enemy.weapon_profile();
-                let hp = enemy.hp.max(1) as u32;
-                let max_hp = enemy.stats.hp_max.max(1) as u32;
-                let health_band = ((hp * 4 + max_hp - 1) / max_hp).min(4) * 25;
-                super::agent::VisibleContact { id: enemy.id, team_id: enemy.team_id, pos: CellRef::from_coord(&enemy.pos), archetype: enemy.archetype, health_band, attack_range: weapon.range, attack_damage: weapon.damage }
-            }).collect(),
-            carried_modules: self.units.iter().filter(|u| u.team_id == team_id).map(|u| (u.id, if self.environment.is_some(){u.cargo.iter().filter_map(|c|c.module).collect()}else{u.module_cargo.clone()})).collect(),
-            known_exits: snapshot.exits,
-            extraction_targets: self.scripted_extraction_targets(team_id),
-            extraction_status: snapshot.extraction_status.into_iter().filter(|c|self.units.iter().any(|u|u.id==c.unit_id&&u.team_id==team_id)).collect(),
-            beliefs: snapshot.beliefs.into_iter().find(|b| b.team_id == team_id)?.cells,
-        })
-    }
-
-    pub(crate) fn step_agent<R: Rng>(&mut self, rng: &mut R, team_id: TeamId, intent: TeamTurnIntent) -> CommandReply {
-        self.submit_team_intent(rng, team_id, intent)
     }
 
     pub(crate) fn config(&self) -> &SimConfig {

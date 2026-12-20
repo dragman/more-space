@@ -202,7 +202,7 @@ impl FormationFootprint {
 }
 
 /// Obstacle knowledge differs deliberately between execution, route preview,
-/// and legacy rival policy. Visible contacts reveal their known oriented footprint.
+/// and canonical fleet planning. Visible contacts reveal their known oriented footprint.
 #[derive(Clone, Copy)]
 pub(super) enum BlockerKnowledge {
     Actual,

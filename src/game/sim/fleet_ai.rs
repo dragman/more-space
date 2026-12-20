@@ -1,10 +1,53 @@
-//! Campaign-only rivals. One objective and one rigid formation per faction.
+//! Canonical fleet controller. One objective and one rigid formation per faction.
 //! Planning uses own hull/cargo state, direct observations, and own sensor
 //! beliefs; actual hidden occupancy is checked only by the shared movement resolver.
 use super::*;
 #[cfg(test)]
 use super::formation_body::FormationBody;
 use std::collections::HashMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FleetProfile { Fleet, ExtractionFirst, Explorer, Opportunist, Cautious, Greedy, Hunter, SelectiveHunter }
+impl FleetProfile {
+    pub fn name(self) -> &'static str {
+        match self { Self::Fleet => "fleet-ai", Self::ExtractionFirst => "extraction-first", Self::Explorer => "explorer", Self::Opportunist => "opportunist", Self::Cautious => "cautious", Self::Greedy => "greedy", Self::Hunter => "hunter", Self::SelectiveHunter => "selective-hunter" }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Preferences {
+    search_turns: u32,
+    extract_health: f64,
+    cargo_percent: u32,
+    cargo_value: u32,
+    loaded_after: Option<u32>,
+    loot_signal: f64,
+    search_radius: u32,
+    hunt_ratio: f64,
+}
+
+impl FleetProfile {
+    fn preferences(self, role: Role) -> Preferences {
+        // The Fleet profile is the existing live doctrine, including its
+        // role-specific cargo deadline. Other profiles change preferences only.
+        let mut p = Preferences {
+            search_turns: 30, extract_health: 0.65, cargo_percent: 50,
+            cargo_value: 70, loaded_after: (role == Role::Scavenger).then_some(16),
+            loot_signal: 0.45, search_radius: 12, hunt_ratio: 1.45,
+        };
+        match self {
+            Self::Fleet => {},
+            Self::ExtractionFirst => { p.search_turns = 0; },
+            Self::Explorer => { p.search_turns = 14; p.cargo_percent = 101; p.cargo_value = 150; p.loaded_after = None; p.loot_signal = 0.65; p.search_radius = 16; },
+            Self::Opportunist => { p.search_turns = 24; p.extract_health = 0.50; p.cargo_percent = 100; p.cargo_value = 120; p.loaded_after = None; p.loot_signal = 0.35; },
+            Self::Cautious => { p.search_turns = 14; p.extract_health = 0.75; p.cargo_value = 50; p.loot_signal = 0.50; },
+            Self::Greedy => { p.search_turns = 32; p.extract_health = 0.30; p.cargo_percent = 100; p.cargo_value = 200; p.loaded_after = None; p.loot_signal = 0.25; },
+            Self::Hunter => { p.search_turns = 24; p.extract_health = 0.40; p.hunt_ratio = 1.25; },
+            Self::SelectiveHunter => { p.hunt_ratio = 1.65; },
+        }
+        p
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
@@ -29,6 +72,7 @@ struct Objective {
 #[derive(Debug, Clone)]
 pub(super) struct FleetBrain {
     role: Role,
+    profile: FleetProfile,
     pressure: f64,
     goal: Option<Objective>,
     navigation: DestinationMemory,
@@ -59,6 +103,7 @@ impl SimState {
                 team.view.id,
                 FleetBrain {
                     role,
+                    profile: FleetProfile::Fleet,
                     pressure: 0.0,
                     goal: None,
                     navigation: DestinationMemory::default(),
@@ -81,6 +126,7 @@ impl SimState {
                     } else {
                         Role::Scavenger
                     },
+                    profile: FleetProfile::Fleet,
                     pressure: pressure.clamp(0.0, 1.0),
                     goal: None,
                     navigation: DestinationMemory::default(),
@@ -94,6 +140,18 @@ impl SimState {
             self.set_fleet_doctrines(&std::collections::BTreeMap::from([(team,(false,0.0))]));
         }
     }
+    pub(crate) fn set_fleet_profile(&mut self, team: TeamId, profile: FleetProfile) {
+        self.ensure_fleet_brain(team);
+        let brain = self.rival_fleets.get_mut(&team).expect("fleet brain");
+        if profile != FleetProfile::Fleet {
+            brain.role = match profile {
+                FleetProfile::Hunter | FleetProfile::SelectiveHunter => Role::Hunter,
+                _ => Role::Scavenger,
+            };
+        }
+        brain.profile = profile;
+    }
+
     pub(super) fn rival_scan_ready(&self, unit: &Unit) -> bool {
         let brain = &self.rival_fleets[&unit.team_id];
         let cooldown =
@@ -130,6 +188,7 @@ impl SimState {
         team: TeamId,
     ) -> (TeamTurnIntent, HashMap<u32, IntentMeta>) {
         let mut brain = self.rival_fleets[&team].clone();
+        let preferences = brain.profile.preferences(brain.role);
         let members: Vec<_> = self
             .units
             .iter()
@@ -211,20 +270,20 @@ impl SimState {
         // Cargo is valuable only after extraction. Hunters do not fight equally
         // matched fleets; even an advantage is not sufficient when loaded.
         let loaded = used > 0
-            && (used * 2 >= capacity
-                || recovered >= 70
-                || (self.turn >= 16 && brain.role == Role::Scavenger));
+            && (used * 100 >= capacity * preferences.cargo_percent
+                || recovered >= preferences.cargo_value
+                || preferences.loaded_after.is_some_and(|turn| self.turn >= turn));
         let extracting = brain.goal.is_some_and(|g| g.kind == Goal::Extract)
             || loaded
-            || health < 0.65
-            || self.turn >= 30;
+            || health < preferences.extract_health
+            || self.turn >= preferences.search_turns;
         // A cash-strapped captain takes greater risks, but never attacks a
         // visibly superior force purely because of economic pressure.
         let can_hunt = (brain.role == Role::Hunter || brain.pressure >= 0.75)
             && !extracting
             && health >= 0.8 - brain.pressure * 0.1
             && enemy_power > 0.0
-            && own_power >= enemy_power * (1.45 - brain.pressure * 0.40);
+            && own_power >= enemy_power * (preferences.hunt_ratio - brain.pressure * 0.40);
         // Once committed to extraction, make progress towards a viable exit.
         // Repeatedly fleeing merely potential weapon range can otherwise cancel
         // every charging attempt, even when neither fleet is firing.
@@ -376,7 +435,7 @@ impl SimState {
                         !visible(c.coord)
                             && not_rejected(c.coord)
                             && safe(c.coord)
-                            && (b.loot >= 0.45 || (brain.role == Role::Hunter && b.enemy >= 0.8))
+                            && (b.loot >= preferences.loot_signal || (brain.role == Role::Hunter && b.enemy >= 0.8))
                     })
                     .max_by(|(a, ab), (b, bb)| {
                         let score = |c: &GridCell, v: &CellBelief| {
@@ -414,7 +473,7 @@ impl SimState {
                         .iter()
                         .map(|c| c.coord)
                         .filter(|&p| {
-                            valid(p) && safe(p) && !visible(p) && cube_distance(&p, &anchor) <= 12
+                            valid(p) && safe(p) && !visible(p) && cube_distance(&p, &anchor) <= preferences.search_radius
                         })
                         .collect();
                     let target = if options.is_empty() {
@@ -655,6 +714,41 @@ mod tests {
     }
 
     #[test]
+    fn opportunist_profile_uses_canonical_salvage_orders() {
+        let (mut sim, mut rng) = fixture(Role::Scavenger);
+        sim.set_fleet_profile(1, FleetProfile::Opportunist);
+        let loot = sim.spawn_loot_with_value(c(1, 0), 100);
+        sim.loot[0].required = 2;
+        let first = step(&mut sim, &mut rng);
+        assert!(first.events.iter().any(|e| matches!(e,
+            SimEvent::LootProgress { loot_id, progress: 1, .. } if *loot_id == loot)));
+        let second = step(&mut sim, &mut rng);
+        assert!(second.events.iter().any(|e| matches!(e,
+            SimEvent::LootRecovered { loot_id, .. } if *loot_id == loot)));
+        assert!(sim.loot[0].claimed);
+    }
+
+    #[test]
+    fn selective_hunter_accounts_for_visible_escorts() {
+        let (mut sim, mut rng) = fixture(Role::Hunter);
+        sim.set_fleet_profile(1, FleetProfile::SelectiveHunter);
+        sim.units[0].pos = c(3, 0);
+        sim.units[0].hp = 5;
+        sim.plan_rival_turn(&mut rng, 1);
+        assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Engage);
+
+        let (mut sim, mut rng) = fixture(Role::Hunter);
+        sim.set_fleet_profile(1, FleetProfile::SelectiveHunter);
+        sim.units[0].pos = c(3, 0);
+        sim.units[0].hp = 5;
+        let mut escort = unit_stats_for(AiArchetype::Dreadnaught, 4);
+        escort.bonus_damage = 10;
+        sim.spawn_unit(0, AiArchetype::Dreadnaught, c(3, 1), escort);
+        sim.plan_rival_turn(&mut rng, 1);
+        assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Evade);
+    }
+
+    #[test]
     fn encounters_are_selective_and_sensor_driven() {
         let (mut sim, mut rng) = fixture(Role::Scavenger);
         sim.units[0].pos = c(3, 0);
@@ -676,6 +770,17 @@ mod tests {
         sim.knowledge[1].beliefs[signal].enemy = 0.95;
         sim.plan_rival_turn(&mut rng, 1);
         assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Investigate);
+    }
+
+    #[test]
+    fn profiles_choose_different_objectives_with_identical_information() {
+        let (mut scavenger, mut a) = fixture(Role::Scavenger);
+        let (mut extractor, mut b) = fixture(Role::Scavenger);
+        extractor.set_fleet_profile(1, FleetProfile::ExtractionFirst);
+        scavenger.plan_rival_turn(&mut a, 1);
+        extractor.plan_rival_turn(&mut b, 1);
+        assert_eq!(scavenger.rival_fleets[&1].goal.unwrap().kind, Goal::Search);
+        assert_eq!(extractor.rival_fleets[&1].goal.unwrap().kind, Goal::Extract);
     }
 
     #[test]

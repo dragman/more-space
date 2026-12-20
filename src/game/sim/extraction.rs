@@ -29,7 +29,7 @@ fn required(kind: EnvironmentKind, hull: AiArchetype, cargo: u32, fitted: usize,
     mass.saturating_sub(if improved_drive { 1 } else { 0 }).max(1)
 }
 
-/// Shared stall recovery for fleet and singleton movement objectives.
+/// Stall recovery for fleet movement objectives.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DestinationMemory {
     last_anchor: Option<CubeCoord>,
@@ -124,24 +124,6 @@ impl SimState {
         }).collect();
         ranked.sort_by_key(|(_,key)|*key);
         ranked.into_iter().map(|(p,_)|p).collect()
-    }
-
-    pub(super) fn scripted_extraction_targets(&self,team:TeamId)->std::collections::BTreeMap<u32,Vec<CellRef>> {
-        if self.environment.is_none(){return Default::default();}
-        let visible=|p|self.is_directly_visible(team,p);
-        let contacts:Vec<_>=self.units.iter().filter(|u|u.team_id!=team&&u.hp>0&&visible(u.pos)).map(|u|u.pos).collect();
-        self.units.iter().filter(|u|u.team_id==team&&u.hp>0).map(|u|{
-            let targets=if self.unit_zone_at(u,u.pos).is_some(){vec![CellRef::from_coord(&u.pos)]}else{
-                let blocked=self.movement_blockers(&[u.id],BlockerKnowledge::Preview(team));
-                let footprint=FormationFootprint::new(u.pos,[u]);
-                let fits=|p|footprint.fits_any(&self.grid,p,&blocked);
-                let safe=|p|contacts.iter().all(|e|cube_distance(&p,e)>3);
-                let ranked=self.ranked_extraction_targets(u.pos,&[u],&footprint,&blocked,&fits,safe);
-                self.reachable_extraction_targets(u.pos,&[u],&footprint,&blocked,ranked).into_iter()
-                    .map(|p|CellRef::from_coord(&p)).collect()
-            };
-            (u.id,targets)
-        }).collect()
     }
 
     pub(super) fn extraction_groups(&self) -> Vec<Vec<u32>> {
@@ -484,22 +466,26 @@ mod tests {
     }
 
     #[test]
-    fn scripted_arrival_uses_body_overlap_and_known_occupancy() {
+    fn singleton_arrival_uses_body_overlap_and_known_occupancy() {
         let (mut state,_)=fixture();
         state.units.retain(|u|u.id==2);
         state.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
         state.units[0].heading=HexHeading::East;
         let at=|x|CubeCoord::new(x,-x,0);
         state.extraction_zones[0].cells=vec![CellRef::from_coord(&at(5))];
-        let candidates=state.scripted_extraction_targets(0);
-        assert_eq!(candidates[&2][0].q,4);
+        let candidates=|state: &SimState| {
+            let unit=state.units.iter().find(|u|u.id==2).unwrap();
+            let blocked=state.movement_blockers(&[2],BlockerKnowledge::Preview(0));
+            let footprint=FormationFootprint::new(unit.pos,[unit]);
+            let ranked=state.ranked_extraction_targets(unit.pos,&[unit],&footprint,&blocked,
+                |p|footprint.fits_any(&state.grid,p,&blocked),|_|true);
+            state.reachable_extraction_targets(unit.pos,&[unit],&footprint,&blocked,ranked)
+        };
+        assert_eq!(candidates(&state)[0].x,4);
         state.spawn_unit(0,AiArchetype::Scout,at(4),unit_stats_for(AiArchetype::Scout,4));
-        let candidates=state.scripted_extraction_targets(0);
-        assert!(candidates[&2].iter().all(|p|p.q!=4));
+        assert!(candidates(&state).iter().all(|p|p.x!=4));
         state.units.retain(|u|u.id==2);
         state.units[0].pos=at(4);
-        let candidates=state.scripted_extraction_targets(0);
-        assert_eq!(candidates[&2].len(),1);
-        assert_eq!(candidates[&2][0].q,4);
+        assert_eq!(state.group_zone(&[2]),Some(1));
     }
 }
