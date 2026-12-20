@@ -125,6 +125,16 @@ jobs:
               assert a == b, f"default controller changed at seed {a['seed']}"
           print(f'Matched default controller results on {len(base)} seeds')
           PY
+          # Diagnose the legacy salvage anomaly without making balance a CI gate.
+          /tmp/playtest-base-target/release/playtest batch --seed-start "$SEED_START" --runs "$RUNS" --max-turns 60 --agent opportunist > playtest-artifacts/base-opportunist.jsonl
+          target/release/playtest batch --seed-start "$SEED_START" --runs "$RUNS" --max-turns 60 --profile opportunist > playtest-artifacts/profile-opportunist.jsonl
+          python3 - <<'PY'
+          import json
+          for path in ('base-runs', 'runs', 'base-opportunist', 'profile-opportunist'):
+              with open(f'playtest-artifacts/{path}.jsonl') as f:
+                  runs = [json.loads(line) for line in f]
+              print(path, [(r['seed'], r['terminal'], r['teams'][0]['recovered_value'], r['teams'][0]['extracted_value']) for r in runs])
+          PY
       - name: Summarise selected batch
         if: github.event_name != 'pull_request'
         run: python3 scripts/summarise_playtests.py playtest-artifacts target/release/playtest
