@@ -12,6 +12,10 @@ source = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=str(source))
 reports = []
+args = sys.argv[sys.argv.index('--') + 1:]
+manifest = json.loads(Path(args[1]).read_text()) if len(args) == 3 else None
+output = Path(args[2]).resolve() if manifest else None
+assignments = {}
 for obj in bpy.context.scene.objects:
     if obj.type != "MESH":
         continue
@@ -46,6 +50,18 @@ for obj in bpy.context.scene.objects:
     groups = {}
     for vertex in mesh.vertices:
         groups.setdefault(root(vertex.index), []).append(obj.matrix_world @ vertex.co)
+    if manifest:
+        if len(groups) != manifest['expected_islands'] or len(mesh.polygons) != manifest['expected_triangles']:
+            raise RuntimeError('Source topology changed')
+        owners = {}
+        for name, assembly in manifest['assemblies'].items():
+            if assembly['components'] == 'remainder':
+                continue
+            for component in assembly['components']:
+                if component not in groups or component in owners:
+                    raise RuntimeError(f'Invalid component {component}')
+                owners[component] = name
+        assignments[obj.name] = [owners.get(root(v.index), 'hull') for v in mesh.vertices]
     islands = []
     for component, points in groups.items():
         islands.append({
@@ -68,3 +84,62 @@ for obj in bpy.context.scene.objects:
 if not reports:
     raise RuntimeError("No meshes imported")
 print(json.dumps({"source": source.name, "meshes": reports}, indent=2))
+
+if manifest:
+    if len(assignments) != 1:
+        raise RuntimeError('Expected exactly one source mesh')
+    obj = bpy.data.objects[next(iter(assignments))]
+    labels = assignments[obj.name]
+    mesh = obj.data
+    counts = {}
+    for polygon in mesh.polygons:
+        names = {labels[i] for i in polygon.vertices}
+        if len(names) != 1:
+            raise RuntimeError('Face crosses assembly boundary')
+        name = names.pop()
+        counts[name] = counts.get(name, 0) + 1
+    if set(counts) != set(manifest['assemblies']):
+        raise RuntimeError('Empty assembly')
+    # Separate by vertex selection; retain original mesh attributes and transforms.
+    bpy.ops.object.select_all(action='DESELECT')
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    bpy.context.tool_settings.mesh_select_mode = (True, False, False)
+    for name in manifest['assemblies']:
+        if name == 'hull':
+            continue
+        # Recompute selection from the original vertex positions via a temporary attribute.
+        # Each separation retains this attribute on the remaining mesh.
+        if 'assembly_id' not in mesh.attributes:
+            attr = mesh.attributes.new('assembly_id', 'INT', 'POINT')
+            for i, label in enumerate(labels):
+                attr.data[i].value = list(manifest['assemblies']).index(label)
+        attr = mesh.attributes['assembly_id']
+        target = list(manifest['assemblies']).index(name)
+        for face in mesh.polygons:
+            face.select = False
+        for edge in mesh.edges:
+            edge.select = False
+        for vertex in mesh.vertices:
+            vertex.select = attr.data[vertex.index].value == target
+        before = set(bpy.data.objects)
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.separate(type='SELECTED')
+        bpy.ops.object.mode_set(mode='OBJECT')
+        created = set(bpy.data.objects) - before
+        if len(created) != 1:
+            raise RuntimeError(f'Failed to separate {name}')
+        part = created.pop()
+        part.name = name
+        part.data.attributes.remove(part.data.attributes['assembly_id'])
+        part.select_set(False)
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+    obj.name = 'hull'
+    mesh.attributes.remove(mesh.attributes['assembly_id'])
+    for name, count in counts.items():
+        if len(bpy.data.objects[name].data.polygons) != count:
+            raise RuntimeError(f'Triangle count mismatch: {name}')
+    output.mkdir(parents=True, exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=str(output / 'scout-components.glb'), export_format='GLB')
+    (output / 'scout-components-report.json').write_text(json.dumps(counts, indent=2))
