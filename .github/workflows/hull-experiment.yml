@@ -31,6 +31,10 @@ jobs:
             blender -b --factory-startup --python-exit-code 1 --python art/inspect-hull.py -- "www/assets/ships/$hull.glb" "art/$hull-components.json" hull-experiment 2>&1 | tee "hull-experiment/$hull-topology.txt"
             blender -b --factory-startup --python-exit-code 1 --python art/render-scout-components.py -- "www/assets/ships/$hull.glb" hull-experiment 2>&1 | tee "hull-experiment/$hull-render-log.txt"
           done
+      - name: Test cross-hull weapon mounting
+        run: |
+          set -o pipefail
+          blender -b --factory-startup --python-exit-code 1 --python art/render-scout-components.py -- www/assets/ships/dreadnought.glb hull-experiment --crossfit 2>&1 | tee hull-experiment/crossfit-log.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
