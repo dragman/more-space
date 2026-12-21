@@ -2,7 +2,7 @@ import { createEquipmentPreview, equipmentKinds } from "./assets/procedural/equi
 import type { ModuleKind } from "./bindings/ModuleKind";
 import { createSalvagePreview } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
-import { Engine, Scene, ArcRotateCamera, Camera, Vector3, Color3, Color4, HemisphericLight, DirectionalLight, ShadowGenerator, LoadAssetContainerAsync, PBRMaterial } from "@babylonjs/core";
+import { Engine, Scene, ArcRotateCamera, Camera, Vector3, Color4, HemisphericLight, DirectionalLight, ShadowGenerator, LoadAssetContainerAsync } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
 import scout from "./assets/ships/scout.glb?url";
 import dreadnaught from "./assets/ships/dreadnought.glb?url";
@@ -22,7 +22,6 @@ Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKi
   const bounce=new HemisphericLight("bounce",new Vector3(0,-1,0),scene);bounce.intensity=.18;
   if(equipmentKinds.some(kind=>kind===id)){key.intensity=1.8;fill.intensity=.35;createEquipmentPreview(scene,id as ModuleKind);}else if(id!=="scout"&&id!=="dreadnaught"){const open=id.endsWith("_open");createSalvagePreview(scene,(open?id.slice(0,-5):id) as LootKind,open);}else{
   const asset=await LoadAssetContainerAsync(assets[id],scene);asset.addAllToScene();
-  for(const mat of asset.materials)if(mat instanceof PBRMaterial&&mat.name==="FactionAccent"){mat.albedoColor=new Color3(.45,.55,.65);mat.emissiveColor=Color3.Black();}
   }
   const meshes=scene.meshes.filter(m=>m.getTotalVertices()>0);
   if(!meshes.length)throw Error("Empty asset "+id);

@@ -125,10 +125,10 @@ function watchErrors(page) {
  page.on("console", m=>{if(m.type()==="error"&&/shader|webgl|effect/i.test(m.text())) errors.push(m.text());});
  return errors;
 }
-async function ready(page) {
+async function ready(page, modelCount=2) {
  await page.waitForFunction(()=>document.querySelector("#scene")?.dataset.ready==="true",null,{timeout,polling:100});
  const canvas=page.locator("#scene");
- assert.equal(await canvas.getAttribute("data-models-loaded"),"2");
+ assert.equal(await canvas.getAttribute("data-models-loaded"),String(modelCount));
  assert.equal(await canvas.getAttribute("data-error"),null);
  return canvas;
 }
@@ -237,7 +237,7 @@ async function waitTurn(page,turn) {
    await page.waitForURL(`**/campaign-3d.html?seed=${seed}&test=1&renderer=babylon`);
    await page.locator("#deployBtn").waitFor();
    assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
-   await page.waitForFunction(()=>document.querySelector("#capitalInspection")?.dataset.model==="dreadnaught",null,{timeout});
+   await page.waitForFunction(()=>document.querySelector("#capitalInspection")?.dataset.model==="capital",null,{timeout});
    assert.match(await page.locator("#fittingShip").innerText(),/Capital ship/);
    assert.equal(await page.locator("#allInBtn").isEnabled(),true);
    assert.equal(await page.locator('input[data-ship-id="3"]').count(),0,"capital ship cannot be selected as escort");
@@ -301,7 +301,8 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator("#campaignPanel").isVisible(),true);
    page.once("dialog",d=>d.accept());
    await page.locator("#allInBtn").click();
-   await ready(page);
+   const canvas=await ready(page,3);
+   assert.ok(Object.values(JSON.parse(await canvas.getAttribute("data-test-models"))).includes("capital"));
    assert.equal(await page.locator("#unitList .fleet-row").count(),1);
    assert.match(await page.locator("#unitList").textContent(),/Capital ship #3/);
    assert.match(await page.locator("#campaignTacticalStatus").textContent(),/ALL IN/);

@@ -22,7 +22,6 @@ export class CapitalInspection {
         this.scene=new Scene(this.engine);
         this.scene.clearColor=new Color4(.025,.045,.065,1);
         this.camera=new ArcRotateCamera("inspection",Math.PI*.72,Math.PI*.34,7,Vector3.Zero(),this.scene);
-        this.camera.lowerRadiusLimit=2.8;this.camera.upperRadiusLimit=14;
         this.camera.lowerBetaLimit=.12;this.camera.upperBetaLimit=Math.PI-.12;
         this.camera.panningSensibility=0;this.camera.wheelDeltaPercentage=.09;
         this.camera.attachControl(this.canvas,true);
@@ -41,6 +40,7 @@ export class CapitalInspection {
         if(this.disposed||(!force&&this.archetype===archetype))return;
         this.archetype=archetype;
         for(const child of this.root.getChildren())child.dispose();
+        this.root.scaling.setAll(archetype==="capital"?4:1);
         const loaded=this.models.attach(this.root,archetype,true);
         this.canvas.dataset.model=loaded?archetype:"placeholder";
         if(!loaded){
@@ -52,6 +52,14 @@ export class CapitalInspection {
         }
         if(!force)this.reset();
     }
-    reset(){this.camera.setTarget(Vector3.Zero());this.camera.alpha=Math.PI*.72;this.camera.beta=Math.PI*.34;this.camera.radius=this.archetype==="scout"?4.2:7;}
+    reset(){
+        const scale=this.archetype==="capital"?4:1;
+        this.camera.setTarget(Vector3.Zero());
+        this.camera.alpha=Math.PI*.72;
+        this.camera.beta=Math.PI*.34;
+        this.camera.lowerRadiusLimit=2.8*scale;
+        this.camera.upperRadiusLimit=14*scale;
+        this.camera.radius=(this.archetype==="scout"?4.2:7)*scale;
+    }
     dispose(){if(this.disposed)return;this.disposed=true;this.resizeObserver.disconnect();this.engine.stopRenderLoop();this.camera.detachControl();this.root.dispose();this.models.dispose();this.scene.dispose();this.engine.dispose();}
 }
