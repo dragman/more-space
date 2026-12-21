@@ -6,10 +6,15 @@ on:
       - 'art/inspect-hull.py'
       - 'art/render-scout-components.py'
       - 'art/*-components.json'
+      - 'art/*-hardpoints.json'
+      - 'art/*-sockets.json'
       - 'www/assets/ships/scout.glb'
       - 'www/assets/ships/dreadnought.glb'
       - 'www/assets/ships/capital.glb'
       - '.github/workflows/hull-experiment.yml'
+concurrency:
+  group: hull-experiment-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   inspect:
     runs-on: ubuntu-latest

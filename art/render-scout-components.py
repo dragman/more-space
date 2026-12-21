@@ -21,13 +21,11 @@ for state in ("crossfit",) if source.stem == "dreadnought" and "--crossfit" in s
     if state == "crossfit":
         # Provisional authored hardpoints in Blender world coordinates.
         # Engines remain installed; unused mounts are metadata only.
-        mounts = [
-            {'id': 'dorsal_port', 'position': (-0.38, 0.55, 0.20), 'equipment': 'weapon', 'occupied': True, 'side': 'negative'},
-            {'id': 'dorsal_starboard', 'position': (0.38, 0.55, 0.20), 'equipment': 'weapon', 'occupied': True, 'side': 'positive'},
-            {'id': 'forward_port', 'position': (-0.38, 1.25, 0.20), 'equipment': 'weapon', 'occupied': False, 'side': 'negative'},
-            {'id': 'forward_starboard', 'position': (0.38, 1.25, 0.20), 'equipment': 'weapon', 'occupied': False, 'side': 'positive'},
-        ]
         import json
+        manifest_dir = Path(__file__).resolve().parent
+        hardpoints = json.loads((manifest_dir / 'dreadnought-hardpoints.json').read_text())
+        sockets = json.loads((manifest_dir / 'scout-equipment-sockets.json').read_text())
+        mounts = hardpoints['hardpoints']
         from mathutils import Matrix
         from mathutils.bvhtree import BVHTree
         hull = next(o for o in bpy.context.scene.objects if o.type == 'MESH' and o.name == 'hull')
@@ -43,7 +41,7 @@ for state in ("crossfit",) if source.stem == "dreadnought" and "--crossfit" in s
         frames = {}
         for mount in mounts:
             x, y, _ = mount['position']
-            hit, normal, _, _ = tree.ray_cast(Vector((x,y,3)), Vector((0,0,-1)))
+            hit, normal, _, _ = tree.ray_cast(Vector((x,y,3)), Vector(hardpoints['ray_direction']))
             if hit is None:
                 if mount['occupied']:
                     raise RuntimeError(f"No hull surface at {mount['id']}")
@@ -51,7 +49,7 @@ for state in ("crossfit",) if source.stem == "dreadnought" and "--crossfit" in s
                 continue
             if normal.z < 0:
                 normal.negate()
-            frames[mount['id']] = frame(hit, normal, Vector((0,1,0)))
+            frames[mount['id']] = frame(hit, normal, Vector(hardpoints['forward']))
             mount.update(position=list(hit), normal=list(normal), forward=list(frames[mount['id']].to_3x3().col[1]), surface_valid=True)
         (output / 'dreadnought-hardpoints.json').write_text(json.dumps(mounts, indent=2))
         before = set(bpy.data.objects)
@@ -66,8 +64,8 @@ for state in ("crossfit",) if source.stem == "dreadnought" and "--crossfit" in s
             world = part.matrix_world.copy()
             # Scout pods attach on their inboard lateral face, not their underside.
             # Existing exported origin is provisional; explicitly orient the socket.
-            inward = Vector((-1,0,0) if side == 'positive' else (1,0,0))
-            socket_world = frame(world.translation, -inward, Vector((0,1,0)))
+            socket = sockets['sockets'][part.name]
+            socket_world = frame(world.translation, Vector(socket['normal']), Vector(socket['forward']))
             socket_local = world.inverted() @ socket_world
             mount = next(m for m in mounts if m['occupied'] and m['side'] == side)
             part.parent = None
