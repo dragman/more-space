@@ -414,14 +414,22 @@ fn navigation_traces_are_repeatable_and_safe_large_deployment() {
         let layout = fit_deployment_layout(&grid, &members, heading,
             CubeCoord::new(0, 0, 0), &empty).expect("capital and escorts fit");
         assert_eq!(layout.len(), members.len());
-        let mut occupied = HashSet::new();
+        let orientation = turns(heading);
+        let mut centres = Vec::new();
         for (id, at) in layout {
             let dimensions = members.iter().find(|m| m.0 == id).unwrap().1;
             let hull = Footprint::from_dimensions(dimensions, CELL_STEP_TICKS);
-            for cell in hull.cells_at(at, heading) {
-                assert!(grid.in_bounds(&cell));
-                assert!(occupied.insert(cell), "deployment hulls overlap");
+            assert!(grid.orderable(&at));
+            assert!(hull.cells_at(at, heading).all(|cell| grid.in_bounds(&cell)));
+            let centre = WorldTicks::from_cell(at)
+                .add(centre_offset(dimensions, heading))
+                .rotated((6-orientation)%6);
+            // Shared raster cells are legal; physical rectangles must be disjoint.
+            for &(other, other_centre) in &centres {
+                assert!(hulls_disjoint(other, dimensions, centre.sub(other_centre)),
+                    "physical deployment hulls overlap at {heading:?}");
             }
+            centres.push((dimensions, centre));
         }
     }
 }
