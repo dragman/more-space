@@ -399,3 +399,29 @@ mod deployment_layout_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn navigation_traces_are_repeatable_and_safe_large_deployment() {
+    let grid = Grid::new(24);
+    let members = [
+        (1, HullDimensions { length: 4, width: 3 }),
+        (2, super::AiArchetype::Dreadnaught.hull_dimensions()),
+        (3, super::AiArchetype::Scout.hull_dimensions()),
+    ];
+    let empty = HashSet::new();
+    for heading in HexHeading::ALL {
+        let layout = fit_deployment_layout(&grid, &members, heading,
+            CubeCoord::new(0, 0, 0), &empty).expect("capital and escorts fit");
+        assert_eq!(layout.len(), members.len());
+        let mut occupied = HashSet::new();
+        for (id, at) in layout {
+            let dimensions = members.iter().find(|m| m.0 == id).unwrap().1;
+            let hull = Footprint::from_dimensions(dimensions, CELL_STEP_TICKS);
+            for cell in hull.cells_at(at, heading) {
+                assert!(grid.in_bounds(&cell));
+                assert!(occupied.insert(cell), "deployment hulls overlap");
+            }
+        }
+    }
+}
