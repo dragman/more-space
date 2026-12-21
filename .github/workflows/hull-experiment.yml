@@ -1,6 +1,9 @@
 name: Hull evolution experiment
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - scout-hull-variants
 concurrency:
   group: hull-experiment-${{ github.ref }}
   cancel-in-progress: true
@@ -29,6 +32,18 @@ jobs:
         run: |
           set -o pipefail
           blender -b --factory-startup --python-exit-code 1 --python art/render-scout-components.py -- www/assets/ships/dreadnought.glb hull-experiment --crossfit 2>&1 | tee hull-experiment/crossfit-log.txt
+      - name: Generate scout variants
+        run: blender -b --factory-startup --python-exit-code 1 --python art/generate-scout-variants.py -- hull-experiment
+      - name: Publish visual review
+        if: always()
+        run: |
+          if [ -f hull-experiment/scout-review.html ]; then
+            echo '[Download the self-contained scout review](#artifacts)' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scout-review
+          path: hull-experiment/scout-review.html
       - uses: actions/upload-artifact@v4
         if: always()
         with:
