@@ -1,0 +1,63 @@
+{
+  "coordinate_system": "Blender imported world coordinates",
+  "hardpoints": [
+    {
+      "id": "dorsal_port",
+      "position": [
+        -0.38,
+        0.55,
+        0.2
+      ],
+      "equipment": "weapon",
+      "side": "negative",
+      "occupied": true
+    },
+    {
+      "id": "dorsal_starboard",
+      "position": [
+        0.38,
+        0.55,
+        0.2
+      ],
+      "equipment": "weapon",
+      "side": "positive",
+      "occupied": true
+    },
+    {
+      "id": "forward_port",
+      "position": [
+        -0.38,
+        1.25,
+        0.2
+      ],
+      "equipment": "weapon",
+      "side": "negative",
+      "occupied": false
+    },
+    {
+      "id": "forward_starboard",
+      "position": [
+        0.38,
+        1.25,
+        0.2
+      ],
+      "equipment": "weapon",
+      "side": "positive",
+      "occupied": false
+    }
+  ],
+  "replaceable_assemblies": {
+    "pod_positive_x": "engine",
+    "pod_negative_x": "engine"
+  },
+  "ray_direction": [
+    0,
+    0,
+    -1
+  ],
+  "forward": [
+    0,
+    1,
+    0
+  ]
+}

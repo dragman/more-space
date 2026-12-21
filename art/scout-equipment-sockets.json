@@ -1,0 +1,30 @@
+{
+  "coordinate_system": "Blender imported world axes; origin at exported assembly pivot",
+  "equipment": "weapon",
+  "sockets": {
+    "weapon_positive_x": {
+      "normal": [
+        1,
+        0,
+        0
+      ],
+      "forward": [
+        0,
+        1,
+        0
+      ]
+    },
+    "weapon_negative_x": {
+      "normal": [
+        -1,
+        0,
+        0
+      ],
+      "forward": [
+        0,
+        1,
+        0
+      ]
+    }
+  }
+}

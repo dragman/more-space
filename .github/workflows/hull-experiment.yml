@@ -1,0 +1,36 @@
+name: Hull evolution experiment
+on:
+  workflow_dispatch:
+concurrency:
+  group: hull-experiment-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - run: |
+          set -o pipefail
+          mkdir -p hull-experiment
+          blender -b --factory-startup --python-exit-code 1 --python art/inspect-hull.py -- www/assets/ships/scout.glb art/scout-components.json hull-experiment 2>&1 | tee hull-experiment/scout-topology.txt
+      - run: |
+          set -o pipefail
+          blender -b --factory-startup --python-exit-code 1 --python art/render-scout-components.py -- www/assets/ships/scout.glb hull-experiment 2>&1 | tee hull-experiment/render-log.txt
+      - name: Inspect remaining authored hulls
+        run: |
+          set -o pipefail
+          for hull in dreadnought capital; do
+            blender -b --factory-startup --python-exit-code 1 --python art/inspect-hull.py -- "www/assets/ships/$hull.glb" "art/$hull-components.json" hull-experiment 2>&1 | tee "hull-experiment/$hull-topology.txt"
+            blender -b --factory-startup --python-exit-code 1 --python art/render-scout-components.py -- "www/assets/ships/$hull.glb" hull-experiment 2>&1 | tee "hull-experiment/$hull-render-log.txt"
+          done
+      - name: Test cross-hull weapon mounting
+        run: |
+          set -o pipefail
+          blender -b --factory-startup --python-exit-code 1 --python art/render-scout-components.py -- www/assets/ships/dreadnought.glb hull-experiment --crossfit 2>&1 | tee hull-experiment/crossfit-log.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hull-experiment
+          path: hull-experiment/
