@@ -28,7 +28,7 @@ jobs:
         run: |
           set -o pipefail
           for hull in dreadnought capital; do
-            blender -b --factory-startup --python-exit-code 1 --python art/inspect-hull.py -- "www/assets/ships/$hull.glb" 2>&1 | tee "hull-experiment/$hull-topology.txt"
+            blender -b --factory-startup --python-exit-code 1 --python art/inspect-hull.py -- "www/assets/ships/$hull.glb" --preview hull-experiment 2>&1 | tee "hull-experiment/$hull-topology.txt"
           done
       - uses: actions/upload-artifact@v4
         if: always()
