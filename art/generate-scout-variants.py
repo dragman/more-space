@@ -5,7 +5,7 @@ import html
 import sys
 from pathlib import Path
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 folder = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
 source = folder / "scout-components.glb"
@@ -31,6 +31,20 @@ presets = [
 for seed, preset in enumerate(presets):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(source))
+    # The legacy scout GLB faces +Y in Blender. Normalise the entire
+    # assembly to canonical -Y before mutating or exporting it.
+    rotation = Matrix.Rotation(math.pi, 4, "Z")
+    for obj in list(bpy.context.scene.objects):
+        if obj.parent is None:
+            obj.matrix_world = rotation @ obj.matrix_world
+    bpy.context.view_layer.update()
+    # Legacy reference markers describe the intended axis, not the actual nose.
+    nose = bpy.data.objects.get("NoseReference")
+    aft = bpy.data.objects.get("AftReference")
+    if nose is not None and aft is not None:
+        nose.name = "TemporaryNoseReference"
+        aft.name = "NoseReference"
+        nose.name = "AftReference"
     hull = bpy.data.objects["hull"]
     world = hull.matrix_world.copy()
     points = [world @ v.co for v in hull.data.vertices]
@@ -91,7 +105,7 @@ for seed, preset in enumerate(presets):
     scene.render.image_settings.file_format="PNG"
     for view,pos in (("top",(0,0,4)),("oblique",(2,-3,3))):
         camera.location=Vector(pos)
-        camera.rotation_euler=(-camera.location).to_track_quat("-Z","Y").to_euler()
+        camera.rotation_euler = (0, 0, math.pi) if view == "top" else (-camera.location).to_track_quat("-Z","Y").to_euler()
         scene.render.filepath=str(out / f"{name}-{view}.png")
         bpy.ops.render.render(write_still=True)
 (out / "genomes.json").write_text(json.dumps(records,indent=2))
@@ -113,4 +127,4 @@ for record in records:
         images.append(f'<img alt="{view}" src="data:image/jpeg;base64,{encoded}">')
         jpg.unlink()
     cards.append('<article><h2>'+html.escape(record["label"])+'</h2><div class="views">'+''.join(images)+'</div><small>'+html.escape(json.dumps(record["genome"]))+'</small></article>')
-(folder / "scout-review.html").write_text("""<!doctype html><html><meta charset="utf-8"><title>Scout design probes</title><style>body{background:#17191d;color:#eee;font:16px system-ui;margin:24px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}article{background:#252830;padding:12px;border-radius:8px}h2{font-size:18px;margin:0 0 8px}.views{display:flex}img{width:50%;object-fit:contain}small{overflow-wrap:anywhere}</style><h1>Scout design probes</h1><main>"""+''.join(cards)+"</main></html>")
+(folder / "scout-review.html").write_text("""<!doctype html><html><meta charset="utf-8"><title>Scout design probes</title><style>body{background:#17191d;color:#eee;font:16px system-ui;margin:24px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}article{background:#252830;padding:12px;border-radius:8px}h2{font-size:18px;margin:0 0 8px}.views{display:flex}img{width:50%;object-fit:contain}small{overflow-wrap:anywhere}</style><h1>Scout design probes</h1><p>Canonical forward: Blender −Y / glTF +Z. Top views face upwards.</p><main>"""+''.join(cards)+"</main></html>")
