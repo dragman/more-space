@@ -233,9 +233,10 @@ pub fn equipment_catalogue() -> String {
         "modules": equipment::CATALOGUE,
         "hardpoints": {
             "scout": equipment::hardpoints(AiArchetype::Scout),
-            "dreadnaught": equipment::hardpoints(AiArchetype::Dreadnaught)
+            "dreadnaught": equipment::hardpoints(AiArchetype::Dreadnaught),
+            "capital": equipment::hardpoints(AiArchetype::Capital)
         },
-        "capacities": {"scout": equipment::capacity(AiArchetype::Scout), "dreadnaught": equipment::capacity(AiArchetype::Dreadnaught)}
+        "capacities": {"scout": equipment::capacity(AiArchetype::Scout), "dreadnaught": equipment::capacity(AiArchetype::Dreadnaught), "capital": equipment::capacity(AiArchetype::Capital)}
     }).to_string()
 }
 

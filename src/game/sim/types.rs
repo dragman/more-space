@@ -80,6 +80,7 @@ pub struct TeamView {
 pub enum AiArchetype {
     Scout,
     Dreadnaught,
+    Capital,
 }
 
 /// Physical hull envelope in fixed world units, independent of cell size.
@@ -103,6 +104,7 @@ impl AiArchetype {
         match self {
             Self::Scout => HullDimensions { length: 1, width: 1 },
             Self::Dreadnaught => HullDimensions { length: 2, width: 1 },
+            Self::Capital => HullDimensions { length: 4, width: 3 },
         }
     }
 }

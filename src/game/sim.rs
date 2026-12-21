@@ -186,7 +186,7 @@ fn unit_stats_for(archetype: AiArchetype, visible_radius: u32) -> UnitStats {
             scan_range: visible_radius,
             has_active_scan: true,
         },
-        AiArchetype::Dreadnaught => UnitStats {
+        AiArchetype::Dreadnaught | AiArchetype::Capital => UnitStats {
             hp_max: 32,
             bonus_damage: 0,
             movement_range: 1,
@@ -1617,7 +1617,7 @@ impl SimState {
         for unit in self.units.iter().filter(|u| u.hp <= 0) {
             let mut modules:Vec<_>=unit.fitted_modules.iter().map(|m|(*m,false)).collect();
             if self.environment.is_some() {
-                let protected=unit.archetype==AiArchetype::Dreadnaught;
+                let protected=matches!(unit.archetype,AiArchetype::Dreadnaught | AiArchetype::Capital);
                 let protected_start=unit.stats.inventory_slots.saturating_sub(2);
                 modules.extend(unit.cargo.iter().filter_map(|i|i.module.map(|m|(m,protected&&i.cell>=protected_start))));
             }else{

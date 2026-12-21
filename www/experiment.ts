@@ -764,7 +764,7 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
      slot.style.gridColumn="span "+(item?.size??1);slot.textContent="";
      slot.dataset.cargoUnit=String(u.id);slot.dataset.cell=String(cell);slot.dataset.span=String(item?.size??1);
      slot.setAttribute("aria-label",label(u)+" cell "+(cell+1)+": "+(item?name(item):"Empty"));
-     if(u.archetype==="dreadnaught"&&cell>=u.inventory_slots-2){slot.classList.add("cargo-protected");slot.title="Reinforced module bay";}
+     if((u.archetype==="dreadnaught"||u.archetype==="capital")&&cell>=u.inventory_slots-2){slot.classList.add("cargo-protected");slot.title="Reinforced module bay";}
      if(item){visualItem(slot,item);slot.setAttribute("aria-label",label(u)+" cell "+(cell+1)+": "+name(item));if(item.module&&item.module.integrity>=80)slot.classList.add("cargo-shiny");attachSource(slot,{kind:"cargo",item,unitId:u.id});}
      else slot.onclick=()=>{drop(slot);};
      hold.append(slot);

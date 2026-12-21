@@ -54,7 +54,7 @@ const DREADNAUGHT_HARDPOINTS: [Hardpoint; 5] = [
 const SCOUT_HARDPOINTS: [Hardpoint; 3] = [DREADNAUGHT_HARDPOINTS[2],DREADNAUGHT_HARDPOINTS[3],DREADNAUGHT_HARDPOINTS[4]];
 
 pub fn hardpoints(hull: AiArchetype) -> &'static [Hardpoint] {
-    match hull { AiArchetype::Scout => &SCOUT_HARDPOINTS, AiArchetype::Dreadnaught => &DREADNAUGHT_HARDPOINTS }
+    match hull { AiArchetype::Scout => &SCOUT_HARDPOINTS, AiArchetype::Dreadnaught | AiArchetype::Capital => &DREADNAUGHT_HARDPOINTS }
 }
 
 pub fn supports_slot(hull: AiArchetype, slot: Slot) -> bool {
@@ -62,7 +62,7 @@ pub fn supports_slot(hull: AiArchetype, slot: Slot) -> bool {
 }
 
 pub fn capacity(hull: AiArchetype) -> u32 {
-    match hull { AiArchetype::Scout => 3, AiArchetype::Dreadnaught => 5 }
+    match hull { AiArchetype::Scout => 3, AiArchetype::Dreadnaught | AiArchetype::Capital => 5 }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

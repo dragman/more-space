@@ -22,7 +22,7 @@ pub struct ExtractionStatus {
 
 fn required(kind: EnvironmentKind, hull: AiArchetype, cargo: u32, fitted: usize,
     improved_drive: bool, group_size: usize, partial: bool) -> u32 {
-    let hull_mass = match hull { AiArchetype::Scout => 1, AiArchetype::Dreadnaught => 5 };
+    let hull_mass = match hull { AiArchetype::Scout => 1, AiArchetype::Dreadnaught | AiArchetype::Capital => 5 };
     let gravity = match kind { EnvironmentKind::Deep => 0, EnvironmentKind::Belt => 1, EnvironmentKind::Orbit => 1 };
     let mass = hull_mass + gravity + cargo + (fitted as u32 / 2)
         + ((group_size.saturating_sub(1)) as u32 / 2) + if partial { 2 } else { 0 };
