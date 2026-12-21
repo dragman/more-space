@@ -71,7 +71,7 @@ const data=JSON.parse(document.getElementById("source").textContent);
 const $=id=>document.getElementById(id), canvas=$("viewport"), ctx=canvas.getContext("2d");
 const assemblies=data.assemblies, lookup=new Map(assemblies.map(a=>[a.id,a]));
 const views={oblique:[2,-3,3],top:[0,0,1],side:[1,0,0],aft:[0,1,0]};
-let selected="",island="",direction=unit(views.oblique),view="oblique",drag=null,hitFaces=[];
+let selected="",island="",direction=unit(views.oblique),view="oblique",drag=null,pickBuffer=null,pickFaces=[];
 function unit(v){const n=Math.hypot(...v);return n?v.map(c=>c/n):[0,0,0]}
 function cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
 function dot(a,b){return a.reduce((n,c,i)=>n+c*b[i],0)}
@@ -79,13 +79,13 @@ function sub(a,b){return a.map((c,i)=>c-b[i])}
 function add(a,b){return a.map((c,i)=>c+b[i])}
 function mul(a,s){return a.map(c=>c*s)}
 function color(hex){return hex.match(/[\da-f]{2}/gi).map(c=>parseInt(c,16))}
-function rgb(c){return "rgb("+c.map(v=>Math.round(Math.min(255,Math.max(0,v)))).join(",")+")"}
+
 const offsets={"core":[0,0,0],"boom-negative-x":[-.18,-.13,0],"boom-positive-x":[.18,-.13,0],"support-negative-x":[-.34,.05,0],"support-positive-x":[.34,.05,0],"aft":[0,.32,0],"equipment-negative-x":[-.54,.12,0],"equipment-positive-x":[.54,.12,0]};
 const faces=assemblies.flatMap(a=>a.islands.flatMap(i=>i.geometry.map(t=>({a,i,t,n:unit(cross(sub(t[1],t[0]),sub(t[2],t[0])))}))));
 function visible(f){return (f.a.kind==="structure"||$("equipment").checked)&&(!$("isolate").checked||!selected||(selected===f.a.id&&(!island||island===f.i.id)))}
 function active(f){return !selected||(f.a.id===selected&&(!island||island===f.i.id))}
 function draw(){
- const rect=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);
+ const rect=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,1.5);
  const W=rect.width,H=rect.height;
  if(!W||!H)return;
  canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);
@@ -104,15 +104,37 @@ function draw(){
  const center=mul(add(lo,hi),.5),scale=Math.min((W-40)/Math.max(.08,hi[0]-lo[0]),(H-54)/Math.max(.08,hi[1]-lo[1]));
  const screen=p=>[W/2+(p[0]-center[0])*scale,H/2-(p[1]-center[1])*scale];
  const light=unit(add(mul(up,.7),direction));
- const ordered=shown.sort((a,b)=>a.points.reduce((s,p)=>s+p[2],0)-b.points.reduce((s,p)=>s+p[2],0));
- hitFaces=[];
- for(const f of ordered){
-   const points=f.points.map(screen),base=active(f)?color(f.a.colour):[53,65,77];
-   const shade=.55+.45*Math.max(0,dot(f.n,light));
-   ctx.beginPath();ctx.moveTo(...points[0]);ctx.lineTo(...points[1]);ctx.lineTo(...points[2]);ctx.closePath();
-   ctx.fillStyle=rgb(base.map(c=>c*shade));ctx.fill();ctx.strokeStyle=ctx.fillStyle;ctx.lineWidth=.55;ctx.stroke();
-   hitFaces.push({points,a:f.a.id,i:f.i.id});
+ // The source has intersecting surfaces. Sorting whole triangles by their
+ // centroid paints incorrect wedges through other parts; rasterise each
+ // pixel with interpolated depth instead. The same buffer supports picking.
+ const width=canvas.width,height=canvas.height,frame=ctx.createImageData(width,height);
+ const pixel=frame.data,depth=new Float32Array(width*height);
+ depth.fill(-Infinity);
+ pickBuffer=new Int32Array(width*height);pickBuffer.fill(-1);pickFaces=shown;
+ for(let k=0;k<pixel.length;k+=4){pixel[k]=15;pixel[k+1]=21;pixel[k+2]=29;pixel[k+3]=255}
+ for(let id=0;id<shown.length;id++){
+   const f=shown[id],p=f.points.map(v=>{const [x,y]=screen(v);return [x*dpr,y*dpr,v[2]]});
+   const [a,b,c]=p;
+   const denominator=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);
+   if(Math.abs(denominator)<1e-9)continue;
+   const minX=Math.max(0,Math.floor(Math.min(a[0],b[0],c[0]))),maxX=Math.min(width-1,Math.ceil(Math.max(a[0],b[0],c[0])));
+   const minY=Math.max(0,Math.floor(Math.min(a[1],b[1],c[1]))),maxY=Math.min(height-1,Math.ceil(Math.max(a[1],b[1],c[1])));
+   const base=active(f)?color(f.a.colour):[53,65,77],shade=.55+.45*Math.max(0,dot(f.n,light));
+   const rgb=base.map(n=>Math.round(n*shade));
+   for(let y=minY;y<=maxY;y++){
+     for(let x=minX;x<=maxX;x++){
+       const u=((b[1]-c[1])*(x+.5-c[0])+(c[0]-b[0])*(y+.5-c[1]))/denominator;
+       const v=((c[1]-a[1])*(x+.5-c[0])+(a[0]-c[0])*(y+.5-c[1]))/denominator;
+       const w=1-u-v;
+       if(u< -1e-7||v< -1e-7||w< -1e-7)continue;
+       const z=u*a[2]+v*b[2]+w*c[2],index=y*width+x;
+       if(z<depth[index])continue;
+       depth[index]=z;pickBuffer[index]=id;
+       const k=index*4;pixel[k]=rgb[0];pixel[k+1]=rgb[1];pixel[k+2]=rgb[2];
+     }
+   }
  }
+ ctx.putImageData(frame,0,0);
  ctx.fillStyle="#aab8c4";ctx.font="12px system-ui";ctx.fillText(view==="top"?"NOSE ↑":view==="aft"?"AFT VIEW":view==="side"?"NOSE ←":"CANONICAL SCOUT",12,20);
 }
 function setView(name){view=name;direction=unit(views[name]);document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===name)));draw()}
@@ -158,9 +180,13 @@ canvas.addEventListener("pointermove",e=>{
  let theta=Math.atan2(direction[1],direction[0])-dx*.008,phi=Math.max(-1.55,Math.min(1.55,Math.asin(direction[2])+dy*.008));
  direction=[Math.cos(phi)*Math.cos(theta),Math.cos(phi)*Math.sin(theta),Math.sin(phi)];view="orbit";document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed","false"));draw();
 });
-function inside(p,t){const side=(a,b)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);const s=[side(t[0],t[1]),side(t[1],t[2]),side(t[2],t[0])];return s.every(x=>x>=0)||s.every(x=>x<=0)}
 canvas.addEventListener("pointerup",e=>{
- if(drag&&drag.total<5){const r=canvas.getBoundingClientRect(),p=[e.clientX-r.left,e.clientY-r.top];const hit=hitFaces.slice().reverse().find(f=>inside(p,f.points));if(hit)pick(hit.a,hit.i)}
+ if(drag&&drag.total<5&&pickBuffer){
+   const r=canvas.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)*canvas.width/r.width),y=Math.floor((e.clientY-r.top)*canvas.height/r.height);
+   if(x>=0&&x<canvas.width&&y>=0&&y<canvas.height){
+     const hit=pickFaces[pickBuffer[y*canvas.width+x]];if(hit)pick(hit.a.id,hit.i.id);
+   }
+ }
  drag=null;
 });
 canvas.addEventListener("pointercancel",()=>{drag=null});
