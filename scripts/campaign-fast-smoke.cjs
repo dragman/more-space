@@ -5,8 +5,11 @@ const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 function assertHullBounds(bounds,dimensions){
  assert.ok(bounds,"rendered mesh bounds available");
- for(const [actual,expected] of [[bounds.width,dimensions.width*2.3],[bounds.length,dimensions.length*2.3],[bounds.centreX,0],[bounds.centreZ,0]])
-  assert.ok(Math.abs(actual-expected)<0.01,`mesh geometry: expected ${expected}, got ${actual}`);
+ const width=bounds.width/(dimensions.width*2.3),length=bounds.length/(dimensions.length*2.3);
+ assert.ok(width>0&&length>0&&width<=1.005&&length<=1.005,"mesh fits physical hull");
+ assert.ok(Math.abs(Math.max(width,length)-1)<.005,"uniform fit uses available hull space");
+ for(const actual of [bounds.centreX,bounds.centreZ,bounds.bottom])
+  assert.ok(Math.abs(actual)<.01,`mesh centre or bottom offset: ${actual}`);
 }
 
 const fs = require("node:fs");

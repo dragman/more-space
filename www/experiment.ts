@@ -385,9 +385,9 @@ function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
    if(!shipModels.attach(root,visualHull(u),u.team_id===0,u.hull_dimensions)){
    const length=u.hull_dimensions.length*WORLD_UNIT_TO_SCENE;const width=u.hull_dimensions.width*WORLD_UNIT_TO_SCENE;
    const body=MeshBuilder.CreateCylinder("placeholder-keel",{height:length,diameterTop:width*.3,diameterBottom:width,tessellation:4},scene);
-   body.rotation.x=Math.PI/2;body.scaling.z=.4;body.parent=root;body.material=hullMat;body.isPickable=false;
-   for(const side of [-1,1]){const nacelle=MeshBuilder.CreateBox("nacelle",{width:width*.32,height:width*.33,depth:length*.56},scene);nacelle.position.set(side*width*.46,0,-length*.19);nacelle.parent=root;nacelle.material=panelMat;nacelle.isPickable=false;}
-   const bridge=MeshBuilder.CreateBox("bridge",{width:width*.5,height:width*.3,depth:length*.2},scene);bridge.position.set(0,width*.2,length*.18);bridge.parent=root;bridge.material=u.team_id===0?ownedMat:enemyMat;bridge.isPickable=false;
+   body.rotation.x=Math.PI/2;body.scaling.z=.4;body.position.y=width*.2;body.parent=root;body.material=hullMat;body.isPickable=false;
+   for(const side of [-1,1]){const nacelle=MeshBuilder.CreateBox("nacelle",{width:width*.32,height:width*.33,depth:length*.56},scene);nacelle.position.set(side*width*.46,width*.2,-length*.19);nacelle.parent=root;nacelle.material=panelMat;nacelle.isPickable=false;}
+   const bridge=MeshBuilder.CreateBox("bridge",{width:width*.5,height:width*.3,depth:length*.2},scene);bridge.position.set(0,width*.4,length*.18);bridge.parent=root;bridge.material=u.team_id===0?ownedMat:enemyMat;bridge.isPickable=false;
    }
   }
   root.setEnabled(true);
@@ -1265,7 +1265,7 @@ engine.runRenderLoop(()=>{
       min.minimizeInPlace(point);max.maximizeInPlace(point);
      }
     }
-    return [[id,{width:max.x-min.x,length:max.z-min.z,centreX:(max.x+min.x)/2,centreZ:(max.z+min.z)/2}]];
+    return [[id,{width:max.x-min.x,length:max.z-min.z,centreX:(max.x+min.x)/2,centreZ:(max.z+min.z)/2,bottom:min.y}]];
    })));
    canvas.dataset.testModelPoses=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>{
     const p=root.getAbsolutePosition();

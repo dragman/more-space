@@ -39,8 +39,11 @@ export class ShipModels {
         for(const node of entries.rootNodes){
             node.parent=visual;
             if(!(node instanceof TransformNode))continue;
-            if(!friendly&&KHR_materials_variants.GetAvailableVariants(node).includes("Red")){
-                KHR_materials_variants.SelectVariant(node,"Red");
+            // Select explicitly for each cloned hull, including friendly ships.
+            const paint=friendly?"Blue":"Red";
+            for(const candidate of [node,...node.getDescendants(false)]){
+                if(candidate instanceof TransformNode&&KHR_materials_variants.GetAvailableVariants(candidate).includes(paint))
+                    KHR_materials_variants.SelectVariant(candidate,paint);
             }
             if(node instanceof AbstractMesh)node.isPickable=false;
             for(const mesh of node.getChildMeshes(false))mesh.isPickable=false;
@@ -61,9 +64,11 @@ export class ShipModels {
                 throw new Error("Invalid ship model bounds");
             const sx=dimensions.width*WORLD_UNIT_TO_SCENE/size.x;
             const sz=dimensions.length*WORLD_UNIT_TO_SCENE/size.z;
-            visual.scaling.set(sx,Math.min(sx,sz),sz);
+            const scale=Math.min(sx,sz);
+            visual.scaling.setAll(scale);
             const centre=min.add(max).scale(.5);
-            visual.position.set(-centre.x*sx,-centre.y*visual.scaling.y,-centre.z*sz);
+            // The tactical root already hovers .35 scene units above the grid.
+            visual.position.set(-centre.x*scale,-min.y*scale,-centre.z*scale);
         }
         visual.parent=root;
         for(const node of old)node.dispose();
