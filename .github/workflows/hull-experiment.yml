@@ -4,13 +4,14 @@ on:
   pull_request:
     paths:
       - 'art/inspect-hull.py'
+      - 'art/render-scout-components.py'
       - 'art/scout-components.json'
       - 'www/assets/ships/scout.glb'
       - '.github/workflows/hull-experiment.yml'
 jobs:
   inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
@@ -18,6 +19,9 @@ jobs:
           set -o pipefail
           mkdir -p hull-experiment
           blender -b --factory-startup --python-exit-code 1 --python art/inspect-hull.py -- www/assets/ships/scout.glb art/scout-components.json hull-experiment 2>&1 | tee hull-experiment/scout-topology.txt
+      - run: |
+          set -o pipefail
+          blender -b --factory-startup --python-exit-code 1 --python art/render-scout-components.py -- www/assets/ships/scout.glb hull-experiment 2>&1 | tee hull-experiment/render-log.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
