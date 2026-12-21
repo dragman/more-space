@@ -19,12 +19,16 @@ for state in ("crossfit",) if source.stem == "dreadnought" and "--crossfit" in s
                 from mathutils import Matrix
                 part.matrix_world = Matrix.Translation((sign * 0.45, 0, 0)) @ part.matrix_world
     if state == "crossfit":
-        mounts = {o.name.split('_')[-2]: o.matrix_world.translation.copy() for o in bpy.context.scene.objects if o.type == 'MESH' and o.name.startswith('pod_')}
-        if set(mounts) != {'positive', 'negative'}:
-            raise RuntimeError(f'Missing dreadnought mounts: {mounts}')
-        for o in list(bpy.context.scene.objects):
-            if o.type == 'MESH' and o.name.startswith('pod_'):
-                bpy.data.objects.remove(o, do_unlink=True)
+        # Provisional authored hardpoints in Blender world coordinates.
+        # Engines remain installed; unused mounts are metadata only.
+        mounts = [
+            {'id': 'dorsal_port', 'position': (-0.38, 0.55, 0.20), 'equipment': 'weapon', 'occupied': True, 'side': 'negative'},
+            {'id': 'dorsal_starboard', 'position': (0.38, 0.55, 0.20), 'equipment': 'weapon', 'occupied': True, 'side': 'positive'},
+            {'id': 'forward_port', 'position': (-0.38, 1.25, 0.20), 'equipment': 'weapon', 'occupied': False, 'side': 'negative'},
+            {'id': 'forward_starboard', 'position': (0.38, 1.25, 0.20), 'equipment': 'weapon', 'occupied': False, 'side': 'positive'},
+        ]
+        import json
+        (output / 'dreadnought-hardpoints.json').write_text(json.dumps(mounts, indent=2))
         before = set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=str(output / 'scout-components.glb'))
         parts = set(bpy.data.objects) - before
@@ -36,7 +40,8 @@ for state in ("crossfit",) if source.stem == "dreadnought" and "--crossfit" in s
             side = part.name.split('_')[-2]
             world = part.matrix_world.copy()
             part.parent = None
-            world.translation = mounts[side]
+            mount = next(m for m in mounts if m['occupied'] and m['side'] == side)
+            world.translation = Vector(mount['position'])
             part.matrix_world = world
         for o in parts:
             if o not in weapons:
