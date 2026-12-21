@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'art/inspect-hull.py'
+      - 'art/scout-components.json'
+      - 'www/assets/ships/scout.glb'
       - '.github/workflows/hull-experiment.yml'
 jobs:
   inspect:
@@ -13,8 +15,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
       - run: |
+          set -o pipefail
           mkdir -p hull-experiment
-          blender -b --factory-startup --python-exit-code 1 --python art/inspect-hull.py -- www/assets/ships/scout.glb 2>&1 | tee hull-experiment/scout-topology.txt
+          blender -b --factory-startup --python-exit-code 1 --python art/inspect-hull.py -- www/assets/ships/scout.glb art/scout-components.json hull-experiment 2>&1 | tee hull-experiment/scout-topology.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
