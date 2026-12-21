@@ -28,6 +28,31 @@ for state in ("crossfit",) if source.stem == "dreadnought" and "--crossfit" in s
             {'id': 'forward_starboard', 'position': (0.38, 1.25, 0.20), 'equipment': 'weapon', 'occupied': False, 'side': 'positive'},
         ]
         import json
+        from mathutils import Matrix
+        from mathutils.bvhtree import BVHTree
+        hull = next(o for o in bpy.context.scene.objects if o.type == 'MESH' and o.name == 'hull')
+        vertices = [hull.matrix_world @ v.co for v in hull.data.vertices]
+        tree = BVHTree.FromPolygons(vertices, [tuple(p.vertices) for p in hull.data.polygons])
+        def frame(origin, normal, forward):
+            z = normal.normalized()
+            y = (forward - z * forward.dot(z)).normalized()
+            x = y.cross(z).normalized()
+            result = Matrix((x, y, z)).transposed().to_4x4()
+            result.translation = origin
+            return result
+        frames = {}
+        for mount in mounts:
+            x, y, _ = mount['position']
+            hit, normal, _, _ = tree.ray_cast(Vector((x,y,3)), Vector((0,0,-1)))
+            if hit is None:
+                if mount['occupied']:
+                    raise RuntimeError(f"No hull surface at {mount['id']}")
+                mount['surface_valid'] = False
+                continue
+            if normal.z < 0:
+                normal.negate()
+            frames[mount['id']] = frame(hit, normal, Vector((0,1,0)))
+            mount.update(position=list(hit), normal=list(normal), forward=list(frames[mount['id']].to_3x3().col[1]), surface_valid=True)
         (output / 'dreadnought-hardpoints.json').write_text(json.dumps(mounts, indent=2))
         before = set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=str(output / 'scout-components.glb'))
@@ -39,10 +64,16 @@ for state in ("crossfit",) if source.stem == "dreadnought" and "--crossfit" in s
         for part in weapons:
             side = part.name.split('_')[-2]
             world = part.matrix_world.copy()
-            part.parent = None
+            # Scout pods attach on their inboard lateral face, not their underside.
+            # Existing exported origin is provisional; explicitly orient the socket.
+            inward = Vector((-1,0,0) if side == 'positive' else (1,0,0))
+            socket_world = frame(world.translation, -inward, Vector((0,1,0)))
+            socket_local = world.inverted() @ socket_world
             mount = next(m for m in mounts if m['occupied'] and m['side'] == side)
-            world.translation = Vector(mount['position'])
-            part.matrix_world = world
+            part.parent = None
+            part.matrix_world = frames[mount['id']] @ socket_local.inverted()
+            mount['socket_local'] = [list(row) for row in socket_local]
+        (output / 'dreadnought-hardpoints.json').write_text(json.dumps(mounts, indent=2))
         for o in parts:
             if o not in weapons:
                 bpy.data.objects.remove(o, do_unlink=True)
