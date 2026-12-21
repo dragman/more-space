@@ -5,7 +5,7 @@ on:
     paths:
       - 'art/inspect-hull.py'
       - 'art/render-scout-components.py'
-      - 'art/scout-components.json'
+      - 'art/*-components.json'
       - 'www/assets/ships/scout.glb'
       - 'www/assets/ships/dreadnought.glb'
       - 'www/assets/ships/capital.glb'
@@ -28,7 +28,8 @@ jobs:
         run: |
           set -o pipefail
           for hull in dreadnought capital; do
-            blender -b --factory-startup --python-exit-code 1 --python art/inspect-hull.py -- "www/assets/ships/$hull.glb" --preview hull-experiment 2>&1 | tee "hull-experiment/$hull-topology.txt"
+            blender -b --factory-startup --python-exit-code 1 --python art/inspect-hull.py -- "www/assets/ships/$hull.glb" "art/$hull-components.json" hull-experiment 2>&1 | tee "hull-experiment/$hull-topology.txt"
+            blender -b --factory-startup --python-exit-code 1 --python art/render-scout-components.py -- "www/assets/ships/$hull.glb" hull-experiment 2>&1 | tee "hull-experiment/$hull-render-log.txt"
           done
       - uses: actions/upload-artifact@v4
         if: always()
