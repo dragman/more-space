@@ -1,0 +1,21 @@
+{
+  "source": "www/assets/ships/capital.glb",
+  "expected_islands": 20,
+  "expected_triangles": 2470,
+  "assemblies": {
+    "end_positive_x": {
+      "components": [
+        2048
+      ]
+    },
+    "end_negative_x": {
+      "components": [
+        3502
+      ]
+    },
+    "hull": {
+      "components": "remainder"
+    }
+  },
+  "status": "provisional; inspect stripped and exploded renders before acceptance"
+}
