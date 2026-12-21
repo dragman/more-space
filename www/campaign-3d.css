@@ -139,3 +139,20 @@ body[data-native-campaign] #modeBtn{min-width:44px;width:44px;font-size:20px;lin
 .loot-container h3{display:flex;align-items:center;gap:6px}
 .loot-container-icon{width:42px;height:42px;object-fit:contain;flex:none}
 .cargo-credit{display:grid;place-items:center;width:32px;height:32px;border:2px solid #d4aa55;border-radius:50%;background:radial-gradient(circle at 35% 25%,#b58b43,#55401e);color:#ffe4a3;text-shadow:0 1px 2px #392b12}
+
+/* Mobile base: direct deployment controls beside the inspectable owned hull. */
+#campaignPanel{max-width:1160px;padding:20px 24px}
+#campaignPanel .capital-bridge{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(250px,1fr);gap:14px;align-items:stretch}
+.capital-viewport{position:relative;min-width:0;min-height:350px;border:1px solid #354d61;border-radius:10px;overflow:hidden;background:radial-gradient(ellipse,#163147,#070d16)}
+#capitalInspection{width:100%;height:100%;min-height:350px;display:block;touch-action:none;outline:none}
+.inspection-caption{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;pointer-events:none}
+.inspection-caption button{pointer-events:auto;background:#102132dd}
+.capital-controls{display:grid;gap:9px;align-content:start;padding:16px;border:1px solid var(--line);border-radius:10px;background:#101a2a}
+#campaignPanel .capital-controls h2{margin:0;font-size:17px}
+#campaignPanel .capital-controls p{margin:0;font-size:12px}
+.capital-controls progress{width:100%;accent-color:var(--green)}
+.capital-controls #deployBtn,.capital-controls #allInBtn{min-height:48px;text-align:center;font-size:14px}
+.capital-controls #allInBtn{background:#481f27;border-color:#c3606a;color:#ffd0d0}
+.capital-controls #allInBtn:hover{background:#662a33;border-color:#ff9d9d}
+.fleet-card details summary{cursor:pointer;color:var(--muted);padding:6px}
+@media(max-width:680px){#campaignPanel{padding:12px}#campaignPanel .capital-bridge{grid-template-columns:1fr}.capital-viewport,#capitalInspection{min-height:235px;height:235px}.capital-controls{padding:12px;gap:6px}.capital-controls #deployBtn,.capital-controls #allInBtn{min-height:42px}}

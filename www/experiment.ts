@@ -55,6 +55,9 @@ for(const key of Object.keys(canvas.dataset))delete canvas.dataset[key];
 const fleetPanel=document.getElementById("fleetPanel");
 const fleetList=document.getElementById("unitList");
 const deploymentNames=new Map(campaign?.deployment?.ships.map(s=>[s.unit_id,s.ship_id])??[]);
+const capitalShipId=campaign?.deployment?.capital_ship_id;
+const visualHull=(unit:Unit)=>capitalShipId!==undefined&&deploymentNames.get(unit.id)===capitalShipId
+ ? "capital" : unit.archetype;
 let queueMode=false;
 let extractionOrders:ExtractionOrder[]=[];
 let lootOrders:LootOrder[]=[];
@@ -329,7 +332,7 @@ function renderFleet(){
   const ship=d!.ships.find(x=>x.unit_id===u.id)!;
   const row=document.createElement("button");row.className="fleet-row";row.dataset.shipId=String(ship.ship_id);row.dataset.unitId=String(u.id);row.disabled=!!playback;
   row.setAttribute("aria-pressed",String(selectedIds.includes(u.id)));
-  const head=document.createElement("span");head.className="fleet-row-head";head.textContent=u.archetype+" #"+ship.ship_id+" · "+(groupOrders.forUnit(u.id)?.targets.length?"Moving ("+groupOrders.forUnit(u.id)!.targets.length+")":"Idle");
+  const head=document.createElement("span");head.className="fleet-row-head";head.textContent=(ship.ship_id===campaign?.deployment?.capital_ship_id?"Capital ship":u.archetype)+" #"+ship.ship_id+" · "+(groupOrders.forUnit(u.id)?.targets.length?"Moving ("+groupOrders.forUnit(u.id)!.targets.length+")":"Idle");
   const bar=document.createElement("span");bar.className="hull-track";const fill=document.createElement("span");fill.className="hull-fill";const ratio=Math.max(0,Math.min(1,u.hp/ship.max_hp));fill.style.width=ratio*100+"%";fill.style.background=ratio<.33?"#f26363":ratio<.66?"#f4c97a":"#81eca2";bar.append(fill);
   const detail=document.createElement("span");detail.className="fleet-row-detail";detail.textContent="Hull "+u.hp+"/"+ship.max_hp+" · Cargo "+u.inventory_used+"/"+u.inventory_slots;
   const cargo=document.createElement("span");cargo.className="fleet-row-detail";cargo.textContent=ship.cash_cargo+" CR · "+ship.modules.length+" modules unsecured";
@@ -379,7 +382,7 @@ function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
  for(const u of ships.filter(u=>u.hp>0&&(u.team_id===0||observed.has(u.pos.id)))){
   let root=units.get(u.id);if(!root){
    root=new TransformNode("unit-"+u.id,scene);units.set(u.id,root);
-   if(!shipModels.attach(root,u.archetype,u.team_id===0)){
+   if(!shipModels.attach(root,visualHull(u),u.team_id===0)){
    const length=u.archetype==="scout"?1.48:3.78;const width=length*.43;
    const body=MeshBuilder.CreateCylinder("placeholder-keel",{height:length,diameterTop:width*.3,diameterBottom:width,tessellation:4},scene);
    body.rotation.x=Math.PI/2;body.scaling.z=.4;body.parent=root;body.material=hullMat;body.isPickable=false;
@@ -1146,11 +1149,11 @@ canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.datas
 const notice=element("combatNotice");if(notice){notice.hidden=true;notice.textContent="";}
 recalc();if(campaign&&engagementShips(log,visible).length)setTactical("Hostiles within tactical range");updateOrders();if(campaign){selectMembers(formations()[0]?.unit_ids??friendly().map(u=>u.id));focusSelection();}else focus(2);
 canvas.dataset.modelsLoaded="0";
-void shipModels.load().then(count=>{
+void shipModels.load(initial.units.some(unit=>visualHull(unit)==="capital")).then(count=>{
  if(signal.aborted)return;
  for(const [id,root] of units){
   const unit=log.units.find(u=>u.id===id);
-  if(unit&&!root.metadata?.shipModel)shipModels.attach(root,unit.archetype,unit.team_id===0);
+  if(unit&&!root.metadata?.shipModel)shipModels.attach(root,visualHull(unit),unit.team_id===0);
  }
  canvas.dataset.modelsLoaded=String(count);
  modelsSettled=true;

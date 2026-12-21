@@ -125,10 +125,10 @@ function watchErrors(page) {
  page.on("console", m=>{if(m.type()==="error"&&/shader|webgl|effect/i.test(m.text())) errors.push(m.text());});
  return errors;
 }
-async function ready(page) {
+async function ready(page, modelCount=2) {
  await page.waitForFunction(()=>document.querySelector("#scene")?.dataset.ready==="true",null,{timeout,polling:100});
  const canvas=page.locator("#scene");
- assert.equal(await canvas.getAttribute("data-models-loaded"),"2");
+ assert.equal(await canvas.getAttribute("data-models-loaded"),String(modelCount));
  assert.equal(await canvas.getAttribute("data-error"),null);
  return canvas;
 }
@@ -237,10 +237,15 @@ async function waitTurn(page,turn) {
    await page.waitForURL(`**/campaign-3d.html?seed=${seed}&test=1&renderer=babylon`);
    await page.locator("#deployBtn").waitFor();
    assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
+   await page.waitForFunction(()=>document.querySelector("#capitalInspection")?.dataset.model==="capital",null,{timeout});
+   assert.match(await page.locator("#fittingShip").innerText(),/Capital ship/);
+   assert.equal(await page.locator("#allInBtn").isEnabled(),true);
+   assert.equal(await page.locator('input[data-ship-id="3"]').count(),0,"capital ship cannot be selected as escort");
+   await page.locator('[data-inspect-ship="1"]').click();
    assert.equal(await page.locator("#fittingBudget").innerText(),"0 / 3 fitting points");
    assert.equal(await page.locator("[data-fitting-slot]").count(),3);
    assert.equal(await page.locator('[data-fitting-slot="weapon"]').count(),0);
-   await page.locator("#fittingShip").selectOption("2");
+   await page.locator('[data-inspect-ship="2"]').click();
    assert.equal(await page.locator("#fittingBudget").innerText(),"0 / 5 fitting points");
    assert.equal(await page.locator("[data-fitting-slot]").count(),5);
    assert.equal(await page.locator('input[data-ship-id="1"]').isChecked(),true);
@@ -283,6 +288,32 @@ async function waitTurn(page,turn) {
    assert.deepEqual(errors,[]);
    await page.close();
   });
+  await phase("all-in capital deployment and permanent loss",async()=>{
+   page=await browser.newPage({viewport:{width:960,height:720},deviceScaleFactor:1});
+   const errors=watchErrors(page);
+   await page.goto(base+"/campaign-3d.html?seed=42&test=1&lite=1");
+   await page.locator("#allInBtn").waitFor();
+   await page.locator('input[data-ship-id="1"]').uncheck();
+   await page.locator('input[data-ship-id="2"]').uncheck();
+   assert.equal(await page.locator("#deployBtn").isDisabled(),true);
+   page.once("dialog",d=>d.dismiss());
+   await page.locator("#allInBtn").click();
+   assert.equal(await page.locator("#campaignPanel").isVisible(),true);
+   page.once("dialog",d=>d.accept());
+   await page.locator("#allInBtn").click();
+   const canvas=await ready(page,3);
+   assert.ok(Object.values(JSON.parse(await canvas.getAttribute("data-test-models"))).includes("capital"));
+   assert.equal(await page.locator("#unitList .fleet-row").count(),1);
+   assert.match(await page.locator("#unitList").textContent(),/Capital ship #3/);
+   assert.match(await page.locator("#campaignTacticalStatus").textContent(),/ALL IN/);
+   page.once("dialog",d=>d.accept());
+   await page.locator("#abandonBtn").click();
+   assert.equal(await page.locator("#campaignPanel h1").textContent(),"Campaign over");
+   assert.equal(await page.locator("#returnHangarBtn").count(),0);
+   assert.equal(await page.getByRole("button",{name:"Start new campaign"}).isEnabled(),true);
+   assert.deepEqual(errors,[]);
+   await page.close();
+  });
   await phase("continuous exploration until hostile contact",async()=>{
    page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
    const errors=watchErrors(page);
@@ -313,6 +344,7 @@ async function waitTurn(page,turn) {
    // approach to a hunter provides real combat without artificially close spawns.
    await page.goto(base+`/campaign-3d.html?seed=${combat.seed}&test=1&lite=1&testTargetCell=${combat.target}`);
    const group=page.locator('select[data-formation-ship="2"]');
+   await group.locator("..").locator("summary").click();
    await group.selectOption("2");
    assert.equal(await group.inputValue(),"2");
    await group.selectOption("1");

@@ -1,18 +1,19 @@
 import {
-    init_campaign, campaign_state, campaign_deploy_formed, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
+    init_capital_campaign, campaign_deploy_all_in, campaign_state, campaign_deploy_formed, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
     campaign_repair, campaign_buy, campaign_hull_catalogue, equipment_catalogue,
     campaign_deployment_status, campaign_revision, campaign_preview_route, campaign_preview_salvage_approach, campaign_cargo_action,
     campaign_fit, campaign_unfit, campaign_repair_module
 } from "../pkg/more_space.js";
+import { CapitalInspection } from "./capital-inspection";
 import type { TurnLog } from "./bindings/TurnLog";
 import type { ExtractionOrder, LootOrder, CargoAction, FormationMove, FormationView, GroupQueue, RoutePreview, SalvageApproach } from "./formation-orders";
 import type { CommandReply } from "./bindings/CommandReply";
 
 import { equipmentName, definition, fittingBudget, fittingProblem, hullHardpoints, moduleRepairCost, moduleBonuses,
     type OwnedModule as Module, type FittingShip as Ship, type EquipmentCatalogue } from "./equipment-fitting";
-type State = { formation_groups:Record<number,number>; credits: number; fleet: Ship[]; stash: Module[]; asset_value: number; expeditions: number; active: boolean };
+type State = { capital_ship_id?:number; campaign_over:boolean; formation_groups:Record<number,number>; credits: number; fleet: Ship[]; stash: Module[]; asset_value: number; expeditions: number; active: boolean };
 type Settlement = { expedition:number; returned:Ship[]; destroyed:number[]; stranded:number[]; extracted_value:number; lost_value:number; stranded_value:number; recovered_modules:Module[]; equipment_lost_value:number };
-type Deployment = { formations:FormationView[]; ships:{unit_id:number;ship_id:number;max_hp:number;cash_cargo:number;modules:Module[]}[]; secured_cash:number; secured_modules:number; returned:number[]; destroyed:number[]; ready:boolean };
+type Deployment = { capital_ship_id?:number; capital_at_risk:boolean; campaign_over:boolean; formations:FormationView[]; ships:{unit_id:number;ship_id:number;max_hp:number;cash_cargo:number;modules:Module[]}[]; secured_cash:number; secured_modules:number; returned:number[]; destroyed:number[]; ready:boolean };
 export function unwrap<T>(json:string):T {
     const r=JSON.parse(json);
     if (!r.ok) throw new Error(r.error || "Campaign operation failed");
@@ -33,6 +34,7 @@ export class CampaignUI {
     private hulls=JSON.parse(campaign_hull_catalogue()) as {hulls:{archetype:string;price:number;max_hp:number}[];max_fleet:number;repair_per_hp:number};
     private catalogue=JSON.parse(equipment_catalogue()) as EquipmentCatalogue;
     private fittingShipId:number|undefined;
+    private inspection:CapitalInspection|null=null;
     private selected=new Set<number>();
     private before:State|null=null;
     private seed=BigInt(Date.now());
@@ -48,9 +50,10 @@ export class CampaignUI {
     constructor(private onDeploy:(log:TurnLog, seed:bigint)=>void, private onEnd:()=>void) {}
     start():void {
         this.seed=this.initialSeed();
-        const s=unwrap<State>(init_campaign());
-        this.selected=new Set(s.fleet.map(x=>x.id));
-        this.fittingShipId=undefined;
+        this.closeInspection();
+        const s=unwrap<State>(init_capital_campaign());
+        this.selected=new Set(s.fleet.filter(x=>x.id!==s.capital_ship_id).map(x=>x.id));
+        this.fittingShipId=s.capital_ship_id;
         this.hangar();
     }
     private state():State { return unwrap<State>(campaign_state()); }
@@ -58,45 +61,86 @@ export class CampaignUI {
     private maxHp(ship:Ship):number { return this.hull(ship).max_hp+Object.values(ship.modules).reduce((n,m)=>n+(this.catalogue.modules.find(d=>d.kind===m.kind)?.hp??0),0); }
     private value(ship:Ship):number { return this.hull(ship).price+Object.values(ship.modules).reduce((n,m)=>{const p=this.catalogue.modules.find(d=>d.kind===m.kind)?.price??0;return n+p-Math.ceil(p*(100-m.integrity)/200)},0); }
     private safely(action:()=>void):void { try{action();}catch(e){this.message.textContent=(e as Error).message;} }
+    private closeInspection():void {
+        this.inspection?.dispose();this.inspection=null;
+    }
+    private deploy(allIn:boolean):void {
+        this.safely(()=>{
+            const state=this.state();
+            if(allIn&&!confirm("ALL IN: Deploy your capital ship and selected escorts? Losing or abandoning your capital ship ends the campaign permanently."))return;
+            const ids=[...this.selected].sort((a,b)=>a-b);
+            const seed=this.seed;
+            const log=unwrap<TurnLog>(allIn?campaign_deploy_all_in(seed,JSON.stringify(ids)):campaign_deploy_formed(seed,JSON.stringify(ids)));
+            this.before=state;this.seed++;
+            this.closeInspection();this.panel.hidden=true;this.app.hidden=false;this.refresh();this.onDeploy(log,seed);
+        });
+    }
     hangar():void {
         const s=this.state();
-        this.title.textContent="Fleet hangar";
+        this.title.textContent="Capital ship";
         this.panel.hidden=false; this.app.hidden=true; this.content.replaceChildren();
-        this.message.textContent="Campaign is held in memory. Reloading or leaving this page loses progress.";
-        this.selected=new Set([...this.selected].filter(id=>s.fleet.some(x=>x.id===id)));
-        this.content.append(element("p",`Credits: ${s.credits} CR · Asset value: ${s.asset_value} CR · Expeditions: ${s.expeditions}`));
-        this.content.append(element("h2","Owned ships"));
-        for(const ship of s.fleet){
+        if(s.campaign_over){
+            this.closeInspection();this.title.textContent="Campaign over";
+            this.message.textContent="Your capital ship was lost. There is no base to return to.";
+            this.content.append(button("Start new campaign",()=>this.start()));return;
+        }
+        this.message.textContent="Progress is held in memory until you leave or reload.";
+        const capital=s.fleet.find(x=>x.id===s.capital_ship_id)!;
+        const escorts=s.fleet.filter(x=>x.id!==s.capital_ship_id);
+        this.selected=new Set([...this.selected].filter(id=>escorts.some(x=>x.id===id)));
+        const inspected=s.fleet.find(x=>x.id===this.fittingShipId)??capital;
+        this.fittingShipId=inspected.id;
+        const capitalValue=this.value(capital);
+        const risk=escorts.filter(x=>this.selected.has(x.id)).reduce((n,x)=>n+this.value(x),0);
+        const account=element("p",`Credits: ${s.credits} CR · Asset value: ${s.asset_value} CR · Expeditions: ${s.expeditions}`);
+        account.className="hangar-account";this.content.append(account);
+        const bridge=element("section");bridge.className="capital-bridge";
+        const viewport=element("div");viewport.className="capital-viewport";
+        const fallback=element("p","3D inspection unavailable on this device.");fallback.className="inspection-fallback";
+        try{
+            if(!this.inspection)this.inspection=new CapitalInspection();
+            viewport.append(this.inspection.canvas);
+            this.inspection.show(inspected.id===capital.id?"capital":inspected.archetype);
+        }catch(e){this.closeInspection();viewport.append(fallback);}
+        const caption=element("div");caption.className="inspection-caption";
+        caption.append(element("strong",inspected.id===capital.id?"Capital ship · #"+capital.id:equipmentName(inspected.archetype)+" · #"+inspected.id));
+        caption.append(button("Reset view",()=>this.inspection?.reset(),!this.inspection));
+        viewport.append(caption);
+        const details=element("div");details.className="capital-controls";
+        details.append(element("h2",inspected.id===capital.id?"Your mobile base":equipmentName(inspected.archetype)+" #"+inspected.id));
+        const health=element("progress");health.max=this.maxHp(inspected);health.value=inspected.hp;health.setAttribute("aria-label","Hull condition");
+        details.append(element("p",`Hull ${inspected.hp}/${this.maxHp(inspected)} · ${this.value(inspected)} CR`),health);
+        const cost=(this.maxHp(inspected)-inspected.hp)*this.hulls.repair_per_hp;
+        details.append(button(`Repair inspected hull (${cost} CR)`,()=>this.safely(()=>{unwrap(campaign_repair(inspected.id));this.hangar();}),cost===0||cost>s.credits));
+        if(inspected.id!==capital.id)details.append(button("Inspect capital ship",()=>{this.fittingShipId=capital.id;this.hangar();}));
+        const deploy=button("Launch expedition",()=>this.deploy(false),!this.selected.size);deploy.id="deployBtn";
+        const allIn=button("All in · Deploy capital ship",()=>this.deploy(true));allIn.id="allInBtn";allIn.className="all-in";
+        details.append(element("h2","Deployment"),deploy,element("p",`${this.selected.size} escorts · ${risk} CR at risk. Capital ship stays safe.`),
+            allIn,element("p",`Capital ship + ${this.selected.size} escorts · ${capitalValue+risk} CR in deployed hulls and fittings. Loss of capital ship ends campaign.`));
+        bridge.append(viewport,details);this.content.append(bridge);
+        this.content.append(element("h2","Docked escort fleet"));
+        for(const ship of escorts){
             const card=element("div");card.className="fleet-card";
             const label=element("label");const check=element("input");check.type="checkbox";check.checked=this.selected.has(ship.id);check.dataset.shipId=String(ship.id);
             check.addEventListener("change",()=>{if(check.checked)this.selected.add(ship.id);else this.selected.delete(ship.id);this.hangar();});
-            label.append(check,document.createTextNode(` ${ship.archetype} #${ship.id} · Hull ${ship.hp}/${this.maxHp(ship)} · ${this.value(ship)} CR`));
-            const cost=(this.maxHp(ship)-ship.hp)*this.hulls.repair_per_hp;
+            label.append(check,document.createTextNode(` ${equipmentName(ship.archetype)} #${ship.id} · Hull ${ship.hp}/${this.maxHp(ship)} · ${this.value(ship)} CR`));
+            const repair=(this.maxHp(ship)-ship.hp)*this.hulls.repair_per_hp;
             card.append(label);
+            const inspect=button("Inspect",()=>{this.fittingShipId=ship.id;this.hangar();});
+            inspect.dataset.inspectShip=String(ship.id);inspect.setAttribute("aria-label","Inspect "+equipmentName(ship.archetype)+" #"+ship.id);inspect.setAttribute("aria-pressed",String(inspected.id===ship.id));card.append(inspect);
             const group=element("select");group.dataset.formationShip=String(ship.id);group.setAttribute("aria-label","Formation for "+ship.archetype+" #"+ship.id);
             for(let i=1;i<=this.hulls.max_fleet;i++){const option=element("option","Formation "+i);option.value=String(i);group.append(option);}
             group.value=String(s.formation_groups[ship.id]??1);
-            group.onchange=()=>this.safely(()=>{unwrap(campaign_set_loadout_group(ship.id,Number(group.value)));this.hangar();});
-            card.append(group);
-            card.append(button(`Repair (${cost} CR)`,()=>this.safely(()=>{unwrap(campaign_repair(ship.id));this.hangar();}),cost===0||cost>s.credits));
+            group.onchange=()=>this.safely(()=>{unwrap(campaign_set_loadout_group(ship.id,Number(group.value)));});
+            const advanced=element("details");advanced.append(element("summary","Formation"),group);card.append(advanced);
+            card.append(button(`Repair (${repair} CR)`,()=>this.safely(()=>{unwrap(campaign_repair(ship.id));this.hangar();}),repair===0||repair>s.credits));
             this.content.append(card);
         }
+        if(!escorts.length)this.content.append(element("p","No escorts docked. Buy a replacement or deploy the capital ship alone."));
         const actions=element("div");actions.className="actions";
         for(const h of this.hulls.hulls)actions.append(button(`Buy ${h.archetype} (${h.price} CR)`,()=>this.safely(()=>{const id=unwrap<number>(campaign_buy(h.archetype));this.selected.add(id);this.hangar();}),s.credits<h.price||s.fleet.length>=this.hulls.max_fleet));
         this.content.append(actions);
         this.renderFitting(s);
-        const atRisk=s.fleet.filter(x=>this.selected.has(x.id)).reduce((n,x)=>n+this.value(x),0);
-        this.content.append(element("p",`${this.selected.size} ships selected · ${atRisk} CR at risk`));
-        const deploy=button("Deploy selected ships",()=>this.safely(()=>{
-            this.before=this.state();
-            const seed=this.seed++;
-            const log=unwrap<TurnLog>(campaign_deploy_formed(seed,JSON.stringify([...this.selected].sort((a,b)=>a-b))));
-            this.panel.hidden=true;this.app.hidden=false;this.refresh();this.onDeploy(log,seed);
-        }),!this.selected.size);deploy.id="deployBtn";this.content.append(deploy);
-        if(!s.fleet.length&&s.credits<Math.min(...this.hulls.hulls.map(h=>h.price))){
-            this.content.append(element("p","No deployable ships or affordable replacements. Campaign ended."));
-            this.content.append(button("Start new campaign",()=>{if(confirm("Discard this campaign?"))this.start();}));
-        }
     }
     private renderFitting(state:State):void {
         const section=element("section");section.className="fitting-panel";
@@ -118,15 +162,8 @@ export class CampaignUI {
         };
         if(ship){
             const header=element("div");header.className="fitting-header";
-            const label=element("label","Refit ship");label.htmlFor="fittingShip";
-            const selector=element("select");selector.id="fittingShip";
-            for(const s of state.fleet){
-                const option=element("option",equipmentName(s.archetype)+" #"+s.id);
-                option.value=String(s.id);selector.append(option);
-            }
-            selector.value=String(ship.id);
-            selector.onchange=()=>{this.fittingShipId=Number(selector.value);this.hangar();document.getElementById("fittingShip")?.focus();};
-            label.append(selector);header.append(label);
+            const label=element("strong",ship.id===state.capital_ship_id?"Capital ship #"+ship.id:equipmentName(ship.archetype)+" #"+ship.id);
+            label.id="fittingShip";header.append(label);
             const budget=fittingBudget(ship,this.catalogue);
             const capacity=element("div");capacity.className="fitting-capacity";
             const capacityText=element("span",budget.used+" / "+budget.capacity+" fitting points");capacityText.id="fittingBudget";
@@ -193,15 +230,15 @@ export class CampaignUI {
         const d=this.deployment;
         const carriedCash=d.ships.reduce((sum,s)=>sum+s.cash_cargo,0);
         const carriedModules=d.ships.reduce((sum,s)=>sum+s.modules.length,0);
-        document.getElementById("campaignTacticalStatus")!.textContent=`Carried: ${carriedCash} CR · ${carriedModules} modules | Secured: ${d.secured_cash} CR · ${d.secured_modules} modules · Returned ${d.returned.length} · Lost ${d.destroyed.length}`;
+        document.getElementById("campaignTacticalStatus")!.textContent=(d.capital_at_risk?"ALL IN · Capital ship at risk | ":"")+`Carried: ${carriedCash} CR · ${carriedModules} modules | Secured: ${d.secured_cash} CR · ${d.secured_modules} modules · Returned ${d.returned.length} · Lost ${d.destroyed.length}`;
     }
     settle(abandon:boolean):void {
-        if(abandon&&!confirm("Abandon all ships still deployed and their cargo? This cannot be undone."))return;
+        if(abandon&&!confirm(this.deployment?.capital_at_risk?"Abandon the capital ship? This ends the campaign permanently.":"Abandon all ships still deployed and their cargo? This cannot be undone."))return;
         const s=unwrap<Settlement>(campaign_settle(abandon));
         const after=this.state();
         this.deployment=null;this.onEnd();this.app.hidden=true;this.panel.hidden=false;
-        this.title.textContent=`Expedition ${s.expedition} settled`;
-        this.message.textContent="Only extracted cargo and equipment have been secured.";
+        this.title.textContent=after.campaign_over?"Campaign over":`Expedition ${s.expedition} settled`;
+        this.message.textContent=after.campaign_over?"Capital ship lost. There is no base to return to.":"Only extracted cargo and equipment have been secured.";
         this.content.replaceChildren();
         const lines=[
             `Returned ships: ${s.returned.map(x=>"#"+x.id).join(", ")||"none"}`,
@@ -215,6 +252,7 @@ export class CampaignUI {
             `Credits available: ${after.credits} CR`
         ];
         for(const line of lines)this.content.append(element("p",line));
-        const back=button("Return to hangar",()=>{this.selected=new Set(after.fleet.map(x=>x.id));this.hangar();});back.id="returnHangarBtn";this.content.append(back);
+        if(after.campaign_over){this.content.append(button("Start new campaign",()=>this.start()));return;}
+        const back=button("Return to capital ship",()=>{this.selected=new Set(after.fleet.filter(x=>x.id!==after.capital_ship_id).map(x=>x.id));this.fittingShipId=after.capital_ship_id;this.hangar();});back.id="returnHangarBtn";this.content.append(back);
     }
 }
