@@ -1,0 +1,35 @@
+{
+  "source": "www/assets/ships/dreadnought.glb",
+  "expected_islands": 36,
+  "expected_triangles": 1476,
+  "assemblies": {
+    "pod_positive_x": {
+      "components": [
+        1753,
+        1483,
+        1590,
+        1606,
+        1622,
+        1638,
+        1654,
+        1703
+      ]
+    },
+    "pod_negative_x": {
+      "components": [
+        2288,
+        2050,
+        2159,
+        2175,
+        2191,
+        2207,
+        2223,
+        2264
+      ]
+    },
+    "hull": {
+      "components": "remainder"
+    }
+  },
+  "status": "provisional; inspect stripped and exploded renders before acceptance"
+}
