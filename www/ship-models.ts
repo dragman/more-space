@@ -10,15 +10,20 @@ import dreadnoughtUrl from "./assets/ships/dreadnought.glb?url";
 import { WORLD_UNIT_TO_SCENE } from "./spatial";
 import type { HullDimensions } from "./bindings/HullDimensions";
 
-const paths={scout:scoutUrl,dreadnaught:dreadnoughtUrl,capital:capitalUrl};
-type Hull=keyof typeof paths;
+// Orientation corrections belong to the authored assets, not tactical poses.
+const models={
+    scout:{url:scoutUrl,yaw:Math.PI},
+    dreadnaught:{url:dreadnoughtUrl,yaw:Math.PI},
+    capital:{url:capitalUrl,yaw:0},
+};
+type Hull=keyof typeof models;
 
 export class ShipModels {
     private assets=new Map<Hull,AssetContainer>();
     private disposed=false;
     constructor(private scene:Scene) {}
     async load(includeCapital=true):Promise<number>{
-        await Promise.all(Object.entries(paths).filter(([name])=>includeCapital||name!=="capital").map(async ([name,url])=>{
+        await Promise.all(Object.entries(models).filter(([name])=>includeCapital||name!=="capital").map(async ([name,{url}])=>{
             try{
                 const asset=await LoadAssetContainerAsync(url,this.scene);
                 if(this.disposed||this.scene.isDisposed){asset.dispose();return;}
@@ -48,8 +53,9 @@ export class ShipModels {
             if(node instanceof AbstractMesh)node.isPickable=false;
             for(const mesh of node.getChildMeshes(false))mesh.isPickable=false;
         }
+        visual.rotation.y=models[archetype as Hull].yaw;
         if(dimensions){
-            // Measure in unrotated model space, before attaching to the tactical pose.
+            // Measure in corrected model space, before attaching to the tactical pose.
             const min=new Vector3(Infinity,Infinity,Infinity);
             const max=new Vector3(-Infinity,-Infinity,-Infinity);
             for(const mesh of visual.getChildMeshes(false)){
@@ -69,13 +75,6 @@ export class ShipModels {
             const centre=min.add(max).scale(.5);
             // The tactical root already hovers .35 scene units above the grid.
             visual.position.set(-centre.x*scale,-min.y*scale,-centre.z*scale);
-        }
-        // These two authored GLBs face aft. Correct only the imported visual,
-        // preserving the tactical root heading and the centred model bounds.
-        if(archetype==="scout"||archetype==="dreadnaught"){
-            visual.rotation.y=Math.PI;
-            visual.position.x=-visual.position.x;
-            visual.position.z=-visual.position.z;
         }
         visual.parent=root;
         for(const node of old)node.dispose();
