@@ -32,8 +32,8 @@ jobs:
         run: |
           set -o pipefail
           blender -b --factory-startup --python-exit-code 1 --python art/render-scout-components.py -- www/assets/ships/dreadnought.glb hull-experiment --crossfit 2>&1 | tee hull-experiment/crossfit-log.txt
-      - name: Generate scout variants
-        run: blender -b --factory-startup --python-exit-code 1 --python art/generate-scout-variants.py -- hull-experiment
+      - name: Extract and validate scout structural assemblies
+        run: blender -b --factory-startup --python-exit-code 1 --python art/review-scout-structure.py -- hull-experiment
       - name: Publish visual review
         if: always()
         run: |

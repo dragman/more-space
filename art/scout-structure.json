@@ -1,0 +1,1013 @@
+{
+  "source": "www/assets/ships/scout.glb",
+  "source_sha256": "f844787fee1e8fee0be7250f04269b180197b43ef068761d540f99836976e604",
+  "coordinate_system": "Canonical Blender world coordinates; forward -Y; X lateral; Z up",
+  "match_tolerance": 2e-05,
+  "status": "Provisional structural grouping based on original mesh inspection, not gameplay or validated mechanical sockets.",
+  "expected_islands": 62,
+  "expected_triangles": 2842,
+  "assemblies": [
+    {
+      "id": "core",
+      "name": "Central fuselage",
+      "colour": "#58c3ca",
+      "description": "Central spine and attached upper/side fairings. Single structural core.",
+      "kind": "structure",
+      "islands": [
+        {
+          "id": "core/01",
+          "name": "spine",
+          "triangles": 176,
+          "min": [
+            -0.1201952,
+            -0.3559625,
+            -0.0728356
+          ],
+          "max": [
+            0.1201953,
+            0.5367981,
+            0.1960882
+          ]
+        },
+        {
+          "id": "core/02",
+          "name": "cross-cowl",
+          "triangles": 20,
+          "min": [
+            -0.1416214,
+            0.0205475,
+            0.0179679
+          ],
+          "max": [
+            0.1416214,
+            0.156968,
+            0.0876147
+          ]
+        },
+        {
+          "id": "core/03",
+          "name": "negative-X aft fairing",
+          "triangles": 16,
+          "min": [
+            -0.1570638,
+            0.1640929,
+            -0.0123154
+          ],
+          "max": [
+            -0.0409089,
+            0.4021956,
+            0.1613918
+          ]
+        },
+        {
+          "id": "core/04",
+          "name": "positive-X aft fairing",
+          "triangles": 16,
+          "min": [
+            0.0409089,
+            0.1640928,
+            -0.0123155
+          ],
+          "max": [
+            0.1570639,
+            0.4021956,
+            0.1613918
+          ]
+        },
+        {
+          "id": "core/05",
+          "name": "negative-X dorsal strip",
+          "triangles": 13,
+          "min": [
+            -0.0905498,
+            0.2012922,
+            0.1796188
+          ],
+          "max": [
+            -0.0194276,
+            0.4988835,
+            0.211657
+          ]
+        },
+        {
+          "id": "core/06",
+          "name": "positive-X dorsal strip",
+          "triangles": 13,
+          "min": [
+            0.0194277,
+            0.2012922,
+            0.1796188
+          ],
+          "max": [
+            0.09055,
+            0.4988835,
+            0.211657
+          ]
+        },
+        {
+          "id": "core/07",
+          "name": "negative-X forward fairing",
+          "triangles": 14,
+          "min": [
+            -0.1578135,
+            -0.276388,
+            -0.0307753
+          ],
+          "max": [
+            -0.0852584,
+            -0.0944038,
+            0.113104
+          ]
+        },
+        {
+          "id": "core/08",
+          "name": "positive-X forward fairing",
+          "triangles": 14,
+          "min": [
+            0.0852584,
+            -0.276388,
+            -0.0307753
+          ],
+          "max": [
+            0.1578134,
+            -0.0944038,
+            0.1131039
+          ]
+        }
+      ]
+    },
+    {
+      "id": "boom-negative-x",
+      "name": "Negative-X forward boom",
+      "colour": "#729cf0",
+      "description": "Longitudinal spar, outer rail and nose details.",
+      "kind": "structure",
+      "islands": [
+        {
+          "id": "boom-negative-x/01",
+          "name": "spar",
+          "triangles": 268,
+          "min": [
+            -0.1968232,
+            -0.74,
+            -0.1882657
+          ],
+          "max": [
+            -0.034745,
+            0.4495054,
+            0.0542383
+          ]
+        },
+        {
+          "id": "boom-negative-x/02",
+          "name": "outer rail",
+          "triangles": 42,
+          "min": [
+            -0.2310005,
+            -0.655018,
+            -0.1586829
+          ],
+          "max": [
+            -0.1911159,
+            -0.0605214,
+            0.0078773
+          ]
+        },
+        {
+          "id": "boom-negative-x/03",
+          "name": "outer nose detail",
+          "triangles": 12,
+          "min": [
+            -0.1565054,
+            -0.7256555,
+            0.0182177
+          ],
+          "max": [
+            -0.1255699,
+            -0.5968596,
+            0.062318
+          ]
+        },
+        {
+          "id": "boom-negative-x/04",
+          "name": "inner nose detail",
+          "triangles": 12,
+          "min": [
+            -0.1128301,
+            -0.7256555,
+            0.0182177
+          ],
+          "max": [
+            -0.0989908,
+            -0.6277009,
+            0.062318
+          ]
+        }
+      ]
+    },
+    {
+      "id": "boom-positive-x",
+      "name": "Positive-X forward boom",
+      "colour": "#9c83e9",
+      "description": "Mirror of the negative-X forward boom.",
+      "kind": "structure",
+      "islands": [
+        {
+          "id": "boom-positive-x/01",
+          "name": "spar",
+          "triangles": 268,
+          "min": [
+            0.0347451,
+            -0.74,
+            -0.1882657
+          ],
+          "max": [
+            0.196823,
+            0.4495053,
+            0.0542383
+          ]
+        },
+        {
+          "id": "boom-positive-x/02",
+          "name": "outer rail",
+          "triangles": 42,
+          "min": [
+            0.1911157,
+            -0.655018,
+            -0.158683
+          ],
+          "max": [
+            0.2310003,
+            -0.0605214,
+            0.0078772
+          ]
+        },
+        {
+          "id": "boom-positive-x/03",
+          "name": "outer nose detail",
+          "triangles": 12,
+          "min": [
+            0.1255696,
+            -0.7256555,
+            0.0182176
+          ],
+          "max": [
+            0.1565051,
+            -0.5968596,
+            0.0623179
+          ]
+        },
+        {
+          "id": "boom-positive-x/04",
+          "name": "inner nose detail",
+          "triangles": 12,
+          "min": [
+            0.0989906,
+            -0.7256555,
+            0.0182176
+          ],
+          "max": [
+            0.1128299,
+            -0.6277009,
+            0.0623179
+          ]
+        }
+      ]
+    },
+    {
+      "id": "support-negative-x",
+      "name": "Negative-X support arm",
+      "colour": "#f2b65e",
+      "description": "Outboard mounting block and reinforcing strips; not a weapon.",
+      "kind": "structure",
+      "islands": [
+        {
+          "id": "support-negative-x/01",
+          "name": "outer block",
+          "triangles": 30,
+          "min": [
+            -0.3380731,
+            0.0559017,
+            -0.0649723
+          ],
+          "max": [
+            -0.1538848,
+            0.2806648,
+            0.0467203
+          ]
+        },
+        {
+          "id": "support-negative-x/02",
+          "name": "inner block",
+          "triangles": 20,
+          "min": [
+            -0.2229173,
+            -0.0252513,
+            -0.0926887
+          ],
+          "max": [
+            -0.1134021,
+            0.2688431,
+            0.0262712
+          ]
+        },
+        {
+          "id": "support-negative-x/03",
+          "name": "lower strip",
+          "triangles": 16,
+          "min": [
+            -0.212839,
+            -0.0424432,
+            -0.1622868
+          ],
+          "max": [
+            -0.1653141,
+            0.2252028,
+            -0.1106633
+          ]
+        }
+      ]
+    },
+    {
+      "id": "support-positive-x",
+      "name": "Positive-X support arm",
+      "colour": "#e78964",
+      "description": "Mirror of the negative-X support arm.",
+      "kind": "structure",
+      "islands": [
+        {
+          "id": "support-positive-x/01",
+          "name": "outer block",
+          "triangles": 30,
+          "min": [
+            0.1538848,
+            0.0559016,
+            -0.0649724
+          ],
+          "max": [
+            0.3380732,
+            0.2806647,
+            0.0467202
+          ]
+        },
+        {
+          "id": "support-positive-x/02",
+          "name": "inner block",
+          "triangles": 20,
+          "min": [
+            0.1134021,
+            -0.0252514,
+            -0.0926888
+          ],
+          "max": [
+            0.2229173,
+            0.2688431,
+            0.0262711
+          ]
+        },
+        {
+          "id": "support-positive-x/03",
+          "name": "lower strip",
+          "triangles": 16,
+          "min": [
+            0.165314,
+            -0.0424433,
+            -0.1622868
+          ],
+          "max": [
+            0.2128389,
+            0.2252028,
+            -0.1106633
+          ]
+        }
+      ]
+    },
+    {
+      "id": "aft",
+      "name": "Aft engine section",
+      "colour": "#64c789",
+      "description": "Central aft housing, lateral/dorsal fairings and six rear slats. Integral structure, not an upgrade socket.",
+      "kind": "structure",
+      "islands": [
+        {
+          "id": "aft/01",
+          "name": "housing",
+          "triangles": 102,
+          "min": [
+            -0.1124853,
+            0.3640573,
+            -0.1060878
+          ],
+          "max": [
+            0.1124855,
+            0.74,
+            0.1581113
+          ]
+        },
+        {
+          "id": "aft/02",
+          "name": "lower cowling",
+          "triangles": 34,
+          "min": [
+            -0.1311343,
+            0.4251807,
+            -0.1278208
+          ],
+          "max": [
+            0.1311344,
+            0.6733716,
+            -0.0451648
+          ]
+        },
+        {
+          "id": "aft/03",
+          "name": "negative-X upper fairing",
+          "triangles": 28,
+          "min": [
+            -0.1320093,
+            0.3230963,
+            0.0867376
+          ],
+          "max": [
+            -0.0119054,
+            0.6412569,
+            0.1792182
+          ]
+        },
+        {
+          "id": "aft/04",
+          "name": "positive-X upper fairing",
+          "triangles": 28,
+          "min": [
+            0.0119056,
+            0.3230963,
+            0.0867375
+          ],
+          "max": [
+            0.1320094,
+            0.6412569,
+            0.1792182
+          ]
+        },
+        {
+          "id": "aft/05",
+          "name": "negative-X side fairing",
+          "triangles": 16,
+          "min": [
+            -0.1320093,
+            0.3660221,
+            -0.032926
+          ],
+          "max": [
+            -0.1107801,
+            0.6733716,
+            0.0746938
+          ]
+        },
+        {
+          "id": "aft/06",
+          "name": "positive-X side fairing",
+          "triangles": 16,
+          "min": [
+            0.1107803,
+            0.3660221,
+            -0.032926
+          ],
+          "max": [
+            0.1320094,
+            0.6733716,
+            0.0746937
+          ]
+        },
+        {
+          "id": "aft/07",
+          "name": "negative-X inner slat",
+          "triangles": 12,
+          "min": [
+            -0.0215327,
+            0.711033,
+            -0.0804046
+          ],
+          "max": [
+            -0.0059509,
+            0.7221633,
+            0.1327267
+          ]
+        },
+        {
+          "id": "aft/08",
+          "name": "negative-X middle slat",
+          "triangles": 12,
+          "min": [
+            -0.0472622,
+            0.711033,
+            -0.0804046
+          ],
+          "max": [
+            -0.0316804,
+            0.7221633,
+            0.1327267
+          ]
+        },
+        {
+          "id": "aft/09",
+          "name": "negative-X outer slat",
+          "triangles": 12,
+          "min": [
+            -0.0753053,
+            0.711033,
+            -0.0804046
+          ],
+          "max": [
+            -0.0597235,
+            0.7221633,
+            0.1327267
+          ]
+        },
+        {
+          "id": "aft/10",
+          "name": "positive-X inner slat",
+          "triangles": 12,
+          "min": [
+            0.0059511,
+            0.711033,
+            -0.0804046
+          ],
+          "max": [
+            0.0215329,
+            0.7221633,
+            0.1327267
+          ]
+        },
+        {
+          "id": "aft/11",
+          "name": "positive-X middle slat",
+          "triangles": 12,
+          "min": [
+            0.0316806,
+            0.711033,
+            -0.0804046
+          ],
+          "max": [
+            0.0472624,
+            0.7221633,
+            0.1327267
+          ]
+        },
+        {
+          "id": "aft/12",
+          "name": "positive-X outer slat",
+          "triangles": 12,
+          "min": [
+            0.0597237,
+            0.711033,
+            -0.0804046
+          ],
+          "max": [
+            0.0753055,
+            0.7221633,
+            0.1327267
+          ]
+        }
+      ]
+    },
+    {
+      "id": "equipment-negative-x",
+      "name": "Negative-X equipment",
+      "colour": "#8291a8",
+      "description": "Existing detachable weapon assembly; excluded from structural candidates.",
+      "kind": "equipment",
+      "islands": [
+        {
+          "id": "equipment-negative-x/01",
+          "name": "main body",
+          "triangles": 232,
+          "min": [
+            -0.445,
+            0.0788856,
+            -0.1699428
+          ],
+          "max": [
+            -0.2110302,
+            0.4230972,
+            0.1258359
+          ]
+        },
+        {
+          "id": "equipment-negative-x/02",
+          "name": "secondary body",
+          "triangles": 56,
+          "min": [
+            -0.4307065,
+            0.1233974,
+            -0.2116568
+          ],
+          "max": [
+            -0.1886127,
+            0.4098245,
+            0.1026973
+          ]
+        },
+        {
+          "id": "equipment-negative-x/03",
+          "name": "upper barrel",
+          "triangles": 124,
+          "min": [
+            -0.3685621,
+            -0.2842578,
+            -0.0439314
+          ],
+          "max": [
+            -0.2924167,
+            0.1508703,
+            0.0559942
+          ]
+        },
+        {
+          "id": "equipment-negative-x/04",
+          "name": "lower barrel",
+          "triangles": 124,
+          "min": [
+            -0.4111467,
+            -0.2209356,
+            -0.1680045
+          ],
+          "max": [
+            -0.3445312,
+            0.1479367,
+            -0.0805848
+          ]
+        },
+        {
+          "id": "equipment-negative-x/05",
+          "name": "upper detail",
+          "triangles": 24,
+          "min": [
+            -0.3441345,
+            -0.2441986,
+            -0.0868996
+          ],
+          "max": [
+            -0.3168443,
+            0.2007079,
+            -0.0335925
+          ]
+        },
+        {
+          "id": "equipment-negative-x/06",
+          "name": "lower detail",
+          "triangles": 24,
+          "min": [
+            -0.3897763,
+            -0.1858899,
+            -0.2055949
+          ],
+          "max": [
+            -0.3659016,
+            0.203335,
+            -0.1595206
+          ]
+        },
+        {
+          "id": "equipment-negative-x/07",
+          "name": "upper fin",
+          "triangles": 18,
+          "min": [
+            -0.2882702,
+            0.2310822,
+            0.1096548
+          ],
+          "max": [
+            -0.2345399,
+            0.4095646,
+            0.2003062
+          ]
+        },
+        {
+          "id": "equipment-negative-x/08",
+          "name": "lower block",
+          "triangles": 16,
+          "min": [
+            -0.373853,
+            0.329814,
+            -0.0949487
+          ],
+          "max": [
+            -0.2953739,
+            0.4296874,
+            0.0049248
+          ]
+        },
+        {
+          "id": "equipment-negative-x/09",
+          "name": "rear housing",
+          "triangles": 54,
+          "min": [
+            -0.4022042,
+            0.332268,
+            -0.0549147
+          ],
+          "max": [
+            -0.2419092,
+            0.4568072,
+            0.0601445
+          ]
+        },
+        {
+          "id": "equipment-negative-x/10",
+          "name": "rear slat 1",
+          "triangles": 12,
+          "min": [
+            -0.2753206,
+            0.438689,
+            -0.0445359
+          ],
+          "max": [
+            -0.2597387,
+            0.4498192,
+            0.048894
+          ]
+        },
+        {
+          "id": "equipment-negative-x/11",
+          "name": "rear slat 2",
+          "triangles": 12,
+          "min": [
+            -0.30105,
+            0.438689,
+            -0.0445359
+          ],
+          "max": [
+            -0.2854682,
+            0.4498192,
+            0.048894
+          ]
+        },
+        {
+          "id": "equipment-negative-x/12",
+          "name": "rear slat 3",
+          "triangles": 12,
+          "min": [
+            -0.3290931,
+            0.438689,
+            -0.0445359
+          ],
+          "max": [
+            -0.3135113,
+            0.4498192,
+            0.048894
+          ]
+        },
+        {
+          "id": "equipment-negative-x/13",
+          "name": "rear slat 4",
+          "triangles": 12,
+          "min": [
+            -0.3531365,
+            0.438689,
+            -0.0445359
+          ],
+          "max": [
+            -0.3375546,
+            0.4498192,
+            0.048894
+          ]
+        },
+        {
+          "id": "equipment-negative-x/14",
+          "name": "rear slat 5",
+          "triangles": 12,
+          "min": [
+            -0.3811796,
+            0.438689,
+            -0.0445359
+          ],
+          "max": [
+            -0.3655977,
+            0.4498192,
+            0.0488941
+          ]
+        }
+      ]
+    },
+    {
+      "id": "equipment-positive-x",
+      "name": "Positive-X equipment",
+      "colour": "#8291a8",
+      "description": "Existing detachable weapon assembly; excluded from structural candidates.",
+      "kind": "equipment",
+      "islands": [
+        {
+          "id": "equipment-positive-x/01",
+          "name": "main body",
+          "triangles": 232,
+          "min": [
+            0.2110303,
+            0.0788855,
+            -0.169943
+          ],
+          "max": [
+            0.445,
+            0.423097,
+            0.1258358
+          ]
+        },
+        {
+          "id": "equipment-positive-x/02",
+          "name": "secondary body",
+          "triangles": 56,
+          "min": [
+            0.1886127,
+            0.1233973,
+            -0.211657
+          ],
+          "max": [
+            0.4307065,
+            0.4098243,
+            0.1026971
+          ]
+        },
+        {
+          "id": "equipment-positive-x/03",
+          "name": "upper barrel",
+          "triangles": 124,
+          "min": [
+            0.2924167,
+            -0.2842579,
+            -0.0439316
+          ],
+          "max": [
+            0.368562,
+            0.1508702,
+            0.0559941
+          ]
+        },
+        {
+          "id": "equipment-positive-x/04",
+          "name": "lower barrel",
+          "triangles": 124,
+          "min": [
+            0.3445311,
+            -0.2209357,
+            -0.1680046
+          ],
+          "max": [
+            0.4111466,
+            0.1479366,
+            -0.080585
+          ]
+        },
+        {
+          "id": "equipment-positive-x/05",
+          "name": "upper detail",
+          "triangles": 24,
+          "min": [
+            0.3168442,
+            -0.2441987,
+            -0.0868997
+          ],
+          "max": [
+            0.3441344,
+            0.2007078,
+            -0.0335927
+          ]
+        },
+        {
+          "id": "equipment-positive-x/06",
+          "name": "lower detail",
+          "triangles": 24,
+          "min": [
+            0.3659014,
+            -0.1858901,
+            -0.2055951
+          ],
+          "max": [
+            0.3897762,
+            0.2033349,
+            -0.1595207
+          ]
+        },
+        {
+          "id": "equipment-positive-x/07",
+          "name": "upper fin",
+          "triangles": 18,
+          "min": [
+            0.23454,
+            0.2310821,
+            0.1096547
+          ],
+          "max": [
+            0.2882704,
+            0.4095645,
+            0.2003061
+          ]
+        },
+        {
+          "id": "equipment-positive-x/08",
+          "name": "lower block",
+          "triangles": 16,
+          "min": [
+            0.2953739,
+            0.3298138,
+            -0.0949488
+          ],
+          "max": [
+            0.3738531,
+            0.4296873,
+            0.0049246
+          ]
+        },
+        {
+          "id": "equipment-positive-x/09",
+          "name": "rear housing",
+          "triangles": 54,
+          "min": [
+            0.2419093,
+            0.3322679,
+            -0.0549149
+          ],
+          "max": [
+            0.4022043,
+            0.4568071,
+            0.0601443
+          ]
+        },
+        {
+          "id": "equipment-positive-x/10",
+          "name": "rear slat 1",
+          "triangles": 12,
+          "min": [
+            0.2597388,
+            0.4386889,
+            -0.044536
+          ],
+          "max": [
+            0.2753206,
+            0.4498191,
+            0.0488939
+          ]
+        },
+        {
+          "id": "equipment-positive-x/11",
+          "name": "rear slat 2",
+          "triangles": 12,
+          "min": [
+            0.2854683,
+            0.4386889,
+            -0.044536
+          ],
+          "max": [
+            0.3010501,
+            0.4498191,
+            0.0488939
+          ]
+        },
+        {
+          "id": "equipment-positive-x/12",
+          "name": "rear slat 3",
+          "triangles": 12,
+          "min": [
+            0.3135113,
+            0.4386889,
+            -0.044536
+          ],
+          "max": [
+            0.3290932,
+            0.4498191,
+            0.0488939
+          ]
+        },
+        {
+          "id": "equipment-positive-x/13",
+          "name": "rear slat 4",
+          "triangles": 12,
+          "min": [
+            0.3375547,
+            0.4386889,
+            -0.044536
+          ],
+          "max": [
+            0.3531365,
+            0.4498191,
+            0.0488939
+          ]
+        },
+        {
+          "id": "equipment-positive-x/14",
+          "name": "rear slat 5",
+          "triangles": 12,
+          "min": [
+            0.3655978,
+            0.4386889,
+            -0.044536
+          ],
+          "max": [
+            0.3811797,
+            0.4498191,
+            0.0488939
+          ]
+        }
+      ]
+    }
+  ]
+}
