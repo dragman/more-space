@@ -45,5 +45,5 @@ for state in ("original", "assembled", "stripped", "exploded"):
     for view, pos in (("top", (0,0,4)), ("oblique", (2,-3,3))):
         camera.location = Vector(pos)
         camera.rotation_euler = (-camera.location).to_track_quat("-Z", "Y").to_euler()
-        scene.render.filepath = str(output / f"{state}-{view}.png" if source.stem == "scout" else f"{source.stem}-{state}-{view}.png")
+        scene.render.filepath = str(output / (f"{state}-{view}.png" if source.stem == "scout" else f"{source.stem}-{state}-{view}.png"))
         bpy.ops.render.render(write_still=True)
