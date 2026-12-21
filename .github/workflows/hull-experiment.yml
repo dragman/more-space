@@ -34,6 +34,10 @@ jobs:
           blender -b --factory-startup --python-exit-code 1 --python art/render-scout-components.py -- www/assets/ships/dreadnought.glb hull-experiment --crossfit 2>&1 | tee hull-experiment/crossfit-log.txt
       - name: Extract and validate scout structural assemblies
         run: blender -b --factory-startup --python-exit-code 1 --python art/review-scout-structure.py -- hull-experiment
+      - name: Cut and validate dreadnought structural modules
+        run: blender -b --factory-startup --python-exit-code 1 --python art/review-dreadnought-structure.py -- hull-experiment
+      - name: Build shared structural library
+        run: python3 art/build-structure-library.py hull-experiment
       - name: Publish visual review
         if: always()
         run: |
@@ -44,6 +48,13 @@ jobs:
         with:
           name: scout-review
           path: hull-experiment/scout-review.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: structural-library
+          path: |
+            hull-experiment/structural-library.json
+            hull-experiment/scout-structure.glb
+            hull-experiment/dreadnought-structure.glb
       - uses: actions/upload-artifact@v4
         if: always()
         with:

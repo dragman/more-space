@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Scout · structural atlas</title>
+<title>More Space · structural library</title>
 <style>
 :root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#11151c;color:#e3eaf0;--line:#33414f;--muted:#aab8c4}
 *{box-sizing:border-box}body{margin:0}main{max-width:1440px;margin:auto;padding:24px}
@@ -20,14 +20,15 @@ button:disabled{opacity:.5;cursor:not-allowed}label{display:flex;align-items:cen
 .swatch{display:inline-block;width:12px;height:12px;border-radius:3px;flex:0 0 auto}.count{margin-left:auto;color:var(--muted);font-size:12px;white-space:nowrap}
 #islands{width:100%;padding:9px;margin:10px 0;background:#101820;color:inherit;border:1px solid var(--line);border-radius:5px}
 .views{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.views figure{margin:0}.views img{width:100%;display:block;border-radius:7px}.views figcaption{margin-top:5px;color:var(--muted);font-size:13px}
-.lower{margin-top:16px}.table-scroll{overflow:auto}table{width:100%;border-collapse:collapse;min-width:450px}td,th{padding:8px;text-align:left;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:500;font-size:13px}
+.library-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}.library-part{text-align:left;padding:11px}.library-part small{display:block}.lower{margin-top:16px}.table-scroll{overflow:auto}table{width:100%;border-collapse:collapse;min-width:450px}td,th{padding:8px;text-align:left;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:500;font-size:13px}
 @media(max-width:760px){main{padding:14px}.layout{grid-template-columns:1fr}.views{grid-template-columns:repeat(2,minmax(0,1fr))}.toolbar button{padding:7px 10px}}
 </style>
 </head>
 <body>
 <main>
-<h1>Scout structural atlas</h1>
-<p class="muted">Six provisional structural assemblies · 34 hull islands · 28 equipment islands excluded by default. No duplicated or stretched hulls.</p>
+<h1>Structural library</h1>
+<p class="muted" id="ship-summary"></p>
+<div class="toolbar" id="ships" aria-label="Source hull"></div>
 <div class="layout">
 <section class="panel">
 <div class="toolbar" aria-label="View controls">
@@ -36,7 +37,7 @@ button:disabled{opacity:.5;cursor:not-allowed}label{display:flex;align-items:cen
 <label><input type="checkbox" id="explode"> Explode</label>
 <button id="reset">Reset view</button>
 </div>
-<canvas id="viewport" aria-label="Interactive scout structural mesh. Choose an assembly or island to highlight it, drag to orbit."></canvas>
+<canvas id="viewport" aria-label="Interactive source hull structural mesh. Choose an assembly or island to highlight it, drag to orbit."></canvas>
 <p class="muted" style="margin:9px 0 0">Drag to orbit · select a coloured part or island to inspect it · top view has nose upwards.</p>
 </section>
 <aside class="panel">
@@ -49,27 +50,35 @@ button:disabled{opacity:.5;cursor:not-allowed}label{display:flex;align-items:cen
 <select id="islands" disabled><option value="">Select an assembly</option></select>
 <label><input id="isolate" type="checkbox" disabled> Isolate selection</label>
 <p id="details" class="muted" style="margin:10px 0 0"></p>
+<div id="ports" style="margin-top:10px"></div>
 </div>
 </aside>
 </div>
 <section class="panel lower">
 <h2>Authored texture reference</h2>
-<p class="muted">Original equipment fitted vs removed. Same geometry and scale, canonical forward.</p>
+<p class="muted" id="reference-summary"></p>
 <div class="views" id="reference"></div>
 </section>
-<section class="panel lower">
+<section class="panel lower" id="library-panel" hidden>
+<h2>Part library</h2>
+<p class="muted">Select any of the extracted structural modules to inspect it in isolation. Cut faces are verified only against their original paired profile; other parts still need engineered mating interfaces.</p>
+<div class="library-grid" id="library-parts"></div>
+</section>
+<section class="panel lower" id="contact-panel">
 <h2>Structural interfaces</h2>
 <p class="muted">Measured bounding-volume hierarchy (BVH) overlaps between existing source triangle surfaces. These identify candidate joining regions, not validated connectors or detachable engines. Minimum sampled distances use vertices against the other assembly's surface; positive distances can occur even when faces cross.</p>
 <div class="table-scroll"><table><thead><tr><th>Assembly</th><th>Intersects</th><th>BVH overlap pairs</th><th>Minimum sampled distance (model units)</th></tr></thead><tbody id="contacts"></tbody></table></div>
-<p class="muted" style="margin:12px 0 0">Extraction check: every authored triangle, winding, UV corner and material assignment is unchanged in the reassembled Blender scene. Both Blue and Red faction material variants survive export.</p>
+<p class="muted" id="verification" style="margin:12px 0 0"></p>
 </section>
 </main>
 <script id="source" type="application/json">__SCOUT_DATA__</script>
 <script>
 "use strict";
-const data=JSON.parse(document.getElementById("source").textContent);
+const payload=JSON.parse(document.getElementById("source").textContent);
+const reviews=payload.reviews||[{...payload,ship:"Scout"}];
+let data=reviews[reviews.length-1];
 const $=id=>document.getElementById(id), canvas=$("viewport"), ctx=canvas.getContext("2d");
-const assemblies=data.assemblies, lookup=new Map(assemblies.map(a=>[a.id,a]));
+let assemblies=data.assemblies, lookup=new Map(assemblies.map(a=>[a.id,a]));
 const views={oblique:[2,-3,3],top:[0,0,1],side:[1,0,0],aft:[0,1,0]};
 let selected="",island="",direction=unit(views.oblique),view="oblique",drag=null,pickBuffer=null,pickFaces=[];
 function unit(v){const n=Math.hypot(...v);return n?v.map(c=>c/n):[0,0,0]}
@@ -80,8 +89,11 @@ function add(a,b){return a.map((c,i)=>c+b[i])}
 function mul(a,s){return a.map(c=>c*s)}
 function color(hex){return hex.match(/[\da-f]{2}/gi).map(c=>parseInt(c,16))}
 
-const offsets={"core":[0,0,0],"boom-negative-x":[-.18,-.13,0],"boom-positive-x":[.18,-.13,0],"support-negative-x":[-.34,.05,0],"support-positive-x":[.34,.05,0],"aft":[0,.32,0],"equipment-negative-x":[-.54,.12,0],"equipment-positive-x":[.54,.12,0]};
-const faces=assemblies.flatMap(a=>a.islands.flatMap(i=>i.geometry.map(t=>({a,i,t,n:unit(cross(sub(t[1],t[0]),sub(t[2],t[0])))}))));
+const scoutOffsets={"core":[0,0,0],"boom-negative-x":[-.18,-.13,0],"boom-positive-x":[.18,-.13,0],"support-negative-x":[-.34,.05,0],"support-positive-x":[.34,.05,0],"aft":[0,.32,0],"equipment-negative-x":[-.54,.12,0],"equipment-positive-x":[.54,.12,0]};
+const dreadOffsets={"chassis":[0,.1,0],"boom-negative-x":[-1,-.7,0],"boom-positive-x":[1,-.7,0],"spine":[0,-.35,1.25],"wing-cradle":[0,2.0,-.65],"aft-housing":[0,.95,1.65],"engine-negative-x":[-1.55,.6,.25],"engine-positive-x":[1.55,.6,.25]};
+let offsets=data.ship==="Dreadnought"?dreadOffsets:scoutOffsets;
+function meshFaces(){return assemblies.flatMap(a=>a.islands.flatMap(i=>i.geometry.map(t=>({a,i,t,n:unit(cross(sub(t[1],t[0]),sub(t[2],t[0])))}))))}
+let faces=meshFaces();
 function visible(f){return (f.a.kind==="structure"||$("equipment").checked)&&(!$("isolate").checked||!selected||(selected===f.a.id&&(!island||island===f.i.id)))}
 function active(f){return !selected||(f.a.id===selected&&(!island||island===f.i.id))}
 function draw(){
@@ -119,7 +131,7 @@ function draw(){
    if(Math.abs(denominator)<1e-9)continue;
    const minX=Math.max(0,Math.floor(Math.min(a[0],b[0],c[0]))),maxX=Math.min(width-1,Math.ceil(Math.max(a[0],b[0],c[0])));
    const minY=Math.max(0,Math.floor(Math.min(a[1],b[1],c[1]))),maxY=Math.min(height-1,Math.ceil(Math.max(a[1],b[1],c[1])));
-   const base=active(f)?color(f.a.colour):[53,65,77],shade=.55+.45*Math.max(0,dot(f.n,light));
+   const base=active(f)?color(f.i.id.includes("/interface/")?"#bac9d4":f.a.colour):[53,65,77],shade=.55+.45*Math.max(0,dot(f.n,light));
    const rgb=base.map(n=>Math.round(n*shade));
    for(let y=minY;y<=maxY;y++){
      for(let x=minX;x<=maxX;x++){
@@ -135,7 +147,7 @@ function draw(){
    }
  }
  ctx.putImageData(frame,0,0);
- ctx.fillStyle="#aab8c4";ctx.font="12px system-ui";ctx.fillText(view==="top"?"NOSE ↑":view==="aft"?"AFT VIEW":view==="side"?"NOSE ←":"CANONICAL SCOUT",12,20);
+ ctx.fillStyle="#aab8c4";ctx.font="12px system-ui";ctx.fillText(view==="top"?"NOSE ↑":view==="aft"?"AFT VIEW":view==="side"?"NOSE ←":data.ship.toUpperCase(),12,20);
 }
 function setView(name){view=name;direction=unit(views[name]);document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===name)));draw()}
 function pick(a,i=""){
@@ -149,14 +161,23 @@ function refresh(){
  const a=lookup.get(selected),select=$("islands");
  select.replaceChildren(new Option(a?"All islands":"Select an assembly",""));
  $("selection-title").textContent=a?a.name:"All hull assemblies";
- $("description").textContent=a?a.description:"Select an assembly to inspect the 34 structural islands. The existing weapon assemblies are optional in this view.";
+ $("description").textContent=a?a.description:"Select an assembly or cut face. Existing equipment is optional in this view.";
  select.disabled=!a;$("isolate").disabled=!a;
  if(a){
-  for(const i of a.islands)select.add(new Option(i.id.split("/")[1]+" · "+i.name+" ("+i.triangles+" tris)",i.id));
+  for(const i of a.islands)select.add(new Option(i.id.split("/").slice(1).join("/")+" · "+i.name+" ("+i.triangles+" tris)",i.id));
   select.value=island;
   const i=a.islands.find(x=>x.id===island);
   $("details").textContent=i?i.id+" · "+i.triangles+" triangles. Bounds: ["+i.min.map(v=>v.toFixed(3)).join(", ")+"] → ["+i.max.map(v=>v.toFixed(3)).join(", ")+"]":a.islands.length+" islands · "+a.islands.reduce((n,i)=>n+i.triangles,0)+" triangles";
  }else $("details").textContent="";
+ $("ports").replaceChildren();
+ if(a&&a.ports&&a.ports.length){
+  for(const p of a.ports){
+   const entry=document.createElement("p");entry.className="muted";
+   const mate=lookup.get(p.mates_with.assembly).name;
+   entry.textContent="Paired cut · "+p.id+" · "+p.size.map(v=>v.toFixed(3)).join(" × ")+" model units · mates with "+mate;
+   $("ports").append(entry);
+  }
+ }
  draw();
 }
 function button(name,id,colour,count){
@@ -165,8 +186,7 @@ function button(name,id,colour,count){
  b.append(document.createTextNode(name));if(count){const c=document.createElement("span");c.className="count";c.textContent=count+" islands";b.append(c)}
  b.addEventListener("click",()=>pick(id));$("assemblies").append(b);
 }
-button("All assemblies","",null,null);
-for(const a of assemblies)button(a.name,a.id,a.colour,a.islands.length);
+
 $("islands").addEventListener("change",e=>{island=e.target.value;refresh()});
 $("isolate").addEventListener("change",draw);$("explode").addEventListener("change",draw);
 $("equipment").addEventListener("change",()=>{if(selected&&lookup.get(selected).kind==="equipment"&&!$("equipment").checked)pick("");else draw()});
@@ -190,15 +210,47 @@ canvas.addEventListener("pointerup",e=>{
  drag=null;
 });
 canvas.addEventListener("pointercancel",()=>{drag=null});
-for(const [key,label] of [["equipped-top","Equipped · top"],["stripped-top","Stripped · top"],["equipped-oblique","Equipped · oblique"],["stripped-oblique","Stripped · oblique"]]){
- const fig=document.createElement("figure"),img=document.createElement("img"),caption=document.createElement("figcaption");img.src=data.images[key];img.alt=label;img.loading="lazy";caption.textContent=label;fig.append(img,caption);$("reference").append(fig);
+function loadShip(ship,part=""){
+ data=reviews.find(r=>r.ship===ship);
+ if(!data)return;
+ assemblies=data.assemblies;lookup=new Map(assemblies.map(a=>[a.id,a]));faces=meshFaces();
+ offsets=ship==="Dreadnought"?dreadOffsets:scoutOffsets;
+ selected="";island="";$("equipment").checked=false;$("isolate").checked=false;$("explode").checked=false;
+ $("assemblies").replaceChildren();
+ button("All assemblies","",null,null);
+ for(const a of assemblies)button(a.name,a.id,a.colour,a.islands.length);
+ document.querySelectorAll("[data-ship]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.ship===ship)));
+ $("ship-summary").textContent=ship==="Dreadnought"?"Dreadnought · six structural modules · two matched cut interfaces · two engine pods":"Scout · six structural assemblies · 34 hull islands · two equipment assemblies";
+ $("reference").replaceChildren();$("contacts").replaceChildren();
+ const refs=ship==="Dreadnought"?[["original-top","Original · top"],["equipped-top","Reassembled · top"],["original-oblique","Original · oblique"],["equipped-oblique","Reassembled · oblique"],["stripped-oblique","Engine pods removed"],["open-interface-oblique","Boom removed · exposed chassis cap"]]:[["equipped-top","Equipped · top"],["stripped-top","Stripped · top"],["equipped-oblique","Equipped · oblique"],["stripped-oblique","Stripped · oblique"]];
+ $("reference-summary").textContent=ship==="Dreadnought"?"Original vs reassembled at identical scale. Open-interface view removes one boom to show the actual cut face.":"Original equipment fitted vs removed. Same geometry and scale, canonical forward.";
+ for(const [key,label] of refs){
+  const fig=document.createElement("figure"),img=document.createElement("img"),caption=document.createElement("figcaption");img.src=data.images[key];img.alt=label;img.loading="lazy";caption.textContent=label;fig.append(img,caption);$("reference").append(fig);
+ }
+ $("contact-panel").hidden=ship==="Dreadnought";
+ for(const c of data.contacts.filter(c=>c.overlapping_triangle_pairs)){
+  const tr=document.createElement("tr");
+  for(const v of [lookup.get(c.a).name,lookup.get(c.b).name,c.overlapping_triangle_pairs,c.min_sampled_distance.toFixed(5)]){const td=document.createElement("td");td.textContent=v;tr.append(td)}
+  $("contacts").append(tr);
+ }
+ $("verification").textContent="Extraction check: every authored triangle, winding, UV corner and material assignment is unchanged in the reassembled Blender scene. Both Blue and Red faction material variants survive export.";
+ if(part){pick(part);$("isolate").checked=true;setView("oblique")}
+ else{refresh();setView("oblique")}
 }
-for(const c of data.contacts.filter(c=>c.overlapping_triangle_pairs)){
- const tr=document.createElement("tr");
- for(const v of [lookup.get(c.a).name,lookup.get(c.b).name,c.overlapping_triangle_pairs,c.min_sampled_distance.toFixed(5)]){const td=document.createElement("td");td.textContent=v;tr.append(td)}
- $("contacts").append(tr);
+for(const r of reviews){
+ const b=document.createElement("button");b.textContent=r.ship;b.dataset.ship=r.ship;b.setAttribute("aria-pressed","false");b.addEventListener("click",()=>loadShip(r.ship));$("ships").append(b);
 }
-new ResizeObserver(draw).observe(canvas);refresh();
+if(payload.library){
+ $("library-panel").hidden=false;
+ for(const m of payload.library.modules.filter(m=>m.kind==="structure")){
+  const b=document.createElement("button");b.className="library-part";
+  b.append(document.createTextNode(m.name));
+  const info=document.createElement("small");info.textContent=m.source_ship+" · "+m.triangles+" triangles · "+(m.ports.length?"matched cut profile":"candidate");b.append(info);
+  b.addEventListener("click",()=>{loadShip(m.source_ship==="scout"?"Scout":"Dreadnought",m.node);canvas.scrollIntoView({block:"center"})});
+  $("library-parts").append(b);
+ }
+}
+new ResizeObserver(draw).observe(canvas);loadShip(data.ship);
 </script>
 </body>
 </html>

@@ -1,0 +1,622 @@
+{
+  "source": "www/assets/ships/dreadnought.glb",
+  "source_sha256": "b0b06a56e7aa3b93daac8bd2b37fb597a76b8150888ddeeef35777a84721cf75",
+  "expected_islands": 36,
+  "expected_triangles": 1476,
+  "match_tolerance": 2e-05,
+  "cut_y": -0.55,
+  "assemblies": [
+    {
+      "id": "chassis",
+      "name": "Aft chassis",
+      "colour": "#58c3ca",
+      "description": "Connected central chassis after cutting off the two forward booms.",
+      "kind": "structure",
+      "islands": [
+        {
+          "id": "chassis/01",
+          "name": "connected source chassis",
+          "triangles": 496,
+          "min": [
+            -0.7233226,
+            -1.8900001,
+            -0.3528391
+          ],
+          "max": [
+            0.7233229,
+            1.2808259,
+            0.1809475
+          ]
+        }
+      ]
+    },
+    {
+      "id": "boom-negative-x",
+      "name": "Negative-X forward boom",
+      "colour": "#729cf0",
+      "description": "Cut from the connected chassis, with its seven authored nose slats.",
+      "kind": "structure",
+      "islands": [
+        {
+          "id": "boom-negative-x/01",
+          "name": "nose slat 1",
+          "triangles": 8,
+          "min": [
+            -0.3977309,
+            -1.8727149,
+            -0.3379037
+          ],
+          "max": [
+            -0.3714994,
+            -1.836513,
+            0.1536511
+          ]
+        },
+        {
+          "id": "boom-negative-x/02",
+          "name": "nose slat 2",
+          "triangles": 8,
+          "min": [
+            -0.5679649,
+            -1.8400183,
+            -0.3046076
+          ],
+          "max": [
+            -0.5417335,
+            -1.8038168,
+            0.1407643
+          ]
+        },
+        {
+          "id": "boom-negative-x/03",
+          "name": "nose slat 3",
+          "triangles": 8,
+          "min": [
+            -0.3409863,
+            -1.8400183,
+            -0.3046077
+          ],
+          "max": [
+            -0.3147548,
+            -1.8038172,
+            0.1407643
+          ]
+        },
+        {
+          "id": "boom-negative-x/04",
+          "name": "nose slat 4",
+          "triangles": 8,
+          "min": [
+            -0.2842416,
+            -1.8036058,
+            -0.2552321
+          ],
+          "max": [
+            -0.25801,
+            -1.7674047,
+            0.0814649
+          ]
+        },
+        {
+          "id": "boom-negative-x/05",
+          "name": "nose slat 5",
+          "triangles": 8,
+          "min": [
+            -0.6247095,
+            -1.8036058,
+            -0.255232
+          ],
+          "max": [
+            -0.5984782,
+            -1.7674047,
+            0.0814649
+          ]
+        },
+        {
+          "id": "boom-negative-x/06",
+          "name": "nose slat 6",
+          "triangles": 8,
+          "min": [
+            -0.4544757,
+            -1.8727149,
+            -0.3379037
+          ],
+          "max": [
+            -0.4282441,
+            -1.836513,
+            0.1536511
+          ]
+        },
+        {
+          "id": "boom-negative-x/07",
+          "name": "nose slat 7",
+          "triangles": 8,
+          "min": [
+            -0.5112203,
+            -1.8727149,
+            -0.3379037
+          ],
+          "max": [
+            -0.4849888,
+            -1.836513,
+            0.1536512
+          ]
+        }
+      ]
+    },
+    {
+      "id": "boom-positive-x",
+      "name": "Positive-X forward boom",
+      "colour": "#9c83e9",
+      "description": "Cut from the connected chassis, with its seven authored nose slats.",
+      "kind": "structure",
+      "islands": [
+        {
+          "id": "boom-positive-x/01",
+          "name": "nose slat 1",
+          "triangles": 8,
+          "min": [
+            0.3714997,
+            -1.8727145,
+            -0.3379039
+          ],
+          "max": [
+            0.3977312,
+            -1.836513,
+            0.153651
+          ]
+        },
+        {
+          "id": "boom-positive-x/02",
+          "name": "nose slat 2",
+          "triangles": 8,
+          "min": [
+            0.5417337,
+            -1.8400183,
+            -0.3046079
+          ],
+          "max": [
+            0.5679652,
+            -1.8038168,
+            0.1407641
+          ]
+        },
+        {
+          "id": "boom-positive-x/03",
+          "name": "nose slat 3",
+          "triangles": 8,
+          "min": [
+            0.314755,
+            -1.8400183,
+            -0.3046078
+          ],
+          "max": [
+            0.3409865,
+            -1.8038172,
+            0.1407642
+          ]
+        },
+        {
+          "id": "boom-positive-x/04",
+          "name": "nose slat 4",
+          "triangles": 8,
+          "min": [
+            0.2580102,
+            -1.8036054,
+            -0.2552322
+          ],
+          "max": [
+            0.2842417,
+            -1.7674047,
+            0.0814647
+          ]
+        },
+        {
+          "id": "boom-positive-x/05",
+          "name": "nose slat 5",
+          "triangles": 8,
+          "min": [
+            0.5984783,
+            -1.8036054,
+            -0.2552323
+          ],
+          "max": [
+            0.6247099,
+            -1.7674047,
+            0.0814647
+          ]
+        },
+        {
+          "id": "boom-positive-x/06",
+          "name": "nose slat 6",
+          "triangles": 8,
+          "min": [
+            0.4282444,
+            -1.8727145,
+            -0.3379039
+          ],
+          "max": [
+            0.4544759,
+            -1.836513,
+            0.153651
+          ]
+        },
+        {
+          "id": "boom-positive-x/07",
+          "name": "nose slat 7",
+          "triangles": 8,
+          "min": [
+            0.4849891,
+            -1.8727145,
+            -0.3379039
+          ],
+          "max": [
+            0.5112206,
+            -1.836513,
+            0.1536509
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spine",
+      "name": "Central spine",
+      "colour": "#f2b65e",
+      "description": "Independent central spine and lower insert.",
+      "kind": "structure",
+      "islands": [
+        {
+          "id": "spine/01",
+          "name": "authored mesh 1",
+          "triangles": 126,
+          "min": [
+            -0.2821933,
+            -0.5392869,
+            -0.3116715
+          ],
+          "max": [
+            0.2821935,
+            1.1853001,
+            0.2593095
+          ]
+        },
+        {
+          "id": "spine/02",
+          "name": "authored mesh 2",
+          "triangles": 34,
+          "min": [
+            -0.2422328,
+            -0.7666142,
+            -0.1341686
+          ],
+          "max": [
+            0.2422331,
+            0.1266356,
+            0.0433655
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wing-cradle",
+      "name": "Wing cradle",
+      "colour": "#e78964",
+      "description": "Broad aft wing frame.",
+      "kind": "structure",
+      "islands": [
+        {
+          "id": "wing-cradle/01",
+          "name": "authored mesh 1",
+          "triangles": 96,
+          "min": [
+            -1.0399998,
+            0.1262636,
+            -0.1757381
+          ],
+          "max": [
+            1.0400001,
+            1.89,
+            0.1549179
+          ]
+        }
+      ]
+    },
+    {
+      "id": "aft-housing",
+      "name": "Aft housing",
+      "colour": "#64c789",
+      "description": "Central rear housing and its separate top plate.",
+      "kind": "structure",
+      "islands": [
+        {
+          "id": "aft-housing/01",
+          "name": "authored mesh 1",
+          "triangles": 90,
+          "min": [
+            -0.3524103,
+            1.0681648,
+            -0.0376546
+          ],
+          "max": [
+            0.3524106,
+            1.4868808,
+            0.3338827
+          ]
+        },
+        {
+          "id": "aft-housing/02",
+          "name": "authored mesh 2",
+          "triangles": 12,
+          "min": [
+            -0.2995034,
+            0.7124795,
+            0.216462
+          ],
+          "max": [
+            0.2995037,
+            1.0096418,
+            0.3157409
+          ]
+        }
+      ]
+    },
+    {
+      "id": "engine-negative-x",
+      "name": "Negative-X engine pod",
+      "colour": "#8291a8",
+      "description": "Existing detachable engine assembly; separate from structural interfaces.",
+      "kind": "equipment",
+      "islands": [
+        {
+          "id": "engine-negative-x/01",
+          "name": "authored mesh 1",
+          "triangles": 164,
+          "min": [
+            -0.5673545,
+            0.5811163,
+            -0.0535527
+          ],
+          "max": [
+            -0.0473319,
+            1.8400739,
+            0.3876431
+          ]
+        },
+        {
+          "id": "engine-negative-x/02",
+          "name": "authored mesh 2",
+          "triangles": 43,
+          "min": [
+            -0.5777767,
+            0.5928556,
+            -0.387643
+          ],
+          "max": [
+            -0.0640438,
+            1.7906045,
+            -0.1078789
+          ]
+        },
+        {
+          "id": "engine-negative-x/03",
+          "name": "authored mesh 3",
+          "triangles": 8,
+          "min": [
+            -0.2760319,
+            0.6056456,
+            -0.1219994
+          ],
+          "max": [
+            -0.2498004,
+            0.6418468,
+            0.3695555
+          ]
+        },
+        {
+          "id": "engine-negative-x/04",
+          "name": "authored mesh 4",
+          "triangles": 8,
+          "min": [
+            -0.3327766,
+            0.6056456,
+            -0.1219994
+          ],
+          "max": [
+            -0.3065451,
+            0.6418468,
+            0.3695555
+          ]
+        },
+        {
+          "id": "engine-negative-x/05",
+          "name": "authored mesh 5",
+          "triangles": 8,
+          "min": [
+            -0.3895214,
+            0.6056456,
+            -0.1219993
+          ],
+          "max": [
+            -0.3632899,
+            0.6418468,
+            0.3695555
+          ]
+        },
+        {
+          "id": "engine-negative-x/06",
+          "name": "authored mesh 6",
+          "triangles": 8,
+          "min": [
+            -0.4462661,
+            0.6056456,
+            -0.1219993
+          ],
+          "max": [
+            -0.4200346,
+            0.6418468,
+            0.3695555
+          ]
+        },
+        {
+          "id": "engine-negative-x/07",
+          "name": "authored mesh 7",
+          "triangles": 8,
+          "min": [
+            -0.2192872,
+            0.6056456,
+            -0.1219994
+          ],
+          "max": [
+            -0.1930557,
+            0.6418468,
+            0.3251016
+          ]
+        },
+        {
+          "id": "engine-negative-x/08",
+          "name": "authored mesh 8",
+          "triangles": 8,
+          "min": [
+            -0.1625426,
+            0.6056455,
+            -0.1219994
+          ],
+          "max": [
+            -0.1363111,
+            0.6418468,
+            0.3010703
+          ]
+        }
+      ]
+    },
+    {
+      "id": "engine-positive-x",
+      "name": "Positive-X engine pod",
+      "colour": "#8291a8",
+      "description": "Existing detachable engine assembly; separate from structural interfaces.",
+      "kind": "equipment",
+      "islands": [
+        {
+          "id": "engine-positive-x/01",
+          "name": "authored mesh 1",
+          "triangles": 164,
+          "min": [
+            0.0473322,
+            0.5811163,
+            -0.0535527
+          ],
+          "max": [
+            0.5673549,
+            1.8400739,
+            0.387643
+          ]
+        },
+        {
+          "id": "engine-positive-x/02",
+          "name": "authored mesh 2",
+          "triangles": 43,
+          "min": [
+            0.0640439,
+            0.5928556,
+            -0.3876431
+          ],
+          "max": [
+            0.5777768,
+            1.7906045,
+            -0.1078792
+          ]
+        },
+        {
+          "id": "engine-positive-x/03",
+          "name": "authored mesh 3",
+          "triangles": 8,
+          "min": [
+            0.2498006,
+            0.6056456,
+            -0.1219995
+          ],
+          "max": [
+            0.2760322,
+            0.6418468,
+            0.3695553
+          ]
+        },
+        {
+          "id": "engine-positive-x/04",
+          "name": "authored mesh 4",
+          "triangles": 8,
+          "min": [
+            0.3065454,
+            0.6056456,
+            -0.1219995
+          ],
+          "max": [
+            0.3327768,
+            0.6418468,
+            0.3695553
+          ]
+        },
+        {
+          "id": "engine-positive-x/05",
+          "name": "authored mesh 5",
+          "triangles": 8,
+          "min": [
+            0.3632901,
+            0.6056456,
+            -0.1219995
+          ],
+          "max": [
+            0.3895216,
+            0.6418468,
+            0.3695553
+          ]
+        },
+        {
+          "id": "engine-positive-x/06",
+          "name": "authored mesh 6",
+          "triangles": 8,
+          "min": [
+            0.4200348,
+            0.6056455,
+            -0.1219995
+          ],
+          "max": [
+            0.4462663,
+            0.6418468,
+            0.3695553
+          ]
+        },
+        {
+          "id": "engine-positive-x/07",
+          "name": "authored mesh 7",
+          "triangles": 8,
+          "min": [
+            0.1930559,
+            0.6056456,
+            -0.1219995
+          ],
+          "max": [
+            0.2192875,
+            0.6418468,
+            0.3251015
+          ]
+        },
+        {
+          "id": "engine-positive-x/08",
+          "name": "authored mesh 8",
+          "triangles": 8,
+          "min": [
+            0.1363112,
+            0.6056456,
+            -0.1219995
+          ],
+          "max": [
+            0.1625427,
+            0.6418468,
+            0.3010702
+          ]
+        }
+      ]
+    }
+  ]
+}
