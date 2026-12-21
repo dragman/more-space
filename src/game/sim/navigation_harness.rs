@@ -508,3 +508,50 @@ fn navigation_traces_are_repeatable_and_safe_mixed_dimensions_live() {
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn navigation_traces_are_repeatable_and_safe_capital_breakaway() {
+    use super::formation_body::{fit_deployment_layout, FormationBody};
+    let config = SimConfig { grid_radius: 24, team_count: 2,
+        min_units_per_team: 1, max_units_per_team: 1, max_loot: 0,
+        ..SimConfig::default() };
+    let mut rng = ChaCha8Rng::seed_from_u64(0);
+    let mut sim = SimState::new_with_rosters_and_groups(
+        &mut rng, config, &BTreeMap::new(), false, None, None, None);
+    sim.loot.clear();
+    sim.exits.clear();
+    sim.rival_fleets.clear();
+    let heading = HexHeading::East;
+    let members = [(1, AiArchetype::Capital.hull_dimensions()),
+                   (2, AiArchetype::Dreadnaught.hull_dimensions())];
+    let layout = fit_deployment_layout(&sim.grid, &members, heading, c(0,0),
+        &HashSet::new()).expect("capital and dread deploy");
+    sim.units = layout.into_iter().map(|(id, at)| unit(id, 0,
+        if id == 1 { AiArchetype::Capital } else { AiArchetype::Dreadnaught },
+        at, heading)).collect();
+    assert_eq!(collisions(&sim.grid, &sim.units), 0);
+    let ids = vec![1, 2];
+    let body = FormationBody::join(&sim.grid, &sim.units.iter().collect::<Vec<_>>(),
+        &HashSet::new()).expect("deployed pair assembles");
+    let origin = body.pose().anchor();
+    for delta in [c(1,0), c(0,1)] {
+        let origin = sim.formation_bodies.get(&ids).map(|b| b.pose().anchor()).unwrap_or(origin);
+        let target = c(origin.x + delta.x, origin.z + delta.z);
+        sim.formation_moves = vec![FormationMove { unit_ids: ids.clone(),
+            to_cell_id: pack_id(target.x, target.z) }];
+        sim.move_formations(&mut Vec::new());
+        assert_eq!(sim.formation_bodies.get(&ids).unwrap().pose().anchor(), target);
+        assert_eq!(collisions(&sim.grid, &sim.units), 0);
+    }
+    let before = sim.units.iter().find(|u| u.id == 2).unwrap().pos;
+    let target = sim.grid.neighbors(&before).into_iter().find(|&target| {
+        let plan = preview(&sim, &Order { ids: vec![2], target, extraction: false });
+        plan.legs.first().and_then(|leg| leg.steps.as_ref()).is_some_and(|steps| steps.len() == 1)
+    }).expect("dread can break away in open space");
+    sim.formation_moves = vec![FormationMove { unit_ids: vec![2],
+        to_cell_id: pack_id(target.x, target.z) }];
+    sim.move_formations(&mut Vec::new());
+    assert_eq!(sim.units.iter().find(|u| u.id == 2).unwrap().pos, target);
+    assert_eq!(collisions(&sim.grid, &sim.units), 0);
+}
