@@ -1,4 +1,4 @@
-import { HEX_SIZE, hullCentre, axialToWorld, worldToAxial, roundAxial, cellDistance as distance, travelDistance } from "./spatial";
+import { WORLD_UNIT_TO_SCENE, HEX_SIZE, hullCentre, axialToWorld, worldToAxial, roundAxial, cellDistance as distance, travelDistance } from "./spatial";
 import { createSalvageMaterials } from "./assets/procedural/materials";
 import { buildSalvage } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
@@ -13,7 +13,7 @@ import { collectMovementTrails } from "./movement-trails";
 import { buildMovementTracks, completedRouteSteps, coverageChanges, MOVE_STEP_MS, COVERAGE_FADE_MS, movementDuration, sampleShipMotion, MovementStep, MovementTrack } from "./movement-playback";
 import type { HexHeading } from "./bindings/HexHeading";
 import type { HullDimensions } from "./bindings/HullDimensions";
-import { headingYaw, modelScale } from "./ship-heading";
+import { headingYaw } from "./ship-heading";
 import { CampaignUI } from "./campaign-ui";
 import { ShipModels } from "./ship-models";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
@@ -382,8 +382,8 @@ function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
  for(const u of ships.filter(u=>u.hp>0&&(u.team_id===0||observed.has(u.pos.id)))){
   let root=units.get(u.id);if(!root){
    root=new TransformNode("unit-"+u.id,scene);units.set(u.id,root);
-   if(!shipModels.attach(root,visualHull(u),u.team_id===0)){
-   const length=u.archetype==="scout"?1.48:3.78;const width=length*.43;
+   if(!shipModels.attach(root,visualHull(u),u.team_id===0,u.hull_dimensions)){
+   const length=u.hull_dimensions.length*WORLD_UNIT_TO_SCENE;const width=u.hull_dimensions.width*WORLD_UNIT_TO_SCENE;
    const body=MeshBuilder.CreateCylinder("placeholder-keel",{height:length,diameterTop:width*.3,diameterBottom:width,tessellation:4},scene);
    body.rotation.x=Math.PI/2;body.scaling.z=.4;body.parent=root;body.material=hullMat;body.isPickable=false;
    for(const side of [-1,1]){const nacelle=MeshBuilder.CreateBox("nacelle",{width:width*.32,height:width*.33,depth:length*.56},scene);nacelle.position.set(side*width*.46,0,-length*.19);nacelle.parent=root;nacelle.material=panelMat;nacelle.isPickable=false;}
@@ -393,8 +393,7 @@ function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
   root.setEnabled(true);
   root.position.copyFrom(world(hullCentre(u.pos,u.hull_dimensions.length,headingYaw(u.heading)),.35));
   root.rotation.set(0,headingYaw(u.heading),0);
-  const scale=modelScale(u.archetype);
-  root.scaling.set(scale,scale,scale);
+  root.scaling.setAll(1);
  }
 }
 const recalc=(rebuildGrid=true)=>{
@@ -1153,7 +1152,7 @@ void shipModels.load(initial.units.some(unit=>visualHull(unit)==="capital")).the
  if(signal.aborted)return;
  for(const [id,root] of units){
   const unit=log.units.find(u=>u.id===id);
-  if(unit&&!root.metadata?.shipModel)shipModels.attach(root,visualHull(unit),unit.team_id===0);
+  if(unit&&!root.metadata?.shipModel)shipModels.attach(root,visualHull(unit),unit.team_id===0,unit.hull_dimensions);
  }
  canvas.dataset.modelsLoaded=String(count);
  modelsSettled=true;
