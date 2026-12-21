@@ -150,6 +150,7 @@ struct Unit {
     team_id: TeamId,
     archetype: AiArchetype,
     pos: CubeCoord,
+    hull_dimensions: HullDimensions,
     footprint: Footprint,
     heading: HexHeading,
     hp: i32,
@@ -162,6 +163,11 @@ struct Unit {
 }
 
 impl Unit {
+    fn set_hull_dimensions(&mut self, dimensions: HullDimensions) {
+        self.footprint = Footprint::from_dimensions(dimensions, crate::hex::CELL_STEP_TICKS);
+        self.hull_dimensions = dimensions;
+    }
+
     fn weapon_profile(&self) -> WeaponProfile {
         let mut profile = self.stats.weapon.profile();
         profile.damage += self.stats.bonus_damage;
@@ -699,7 +705,7 @@ impl SimState {
                 let footprint = if campaign { Footprint::for_campaign_hull(archetype) } else { Footprint::default() };
                 if campaign {
                     let mut unit = self.make_unit(*team_id, archetype, anchor, stats);
-                    unit.footprint = footprint;
+                    unit.set_hull_dimensions(archetype.hull_dimensions());
                     unit.fitted_modules = fitted;
                     if let Some(ship) = supplied { unit.hp = ship.hp.clamp(1, unit.stats.hp_max); }
                     staged.push(unit);
@@ -741,7 +747,6 @@ impl SimState {
                 }
                 self.spawn_unit(*team_id, archetype, pos, stats);
                 let unit = self.units.last_mut().expect("spawned unit");
-                unit.footprint = footprint;
                 unit.fitted_modules = fitted;
                 if let Some(ship) = supplied { unit.hp = ship.hp.clamp(1, unit.stats.hp_max); }
             }
@@ -842,6 +847,7 @@ impl SimState {
             team_id,
             archetype,
             pos,
+            hull_dimensions: archetype.hull_dimensions(),
             footprint: Footprint::default(),
             heading: HexHeading::at_spawn(id, &pos),
             hp: stats.hp_max,

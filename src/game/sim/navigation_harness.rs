@@ -33,7 +33,7 @@ struct Order { ids:Vec<u32>, target:CubeCoord, extraction:bool }
 fn unit(id:u32,team:TeamId,archetype:AiArchetype,p:CubeCoord,h:HexHeading)->Unit {
     let mut stats=unit_stats_for(archetype,30);
     stats.scan_range=30;
-    Unit{id,team_id:team,archetype,pos:p,footprint:Footprint::for_campaign_hull(archetype),
+    Unit{id,team_id:team,archetype,pos:p,hull_dimensions:archetype.hull_dimensions(),footprint:Footprint::for_campaign_hull(archetype),
         heading:h,hp:stats.hp_max,inventory_used:0,cargo:Vec::new(),fitted_modules:Vec::new(),
         module_cargo:Vec::new(),stats,active_scan_cd:0}
 }
@@ -450,8 +450,7 @@ fn navigation_traces_are_repeatable_and_safe_large_singleton() {
     let origin = c(-3, 0);
     let target = c(3, 0);
     let mut capital = unit(1, 0, AiArchetype::Dreadnaught, origin, HexHeading::East);
-    capital.footprint = Footprint::from_dimensions(
-        HullDimensions { length: 4, width: 3 }, crate::hex::CELL_STEP_TICKS);
+    capital.set_hull_dimensions(HullDimensions { length: 4, width: 3 });
     let body = occupancy::FormationFootprint::new(origin, [&capital]);
     let empty = HashSet::new();
     let route = navigation::pose_path(&grid, &body, &empty, origin,
