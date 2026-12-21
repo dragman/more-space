@@ -13,10 +13,11 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=str(source))
 reports = []
 args = sys.argv[sys.argv.index('--') + 1:]
-manifest = json.loads(Path(args[1]).read_text()) if len(args) == 3 else None
+preview = len(args) == 3 and args[1] == '--preview'
+manifest = json.loads(Path(args[1]).read_text()) if len(args) == 3 and not preview else None
 output = Path(args[2]).resolve() if manifest else None
 assignments = {}
-for obj in bpy.context.scene.objects:
+for obj in list(bpy.context.scene.objects):
     if obj.type != "MESH":
         continue
     mesh = obj.data
@@ -62,6 +63,28 @@ for obj in bpy.context.scene.objects:
                     raise RuntimeError(f'Invalid component {component}')
                 owners[component] = name
         assignments[obj.name] = [owners.get(root(v.index), 'hull') for v in mesh.vertices]
+    if preview:
+        import colorsys
+        mesh.materials.clear()
+        ids = sorted(groups)
+        for i, component in enumerate(ids):
+            mat = bpy.data.materials.new(str(component))
+            mat.diffuse_color = (*colorsys.hsv_to_rgb((i * 0.61803398875) % 1, 0.72, 0.85), 1)
+            mesh.materials.append(mat)
+        slots = {component: i for i, component in enumerate(ids)}
+        for face in mesh.polygons:
+            face.material_index = slots[root(face.vertices[0])]
+        # Labels at component bounding-box centres; render separately from the mesh.
+        for component, points in groups.items():
+            from mathutils import Vector
+            center = Vector(tuple((min(p[i] for p in points)+max(p[i] for p in points))/2 for i in range(3)))
+            label = bpy.data.curves.new(str(component), 'FONT')
+            label.body = str(component)
+            label.size = 0.085
+            label.align_x = 'CENTER'
+            text_obj = bpy.data.objects.new('label_'+str(component), label)
+            bpy.context.scene.collection.objects.link(text_obj)
+            text_obj.location = center
     islands = []
     for component, points in groups.items():
         islands.append({
@@ -183,3 +206,36 @@ if manifest:
     (output / 'scout-variants.json').write_text(json.dumps({'source': original, 'exported': exported}, indent=2))
     print('Variant audit:', json.dumps({'source': original, 'exported': exported}))
     (output / 'scout-components-report.json').write_text(json.dumps(counts, indent=2))
+
+if preview:
+    from mathutils import Vector
+    scene = bpy.context.scene
+    scene.render.engine = 'BLENDER_WORKBENCH'
+    scene.display.shading.color_type = 'MATERIAL'
+    scene.display.shading.light = 'STUDIO'
+    scene.display.shading.show_shadows = True
+    scene.display.shading.show_cavity = True
+    scene.display.shading.background_type = 'WORLD'
+    bpy.ops.object.camera_add()
+    camera = bpy.context.object
+    camera.data.type = 'ORTHO'
+    camera.data.ortho_scale = 4.6
+    scene.camera = camera
+    scene.render.resolution_x = 1200
+    scene.render.resolution_y = 1200
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = 'PNG'
+    folder = Path(args[2]).resolve()
+    folder.mkdir(parents=True, exist_ok=True)
+    labels = [o for o in scene.objects if o.name.startswith('label_')]
+    for view, pos in [('top',(0,0,6)), ('underside',(0,0,-6)), ('oblique',(4,-5,5))]:
+        camera.location = Vector(pos)
+        camera.rotation_euler = (-camera.location).to_track_quat('-Z','Y').to_euler()
+        for label in labels:
+            label.rotation_euler = camera.rotation_euler
+        # Render uncluttered colour view; label locations are provided in topology report.
+        for label in labels:
+            label.hide_render = True
+        scene.render.filepath = str(folder / f'{source.stem}-components-{view}.png')
+        bpy.ops.render.render(write_still=True)
+    (folder / f'{source.stem}-component-colours.json').write_text(json.dumps({m.name:list(m.diffuse_color) for m in bpy.data.materials if m.name.isdigit()}, indent=2))
