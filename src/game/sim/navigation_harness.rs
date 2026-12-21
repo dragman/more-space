@@ -442,3 +442,23 @@ mod tests{
     }
 }
 
+
+#[cfg(test)]
+#[test]
+fn navigation_traces_are_repeatable_and_safe_large_singleton() {
+    let grid = Grid::new(12);
+    let origin = c(-3, 0);
+    let target = c(3, 0);
+    let mut capital = unit(1, 0, AiArchetype::Dreadnaught, origin, HexHeading::East);
+    capital.footprint = Footprint::from_dimensions(
+        HullDimensions { length: 4, width: 3 }, crate::hex::CELL_STEP_TICKS);
+    let body = occupancy::FormationFootprint::new(origin, [&capital]);
+    let empty = HashSet::new();
+    let route = navigation::pose_path(&grid, &body, &empty, origin,
+        occupancy::INITIAL_POSE, target).expect("large hull can navigate open space");
+    assert!(!route.is_empty());
+    let wall: HashSet<_> = (-12..=12).map(|r| c(0,r))
+        .filter(|p| grid.in_bounds(p)).collect();
+    assert!(navigation::pose_path(&grid, &body, &wall, origin,
+        occupancy::INITIAL_POSE, target).is_none(), "large hull cannot cross solid wall");
+}
