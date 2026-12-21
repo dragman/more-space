@@ -70,6 +70,13 @@ export class ShipModels {
             // The tactical root already hovers .35 scene units above the grid.
             visual.position.set(-centre.x*scale,-min.y*scale,-centre.z*scale);
         }
+        // These two authored GLBs face aft. Correct only the imported visual,
+        // preserving the tactical root heading and the centred model bounds.
+        if(archetype==="scout"||archetype==="dreadnaught"){
+            visual.rotation.y=Math.PI;
+            visual.position.x=-visual.position.x;
+            visual.position.z=-visual.position.z;
+        }
         visual.parent=root;
         for(const node of old)node.dispose();
         root.metadata={shipModel:archetype};
