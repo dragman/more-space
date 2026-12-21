@@ -9,9 +9,9 @@ output = output.resolve()
 source = source.resolve()
 for state in ("original", "assembled", "stripped", "exploded"):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=str(source if state == "original" else output / "scout-components.glb"))
+    bpy.ops.import_scene.gltf(filepath=str(source if state == "original" else output / f"{source.stem}-components.glb"))
     if state in ("stripped", "exploded"):
-        for name, sign in (("weapon_positive_x", 1), ("weapon_negative_x", -1)):
+        for name, sign in [(o.name, 1 if o.name.endswith("positive_x") else -1) for o in bpy.data.objects if o.type == "MESH" and o.name.endswith(("positive_x", "negative_x"))]:
             part = bpy.data.objects[name]
             if state == "stripped":
                 part.hide_render = True
@@ -36,7 +36,7 @@ for state in ("original", "assembled", "stripped", "exploded"):
     bpy.ops.object.camera_add()
     camera = bpy.context.object
     camera.data.type = "ORTHO"
-    camera.data.ortho_scale = 2.4
+    camera.data.ortho_scale = 2.4 if source.stem == 'scout' else 5.5
     scene.camera = camera
     scene.render.resolution_x = 800
     scene.render.resolution_y = 800
@@ -45,5 +45,5 @@ for state in ("original", "assembled", "stripped", "exploded"):
     for view, pos in (("top", (0,0,4)), ("oblique", (2,-3,3))):
         camera.location = Vector(pos)
         camera.rotation_euler = (-camera.location).to_track_quat("-Z", "Y").to_euler()
-        scene.render.filepath = str(output / f"{state}-{view}.png")
+        scene.render.filepath = str(output / f"{state}-{view}.png" if source.stem == "scout" else f"{source.stem}-{state}-{view}.png")
         bpy.ops.render.render(write_still=True)
