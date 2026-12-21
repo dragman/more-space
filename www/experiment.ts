@@ -2,7 +2,7 @@ import { WORLD_UNIT_TO_SCENE, HEX_SIZE, hullCentre, axialToWorld, worldToAxial, 
 import { createSalvageMaterials } from "./assets/procedural/materials";
 import { buildSalvage } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
-import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 import { ArcRotateCameraPointersInput } from "@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
 import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe } from "../pkg/more_space.js";
@@ -1252,7 +1252,21 @@ engine.runRenderLoop(()=>{
     const delta=nose.getAbsolutePosition().subtract(root.getAbsolutePosition()).normalize();
     return [[id,{x:delta.x,z:delta.z}]];
    })));
-   canvas.dataset.testModelScales=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,{x:root.scaling.x,y:root.scaling.y,z:root.scaling.z}])));
+   canvas.dataset.testModelBounds=JSON.stringify(Object.fromEntries([...units].flatMap(([id,root])=>{
+    if(!root.metadata?.shipModel)return [];
+    const inverse=root.computeWorldMatrix(true).clone().invert();
+    const min=new Vector3(Infinity,Infinity,Infinity),max=new Vector3(-Infinity,-Infinity,-Infinity);
+    for(const mesh of root.getChildMeshes(false)){
+     const positions=mesh.getVerticesData(VertexBuffer.PositionKind);
+     if(!positions)continue;
+     const transform=mesh.computeWorldMatrix(true).multiply(inverse);
+     for(let i=0;i<positions.length;i+=3){
+      const point=Vector3.TransformCoordinates(Vector3.FromArray(positions,i),transform);
+      min.minimizeInPlace(point);max.maximizeInPlace(point);
+     }
+    }
+    return [[id,{width:max.x-min.x,length:max.z-min.z,centreX:(max.x+min.x)/2,centreZ:(max.z+min.z)/2}]];
+   })));
    canvas.dataset.testHeadings=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,root.rotation.y])));
    const u=friendly().find(s=>s.id===selected);
    

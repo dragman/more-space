@@ -3,6 +3,12 @@
 // and visual evidence are still available in the full, on-demand suite.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
+function assertHullBounds(bounds,dimensions){
+ assert.ok(bounds,"rendered mesh bounds available");
+ for(const [actual,expected] of [[bounds.width,dimensions.width*2.3],[bounds.length,dimensions.length*2.3],[bounds.centreX,0],[bounds.centreZ,0]])
+  assert.ok(Math.abs(actual-expected)<0.01,`mesh geometry: expected ${expected}, got ${actual}`);
+}
+
 const fs = require("node:fs");
 const path = require("node:path");
 const { performance } = require("node:perf_hooks");
@@ -194,13 +200,12 @@ async function waitTurn(page,turn) {
    const occupancy=JSON.parse(await canvas.getAttribute("data-test-occupancy")).filter(o=>o.id===dread.id);
    assert.equal(dread.occupied_cells.length,2);
    assert.deepEqual(new Set(occupancy.map(o=>o.cell)),new Set(dread.occupied_cells.map(c=>c.id)));
-   const scale=JSON.parse(await canvas.getAttribute("data-test-model-scales"))[dread.id];
+   const bounds=JSON.parse(await canvas.getAttribute("data-test-model-bounds"));
    assert.deepEqual(dread.hull_dimensions,{length:2,width:1});
-   assert.deepEqual(scale,{x:1.2,y:1.2,z:1.2});
+   assertHullBounds(bounds[dread.id],dread.hull_dimensions);
    const scout=log.units.find(u=>u.team_id===0&&u.archetype==="scout");
    assert.deepEqual(scout.hull_dimensions,{length:1,width:1});
-   const scoutScale=JSON.parse(await canvas.getAttribute("data-test-model-scales"))[scout.id];
-   assert.deepEqual(scoutScale,{x:1.5,y:1.5,z:1.5});
+   assertHullBounds(bounds[scout.id],scout.hull_dimensions);
    const forward=JSON.parse(await canvas.getAttribute("data-test-model-forward"))[dread.id];
    const axis=dread.occupied_cells.filter(c=>c.id!==dread.pos.id).map(c=>{
     const q=c.q-dread.pos.q,r=c.r-dread.pos.r;
@@ -302,7 +307,10 @@ async function waitTurn(page,turn) {
    page.once("dialog",d=>d.accept());
    await page.locator("#allInBtn").click();
    const canvas=await ready(page,3);
-   assert.ok(Object.values(JSON.parse(await canvas.getAttribute("data-test-models"))).includes("capital"));
+   const models=JSON.parse(await canvas.getAttribute("data-test-models"));
+   const capitalId=Object.keys(models).find(id=>models[id]==="capital");
+   assert.ok(capitalId,"capital GLB loaded");
+   assertHullBounds(JSON.parse(await canvas.getAttribute("data-test-model-bounds"))[capitalId],{length:4,width:3});
    assert.equal(await page.locator("#unitList .fleet-row").count(),1);
    assert.match(await page.locator("#unitList").textContent(),/Capital ship #3/);
    assert.match(await page.locator("#campaignTacticalStatus").textContent(),/ALL IN/);
