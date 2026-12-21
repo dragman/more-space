@@ -70,6 +70,8 @@ for obj in list(bpy.context.scene.objects):
         for i, component in enumerate(ids):
             mat = bpy.data.materials.new(str(component))
             mat.diffuse_color = (*colorsys.hsv_to_rgb((i * 0.61803398875) % 1, 0.72, 0.85), 1)
+            mat.use_nodes = True
+            mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'].default_value = mat.diffuse_color
             mesh.materials.append(mat)
         slots = {component: i for i, component in enumerate(ids)}
         for face in mesh.polygons:
@@ -210,12 +212,19 @@ if manifest:
 if preview:
     from mathutils import Vector
     scene = bpy.context.scene
-    scene.render.engine = 'BLENDER_WORKBENCH'
-    scene.display.shading.color_type = 'MATERIAL'
-    scene.display.shading.light = 'STUDIO'
-    scene.display.shading.show_shadows = True
-    scene.display.shading.show_cavity = True
-    scene.display.shading.background_type = 'WORLD'
+    scene.render.engine = 'CYCLES'
+    scene.cycles.samples = 16
+    scene.cycles.use_denoising = True
+    scene.world = bpy.data.worlds.new('Diagnostic studio')
+    scene.world.use_nodes = True
+    scene.world.node_tree.nodes['Background'].inputs[0].default_value = (0.5, 0.5, 0.5, 1)
+    scene.world.node_tree.nodes['Background'].inputs[1].default_value = 0.8
+    for pos in ((3,-4,5), (-3,4,5), (0,0,-5)):
+        bpy.ops.object.light_add(type='AREA', location=pos)
+        light = bpy.context.object
+        light.data.energy = 500
+        light.data.size = 5
+        light.rotation_euler = (-light.location).to_track_quat('-Z','Y').to_euler()
     bpy.ops.object.camera_add()
     camera = bpy.context.object
     camera.data.type = 'ORTHO'
