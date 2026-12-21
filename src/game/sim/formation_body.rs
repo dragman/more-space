@@ -124,7 +124,12 @@ impl FormationBody {
             if body.physically_disjoint()&&body.member_cells(body.pose).iter().all(|(_,_,cells)|
                 cells.iter().all(|p|grid.in_bounds(p)&&!blocked.contains(p)&&occupied.insert(*p))) {
                 body.cache_occupancy();
-                return Ok(body);
+                // A rigid body must have exclusive raster occupancy in every
+                // orientation. Translation cannot change relative occupancy.
+                if body.geometry.occupied_offsets.iter().all(|cells|
+                    cells.iter().copied().collect::<HashSet<_>>().len() == cells.len()) {
+                    return Ok(body);
+                }
             }
         }
         Err("no legal common orientation at member anchors")
@@ -153,11 +158,9 @@ impl FormationBody {
     }
     pub(super) fn fits(&self,grid:&Grid,pose:BodyPose,blocked:&HashSet<CubeCoord>)->bool{
         let anchor=pose.anchor();
-        let offsets = &self.geometry.occupied_offsets[heading_index(pose.heading)];
-        let mut occupied = HashSet::new();
-        offsets.iter().all(|p|{
+        self.geometry.occupied_offsets[heading_index(pose.heading)].iter().all(|p|{
             let cell=CubeCoord::new(anchor.x+p.x,anchor.y+p.y,anchor.z+p.z);
-            grid.in_bounds(&cell)&&!blocked.contains(&cell)&&occupied.insert(cell)
+            grid.in_bounds(&cell)&&!blocked.contains(&cell)
         })
     }
     pub(super) fn fits_any(&self,grid:&Grid,anchor:CubeCoord,blocked:&HashSet<CubeCoord>)->bool{
