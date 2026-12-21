@@ -1,9 +1,9 @@
 name: Deploy to GitHub Pages
 on:
   workflow_run:
-    workflows: ["Browser campaign"]
+    workflows: ["Browser campaign", "Hull evolution experiment"]
     types: [completed]
-    branches: [master, main]
+    branches: [master, main, scout-hull-variants]
   workflow_dispatch:
     inputs:
       verified_run_id:
@@ -27,6 +27,8 @@ jobs:
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event != 'pull_request' &&
+       ((github.event.workflow_run.name == 'Browser campaign' && (github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'main')) ||
+        (github.event.workflow_run.name == 'Hull evolution experiment' && (github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'scout-hull-variants'))) &&
        github.event.workflow_run.head_repository.full_name == github.repository) ||
       (github.event_name == 'workflow_dispatch' &&
        (github.ref_name == 'master' || github.ref_name == 'main'))
@@ -41,7 +43,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID: ${{ github.event.workflow_run.id || inputs.verified_run_id }}
+          SOURCE_WORKFLOW: ${{ github.event.workflow_run.name }}
         run: |
+          if [[ "$SOURCE_WORKFLOW" == "Hull evolution experiment" ]]; then
+            RUN_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/browser-campaign.yml/runs?status=success&per_page=100" --jq '[.workflow_runs[] | select((.head_branch == "master" or .head_branch == "main") and .event != "pull_request")][0].id')
+          fi
           [[ "$RUN_ID" =~ ^[0-9]+$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
             jq -e --arg repo "$GITHUB_REPOSITORY" '
@@ -59,6 +65,21 @@ jobs:
           path: dist
           run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Include latest successful hull review
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          RUN_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/hull-experiment.yml/runs?status=success&per_page=100" --jq '[.workflow_runs[] | select((.head_branch == "master" or .head_branch == "scout-hull-variants") and .head_repository.full_name == .repository.full_name and .event != "pull_request")][0].id // empty')
+          if [[ -n "$RUN_ID" ]]; then
+            REVIEW=$(mktemp -d)
+            if gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name scout-review --dir "$REVIEW" && [[ -f "$REVIEW/scout-review.html" ]]; then
+              mkdir -p dist/research/hulls
+              cp "$REVIEW/scout-review.html" dist/research/hulls/index.html
+            else
+              echo "::warning::No review artifact available"
+            fi
+          fi
       - name: Upload Pages artifact
         id: pages_artifact
         uses: actions/upload-pages-artifact@v3
