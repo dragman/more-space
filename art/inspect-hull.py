@@ -184,8 +184,8 @@ if manifest:
         part.matrix_world = new
         attachments[name] = list(anchor)
     output.mkdir(parents=True, exist_ok=True)
-    (output / 'scout-attachments.json').write_text(json.dumps(attachments, indent=2))
-    bpy.ops.export_scene.gltf(filepath=str(output / 'scout-components.glb'), export_format='GLB')
+    (output / f'{source.stem}-attachments.json').write_text(json.dumps(attachments, indent=2))
+    bpy.ops.export_scene.gltf(filepath=str(output / f'{source.stem}-components.glb'), export_format='GLB')
     # Inspect the actual GLB JSON rather than assuming Blender preserved variants.
     import struct
     def glb_json(path):
@@ -204,10 +204,10 @@ if manifest:
             'meshes': {m.get('name'): [p.get('extensions', {}).get(ext, {}).get('mappings', []) for p in m['primitives']] for m in doc.get('meshes', [])},
         }
     original = variant_report(glb_json(source))
-    exported = variant_report(glb_json(output / 'scout-components.glb'))
-    (output / 'scout-variants.json').write_text(json.dumps({'source': original, 'exported': exported}, indent=2))
+    exported = variant_report(glb_json(output / f'{source.stem}-components.glb'))
+    (output / f'{source.stem}-variants.json').write_text(json.dumps({'source': original, 'exported': exported}, indent=2))
     print('Variant audit:', json.dumps({'source': original, 'exported': exported}))
-    (output / 'scout-components-report.json').write_text(json.dumps(counts, indent=2))
+    (output / f'{source.stem}-components-report.json').write_text(json.dumps(counts, indent=2))
 
 if preview:
     from mathutils import Vector
