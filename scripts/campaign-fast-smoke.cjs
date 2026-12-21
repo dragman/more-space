@@ -17,6 +17,37 @@ const base = "http://127.0.0.1:4173/more-space";
 const timeout = 45000;
 const distance = (a, b) => Math.max(Math.abs(a.q-b.q), Math.abs(a.r-b.r), Math.abs(a.q+a.r-b.q-b.r));
 
+async function capitalPoseFixture(){
+ const wasm=await import("../pkg/more_space.js");
+ const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
+ for(let seed=42;seed<62;seed++){
+  unwrap(wasm.init_capital_campaign());
+  const initial=unwrap(wasm.campaign_deploy_all_in(BigInt(seed),"[]"));
+  const capital=initial.units.find(u=>u.team_id===0&&u.archetype==="capital");
+  const blocked=new Set(initial.loot.filter(l=>!l.claimed).map(l=>l.pos.id));
+  const candidates=JSON.parse(wasm.hex_window(0,0,initial.grid_radius)).cells.filter(c=>distance(c,capital.pos)===1&&!blocked.has(c.id)&&!initial.units.some(u=>u.occupied_cells.some(p=>p.id===c.id)));
+  for(const target of candidates){
+   unwrap(wasm.init_capital_campaign());
+   unwrap(wasm.campaign_deploy_all_in(BigInt(seed),"[]"));
+   const preview=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[capital.id],targets:[Number(target.id)]})));
+   if(preview.legs[0].steps?.length!==1)continue;
+   const reply=unwrap(wasm.campaign_submit_formed(1n,0n,JSON.stringify({moves:[{unit_ids:[capital.id],to_cell_id:Number(target.id)}]})));
+   const moved=reply.resolved_turn?.units.find(u=>u.id===capital.id);
+   if(moved&&moved.pos.id===target.id&&moved.heading!==capital.heading)return {seed,target:target.id,capital,moved};
+  }
+ }
+ throw Error("No one-turn capital translation and rotation fixture");
+}
+async function assertCapitalPose(canvas,id,unit){
+ assertHullBounds(JSON.parse(await canvas.getAttribute("data-test-model-bounds"))[id],unit.hull_dimensions);
+ const pose=JSON.parse(await canvas.getAttribute("data-test-model-poses"))[id];
+ const yaw={north_east:Math.PI/6,east:Math.PI/2,south_east:5*Math.PI/6,south_west:-5*Math.PI/6,west:-Math.PI/2,north_west:-Math.PI/6}[unit.heading];
+ const spacing=2.3*Math.sqrt(3),offset=(unit.hull_dimensions.length-1)*spacing/2,sign=Math.sin(yaw)<0?-1:1;
+ const x=spacing*(unit.pos.q+unit.pos.r/2)+sign*Math.sin(yaw)*offset;
+ const z=2.3*1.5*unit.pos.r+sign*Math.cos(yaw)*offset;
+ assert.ok(Math.hypot(pose.x-x,pose.z-z)<.01,"capital centre matches canonical pose");
+ assert.ok(Math.cos(pose.yaw-yaw)>.99999,"capital heading matches canonical pose");
+}
 async function phase(name, run) {
  const start = performance.now();
  try { return await run(); }
@@ -294,9 +325,10 @@ async function waitTurn(page,turn) {
    await page.close();
   });
   await phase("all-in capital deployment and permanent loss",async()=>{
+   const fixture=await capitalPoseFixture();
    page=await browser.newPage({viewport:{width:960,height:720},deviceScaleFactor:1});
    const errors=watchErrors(page);
-   await page.goto(base+"/campaign-3d.html?seed=42&test=1&lite=1");
+   await page.goto(base+`/campaign-3d.html?seed=${fixture.seed}&test=1&lite=1&testTargetCell=${fixture.target}`);
    await page.locator("#allInBtn").waitFor();
    await page.locator('input[data-ship-id="1"]').uncheck();
    await page.locator('input[data-ship-id="2"]').uncheck();
@@ -314,6 +346,14 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator("#unitList .fleet-row").count(),1);
    assert.match(await page.locator("#unitList").textContent(),/Capital ship #3/);
    assert.match(await page.locator("#campaignTacticalStatus").textContent(),/ALL IN/);
+   await assertCapitalPose(canvas,capitalId,fixture.capital);
+   await positionCampaignCamera(page,canvas,fixture.target);
+   const destination=await projectedTarget(page,"testDestination");
+   await page.mouse.click(destination.x,destination.y);
+   if(await canvas.getAttribute("data-mode")==="tactical"){await waitOrder(page,fixture.target);await page.locator("#endTurn").click();}
+   await waitTurn(page,1);
+   await assertCapitalPose(canvas,capitalId,fixture.moved);
+   await page.screenshot({path:"browser-artifacts/capital-moved.png"});
    page.once("dialog",d=>d.accept());
    await page.locator("#abandonBtn").click();
    assert.equal(await page.locator("#campaignPanel h1").textContent(),"Campaign over");

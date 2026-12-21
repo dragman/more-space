@@ -1267,6 +1267,10 @@ engine.runRenderLoop(()=>{
     }
     return [[id,{width:max.x-min.x,length:max.z-min.z,centreX:(max.x+min.x)/2,centreZ:(max.z+min.z)/2}]];
    })));
+   canvas.dataset.testModelPoses=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>{
+    const p=root.getAbsolutePosition();
+    return [id,{x:p.x,z:p.z,yaw:root.rotation.y}];
+   })));
    canvas.dataset.testHeadings=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,root.rotation.y])));
    const u=friendly().find(s=>s.id===selected);
    
@@ -1292,7 +1296,7 @@ engine.runRenderLoop(()=>{
    if(groupTarget)canvas.dataset.testGroupTarget=JSON.stringify(project(groupTarget));else delete canvas.dataset.testGroupTarget;
    // A deterministic smoke fixture can specify a more distant grid coordinate;
    // the harness still has to click the actual rendered/pickable cell.
-   const fixtureDestination=byId.get(params.get("testTargetCell")??"");
+   const fixtureDestination=byId.get(canvas.dataset.testRequestedCell??params.get("testTargetCell")??"");
    if(fixtureDestination&&orderable(fixtureDestination)&&clickable(fixtureDestination))canvas.dataset.testDestination=JSON.stringify(project(fixtureDestination));else delete canvas.dataset.testDestination;
    if(target)canvas.dataset.testTarget=JSON.stringify(project(target));
    else delete canvas.dataset.testTarget;
