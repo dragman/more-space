@@ -30,7 +30,7 @@ impl EconomyRule {
 pub(crate) fn mass(ship: &Ship) -> u64 {
     let hull = match ship.archetype {
         AiArchetype::Scout => 1,
-        AiArchetype::Dreadnaught => 2,
+        AiArchetype::Dreadnaught | AiArchetype::Capital => 2,
     };
     hull + ship.modules.len() as u64 / 2
 }

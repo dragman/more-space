@@ -33,7 +33,7 @@ struct Order { ids:Vec<u32>, target:CubeCoord, extraction:bool }
 fn unit(id:u32,team:TeamId,archetype:AiArchetype,p:CubeCoord,h:HexHeading)->Unit {
     let mut stats=unit_stats_for(archetype,30);
     stats.scan_range=30;
-    Unit{id,team_id:team,archetype,pos:p,footprint:Footprint::for_campaign_hull(archetype),
+    Unit{id,team_id:team,archetype,pos:p,hull_dimensions:archetype.hull_dimensions(),footprint:Footprint::for_campaign_hull(archetype),
         heading:h,hp:stats.hp_max,inventory_used:0,cargo:Vec::new(),fitted_modules:Vec::new(),
         module_cargo:Vec::new(),stats,active_scan_cd:0}
 }
@@ -442,3 +442,69 @@ mod tests{
     }
 }
 
+
+#[cfg(test)]
+#[test]
+fn navigation_traces_are_repeatable_and_safe_large_singleton() {
+    let grid = Grid::new(12);
+    let origin = c(-3, 0);
+    let target = c(3, 0);
+    let mut capital = unit(1, 0, AiArchetype::Dreadnaught, origin, HexHeading::East);
+    capital.set_hull_dimensions(HullDimensions { length: 4, width: 3 });
+    let body = occupancy::FormationFootprint::new(origin, [&capital]);
+    let empty = HashSet::new();
+    let route = navigation::pose_path(&grid, &body, &empty, origin,
+        occupancy::INITIAL_POSE, target).expect("large hull can navigate open space");
+    assert!(!route.is_empty());
+    let wall: HashSet<_> = (-12..=12).map(|r| c(0,r))
+        .filter(|p| grid.in_bounds(p)).collect();
+    assert!(navigation::pose_path(&grid, &body, &wall, origin,
+        occupancy::INITIAL_POSE, target).is_none(), "large hull cannot cross solid wall");
+}
+
+#[cfg(test)]
+#[test]
+fn navigation_traces_are_repeatable_and_safe_mixed_dimensions_live() {
+    use super::formation_body::FormationBody;
+    let config = SimConfig { grid_radius: 24, team_count: 2,
+        min_units_per_team: 1, max_units_per_team: 1, max_loot: 0,
+        ..SimConfig::default() };
+    let mut rng = ChaCha8Rng::seed_from_u64(0);
+    let mut sim = SimState::new_with_rosters_and_groups(
+        &mut rng, config, &BTreeMap::new(), false, None, None, None);
+    sim.loot.clear();
+    sim.exits.clear();
+    sim.rival_fleets.clear();
+    let mut large = unit(1, 0, AiArchetype::Scout, c(0, 0), HexHeading::East);
+    large.set_hull_dimensions(HullDimensions { length: 4, width: 3 });
+    let scout = unit(2, 0, AiArchetype::Scout, c(-5, 0), HexHeading::East);
+    let escort = unit(3, 0, AiArchetype::Dreadnaught, c(0, 5), HexHeading::East);
+    assert!(large.occupied_cells().count() > scout.occupied_cells().count());
+    sim.units = vec![large, scout, escort];
+    let ids = vec![1, 2, 3];
+    let body = FormationBody::join(&sim.grid, &sim.units.iter().collect::<Vec<_>>(),
+        &HashSet::new()).expect("mixed dimensions assemble");
+    let signature = body.separation_signature(body.pose());
+    for delta in [c(1, 0), c(0, 1), c(-1, 0)] {
+        let origin = sim.formation_bodies.get(&ids).map(|b| b.pose().anchor())
+            .unwrap_or(body.pose().anchor());
+        let target = c(origin.x + delta.x, origin.z + delta.z);
+        let order = Order { ids: ids.clone(), target, extraction: false };
+        let plan = preview(&sim, &order);
+        assert_eq!(plan.legs[0].steps.as_ref().map(Vec::len), Some(1));
+        sim.formation_moves = vec![FormationMove { unit_ids: ids.clone(),
+            to_cell_id: pack_id(target.x, target.z) }];
+        let mut events = Vec::new();
+        sim.move_formations(&mut events);
+        let resolved = sim.formation_bodies.get(&ids).expect("live body retained");
+        assert_eq!(resolved.pose().anchor(), target);
+        assert_eq!(resolved.separation_signature(resolved.pose()), signature);
+        assert!(resolved.physically_disjoint());
+        for (id, at, cells) in resolved.member_cells(resolved.pose()) {
+            let actual = sim.units.iter().find(|u| u.id == id).unwrap();
+            assert_eq!(actual.pos, at);
+            assert_eq!(actual.occupied_cells().collect::<HashSet<_>>(),
+                cells.into_iter().collect::<HashSet<_>>());
+        }
+    }
+}

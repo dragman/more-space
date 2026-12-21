@@ -922,7 +922,7 @@ mod tests {
         let (mut sim, mut rng) = fixture(Role::Scavenger);
         sim.turn = 30;
         sim.units[1].archetype=AiArchetype::Dreadnaught;
-        sim.units[1].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        sim.units[1].set_hull_dimensions(AiArchetype::Dreadnaught.hull_dimensions());
         sim.units[1].heading=HexHeading::East;
         sim.units[1].pos=c(5,0);
         sim.units[2].pos=c(5,1);

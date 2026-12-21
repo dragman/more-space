@@ -16,10 +16,10 @@ pub const REPAIR_PER_HP: u64 = 2;
 pub const STARTING_CREDITS: u64 = 200;
 
 pub fn max_hp(kind: AiArchetype) -> i32 {
-    match kind { AiArchetype::Scout => 24, AiArchetype::Dreadnaught => 32 }
+    match kind { AiArchetype::Scout => 24, AiArchetype::Dreadnaught | AiArchetype::Capital => 32 }
 }
 pub fn price(kind: AiArchetype) -> u64 {
-    match kind { AiArchetype::Scout => 100, AiArchetype::Dreadnaught => 160 }
+    match kind { AiArchetype::Scout => 100, AiArchetype::Dreadnaught | AiArchetype::Capital => 160 }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -189,13 +189,13 @@ impl Default for Campaign {
 
 impl Campaign {
     /// The playable mobile-base campaign. Reuse the existing dreadnaught
-    /// geometry and fitting rules for the first capital ship, without changing
+    /// fitting rules for the first capital ship, without changing
     /// the independent fleet/economy fixtures or rival starting portfolios.
     pub fn with_capital_ship() -> Self {
         let mut campaign = Self::default();
         let id = campaign.next_ship_id;
         campaign.next_ship_id += 1;
-        let archetype = AiArchetype::Dreadnaught;
+        let archetype = AiArchetype::Capital;
         campaign.fleet.insert(id, Ship { id, archetype, hp: max_hp(archetype), modules: BTreeMap::new() });
         campaign.capital_ship_id = Some(id);
         campaign
@@ -286,6 +286,7 @@ impl Campaign {
     }
     pub fn buy(&mut self, archetype: AiArchetype) -> Result<u32, &'static str> {
         self.require_hangar()?;
+        if archetype == AiArchetype::Capital { return Err("capital hull cannot be purchased"); }
         if self.fleet.len() >= MAX_FLEET { return Err("fleet full"); }
         let cost = price(archetype);
         if self.credits < cost { return Err("insufficient credits"); }

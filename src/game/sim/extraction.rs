@@ -22,7 +22,7 @@ pub struct ExtractionStatus {
 
 fn required(kind: EnvironmentKind, hull: AiArchetype, cargo: u32, fitted: usize,
     improved_drive: bool, group_size: usize, partial: bool) -> u32 {
-    let hull_mass = match hull { AiArchetype::Scout => 1, AiArchetype::Dreadnaught => 5 };
+    let hull_mass = match hull { AiArchetype::Scout => 1, AiArchetype::Dreadnaught | AiArchetype::Capital => 5 };
     let gravity = match kind { EnvironmentKind::Deep => 0, EnvironmentKind::Belt => 1, EnvironmentKind::Orbit => 1 };
     let mass = hull_mass + gravity + cargo + (fitted as u32 / 2)
         + ((group_size.saturating_sub(1)) as u32 / 2) + if partial { 2 } else { 0 };
@@ -373,7 +373,7 @@ mod tests {
     fn extended_hull_extracts_with_only_a_body_cell_in_zone() {
         let (mut state,mut rng)=fixture();
         state.units.retain(|u|u.id==2);
-        state.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        state.units[0].set_hull_dimensions(AiArchetype::Dreadnaught.hull_dimensions());
         state.units[0].heading=HexHeading::East;
         state.extraction_groups=vec![vec![2]];
         let anchor=state.units[0].pos;
@@ -393,7 +393,7 @@ mod tests {
     fn extended_charge_continues_until_last_overlapping_cell_leaves_even_if_returning() {
         let (mut state,mut rng)=fixture();
         state.units.retain(|u|u.id==2);
-        state.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        state.units[0].set_hull_dimensions(AiArchetype::Dreadnaught.hull_dimensions());
         state.units[0].heading=HexHeading::East;
         state.extraction_groups=vec![vec![2]];
         let at=|x| CubeCoord::new(x,-x,0);
@@ -418,7 +418,7 @@ mod tests {
         let origin=CubeCoord::new(0,0,0);
         let destination=CubeCoord::new(0,-1,1);
         state.units[0].pos=origin;
-        state.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        state.units[0].set_hull_dimensions(AiArchetype::Dreadnaught.hull_dimensions());
         state.units[0].heading=HexHeading::East;
         state.extraction_groups=vec![vec![2]];
         state.extraction_zones[0].cells=vec![CellRef::from_coord(&origin),CellRef::from_coord(&CubeCoord::new(0,-2,2))];
@@ -439,7 +439,7 @@ mod tests {
     #[test]
     fn group_overlap_counts_each_ship_once_and_preserves_partial_penalty() {
         let (mut state,_)=fixture();
-        state.units[1].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        state.units[1].set_hull_dimensions(AiArchetype::Dreadnaught.hull_dimensions());
         state.units[1].heading=HexHeading::West;
         // The west-facing hull uses the same two cells as east-facing;
         // only its second cell overlaps this zone.
@@ -469,7 +469,7 @@ mod tests {
     fn singleton_arrival_uses_body_overlap_and_known_occupancy() {
         let (mut state,_)=fixture();
         state.units.retain(|u|u.id==2);
-        state.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        state.units[0].set_hull_dimensions(AiArchetype::Dreadnaught.hull_dimensions());
         state.units[0].heading=HexHeading::East;
         let at=|x|CubeCoord::new(x,-x,0);
         state.extraction_zones[0].cells=vec![CellRef::from_coord(&at(5))];

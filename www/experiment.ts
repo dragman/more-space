@@ -1,8 +1,8 @@
-import { HEX_SIZE, hullCentre, axialToWorld, worldToAxial, roundAxial, cellDistance as distance, travelDistance } from "./spatial";
+import { WORLD_UNIT_TO_SCENE, HEX_SIZE, hullCentre, axialToWorld, worldToAxial, roundAxial, cellDistance as distance, travelDistance } from "./spatial";
 import { createSalvageMaterials } from "./assets/procedural/materials";
 import { buildSalvage } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
-import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 import { ArcRotateCameraPointersInput } from "@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
 import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe } from "../pkg/more_space.js";
@@ -13,7 +13,7 @@ import { collectMovementTrails } from "./movement-trails";
 import { buildMovementTracks, completedRouteSteps, coverageChanges, MOVE_STEP_MS, COVERAGE_FADE_MS, movementDuration, sampleShipMotion, MovementStep, MovementTrack } from "./movement-playback";
 import type { HexHeading } from "./bindings/HexHeading";
 import type { HullDimensions } from "./bindings/HullDimensions";
-import { headingYaw, modelScale } from "./ship-heading";
+import { headingYaw } from "./ship-heading";
 import { CampaignUI } from "./campaign-ui";
 import { ShipModels } from "./ship-models";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
@@ -382,19 +382,18 @@ function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
  for(const u of ships.filter(u=>u.hp>0&&(u.team_id===0||observed.has(u.pos.id)))){
   let root=units.get(u.id);if(!root){
    root=new TransformNode("unit-"+u.id,scene);units.set(u.id,root);
-   if(!shipModels.attach(root,visualHull(u),u.team_id===0)){
-   const length=u.archetype==="scout"?1.48:3.78;const width=length*.43;
+   if(!shipModels.attach(root,visualHull(u),u.team_id===0,u.hull_dimensions)){
+   const length=u.hull_dimensions.length*WORLD_UNIT_TO_SCENE;const width=u.hull_dimensions.width*WORLD_UNIT_TO_SCENE;
    const body=MeshBuilder.CreateCylinder("placeholder-keel",{height:length,diameterTop:width*.3,diameterBottom:width,tessellation:4},scene);
-   body.rotation.x=Math.PI/2;body.scaling.z=.4;body.parent=root;body.material=hullMat;body.isPickable=false;
-   for(const side of [-1,1]){const nacelle=MeshBuilder.CreateBox("nacelle",{width:width*.32,height:width*.33,depth:length*.56},scene);nacelle.position.set(side*width*.46,0,-length*.19);nacelle.parent=root;nacelle.material=panelMat;nacelle.isPickable=false;}
-   const bridge=MeshBuilder.CreateBox("bridge",{width:width*.5,height:width*.3,depth:length*.2},scene);bridge.position.set(0,width*.2,length*.18);bridge.parent=root;bridge.material=u.team_id===0?ownedMat:enemyMat;bridge.isPickable=false;
+   body.rotation.x=Math.PI/2;body.scaling.z=.4;body.position.y=width*.2;body.parent=root;body.material=hullMat;body.isPickable=false;
+   for(const side of [-1,1]){const nacelle=MeshBuilder.CreateBox("nacelle",{width:width*.32,height:width*.33,depth:length*.56},scene);nacelle.position.set(side*width*.46,width*.2,-length*.19);nacelle.parent=root;nacelle.material=panelMat;nacelle.isPickable=false;}
+   const bridge=MeshBuilder.CreateBox("bridge",{width:width*.5,height:width*.3,depth:length*.2},scene);bridge.position.set(0,width*.4,length*.18);bridge.parent=root;bridge.material=u.team_id===0?ownedMat:enemyMat;bridge.isPickable=false;
    }
   }
   root.setEnabled(true);
   root.position.copyFrom(world(hullCentre(u.pos,u.hull_dimensions.length,headingYaw(u.heading)),.35));
   root.rotation.set(0,headingYaw(u.heading),0);
-  const scale=modelScale(u.archetype);
-  root.scaling.set(scale,scale,scale);
+  root.scaling.setAll(1);
  }
 }
 const recalc=(rebuildGrid=true)=>{
@@ -764,7 +763,7 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
      slot.style.gridColumn="span "+(item?.size??1);slot.textContent="";
      slot.dataset.cargoUnit=String(u.id);slot.dataset.cell=String(cell);slot.dataset.span=String(item?.size??1);
      slot.setAttribute("aria-label",label(u)+" cell "+(cell+1)+": "+(item?name(item):"Empty"));
-     if(u.archetype==="dreadnaught"&&cell>=u.inventory_slots-2){slot.classList.add("cargo-protected");slot.title="Reinforced module bay";}
+     if((u.archetype==="dreadnaught"||u.archetype==="capital")&&cell>=u.inventory_slots-2){slot.classList.add("cargo-protected");slot.title="Reinforced module bay";}
      if(item){visualItem(slot,item);slot.setAttribute("aria-label",label(u)+" cell "+(cell+1)+": "+name(item));if(item.module&&item.module.integrity>=80)slot.classList.add("cargo-shiny");attachSource(slot,{kind:"cargo",item,unitId:u.id});}
      else slot.onclick=()=>{drop(slot);};
      hold.append(slot);
@@ -1153,7 +1152,7 @@ void shipModels.load(initial.units.some(unit=>visualHull(unit)==="capital")).the
  if(signal.aborted)return;
  for(const [id,root] of units){
   const unit=log.units.find(u=>u.id===id);
-  if(unit&&!root.metadata?.shipModel)shipModels.attach(root,visualHull(unit),unit.team_id===0);
+  if(unit&&!root.metadata?.shipModel)shipModels.attach(root,visualHull(unit),unit.team_id===0,unit.hull_dimensions);
  }
  canvas.dataset.modelsLoaded=String(count);
  modelsSettled=true;
@@ -1250,10 +1249,29 @@ engine.runRenderLoop(()=>{
     const nose=root.getDescendants(false,n=>n.name.endsWith("NoseReference"))[0];
     if(!(nose instanceof TransformNode))return [];
     nose.computeWorldMatrix(true);root.computeWorldMatrix(true);
-    const delta=nose.getAbsolutePosition().subtract(root.getAbsolutePosition()).normalize();
+    const delta=nose.getAbsolutePosition().subtract(root.getAbsolutePosition());
+    delta.y=0;delta.normalize();
     return [[id,{x:delta.x,z:delta.z}]];
    })));
-   canvas.dataset.testModelScales=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,{x:root.scaling.x,y:root.scaling.y,z:root.scaling.z}])));
+   canvas.dataset.testModelBounds=JSON.stringify(Object.fromEntries([...units].flatMap(([id,root])=>{
+    if(!root.metadata?.shipModel)return [];
+    const inverse=root.computeWorldMatrix(true).clone().invert();
+    const min=new Vector3(Infinity,Infinity,Infinity),max=new Vector3(-Infinity,-Infinity,-Infinity);
+    for(const mesh of root.getChildMeshes(false)){
+     const positions=mesh.getVerticesData(VertexBuffer.PositionKind);
+     if(!positions)continue;
+     const transform=mesh.computeWorldMatrix(true).multiply(inverse);
+     for(let i=0;i<positions.length;i+=3){
+      const point=Vector3.TransformCoordinates(Vector3.FromArray(positions,i),transform);
+      min.minimizeInPlace(point);max.maximizeInPlace(point);
+     }
+    }
+    return [[id,{width:max.x-min.x,length:max.z-min.z,centreX:(max.x+min.x)/2,centreZ:(max.z+min.z)/2,bottom:min.y}]];
+   })));
+   canvas.dataset.testModelPoses=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>{
+    const p=root.getAbsolutePosition();
+    return [id,{x:p.x,z:p.z,yaw:root.rotation.y}];
+   })));
    canvas.dataset.testHeadings=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,root.rotation.y])));
    const u=friendly().find(s=>s.id===selected);
    
@@ -1279,7 +1297,7 @@ engine.runRenderLoop(()=>{
    if(groupTarget)canvas.dataset.testGroupTarget=JSON.stringify(project(groupTarget));else delete canvas.dataset.testGroupTarget;
    // A deterministic smoke fixture can specify a more distant grid coordinate;
    // the harness still has to click the actual rendered/pickable cell.
-   const fixtureDestination=byId.get(params.get("testTargetCell")??"");
+   const fixtureDestination=byId.get(canvas.dataset.testRequestedCell??params.get("testTargetCell")??"");
    if(fixtureDestination&&orderable(fixtureDestination)&&clickable(fixtureDestination))canvas.dataset.testDestination=JSON.stringify(project(fixtureDestination));else delete canvas.dataset.testDestination;
    if(target)canvas.dataset.testTarget=JSON.stringify(project(target));
    else delete canvas.dataset.testTarget;

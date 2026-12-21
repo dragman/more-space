@@ -226,3 +226,34 @@ impl SimState {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod capital_geometry_tests {
+    use super::*;
+
+    #[test]
+    fn large_hull_raster_is_connected_and_rotation_preserves_area() {
+        let hull = Footprint::from_dimensions(
+            HullDimensions { length: 4, width: 3 }, CELL_STEP_TICKS);
+        let dread = Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+        let anchor = CubeCoord::new(0, 0, 0);
+        let count = hull.cells_at(anchor, HexHeading::East).count();
+        assert!(count > dread.cells_at(anchor, HexHeading::East).count());
+        for heading in HexHeading::ALL {
+            let cells: HashSet<_> = hull.cells_at(anchor, heading).collect();
+            assert_eq!(cells.len(), count);
+            assert!(cells.contains(&anchor));
+            let mut visited = HashSet::from([anchor]);
+            let mut pending = vec![anchor];
+            while let Some(p) = pending.pop() {
+                for &q in &cells {
+                    let delta = offset(q, p);
+                    if delta.distance_from_origin() == 1 && visited.insert(q) {
+                        pending.push(q);
+                    }
+                }
+            }
+            assert_eq!(visited, cells, "disconnected hull at {heading:?}");
+        }
+    }
+}

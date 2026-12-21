@@ -233,9 +233,10 @@ pub fn equipment_catalogue() -> String {
         "modules": equipment::CATALOGUE,
         "hardpoints": {
             "scout": equipment::hardpoints(AiArchetype::Scout),
-            "dreadnaught": equipment::hardpoints(AiArchetype::Dreadnaught)
+            "dreadnaught": equipment::hardpoints(AiArchetype::Dreadnaught),
+            "capital": equipment::hardpoints(AiArchetype::Capital)
         },
-        "capacities": {"scout": equipment::capacity(AiArchetype::Scout), "dreadnaught": equipment::capacity(AiArchetype::Dreadnaught)}
+        "capacities": {"scout": equipment::capacity(AiArchetype::Scout), "dreadnaught": equipment::capacity(AiArchetype::Dreadnaught), "capital": equipment::capacity(AiArchetype::Capital)}
     }).to_string()
 }
 
@@ -284,8 +285,9 @@ pub fn campaign_hull_catalogue() -> String {
     use game::sim::AiArchetype::*;
     serde_json::json!({
         "hulls": [
-            {"archetype":Scout,"price":price(Scout),"max_hp":max_hp(Scout)},
-            {"archetype":Dreadnaught,"price":price(Dreadnaught),"max_hp":max_hp(Dreadnaught)}
+            {"archetype":Scout,"price":price(Scout),"max_hp":max_hp(Scout),"purchasable":true},
+            {"archetype":Dreadnaught,"price":price(Dreadnaught),"max_hp":max_hp(Dreadnaught),"purchasable":true},
+            {"archetype":Capital,"price":price(Capital),"max_hp":max_hp(Capital),"purchasable":false}
         ],
         "max_fleet":MAX_FLEET,"repair_per_hp":REPAIR_PER_HP
     }).to_string()

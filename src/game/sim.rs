@@ -150,6 +150,7 @@ struct Unit {
     team_id: TeamId,
     archetype: AiArchetype,
     pos: CubeCoord,
+    hull_dimensions: HullDimensions,
     footprint: Footprint,
     heading: HexHeading,
     hp: i32,
@@ -162,6 +163,11 @@ struct Unit {
 }
 
 impl Unit {
+    fn set_hull_dimensions(&mut self, dimensions: HullDimensions) {
+        self.footprint = Footprint::from_dimensions(dimensions, crate::hex::CELL_STEP_TICKS);
+        self.hull_dimensions = dimensions;
+    }
+
     fn weapon_profile(&self) -> WeaponProfile {
         let mut profile = self.stats.weapon.profile();
         profile.damage += self.stats.bonus_damage;
@@ -180,7 +186,7 @@ fn unit_stats_for(archetype: AiArchetype, visible_radius: u32) -> UnitStats {
             scan_range: visible_radius,
             has_active_scan: true,
         },
-        AiArchetype::Dreadnaught => UnitStats {
+        AiArchetype::Dreadnaught | AiArchetype::Capital => UnitStats {
             hp_max: 32,
             bonus_damage: 0,
             movement_range: 1,
@@ -699,7 +705,7 @@ impl SimState {
                 let footprint = if campaign { Footprint::for_campaign_hull(archetype) } else { Footprint::default() };
                 if campaign {
                     let mut unit = self.make_unit(*team_id, archetype, anchor, stats);
-                    unit.footprint = footprint;
+                    unit.set_hull_dimensions(archetype.hull_dimensions());
                     unit.fitted_modules = fitted;
                     if let Some(ship) = supplied { unit.hp = ship.hp.clamp(1, unit.stats.hp_max); }
                     staged.push(unit);
@@ -741,7 +747,6 @@ impl SimState {
                 }
                 self.spawn_unit(*team_id, archetype, pos, stats);
                 let unit = self.units.last_mut().expect("spawned unit");
-                unit.footprint = footprint;
                 unit.fitted_modules = fitted;
                 if let Some(ship) = supplied { unit.hp = ship.hp.clamp(1, unit.stats.hp_max); }
             }
@@ -755,7 +760,7 @@ impl SimState {
                 for indices in partition.into_values() {
                     let members: Vec<_> = indices.iter().map(|&i| {
                         let u = &staged[i];
-                        (u.id, u.archetype.hull_dimensions())
+                        (u.id, u.hull_dimensions)
                     }).collect();
                     let heading = staged[indices[0]].heading;
                     let layout = formation_body::fit_deployment_layout(
@@ -842,6 +847,7 @@ impl SimState {
             team_id,
             archetype,
             pos,
+            hull_dimensions: archetype.hull_dimensions(),
             footprint: Footprint::default(),
             heading: HexHeading::at_spawn(id, &pos),
             hp: stats.hp_max,
@@ -1077,7 +1083,7 @@ impl SimState {
                     id: unit.id,
                     team_id: unit.team_id,
                     archetype: unit.archetype,
-                    hull_dimensions: unit.archetype.hull_dimensions(),
+                    hull_dimensions: unit.hull_dimensions,
                     hp: unit.hp,
                     hp_max: unit.stats.hp_max,
                     pos: CellRef::from_coord(&unit.pos),
@@ -1611,7 +1617,7 @@ impl SimState {
         for unit in self.units.iter().filter(|u| u.hp <= 0) {
             let mut modules:Vec<_>=unit.fitted_modules.iter().map(|m|(*m,false)).collect();
             if self.environment.is_some() {
-                let protected=unit.archetype==AiArchetype::Dreadnaught;
+                let protected=matches!(unit.archetype,AiArchetype::Dreadnaught | AiArchetype::Capital);
                 let protected_start=unit.stats.inventory_slots.saturating_sub(2);
                 modules.extend(unit.cargo.iter().filter_map(|i|i.module.map(|m|(m,protected&&i.cell>=protected_start))));
             }else{

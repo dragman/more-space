@@ -83,7 +83,7 @@ impl FormationBody {
             self.member_positions(self.pose).iter().all(|(id,at)|
                 members.iter().any(|u|u.id==*id&&Some(u.pos)==at.cell()&&u.heading==self.pose.heading))
             && self.geometry.members.iter().all(|m|
-                members.iter().any(|u|u.id==m.id&&u.archetype.hull_dimensions()==m.dimensions))
+                members.iter().any(|u|u.id==m.id&&u.hull_dimensions==m.dimensions))
     }
     pub(super) fn retain_members(&mut self,live:&HashSet<u32>){
         Arc::make_mut(&mut self.geometry).members.retain(|m|live.contains(&m.id));
@@ -115,9 +115,9 @@ impl FormationBody {
             let orientation=turns(heading);
             // Store physical centres relative to the virtual origin.
             let geometry=sorted.iter().map(|u|MemberGeometry{
-                id:u.id,local:WorldTicks::from_cell(u.pos).add(centre_offset(u.archetype.hull_dimensions(),heading)).sub(origin).rotated((6-orientation)%6),
-                dimensions:u.archetype.hull_dimensions(),
-                raster:Footprint::from_dimensions(u.archetype.hull_dimensions(),CELL_STEP_TICKS),
+                id:u.id,local:WorldTicks::from_cell(u.pos).add(centre_offset(u.hull_dimensions,heading)).sub(origin).rotated((6-orientation)%6),
+                dimensions:u.hull_dimensions,
+                raster:Footprint::from_dimensions(u.hull_dimensions,CELL_STEP_TICKS),
             }).collect();
             let mut body=Self{geometry:Arc::new(BodyGeometry{members:geometry,
                 occupied_offsets:Default::default()}),pose:BodyPose{position:origin,heading}};
@@ -396,6 +396,40 @@ mod deployment_layout_tests {
                     assert!(hulls_disjoint(*a, *b, cb.sub(*ca)));
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn navigation_traces_are_repeatable_and_safe_large_deployment() {
+    let grid = Grid::new(24);
+    let members = [
+        (1, HullDimensions { length: 4, width: 3 }),
+        (2, super::AiArchetype::Dreadnaught.hull_dimensions()),
+        (3, super::AiArchetype::Scout.hull_dimensions()),
+    ];
+    let empty = HashSet::new();
+    for heading in HexHeading::ALL {
+        let layout = fit_deployment_layout(&grid, &members, heading,
+            CubeCoord::new(0, 0, 0), &empty).expect("capital and escorts fit");
+        assert_eq!(layout.len(), members.len());
+        let orientation = turns(heading);
+        let mut centres = Vec::new();
+        for (id, at) in layout {
+            let dimensions = members.iter().find(|m| m.0 == id).unwrap().1;
+            let hull = Footprint::from_dimensions(dimensions, CELL_STEP_TICKS);
+            assert!(grid.orderable(&at));
+            assert!(hull.cells_at(at, heading).all(|cell| grid.in_bounds(&cell)));
+            let centre = WorldTicks::from_cell(at)
+                .add(centre_offset(dimensions, heading))
+                .rotated((6-orientation)%6);
+            // Shared raster cells are legal; physical rectangles must be disjoint.
+            for &(other, other_centre) in &centres {
+                assert!(hulls_disjoint(other, dimensions, centre.sub(other_centre)),
+                    "physical deployment hulls overlap at {heading:?}");
+            }
+            centres.push((dimensions, centre));
         }
     }
 }
