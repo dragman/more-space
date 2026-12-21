@@ -27,12 +27,29 @@ for obj in bpy.context.scene.objects:
     for edge in mesh.edges:
         a, b = edge.vertices
         parent[root(a)] = root(b)
+    raw_count = len({root(v.index) for v in mesh.vertices})
+    # Join coincident positions logically, without welding the actual mesh.
+    # Search adjacent buckets so points on a bucket boundary still match.
+    from itertools import product
+    from math import floor
+    epsilon = 1e-6
+    buckets = {}
+    for vertex in mesh.vertices:
+        p = obj.matrix_world @ vertex.co
+        key = tuple(floor(c / epsilon) for c in p)
+        for offset in product((-1, 0, 1), repeat=3):
+            nearby = tuple(k + d for k, d in zip(key, offset))
+            for index, q in buckets.get(nearby, []):
+                if (p - q).length <= epsilon:
+                    parent[root(vertex.index)] = root(index)
+        buckets.setdefault(key, []).append((vertex.index, p))
     groups = {}
     for vertex in mesh.vertices:
         groups.setdefault(root(vertex.index), []).append(obj.matrix_world @ vertex.co)
     islands = []
-    for points in groups.values():
+    for component, points in groups.items():
         islands.append({
+            "component": component,
             "vertices": len(points),
             "min": [min(p[i] for p in points) for i in range(3)],
             "max": [max(p[i] for p in points) for i in range(3)],
@@ -44,8 +61,9 @@ for obj in bpy.context.scene.objects:
         "faces": len(mesh.polygons),
         "uv_layers": [uv.name for uv in mesh.uv_layers],
         "materials": [m.name for m in mesh.materials if m],
+        "raw_island_count": raw_count,
         "island_count": len(islands),
-        "largest_islands": islands[:20],
+        "islands": islands,
     })
 if not reports:
     raise RuntimeError("No meshes imported")
