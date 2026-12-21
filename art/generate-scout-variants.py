@@ -27,6 +27,9 @@ presets = [
     ("tall",.05,-.2,.85,0,0,0),
     ("unarmed",.25,-.15,0,0,.15,1),
     ("broad-unarmed",-.2,.45,.15,0,.2,1),
+    ("twin-hull",0,0,0,0,0,1),
+    ("staggered-twin-hull",0,0,0,0,0,1),
+    ("triple-hull",0,0,0,0,0,1),
 ]
 for seed, preset in enumerate(presets):
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -75,6 +78,26 @@ for seed, preset in enumerate(presets):
             matrix = obj.matrix_world.copy()
             matrix.translation = deform(matrix.translation)
             obj.matrix_world = matrix
+    # First architectural probes: recombine complete authored structural
+    # hulls, excluding detachable weapons. Preserve UVs and materials.
+    if label in ("twin-hull", "staggered-twin-hull", "triple-hull"):
+        bpy.context.view_layer.update()
+        span = max(p.x for p in points) - min(p.x for p in points)
+        original = hull.matrix_world.copy()
+        offsets = [(-.38,0),(.38,0)]
+        if label == "staggered-twin-hull":
+            offsets = [(-.38,-.18),(.38,.18)]
+        elif label == "triple-hull":
+            offsets = [(-.68,.25),(0,-.25),(.68,.25)]
+        for i,(x,y) in enumerate(offsets):
+            part = hull if i == 0 else hull.copy()
+            if i:
+                part.data = hull.data.copy()
+                bpy.context.collection.objects.link(part)
+            part.matrix_world = original.copy()
+            part.matrix_world.translation += Vector((x*span,y*(hi-lo),0))
+        # These are silhouette probes, not validated connected structures.
+        genome["structure"] = label
     for face in hull.data.polygons:
         if not math.isfinite(face.area) or face.area <= 0:
             raise RuntimeError(f"Degenerate face in seed {seed}")
