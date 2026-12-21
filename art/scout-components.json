@@ -1,0 +1,48 @@
+{
+  "source": "www/assets/ships/scout.glb",
+  "expected_islands": 62,
+  "expected_triangles": 2842,
+  "coordinate_system": "Blender imported world coordinates; X lateral",
+  "assemblies": {
+    "weapon_positive_x": {
+      "components": [
+        3178,
+        2556,
+        2824,
+        2327,
+        696,
+        2600,
+        2868,
+        551,
+        662,
+        5011,
+        5035,
+        5059,
+        5083,
+        5107
+      ]
+    },
+    "weapon_negative_x": {
+      "components": [
+        4185,
+        3566,
+        3834,
+        3327,
+        1759,
+        3607,
+        3875,
+        1607,
+        1723,
+        4819,
+        4843,
+        4867,
+        4891,
+        4915
+      ]
+    },
+    "hull": {
+      "components": "remainder"
+    }
+  },
+  "status": "provisional; verify against source preview before export"
+}
