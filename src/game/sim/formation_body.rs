@@ -108,8 +108,7 @@ impl FormationBody {
         let origin=WorldTicks::from_cell(super::formation::anchor(&sorted.iter().map(|u|u.pos).collect::<Vec<_>>()));
         // Stable ID only breaks the initial alignment preference.
         let base=heading_index(sorted[0].heading);
-        // Nearest orientation first. No per-member hex rotation or internal
-        // cell intersection is used to decide if the resolved geometry fits.
+        // Nearest legal common orientation first.
         for delta in [0usize,1,5,2,4,3] {
             let heading=HexHeading::ALL[(base+delta)%6];
             let orientation=turns(heading);
@@ -121,9 +120,9 @@ impl FormationBody {
             }).collect();
             let mut body=Self{geometry:Arc::new(BodyGeometry{members:geometry,
                 occupied_offsets:Default::default()}),pose:BodyPose{position:origin,heading}};
-            // Keep the original join checks; only cache a legal body.
+            let mut occupied = HashSet::new();
             if body.physically_disjoint()&&body.member_cells(body.pose).iter().all(|(_,_,cells)|
-                cells.iter().all(|p|grid.in_bounds(p)&&!blocked.contains(p))) {
+                cells.iter().all(|p|grid.in_bounds(p)&&!blocked.contains(p)&&occupied.insert(*p))) {
                 body.cache_occupancy();
                 return Ok(body);
             }
@@ -143,7 +142,7 @@ impl FormationBody {
         self.geometry.members.iter().map(|m|(m.id,pose.position.add(m.local.rotated(turns(pose.heading))).sub(centre_offset(m.dimensions,pose.heading)))).collect()
     }
     /// Adapter for existing hex obstacles and extraction cells. Individual
-    /// masks may overlap; they are not used to detect member collisions.
+    /// masks must be disjoint in legal poses.
     /// Do not rasterise gaps in a convex envelope as solid map blockers.
     pub(super) fn member_cells(&self,pose:BodyPose)->Vec<(u32,CubeCoord,Vec<CubeCoord>)>{
         self.geometry.members.iter().zip(self.member_positions(pose)).map(|(m,(_,p))|{
@@ -154,9 +153,11 @@ impl FormationBody {
     }
     pub(super) fn fits(&self,grid:&Grid,pose:BodyPose,blocked:&HashSet<CubeCoord>)->bool{
         let anchor=pose.anchor();
-        self.geometry.occupied_offsets[heading_index(pose.heading)].iter().all(|p|{
+        let offsets = &self.geometry.occupied_offsets[heading_index(pose.heading)];
+        let mut occupied = HashSet::new();
+        offsets.iter().all(|p|{
             let cell=CubeCoord::new(anchor.x+p.x,anchor.y+p.y,anchor.z+p.z);
-            grid.in_bounds(&cell)&&!blocked.contains(&cell)
+            grid.in_bounds(&cell)&&!blocked.contains(&cell)&&occupied.insert(cell)
         })
     }
     pub(super) fn fits_any(&self,grid:&Grid,anchor:CubeCoord,blocked:&HashSet<CubeCoord>)->bool{
@@ -262,8 +263,8 @@ pub(super) fn deployment_layout(
                         .add(centre_offset(dimensions, heading))
                         .rotated((6-orientation)%6);
                     if !placed.iter().all(|(_, _, d, c)| hulls_disjoint(*d, dimensions, centre.sub(*c))) { continue; }
-                    // Require the new raster to touch the existing union.
-                    // Raster overlap is legal when physical hulls are disjoint.
+                    // Require exclusive occupancy and adjacency to the existing union.
+                    if raster.cells_at(at, heading).any(|p| occupied.contains(&p)) { continue; }
                     if !occupied.is_empty() && !raster.cells_at(at, heading).any(|p| {
                         occupied.contains(&p) || [(1,-1,0),(1,0,-1),(0,1,-1),(-1,1,0),(-1,0,1),(0,-1,1)]
                             .iter().any(|&(x,y,z)| occupied.contains(&CubeCoord::new(p.x+x,p.y+y,p.z+z)))
@@ -416,6 +417,7 @@ fn navigation_traces_are_repeatable_and_safe_large_deployment() {
         assert_eq!(layout.len(), members.len());
         let orientation = turns(heading);
         let mut centres = Vec::new();
+        let mut occupied = HashSet::new();
         for (id, at) in layout {
             let dimensions = members.iter().find(|m| m.0 == id).unwrap().1;
             let hull = Footprint::from_dimensions(dimensions, CELL_STEP_TICKS);
@@ -424,7 +426,9 @@ fn navigation_traces_are_repeatable_and_safe_large_deployment() {
             let centre = WorldTicks::from_cell(at)
                 .add(centre_offset(dimensions, heading))
                 .rotated((6-orientation)%6);
-            // Shared raster cells are legal; physical rectangles must be disjoint.
+            assert!(hull.cells_at(at, heading).all(|cell| occupied.insert(cell)),
+                "shared deployment cell at {heading:?}");
+            // Physical rectangles must also be disjoint.
             for &(other, other_centre) in &centres {
                 assert!(hulls_disjoint(other, dimensions, centre.sub(other_centre)),
                     "physical deployment hulls overlap at {heading:?}");
