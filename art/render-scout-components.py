@@ -1,0 +1,49 @@
+"""Render original and component GLBs with identical orthographic cameras."""
+import sys
+from pathlib import Path
+import bpy
+from mathutils import Vector
+
+source, output = map(Path, sys.argv[sys.argv.index("--") + 1:])
+output = output.resolve()
+source = source.resolve()
+for state in ("original", "assembled", "stripped", "exploded"):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=str(source if state == "original" else output / "scout-components.glb"))
+    if state in ("stripped", "exploded"):
+        for name, sign in (("weapon_positive_x", 1), ("weapon_negative_x", -1)):
+            part = bpy.data.objects[name]
+            if state == "stripped":
+                part.hide_render = True
+            else:
+                from mathutils import Matrix
+                part.matrix_world = Matrix.Translation((sign * 0.45, 0, 0)) @ part.matrix_world
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 24
+    scene.cycles.use_denoising = True
+    scene.world = bpy.data.worlds.new("Studio")
+    scene.world.use_nodes = True
+    scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0.3, 0.3, 0.3, 1)
+    scene.world.node_tree.nodes["Background"].inputs[1].default_value = 0.6
+    for pos, power, size in (((2,-2,4), 350, 3), ((-3,1,2), 250, 3), ((0,3,3), 300, 2)):
+        bpy.ops.object.light_add(type="AREA", location=pos)
+        light = bpy.context.object
+        light.data.energy = power
+        light.data.shape = "DISK"
+        light.data.size = size
+        light.rotation_euler = (-light.location).to_track_quat("-Z", "Y").to_euler()
+    bpy.ops.object.camera_add()
+    camera = bpy.context.object
+    camera.data.type = "ORTHO"
+    camera.data.ortho_scale = 2.4
+    scene.camera = camera
+    scene.render.resolution_x = 800
+    scene.render.resolution_y = 800
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    for view, pos in (("top", (0,0,4)), ("oblique", (2,-3,3))):
+        camera.location = Vector(pos)
+        camera.rotation_euler = (-camera.location).to_track_quat("-Z", "Y").to_euler()
+        scene.render.filepath = str(output / f"{state}-{view}.png")
+        bpy.ops.render.render(write_still=True)
