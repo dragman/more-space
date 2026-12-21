@@ -28,7 +28,7 @@ async function capitalPoseFixture(){
   const initial=unwrap(wasm.campaign_deploy_all_in(BigInt(seed),"[]"));
   const capital=initial.units.find(u=>u.team_id===0&&u.archetype==="capital");
   const blocked=new Set(initial.loot.filter(l=>!l.claimed).map(l=>l.pos.id));
-  const candidates=JSON.parse(wasm.hex_window(0,0,initial.grid_radius)).cells.filter(c=>distance(c,capital.pos)===1&&!blocked.has(c.id)&&!initial.units.some(u=>u.occupied_cells.some(p=>p.id===c.id)));
+  const candidates=JSON.parse(wasm.hex_window(0,0,initial.grid_radius)).cells.filter(c=>distance(c,capital.pos)===1&&!blocked.has(c.id)&&!initial.units.some(u=>(u.occupied_cells??[u.pos]).some(p=>p.id===c.id)));
   for(const target of candidates){
    unwrap(wasm.init_capital_campaign());
    unwrap(wasm.campaign_deploy_all_in(BigInt(seed),"[]"));

@@ -1249,7 +1249,8 @@ engine.runRenderLoop(()=>{
     const nose=root.getDescendants(false,n=>n.name.endsWith("NoseReference"))[0];
     if(!(nose instanceof TransformNode))return [];
     nose.computeWorldMatrix(true);root.computeWorldMatrix(true);
-    const delta=nose.getAbsolutePosition().subtract(root.getAbsolutePosition()).normalize();
+    const delta=nose.getAbsolutePosition().subtract(root.getAbsolutePosition());
+    delta.y=0;delta.normalize();
     return [[id,{x:delta.x,z:delta.z}]];
    })));
    canvas.dataset.testModelBounds=JSON.stringify(Object.fromEntries([...units].flatMap(([id,root])=>{
