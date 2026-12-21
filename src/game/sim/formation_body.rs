@@ -83,7 +83,7 @@ impl FormationBody {
             self.member_positions(self.pose).iter().all(|(id,at)|
                 members.iter().any(|u|u.id==*id&&Some(u.pos)==at.cell()&&u.heading==self.pose.heading))
             && self.geometry.members.iter().all(|m|
-                members.iter().any(|u|u.id==m.id&&u.archetype.hull_dimensions()==m.dimensions))
+                members.iter().any(|u|u.id==m.id&&u.hull_dimensions==m.dimensions))
     }
     pub(super) fn retain_members(&mut self,live:&HashSet<u32>){
         Arc::make_mut(&mut self.geometry).members.retain(|m|live.contains(&m.id));
@@ -115,9 +115,9 @@ impl FormationBody {
             let orientation=turns(heading);
             // Store physical centres relative to the virtual origin.
             let geometry=sorted.iter().map(|u|MemberGeometry{
-                id:u.id,local:WorldTicks::from_cell(u.pos).add(centre_offset(u.archetype.hull_dimensions(),heading)).sub(origin).rotated((6-orientation)%6),
-                dimensions:u.archetype.hull_dimensions(),
-                raster:Footprint::from_dimensions(u.archetype.hull_dimensions(),CELL_STEP_TICKS),
+                id:u.id,local:WorldTicks::from_cell(u.pos).add(centre_offset(u.hull_dimensions,heading)).sub(origin).rotated((6-orientation)%6),
+                dimensions:u.hull_dimensions,
+                raster:Footprint::from_dimensions(u.hull_dimensions,CELL_STEP_TICKS),
             }).collect();
             let mut body=Self{geometry:Arc::new(BodyGeometry{members:geometry,
                 occupied_offsets:Default::default()}),pose:BodyPose{position:origin,heading}};

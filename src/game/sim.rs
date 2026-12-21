@@ -760,7 +760,7 @@ impl SimState {
                 for indices in partition.into_values() {
                     let members: Vec<_> = indices.iter().map(|&i| {
                         let u = &staged[i];
-                        (u.id, u.archetype.hull_dimensions())
+                        (u.id, u.hull_dimensions)
                     }).collect();
                     let heading = staged[indices[0]].heading;
                     let layout = formation_body::fit_deployment_layout(
@@ -1083,7 +1083,7 @@ impl SimState {
                     id: unit.id,
                     team_id: unit.team_id,
                     archetype: unit.archetype,
-                    hull_dimensions: unit.archetype.hull_dimensions(),
+                    hull_dimensions: unit.hull_dimensions,
                     hp: unit.hp,
                     hp_max: unit.stats.hp_max,
                     pos: CellRef::from_coord(&unit.pos),
