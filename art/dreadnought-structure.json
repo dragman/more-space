@@ -4,7 +4,7 @@
   "expected_islands": 36,
   "expected_triangles": 1476,
   "match_tolerance": 2e-05,
-  "cut_y": -0.55,
+  "cut_y": -0.8,
   "assemblies": [
     {
       "id": "chassis",

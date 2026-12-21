@@ -36,6 +36,8 @@ jobs:
         run: blender -b --factory-startup --python-exit-code 1 --python art/review-scout-structure.py -- hull-experiment
       - name: Cut and validate dreadnought structural modules
         run: blender -b --factory-startup --python-exit-code 1 --python art/review-dreadnought-structure.py -- hull-experiment
+      - name: Compose and validate cross-hull structural hybrid
+        run: blender -b --factory-startup --python-exit-code 1 --python art/review-structural-crossfit.py -- hull-experiment
       - name: Build shared structural library
         run: python3 art/build-structure-library.py hull-experiment
       - name: Publish visual review
@@ -55,6 +57,7 @@ jobs:
             hull-experiment/structural-library.json
             hull-experiment/scout-structure.glb
             hull-experiment/dreadnought-structure.glb
+            hull-experiment/hybrid-structure.glb
       - uses: actions/upload-artifact@v4
         if: always()
         with:

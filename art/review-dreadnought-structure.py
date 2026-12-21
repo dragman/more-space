@@ -4,7 +4,6 @@ Run Blender in background; only writes experimental output.
 """
 import base64
 from collections import defaultdict
-from dataclasses import dataclass
 import hashlib
 from itertools import product
 import json
@@ -17,6 +16,8 @@ import bpy
 from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "art"))
+from structural_cut import Corner, Triangle, bounds, clip, crossing, verify_interpolation, ordered_loops
 manifest = json.loads((ROOT / "art/dreadnought-structure.json").read_text())
 source = ROOT / manifest["source"]
 output = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
@@ -69,9 +70,6 @@ for f in mesh.polygons:
 if len(groups) != manifest["expected_islands"]:
     raise RuntimeError("Source island count changed")
 
-def bounds(points):
-    return [[min(p[i] for p in points) for i in range(3)], [max(p[i] for p in points) for i in range(3)]]
-
 measured = {i: bounds([world[v] for f in fs for v in mesh.polygons[f].vertices]) for i,fs in groups.items()}
 owners = {}
 labels = {}
@@ -85,27 +83,6 @@ for a in manifest["assemblies"]:
         labels[matches[0]]=island
 if set(owners)!=set(groups):
     raise RuntimeError("Unassigned source islands")
-
-@dataclass
-class Corner:
-    position: Vector
-    uv: tuple
-    normal: Vector
-    def lerp(self, other, t):
-        return Corner(self.position.lerp(other.position,t),
-                      tuple(a.lerp(b,t) for a,b in zip(self.uv,other.uv)),
-                      self.normal.lerp(other.normal,t))
-
-@dataclass
-class Triangle:
-    corners: tuple
-    material: int
-    island: str
-    source_face: int | None
-    @property
-    def area(self):
-        a,b,c=[v.position for v in self.corners]
-        return (b-a).cross(c-a).length/2
 
 def read_face(f, island):
     cs=[]
@@ -123,23 +100,6 @@ segments=[]
 source_faces={}
 fragments=defaultdict(list)
 
-def crossing(a,b):
-    t=(plane-a.position.y)/(b.position.y-a.position.y)
-    c=a.lerp(b,t)
-    c.position.y=plane
-    return c
-
-def clip(tri, negative):
-    polygon=[]
-    for a,b in zip(tri.corners,tri.corners[1:]+tri.corners[:1]):
-        inside_a=(a.position.y<plane) if negative else (a.position.y>plane)
-        inside_b=(b.position.y<plane) if negative else (b.position.y>plane)
-        if inside_a:
-            polygon.append(a)
-        if inside_a!=inside_b:
-            polygon.append(crossing(a,b))
-    return [tuple((polygon[0],polygon[i],polygon[i+1])) for i in range(1,len(polygon)-1)]
-
 for i,fs in groups.items():
     for idx in fs:
         tri=read_face(mesh.polygons[idx],labels[i]["id"])
@@ -154,13 +114,13 @@ for i,fs in groups.items():
         if any(abs(y-plane)<1e-6 for y in ys):
             raise RuntimeError("Cut is coincident with an authored vertex; choose a deliberate cross-section")
         if min(ys)<plane<max(ys):
-            points=[crossing(a,b).position for a,b in zip(tri.corners,tri.corners[1:]+tri.corners[:1])
+            points=[crossing(a,b,plane).position for a,b in zip(tri.corners,tri.corners[1:]+tri.corners[:1])
                     if (a.position.y-plane)*(b.position.y-plane)<0]
             if len(points)!=2:
                 raise RuntimeError("Invalid cut segment")
             segments.append(points)
         for negative in (True,False):
-            for corners in clip(tri,negative):
+            for corners in clip(tri,negative,plane):
                 if negative:
                     xs=[c.position.x for c in corners]
                     if min(xs)<0<max(xs):
@@ -176,30 +136,6 @@ for i,fs in groups.items():
 
 # Verify source surface coverage per triangle, including winding, UV interpolation
 # and unchanged material. Any increase in triangles must come from a cut or cap.
-def verify_interpolation(original, fragment):
-    a,b,c=[v.position for v in original.corners]
-    ab,ac=b-a,c-a
-    d00,d01,d11=ab.dot(ab),ab.dot(ac),ac.dot(ac)
-    denom=d00*d11-d01*d01
-    if denom<=0:
-        raise RuntimeError("Degenerate source barycentric basis")
-    if (fragment.corners[1].position-fragment.corners[0].position).cross(
-            fragment.corners[2].position-fragment.corners[0].position).dot(ab.cross(ac))<=0:
-        raise RuntimeError("Winding changed")
-    if fragment.material!=original.material:
-        raise RuntimeError("Material changed")
-    for v in fragment.corners:
-        delta=v.position-a
-        t=(d11*delta.dot(ab)-d01*delta.dot(ac))/denom
-        u=(d00*delta.dot(ac)-d01*delta.dot(ab))/denom
-        w=1-t-u
-        if min(t,u,w)<-2e-4 or (w*a+t*b+u*c-v.position).length>2e-5:
-            raise RuntimeError("Clipped corner left source triangle")
-        for i,uv in enumerate(v.uv):
-            expected=original.corners[0].uv[i]*w+original.corners[1].uv[i]*t+original.corners[2].uv[i]*u
-            if (uv-expected).length>2e-4:
-                raise RuntimeError("UV interpolation changed")
-
 for idx,original in source_faces.items():
     fs=fragments[idx]
     if not fs or abs(sum(t.area for t in fs)-original.area)>max(2e-7,original.area*2e-5):
@@ -214,32 +150,7 @@ for idx,original in source_faces.items():
 
 # Order the measured cut segments into two closed loops, one on each boom.
 # Quantisation joins UV-seam duplicates without modifying source topology.
-def point_key(p):
-    return tuple(round(c,5) for c in p)
-adj=defaultdict(set)
-positions={}
-for p,q in segments:
-    a,b=point_key(p),point_key(q)
-    if a==b:
-        raise RuntimeError("Collapsed cut edge")
-    adj[a].add(b);adj[b].add(a)
-    positions[a]=p;positions[b]=q
-if any(len(n)!=2 for n in adj.values()):
-    raise RuntimeError("Cut boundary is not a closed manifold loop")
-loops=[]
-remaining=set(adj)
-while remaining:
-    start=min(remaining)
-    path=[start];previous=None;current=start
-    while True:
-        nxt=sorted(adj[current]-({previous} if previous else set()))[0]
-        if nxt==start:
-            break
-        if nxt in path:
-            raise RuntimeError("Self-intersecting cut path")
-        path.append(nxt);previous,current=current,nxt
-    remaining.difference_update(path)
-    loops.append([positions[k] for k in path])
+loops=ordered_loops(segments)
 if len(loops)!=2 or any(len(loop)!=16 for loop in loops):
     raise RuntimeError("Expected two closed 16-edge mating profiles")
 
@@ -281,7 +192,7 @@ for loop in loops:
             corners=tuple(corner(v) for v in ((centre,p,q) if sign==1 else (centre,q,p)))
             parts[part].append(Triangle(corners,cap_slot,cap_id,None))
         anchor=anchors.get(part,Vector())
-        ports[part].append({"id":side,"profile_id":"dreadnought-cut-"+side,
+        ports[part].append({"id":side,"profile_id":"octagonal-large/"+side,
                             "position":list(centre-anchor),"normal":list(normal),"up":[0,0,1],
                             "profile":[list(p-centre) for p in loop],
                             "size":[hi[0]-lo[0],hi[2]-lo[2]],

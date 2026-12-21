@@ -61,7 +61,7 @@ button:disabled{opacity:.5;cursor:not-allowed}label{display:flex;align-items:cen
 </section>
 <section class="panel lower" id="library-panel" hidden>
 <h2>Part library</h2>
-<p class="muted">Select any of the extracted structural modules to inspect it in isolation. Cut faces are verified only against their original paired profile; other parts still need engineered mating interfaces.</p>
+<p class="muted">Select any of the extracted structural modules to inspect it in isolation. Matched profiles and cross-hull adapters are validated in the shown assemblies. Other parts still need engineered interfaces.</p>
 <div class="library-grid" id="library-parts"></div>
 </section>
 <section class="panel lower" id="contact-panel">
@@ -90,8 +90,10 @@ function mul(a,s){return a.map(c=>c*s)}
 function color(hex){return hex.match(/[\da-f]{2}/gi).map(c=>parseInt(c,16))}
 
 const scoutOffsets={"core":[0,0,0],"boom-negative-x":[-.18,-.13,0],"boom-positive-x":[.18,-.13,0],"support-negative-x":[-.34,.05,0],"support-positive-x":[.34,.05,0],"aft":[0,.32,0],"equipment-negative-x":[-.54,.12,0],"equipment-positive-x":[.54,.12,0]};
+const hybridOffsets={"dread-chassis":[0,.1,0],"dread-spine":[0,-.15,1.25],"dread-wing-cradle":[0,2,-.65],"dread-aft-housing":[0,.95,1.65],"dread-engine-negative-x":[-1.55,.6,.25],"dread-engine-positive-x":[1.55,.6,.25],"adapter-negative-x":[-.65,-.5,0],"adapter-positive-x":[.65,-.5,0],"scout-foreboom-negative-x":[-1.05,-1.15,0],"scout-foreboom-positive-x":[1.05,-1.15,0]};
 const dreadOffsets={"chassis":[0,.1,0],"boom-negative-x":[-1,-.7,0],"boom-positive-x":[1,-.7,0],"spine":[0,-.35,1.25],"wing-cradle":[0,2.0,-.65],"aft-housing":[0,.95,1.65],"engine-negative-x":[-1.55,.6,.25],"engine-positive-x":[1.55,.6,.25]};
-let offsets=data.ship==="Dreadnought"?dreadOffsets:scoutOffsets;
+const getOffsets=ship=>ship==="Hybrid"?hybridOffsets:ship==="Dreadnought"?dreadOffsets:scoutOffsets;
+let offsets=getOffsets(data.ship);
 function meshFaces(){return assemblies.flatMap(a=>a.islands.flatMap(i=>i.geometry.map(t=>({a,i,t,n:unit(cross(sub(t[1],t[0]),sub(t[2],t[0])))}))))}
 let faces=meshFaces();
 function visible(f){return (f.a.kind==="structure"||$("equipment").checked)&&(!$("isolate").checked||!selected||(selected===f.a.id&&(!island||island===f.i.id)))}
@@ -174,7 +176,7 @@ function refresh(){
   for(const p of a.ports){
    const entry=document.createElement("p");entry.className="muted";
    const mate=lookup.get(p.mates_with.assembly).name;
-   entry.textContent="Paired cut · "+p.id+" · "+p.size.map(v=>v.toFixed(3)).join(" × ")+" model units · mates with "+mate;
+   entry.textContent="Matched profile · "+p.profile_id+" · "+p.id+" · "+p.size.map(v=>v.toFixed(3)).join(" × ")+" model units · mates with "+mate;
    $("ports").append(entry);
   }
  }
@@ -214,26 +216,26 @@ function loadShip(ship,part=""){
  data=reviews.find(r=>r.ship===ship);
  if(!data)return;
  assemblies=data.assemblies;lookup=new Map(assemblies.map(a=>[a.id,a]));faces=meshFaces();
- offsets=ship==="Dreadnought"?dreadOffsets:scoutOffsets;
+ offsets=getOffsets(ship);
  selected="";island="";$("equipment").checked=false;$("isolate").checked=false;$("explode").checked=false;
  $("assemblies").replaceChildren();
  button("All assemblies","",null,null);
  for(const a of assemblies)button(a.name,a.id,a.colour,a.islands.length);
  document.querySelectorAll("[data-ship]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.ship===ship)));
- $("ship-summary").textContent=ship==="Dreadnought"?"Dreadnought · six structural modules · two matched cut interfaces · two engine pods":"Scout · six structural assemblies · 34 hull islands · two equipment assemblies";
+ $("ship-summary").textContent=ship==="Hybrid"?"Hybrid · dreadnought chassis + native scout spars · four validated adapter interfaces · no unintended intersections":ship==="Dreadnought"?"Dreadnought · six structural modules · two matched cut interfaces · two engine pods":"Scout · six structural assemblies · 34 hull islands · two equipment assemblies";
  $("reference").replaceChildren();$("contacts").replaceChildren();
- const refs=ship==="Dreadnought"?[["original-top","Original · top"],["equipped-top","Reassembled · top"],["original-oblique","Original · oblique"],["equipped-oblique","Reassembled · oblique"],["stripped-oblique","Engine pods removed"],["open-interface-oblique","Boom removed · exposed chassis cap"]]:[["equipped-top","Equipped · top"],["stripped-top","Stripped · top"],["equipped-oblique","Equipped · oblique"],["stripped-oblique","Stripped · oblique"]];
- $("reference-summary").textContent=ship==="Dreadnought"?"Original vs reassembled at identical scale. Open-interface view removes one boom to show the actual cut face.":"Original equipment fitted vs removed. Same geometry and scale, canonical forward.";
+ const refs=ship==="Hybrid"?[["dread-top","Dreadnought reference · top"],["equipped-top","Hybrid · top"],["dread-oblique","Dreadnought reference · oblique"],["equipped-oblique","Hybrid · oblique"],["stripped-oblique","Hybrid · engine pods removed"]]:ship==="Dreadnought"?[["original-top","Original · top"],["equipped-top","Reassembled · top"],["original-oblique","Original · oblique"],["equipped-oblique","Reassembled · oblique"],["stripped-oblique","Engine pods removed"],["open-interface-oblique","Boom removed · exposed chassis cap"]]:[["equipped-top","Equipped · top"],["stripped-top","Stripped · top"],["equipped-oblique","Equipped · oblique"],["stripped-oblique","Stripped · oblique"]];
+ $("reference-summary").textContent=ship==="Hybrid"?"A genuine cross-hull reconstruction: native scout forebooms, native dreadnought body and new tapered octagonal adapters. The source hulls were not scaled.":ship==="Dreadnought"?"Original vs reassembled at identical scale. Open-interface view removes one boom to show the actual cut face.":"Original equipment fitted vs removed. Same geometry and scale, canonical forward.";
  for(const [key,label] of refs){
-  const fig=document.createElement("figure"),img=document.createElement("img"),caption=document.createElement("figcaption");img.src=data.images[key];img.alt=label;img.loading="lazy";caption.textContent=label;fig.append(img,caption);$("reference").append(fig);
+  const fig=document.createElement("figure"),img=document.createElement("img"),caption=document.createElement("figcaption");img.src=key.startsWith("dread-")?reviews.find(r=>r.ship==="Dreadnought").images["equipped-"+key.slice(6)]:data.images[key];img.alt=label;img.loading="lazy";caption.textContent=label;fig.append(img,caption);$("reference").append(fig);
  }
- $("contact-panel").hidden=ship==="Dreadnought";
+ $("contact-panel").hidden=ship!=="Scout";
  for(const c of data.contacts.filter(c=>c.overlapping_triangle_pairs)){
   const tr=document.createElement("tr");
   for(const v of [lookup.get(c.a).name,lookup.get(c.b).name,c.overlapping_triangle_pairs,c.min_sampled_distance.toFixed(5)]){const td=document.createElement("td");td.textContent=v;tr.append(td)}
   $("contacts").append(tr);
  }
- $("verification").textContent="Extraction check: every authored triangle, winding, UV corner and material assignment is unchanged in the reassembled Blender scene. Both Blue and Red faction material variants survive export.";
+ $("verification").textContent=ship==="Hybrid"?"Four reciprocal mating frames checked; adapter profiles match measured source cuts; no unexpected surface intersections in the new-part collision audit. Blue and Red source material bindings survive export.":"Extraction check: authored surface coverage, winding, UV interpolation and material assignment are preserved in the reassembled Blender scene. Both Blue and Red faction material variants survive export.";
  if(part){pick(part);$("isolate").checked=true;setView("oblique")}
  else{refresh();setView("oblique")}
 }
@@ -245,8 +247,8 @@ if(payload.library){
  for(const m of payload.library.modules.filter(m=>m.kind==="structure")){
   const b=document.createElement("button");b.className="library-part";
   b.append(document.createTextNode(m.name));
-  const info=document.createElement("small");info.textContent=m.source_ship+" · "+m.triangles+" triangles · "+(m.ports.length?"matched cut profile":"candidate");b.append(info);
-  b.addEventListener("click",()=>{loadShip(m.source_ship==="scout"?"Scout":"Dreadnought",m.node);canvas.scrollIntoView({block:"center"})});
+  const info=document.createElement("small");info.textContent=m.source+" · "+m.triangles+" triangles · "+(m.ports.length?"matched profile":"candidate");b.append(info);
+  b.addEventListener("click",()=>{loadShip(m.source_ship==="scout"?"Scout":m.source_ship==="dreadnought"?"Dreadnought":"Hybrid",m.node);canvas.scrollIntoView({block:"center"})});
   $("library-parts").append(b);
  }
 }
