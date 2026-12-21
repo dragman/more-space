@@ -1,0 +1,22 @@
+name: Hull evolution experiment
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'art/inspect-hull.py'
+      - '.github/workflows/hull-experiment.yml'
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y blender
+      - run: |
+          mkdir -p hull-experiment
+          blender -b --factory-startup --python-exit-code 1 --python art/inspect-hull.py -- www/assets/ships/scout.glb > hull-experiment/scout-topology.txt
+          cat hull-experiment/scout-topology.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hull-experiment
+          path: hull-experiment/
