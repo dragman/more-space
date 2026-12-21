@@ -140,6 +140,46 @@ if manifest:
     for name, count in counts.items():
         if len(bpy.data.objects[name].data.polygons) != count:
             raise RuntimeError(f'Triangle count mismatch: {name}')
+    # Centre each detachable mesh origin on its inboard mounting face.
+    from mathutils import Vector, Matrix
+    attachments = {}
+    for name in counts:
+        if name == 'hull':
+            continue
+        part = bpy.data.objects[name]
+        points = [part.matrix_world @ v.co for v in part.data.vertices]
+        lo = Vector(tuple(min(p[i] for p in points) for i in range(3)))
+        hi = Vector(tuple(max(p[i] for p in points) for i in range(3)))
+        anchor = (lo + hi) / 2
+        anchor.x = lo.x if anchor.x > 0 else hi.x
+        old = part.matrix_world.copy()
+        new = old.copy()
+        new.translation = anchor
+        part.data.transform(new.inverted() @ old)
+        part.matrix_world = new
+        attachments[name] = list(anchor)
     output.mkdir(parents=True, exist_ok=True)
+    (output / 'scout-attachments.json').write_text(json.dumps(attachments, indent=2))
     bpy.ops.export_scene.gltf(filepath=str(output / 'scout-components.glb'), export_format='GLB')
+    # Inspect the actual GLB JSON rather than assuming Blender preserved variants.
+    import struct
+    def glb_json(path):
+        with path.open('rb') as stream:
+            stream.read(12)
+            length, kind = struct.unpack('<II', stream.read(8))
+            if kind != 0x4E4F534A:
+                raise RuntimeError('Missing GLB JSON chunk')
+            return json.loads(stream.read(length))
+    def variant_report(doc):
+        ext = 'KHR_materials_variants'
+        variants = doc.get('extensions', {}).get(ext, {}).get('variants', [])
+        return {
+            'variants': [v['name'] for v in variants],
+            'materials': [m.get('name') for m in doc.get('materials', [])],
+            'meshes': {m.get('name'): [p.get('extensions', {}).get(ext, {}).get('mappings', []) for p in m['primitives']] for m in doc.get('meshes', [])},
+        }
+    original = variant_report(glb_json(source))
+    exported = variant_report(glb_json(output / 'scout-components.glb'))
+    (output / 'scout-variants.json').write_text(json.dumps({'source': original, 'exported': exported}, indent=2))
+    print('Variant audit:', json.dumps({'source': original, 'exported': exported}))
     (output / 'scout-components-report.json').write_text(json.dumps(counts, indent=2))
