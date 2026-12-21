@@ -285,8 +285,9 @@ pub fn campaign_hull_catalogue() -> String {
     use game::sim::AiArchetype::*;
     serde_json::json!({
         "hulls": [
-            {"archetype":Scout,"price":price(Scout),"max_hp":max_hp(Scout)},
-            {"archetype":Dreadnaught,"price":price(Dreadnaught),"max_hp":max_hp(Dreadnaught)}
+            {"archetype":Scout,"price":price(Scout),"max_hp":max_hp(Scout),"purchasable":true},
+            {"archetype":Dreadnaught,"price":price(Dreadnaught),"max_hp":max_hp(Dreadnaught),"purchasable":true},
+            {"archetype":Capital,"price":price(Capital),"max_hp":max_hp(Capital),"purchasable":false}
         ],
         "max_fleet":MAX_FLEET,"repair_per_hp":REPAIR_PER_HP
     }).to_string()

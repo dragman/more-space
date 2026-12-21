@@ -31,7 +31,7 @@ export class CampaignUI {
     private message=document.getElementById("campaignMessage")!;
     private app=document.getElementById("app")!;
     private title=this.panel.querySelector("h1")!;
-    private hulls=JSON.parse(campaign_hull_catalogue()) as {hulls:{archetype:string;price:number;max_hp:number}[];max_fleet:number;repair_per_hp:number};
+    private hulls=JSON.parse(campaign_hull_catalogue()) as {hulls:{archetype:string;price:number;max_hp:number;purchasable:boolean}[];max_fleet:number;repair_per_hp:number};
     private catalogue=JSON.parse(equipment_catalogue()) as EquipmentCatalogue;
     private fittingShipId:number|undefined;
     private inspection:CapitalInspection|null=null;
@@ -138,7 +138,7 @@ export class CampaignUI {
         }
         if(!escorts.length)this.content.append(element("p","No escorts docked. Buy a replacement or deploy the capital ship alone."));
         const actions=element("div");actions.className="actions";
-        for(const h of this.hulls.hulls)actions.append(button(`Buy ${h.archetype} (${h.price} CR)`,()=>this.safely(()=>{const id=unwrap<number>(campaign_buy(h.archetype));this.selected.add(id);this.hangar();}),s.credits<h.price||s.fleet.length>=this.hulls.max_fleet));
+        for(const h of this.hulls.hulls.filter(h=>h.purchasable))actions.append(button(`Buy ${h.archetype} (${h.price} CR)`,()=>this.safely(()=>{const id=unwrap<number>(campaign_buy(h.archetype));this.selected.add(id);this.hangar();}),s.credits<h.price||s.fleet.length>=this.hulls.max_fleet));
         this.content.append(actions);
         this.renderFitting(s);
     }
