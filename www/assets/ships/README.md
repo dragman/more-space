@@ -43,10 +43,16 @@ runtime mesh surgery or new procedural hulls:
   geometry, including duplicated seam vertices, belongs to exactly one
   component. Copy the corresponding authored vertex attributes when extracting
   a component. Do not assume a Babylon-imported index buffer keeps this order.
-- Stock equipment classification and provisional inboard mounting frames for
-  the two scout weapon assemblies and two dreadnought engine pods. Mount
-  positions are bounding-box-based starting points, not certified universal
-  interfaces. No new or empty hardpoints are inferred.
+- Hardpoints are independent of their occupancy: two scout weapon mounts,
+  two dreadnought engine mounts, and four empty dreadnought dorsal weapon
+  mounts (two per side, at the reviewed mid and forward positions).
+  `stock_component` references fitted geometry or is null. Stock frames
+  use provisional inboard bounding-box anchors; each empty dreadnought
+  mount is raycast onto the original chassis, recording the supporting
+  component, source triangle, outward normal and projected forward vector.
+  Losing that supporting component would invalidate those mounts. A surface
+  match is not proof of fit/clearance for every weapon. No capital sockets
+  are inferred.
 
 All coordinates are in the original right-handed GLB mesh-local space
 (+Y up), before the existing per-model orientation correction, scaling or
@@ -63,7 +69,8 @@ experiments, but is not a validated hinge or articulation axis.
 
 Run `node scripts/verify-ship-models.mjs` to check the manifest against the
 exact SHA-256 of each original GLB, complete non-overlapping vertex and
-triangle ownership, bounds and stock equipment classifications, alongside
+triangle ownership, bounds, stock occupancy, and empty hardpoint positions
+and normals against their supporting source triangles, alongside
 the existing material checks. If an asset is regenerated, re-review and
 update its membership; do not reuse stale indices. These data do not change
 runtime behaviour, damage simulation, loadout rules or the visual models.

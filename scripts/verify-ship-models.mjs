@@ -120,18 +120,59 @@ for (const [name, ship] of Object.entries(manifest.ships)) {
    assert.ok(Math.abs(high - component.bounds[1][axis]) < 1e-6);
    assert.ok(Math.abs((low + high) / 2 - component.pivot[axis]) < 1e-6);
   }
-  if (component.kind === "equipment") {
-   equipment.push(component.equipment.slot);
-   const {position, normal, forward} = component.equipment.stock_mount;
-   assert.ok(position.every((v,i) => v >= component.bounds[0][i] - 1e-6 && v <= component.bounds[1][i] + 1e-6));
-   assert.equal(Math.hypot(...normal), 1);
-   assert.equal(Math.hypot(...forward), 1);
-   assert.ok(Math.abs(normal.reduce((sum, v, i) => sum + v * forward[i], 0)) < 1e-6);
-   assert.deepEqual(forward, ship.forward);
-  } else assert.equal(component.equipment, undefined);
+  if (component.kind === "equipment") equipment.push(component.equipment.slot);
+  else assert.equal(component.equipment, undefined);
  }
  assert.ok(vertexOwner.every(Boolean), name + " unassigned vertices");
  assert.ok(triangleOwner.every(Boolean), name + " unassigned triangles");
  assert.deepEqual(equipment.sort(), name === "scout" ? ["weapon","weapon"] : name === "dreadnought" ? ["engine","engine"] : []);
- console.log(name, ids.size, "components;", ship.vertex_count, "vertices and", ship.triangle_count, "triangles accounted for");
+ // A hardpoint exists independently of whether a stock part occupies it.
+ const hardpointIds = new Set(), stock = new Set();
+ const dot = (a,b) => a.reduce((sum,v,i) => sum+v*b[i],0);
+ const sub = (a,b) => a.map((v,i) => v-b[i]);
+ const cross = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+ const near = (a,b) => Math.abs(a-b) < 1e-6;
+ const unit = v => v.map(x => x/Math.hypot(...v));
+ const byId = new Map(ship.components.map(c => [c.id,c]));
+ for (const point of ship.hardpoints) {
+  const {id,slot,position,normal,forward,stock_component,parent_component,surface_triangle,status} = point;
+  assert.ok(!hardpointIds.has(id)); hardpointIds.add(id);
+  assert.ok(["engine","weapon"].includes(slot));
+  for (const vector of [position,normal,forward]) {
+   assert.equal(vector.length,3);
+   assert.ok(vector.every(Number.isFinite));
+  }
+  assert.ok(near(Math.hypot(...normal),1));
+  assert.ok(near(Math.hypot(...forward),1));
+  assert.ok(near(dot(normal,forward),0));
+  assert.ok(dot(forward,ship.forward)>0.99);
+  if (stock_component !== null) {
+   assert.equal(status,"stock-frame-provisional");
+   assert.equal(parent_component,null);
+   assert.equal(surface_triangle,undefined);
+   assert.ok(!stock.has(stock_component)); stock.add(stock_component);
+   const component = byId.get(stock_component);
+   assert.equal(component.kind,"equipment");
+   assert.equal(component.equipment.slot,slot);
+   assert.ok(position.every((v,i) => v >= component.bounds[0][i]-1e-6 && v <= component.bounds[1][i]+1e-6));
+  } else {
+   assert.equal(status,"surface-validated");
+   assert.equal(byId.get(parent_component).kind,"structure");
+   assert.ok(Number.isInteger(surface_triangle) && surface_triangle>=0 && surface_triangle<ship.triangle_count);
+   assert.equal(triangleOwner[surface_triangle],parent_component);
+   const [a,b,c] = indices.slice(surface_triangle*3,surface_triangle*3+3).map(i=>positions[i]);
+   const ab=sub(b,a), ac=sub(c,a), ap=sub(position,a);
+   const faceNormal=unit(cross(ab,ac));
+   assert.ok(near(dot(faceNormal,normal),1),id+" normal must follow authored winding");
+   assert.ok(near(dot(ap,faceNormal),0),id+" must lie on surface plane");
+   const uu=dot(ab,ab),uv=dot(ab,ac),vv=dot(ac,ac),pu=dot(ap,ab),pv=dot(ap,ac);
+   const denominator=uu*vv-uv*uv;
+   const alpha=(vv*pu-uv*pv)/denominator, beta=(uu*pv-uv*pu)/denominator;
+   assert.ok(alpha>=-1e-6 && beta>=-1e-6 && alpha+beta<=1+1e-6,id+" must lie inside source triangle");
+  }
+ }
+ assert.deepEqual(stock,new Set(ship.components.filter(c=>c.kind==="equipment").map(c=>c.id)));
+ assert.deepEqual(ship.hardpoints.map(p=>p.slot).sort(),
+  name==="scout"?["weapon","weapon"]:name==="dreadnought"?["engine","engine","weapon","weapon","weapon","weapon"]:[]);
+ console.log(name, ids.size, "components;", ship.vertex_count, "vertices and", ship.triangle_count, "triangles accounted for;", ship.hardpoints.length, "hardpoints");
 }

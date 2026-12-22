@@ -209,13 +209,7 @@
           ],
           "pivot": [0.3168063, -0.0056753, 0.0862747],
           "equipment": {
-            "slot": "weapon",
-            "stock_mount": {
-              "position": [0.1886127, -0.0056753, 0.0862747],
-              "normal": [1, 0, 0],
-              "forward": [0, 0, -1],
-              "status": "provisional inboard bounds frame; not a certified equipment interface"
-            }
+            "slot": "weapon"
           }
         },
         {
@@ -249,20 +243,35 @@
           ],
           "pivot": [-0.3168063, -0.0056755, 0.0862746],
           "equipment": {
-            "slot": "weapon",
-            "stock_mount": {
-              "position": [-0.1886127, -0.0056755, 0.0862746],
-              "normal": [-1, 0, 0],
-              "forward": [0, 0, -1],
-              "status": "provisional inboard bounds frame; not a certified equipment interface"
-            }
+            "slot": "weapon"
           }
         }
       ],
       "forward": [0, 0, -1],
       "archetype": "scout",
-      "socket_policy": "Only existing detachable parts are classified as equipment; no empty sockets inferred.",
-      "component_label_status": "Reviewed authored assemblies"
+      "component_label_status": "Reviewed authored assemblies",
+      "hardpoints": [
+        {
+          "id": "weapon-negative-x",
+          "slot": "weapon",
+          "stock_component": "equipment-negative-x",
+          "parent_component": null,
+          "position": [0.1886127, -0.0056753, 0.0862747],
+          "normal": [1, 0, 0],
+          "forward": [0, 0, -1],
+          "status": "stock-frame-provisional"
+        },
+        {
+          "id": "weapon-positive-x",
+          "slot": "weapon",
+          "stock_component": "equipment-positive-x",
+          "parent_component": null,
+          "position": [-0.1886127, -0.0056755, 0.0862746],
+          "normal": [-1, 0, 0],
+          "forward": [0, 0, -1],
+          "status": "stock-frame-provisional"
+        }
+      ]
     },
     "dreadnought": {
       "asset": "dreadnought.glb",
@@ -391,13 +400,7 @@
           ],
           "pivot": [0.3125544, 1e-07, 1.2105951],
           "equipment": {
-            "slot": "engine",
-            "stock_mount": {
-              "position": [0.047332, 1e-07, 1.2105951],
-              "normal": [1, 0, 0],
-              "forward": [0, 0, -1],
-              "status": "provisional inboard bounds frame; not a certified equipment interface"
-            }
+            "slot": "engine"
           }
         },
         {
@@ -426,20 +429,79 @@
           ],
           "pivot": [-0.3125544, -1e-07, 1.2105951],
           "equipment": {
-            "slot": "engine",
-            "stock_mount": {
-              "position": [-0.0473321, -1e-07, 1.2105951],
-              "normal": [-1, 0, 0],
-              "forward": [0, 0, -1],
-              "status": "provisional inboard bounds frame; not a certified equipment interface"
-            }
+            "slot": "engine"
           }
         }
       ],
       "forward": [0, 0, -1],
       "archetype": "dreadnaught",
-      "socket_policy": "Only existing detachable parts are classified as equipment; no empty sockets inferred.",
-      "component_label_status": "Reviewed authored assemblies"
+      "component_label_status": "Reviewed authored assemblies",
+      "hardpoints": [
+        {
+          "id": "engine-negative-x",
+          "slot": "engine",
+          "stock_component": "engine-negative-x",
+          "parent_component": null,
+          "position": [0.047332, 1e-07, 1.2105951],
+          "normal": [1, 0, 0],
+          "forward": [0, 0, -1],
+          "status": "stock-frame-provisional"
+        },
+        {
+          "id": "engine-positive-x",
+          "slot": "engine",
+          "stock_component": "engine-positive-x",
+          "parent_component": null,
+          "position": [-0.0473321, -1e-07, 1.2105951],
+          "normal": [-1, 0, 0],
+          "forward": [0, 0, -1],
+          "status": "stock-frame-provisional"
+        },
+        {
+          "id": "dorsal-positive-x",
+          "slot": "weapon",
+          "stock_component": null,
+          "parent_component": "chassis",
+          "surface_triangle": 904,
+          "position": [-0.38, 0.180947024, -0.55],
+          "normal": [-1.47e-07, 1.0, -9.5e-08],
+          "forward": [0.0, -9.5e-08, -1.0],
+          "status": "surface-validated"
+        },
+        {
+          "id": "dorsal-negative-x",
+          "slot": "weapon",
+          "stock_component": null,
+          "parent_component": "chassis",
+          "surface_triangle": 746,
+          "position": [0.38, 0.180947214, -0.55],
+          "normal": [-7.4e-08, 1.0, -6.3e-08],
+          "forward": [0.0, -6.3e-08, -1.0],
+          "status": "surface-validated"
+        },
+        {
+          "id": "forward-positive-x",
+          "slot": "weapon",
+          "stock_component": null,
+          "parent_component": "chassis",
+          "surface_triangle": 222,
+          "position": [-0.38, 0.180946911, -1.25],
+          "normal": [-7.4e-08, 1.0, -2.22e-07],
+          "forward": [0.0, -2.22e-07, -1.0],
+          "status": "surface-validated"
+        },
+        {
+          "id": "forward-negative-x",
+          "slot": "weapon",
+          "stock_component": null,
+          "parent_component": "chassis",
+          "surface_triangle": 72,
+          "position": [0.38, 0.180947101, -1.25],
+          "normal": [-1.47e-07, 1.0, -2.86e-07],
+          "forward": [0.0, -2.86e-07, -1.0],
+          "status": "surface-validated"
+        }
+      ]
     },
     "capital": {
       "asset": "capital.glb",
@@ -1249,8 +1311,8 @@
       ],
       "forward": [0, 0, 1],
       "archetype": "capital",
-      "socket_policy": "Only existing detachable parts are classified as equipment; no empty sockets inferred.",
-      "component_label_status": "Spatial labels; functional role unverified"
+      "component_label_status": "Spatial labels; functional role unverified",
+      "hardpoints": []
     }
   }
 }
