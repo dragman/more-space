@@ -33,6 +33,24 @@ impl WorldTicks {
         q*q+q*r+r*r
     }
 }
+// Minimise squared Cartesian distance to the exact centroid, with stable
+// lexicographic tie breaking. The nearest lattice point lies among the
+// floor/ceiling combinations of its two axial coordinates.
+fn nearest_centroid_cell(centres:&[WorldTicks])->WorldTicks {
+    let n=centres.len() as i128;
+    let step=i128::from(CELL_STEP_TICKS);
+    let denominator=n*step;
+    let q:i128=centres.iter().map(|p|i128::from(p.q)).sum();
+    let r:i128=centres.iter().map(|p|i128::from(p.r)).sum();
+    let a=q.div_euclid(denominator);
+    let b=r.div_euclid(denominator);
+    let (_,x,z)=[a,a+1].into_iter().flat_map(|x|[b,b+1].into_iter().map(move |z|{
+        let dq=x*denominator-q;
+        let dr=z*denominator-r;
+        (dq*dq+dq*dr+dr*dr,x,z)
+    })).min().unwrap();
+    WorldTicks{q:i64::try_from(x*step).unwrap(),r:i64::try_from(z*step).unwrap()}
+}
 fn turns(h:HexHeading)->usize {(heading_index(h)+5)%6} // East is the local +q axis.
 fn centre_offset(dimensions:HullDimensions,heading:HexHeading)->WorldTicks {
     WorldTicks{q:dimensions.centre_offset_ticks(),r:0}.rotated(turns(axis_heading(heading)))
@@ -103,9 +121,6 @@ impl FormationBody {
         sorted.sort_by_key(|u|u.id);
         if sorted.windows(2).any(|p|p[0].id==p[1].id){return Err("duplicate member");}
         if sorted.iter().any(|u|u.hp<=0||u.team_id!=sorted[0].team_id){return Err("invalid member");}
-        // Choose a lattice reference once at assembly. It need not be occupied
-        // by a member; rotations are about this virtual point, not a hull.
-        let origin=WorldTicks::from_cell(super::formation::anchor(&sorted.iter().map(|u|u.pos).collect::<Vec<_>>()));
         // Stable ID only breaks the initial alignment preference.
         let base=heading_index(sorted[0].heading);
         // Nearest legal common orientation first.
@@ -113,6 +128,10 @@ impl FormationBody {
         for &delta in alignments {
             let heading=HexHeading::ALL[(base+delta)%6];
             let orientation=turns(heading);
+            // Choose the lattice pivot nearest the physical centroid after alignment.
+            let centres:Vec<_>=sorted.iter().map(|u|WorldTicks::from_cell(u.pos)
+                .add(centre_offset(u.hull_dimensions,heading))).collect();
+            let origin=nearest_centroid_cell(&centres);
             // Store physical centres relative to the virtual origin.
             let geometry=sorted.iter().map(|u|MemberGeometry{
                 id:u.id,local:WorldTicks::from_cell(u.pos).add(centre_offset(u.hull_dimensions,heading)).sub(origin).rotated((6-orientation)%6),
@@ -469,7 +488,8 @@ fn singleton_body_preserves_initial_pose_and_checks_transitions() {
                 module_cargo:vec![], stats:super::unit_stats_for(archetype,4), active_scan_cd:0,
             };
             let body = FormationBody::join(&grid,&[&unit],&empty).unwrap();
-            assert_eq!(body.pose(),BodyPose::at(origin,heading));
+            assert_eq!(body.pose().heading,heading);
+            assert_eq!(body.pose().position,nearest_centroid_cell(&[WorldTicks::from_cell(origin).add(centre_offset(dimensions,heading))]));
             assert!(body.matches_members(&[&unit]));
             let (centre,count)=body.physical_centroid(body.pose());
             assert_eq!(count,1);
@@ -481,8 +501,9 @@ fn singleton_body_preserves_initial_pose_and_checks_transitions() {
             let occupied:HashSet<_> = unit.footprint.cells_at(origin,heading).collect();
             assert_eq!(body.member_cells(body.pose())[0].2.iter().copied().collect::<HashSet<_>>(),occupied);
             assert!(FormationBody::join(&grid,&[&unit],&HashSet::from([origin])).is_err());
-            for target in grid.neighbors(&origin) {
-                let next = BodyPose::at(target,HexHeading::from_step(&origin,&target).unwrap());
+            let pivot=body.pose().anchor();
+            for target in grid.neighbors(&pivot) {
+                let next = BodyPose::at(target,HexHeading::from_step(&pivot,&target).unwrap());
                 assert!(body.transition_fits(&grid,body.pose(),next,&empty));
                 let mut moved = body.clone();
                 assert!(moved.advance(&grid,next,&empty));
@@ -492,4 +513,16 @@ fn singleton_body_preserves_initial_pose_and_checks_transitions() {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn centroid_pivot_is_translation_invariant_and_deterministic() {
+    let step=CELL_STEP_TICKS as i64;
+    let points=[WorldTicks{q:0,r:0},WorldTicks{q:step,r:0}];
+    assert_eq!(nearest_centroid_cell(&points),WorldTicks{q:0,r:0});
+    let delta=WorldTicks{q:-3*step,r:2*step};
+    let shifted=points.map(|p|p.add(delta));
+    assert_eq!(nearest_centroid_cell(&shifted),nearest_centroid_cell(&points).add(delta));
+    assert_eq!(nearest_centroid_cell(&[points[1],points[0]]),nearest_centroid_cell(&points));
 }
