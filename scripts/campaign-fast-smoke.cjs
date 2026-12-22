@@ -23,23 +23,21 @@ const distance = (a, b) => Math.max(Math.abs(a.q-b.q), Math.abs(a.r-b.r), Math.a
 async function capitalPoseFixture(){
  const wasm=await import("../pkg/more_space.js");
  const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
- for(let seed=42;seed<62;seed++){
-  unwrap(wasm.init_capital_campaign());
-  const initial=unwrap(wasm.campaign_deploy_all_in(BigInt(seed),"[]"));
-  const capital=initial.units.find(u=>u.team_id===0&&u.archetype==="capital");
-  const blocked=new Set(initial.loot.filter(l=>!l.claimed).map(l=>l.pos.id));
-  const candidates=JSON.parse(wasm.hex_window(0,0,initial.grid_radius)).cells.filter(c=>distance(c,capital.pos)===1&&!blocked.has(c.id)&&!initial.units.some(u=>(u.occupied_cells??[u.pos]).some(p=>p.id===c.id)));
-  for(const target of candidates){
-   unwrap(wasm.init_capital_campaign());
-   unwrap(wasm.campaign_deploy_all_in(BigInt(seed),"[]"));
-   const preview=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[capital.id],targets:[Number(target.id)]})));
-   if(preview.legs[0].steps?.length!==1)continue;
-   const reply=unwrap(wasm.campaign_submit_formed(1n,0n,JSON.stringify({moves:[{unit_ids:[capital.id],to_cell_id:Number(target.id)}]})));
-   const moved=reply.resolved_turn?.units.find(u=>u.id===capital.id);
-   if(moved&&moved.pos.id===target.id&&moved.heading!==capital.heading)return {seed,target:target.id,capital,moved};
-  }
- }
- throw Error("No one-turn capital translation and rotation fixture");
+ unwrap(wasm.init_capital_campaign());
+ const initial=unwrap(wasm.campaign_deploy_capital_pose_fixture());
+ const capital=initial.units.find(u=>u.team_id===0&&u.archetype==="capital");
+ const hold=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[capital.id],targets:[]})));
+ const target=JSON.parse(wasm.hex_window(0,0,initial.grid_radius)).cells.find(c=>c.q===hold.origin.q&&c.r===hold.origin.r+1);
+ assert.ok(target,"fixed capital pivot destination");
+ const preview=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[capital.id],targets:[Number(target.id)]})));
+ assert.equal(preview.legs[0].steps?.length,1);
+ const reply=unwrap(wasm.campaign_submit_formed(1n,0n,JSON.stringify({moves:[{unit_ids:[capital.id],to_cell_id:Number(target.id)}]})));
+ const moved=reply.resolved_turn?.units.find(u=>u.id===capital.id);
+ assert.ok(moved);
+ assert.notEqual(moved.heading,capital.heading);
+ const resolved=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[capital.id],targets:[]})));
+ assert.equal(resolved.origin.id,target.id);
+ return {seed:42,target:target.id,capital,moved};
 }
 async function assertCapitalPose(canvas,id,unit){
  assertHullBounds(JSON.parse(await canvas.getAttribute("data-test-model-bounds"))[id],unit.hull_dimensions);
@@ -343,7 +341,7 @@ async function waitTurn(page,turn) {
    const fixture=await capitalPoseFixture();
    page=await browser.newPage({viewport:{width:960,height:720},deviceScaleFactor:1});
    const errors=watchErrors(page);
-   await page.goto(base+`/campaign-3d.html?seed=${fixture.seed}&test=1&lite=1&testTargetCell=${fixture.target}`);
+   await page.goto(base+`/campaign-3d.html?seed=${fixture.seed}&test=1&lite=1&testCapitalPose=1&testTargetCell=${fixture.target}`);
    await page.locator("#allInBtn").waitFor();
    assert.equal(await page.locator('input[data-ship-id]').count(),0);
    assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
