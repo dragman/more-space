@@ -418,6 +418,21 @@ impl SimState {
         self.update_contact_memory();
     }
 
+    pub(crate) fn combat_fixture<R:Rng>(&mut self,rng:&mut R) {
+        self.loot.clear();
+        let scout=self.units.iter().find(|u|u.team_id==0).expect("fixture scout");
+        let origin=scout.pos;
+        let range=scout.weapon_profile().range;
+        let enemy=self.units.iter().find(|u|u.team_id!=0).expect("fixture rival");
+        let id=enemy.id;
+        let blocked=self.movement_blockers(&[id],BlockerKnowledge::Actual);
+        let pos=self.grid.cells.iter().map(|c|c.coord).filter(|p|within_travel_range(&origin,p,range)&&enemy.footprint.fits(&self.grid,*p,enemy.heading,&blocked)).min_by_key(|p|(cube_distance(&origin,p),p.x,p.z)).expect("combat fixture placement");
+        self.units.iter_mut().find(|u|u.id==id).unwrap().pos=pos;
+        self.formation_bodies.clear();
+        self.initialize_starting_beliefs(rng);
+        self.update_contact_memory();
+    }
+
     pub(crate) fn identify_faction(&mut self,team:TeamId,owner:usize){
         if let Some(state)=self.teams.iter_mut().find(|t|t.view.id==team){
             let (name,color)=TEAM_PALETTE[owner%TEAM_PALETTE.len()].clone();
@@ -915,7 +930,9 @@ impl SimState {
         node.kind=kind;node.required=kind.required();
         let chance=if formed {match kind{LootKind::FloatingCargo=>0.10,LootKind::SealedContainer=>0.25,_=>0.50}}else{0.20};
         if self.module_salvage && rng.gen_bool(chance) {
-            let module_kind = CATALOGUE[rng.gen_range(0..CATALOGUE.len())].kind;
+            // Normal salvage only offers equipment with authored stock models.
+            let available = [equipment::ModuleKind::StockWeapon, equipment::ModuleKind::StockEngine];
+            let module_kind = available[rng.gen_range(0..available.len())];
             self.spawn_module(pos, ModuleCargo { kind:module_kind, integrity: rng.gen_range(0..=100), owned_id: None });
             let item=self.loot.last_mut().unwrap();
             item.container_id=container;
