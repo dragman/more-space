@@ -10,7 +10,6 @@ export const COVERAGE_FADE_MS = 180;
 export type MovementStep = {
     type: "unit_moved"; unit_id: number; from: MovementCell; to: MovementCell;
     from_heading: HexHeading; to_heading: HexHeading;
-    formation_turn_after_move?: boolean;
     formation_motion?: FormationMotion;
 };
 export type PlaybackUnit = MovementUnit & { heading: HexHeading; archetype?: string; hull_dimensions?: {length:number} };
