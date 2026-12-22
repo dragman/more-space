@@ -154,7 +154,7 @@ jobs:
           path: |
             generated-assets
             asset-previews
-          key: asset-render-v1-${{ runner.os }}-${{ hashFiles('www/assets/**', 'www/asset-render.ts', 'www/ship-component-*.mjs', 'asset-render.html', 'scripts/render-assets.cjs', 'package-lock.json') }}
+          key: asset-render-v1-${{ runner.os }}-${{ hashFiles('www/assets/**', 'www/asset-render.ts', 'www/ship-component-*.mjs', 'www/ship-component-orientation.ts', 'asset-render.html', 'scripts/render-assets.cjs', 'package-lock.json') }}
       - name: Render inventory icons and asset previews
         if: steps.asset-cache.outputs.cache-hit != 'true'
         run: node scripts/render-assets.cjs
