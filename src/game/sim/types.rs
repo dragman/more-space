@@ -173,6 +173,7 @@ pub struct UnitView {
     pub heading: HexHeading,
     pub attack_range: u32,
     pub attack_damage: i32,
+    pub loadout: std::collections::BTreeMap<String, super::super::equipment::ModuleKind>,
     pub movement_range: u32,
     pub weapon_type: WeaponType,
     pub inventory_slots: u32,

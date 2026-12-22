@@ -36,7 +36,7 @@ import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
 import type { CommandReply } from "./bindings/CommandReply";
 
 type Cell = { id:string; q:number; r:number };
-type Unit = {id:number; team_id:number; archetype:string; hull_dimensions:HullDimensions; hp:number; hp_max:number; movement_range:number; attack_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell; occupied_cells?:Cell[]};
+type Unit = {loadout?:Partial<Record<string,string>>;id:number; team_id:number; archetype:string; hull_dimensions:HullDimensions; hp:number; hp_max:number; movement_range:number; attack_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell; occupied_cells?:Cell[]};
 type Log = {last_contacts?:LastContact[];extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|SimEvent)[];turn:number; grid_radius:number; manoeuvre_radius?:number; units:Unit[]; loot:LootView[]; exits:{pos:Cell}[]};
 
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -56,6 +56,7 @@ const fleetPanel=document.getElementById("fleetPanel");
 const fleetList=document.getElementById("unitList");
 const deploymentNames=new Map(campaign?.deployment?.ships.map(s=>[s.unit_id,s.ship_id])??[]);
 const capitalShipId=campaign?.deployment?.capital_ship_id;
+const visualLoadout=(unit:Unit)=>unit.loadout===undefined?undefined:Object.fromEntries(Object.entries(unit.loadout).filter(([,kind])=>kind!==undefined).map(([key,kind])=>[key,{kind:kind!}]));
 const visualHull=(unit:Unit)=>capitalShipId!==undefined&&deploymentNames.get(unit.id)===capitalShipId
  ? "capital" : unit.archetype;
 let queueMode=false;
@@ -382,7 +383,7 @@ function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
  for(const u of ships.filter(u=>u.hp>0&&(u.team_id===0||observed.has(u.pos.id)))){
   let root=units.get(u.id);if(!root){
    root=new TransformNode("unit-"+u.id,scene);units.set(u.id,root);
-   if(!shipModels.attach(root,visualHull(u),u.team_id===0,u.hull_dimensions)){
+   if(!shipModels.attach(root,visualHull(u),u.team_id===0,u.hull_dimensions,visualLoadout(u))){
    const length=u.hull_dimensions.length*WORLD_UNIT_TO_SCENE;const width=u.hull_dimensions.width*WORLD_UNIT_TO_SCENE;
    const body=MeshBuilder.CreateCylinder("placeholder-keel",{height:length,diameterTop:width*.3,diameterBottom:width,tessellation:4},scene);
    body.rotation.x=Math.PI/2;body.scaling.z=.4;body.position.y=width*.2;body.parent=root;body.material=hullMat;body.isPickable=false;
@@ -1152,7 +1153,7 @@ void shipModels.load(initial.units.some(unit=>visualHull(unit)==="capital")).the
  if(signal.aborted)return;
  for(const [id,root] of units){
   const unit=log.units.find(u=>u.id===id);
-  if(unit&&!root.metadata?.shipModel)shipModels.attach(root,visualHull(unit),unit.team_id===0,unit.hull_dimensions);
+  if(unit&&!root.metadata?.shipModel)shipModels.attach(root,visualHull(unit),unit.team_id===0,unit.hull_dimensions,visualLoadout(unit));
  }
  canvas.dataset.modelsLoaded=String(count);
  modelsSettled=true;

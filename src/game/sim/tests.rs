@@ -878,7 +878,8 @@ fn generated_rival_fittings_respect_hull_hardpoints() {
         config.max_units_per_team=4;
         let sim=SimState::new_with_roster(&mut rng,config,None,true);
         for ship in sim.units.iter().filter(|u|u.team_id!=0) {
-            for module in &ship.fitted_modules {
+            for (key,module) in &ship.fitted_modules {
+                assert!(equipment::hardpoints(ship.archetype).iter().any(|p| p.key == key && p.slot == module.kind.definition().slot));
                 assert!(equipment::supports_slot(ship.archetype,module.kind.definition().slot));
                 if ship.archetype==AiArchetype::Scout{scout_modules+=1;}
             }
