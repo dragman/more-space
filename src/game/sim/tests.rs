@@ -934,16 +934,31 @@ fn extended_footprint_detours_and_execution_matches_preview() {
 #[test]
 fn remote_hull_cell_cannot_cross_map_boundary() {
     let mut sim=make_test_state();
-    sim.units[0].archetype=AiArchetype::Capital;
-    sim.units[0].hull_dimensions=AiArchetype::Capital.hull_dimensions();
-    sim.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Capital);
+    sim.units[0].archetype=AiArchetype::Dreadnaught;
+    sim.units[0].hull_dimensions=AiArchetype::Dreadnaught.hull_dimensions();
+    sim.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
     sim.units[0].heading=HexHeading::East;
-    sim.units[1].pos=CubeCoord::new(-4,4,0);
-    let body=formation_body::FormationBody::join(&sim.grid,&[&sim.units[0]],&HashSet::new()).unwrap();
-    let target=CubeCoord::new(sim.grid.radius,-sim.grid.radius,0);
-    assert!(HexHeading::ALL.iter().all(|&h|!body.fits(&sim.grid,formation_body::BodyPose::at(target,h),&HashSet::new())));
-    let preview=sim.preview_route(&RouteRequest{unit_ids:vec![1],targets:vec![pack_id(target.x,target.z)]}).unwrap();
-    assert!(preview.legs[0].steps.is_none());
+    let empty=HashSet::new();
+    let body=formation_body::FormationBody::join(&sim.grid,&[&sim.units[0]],&empty).unwrap();
+    let mut rejected=0;
+    let mut legal=0;
+    for cell in &sim.grid.cells {
+        for heading in HexHeading::ALL {
+            let pose=formation_body::BodyPose::at(cell.coord,heading);
+            let outside=body.member_cells(pose).iter().any(|(_,_,cells)|cells.iter().any(|p|!sim.grid.in_bounds(p)));
+            assert_eq!(body.fits(&sim.grid,pose,&empty),!outside);
+            if !outside {legal+=1;continue;}
+            rejected+=1;
+            for origin in sim.grid.neighbors(&cell.coord) {
+                if HexHeading::from_step(&origin,&cell.coord)!=Some(heading){continue;}
+                let from=formation_body::BodyPose::at(origin,heading);
+                if body.fits(&sim.grid,from,&empty){
+                    assert!(!body.transition_fits(&sim.grid,from,pose,&empty));
+                }
+            }
+        }
+    }
+    assert!(rejected>0&&legal>0);
 }
 
 #[test]
