@@ -206,7 +206,6 @@ export class CampaignUI {
                 actions.append(repair);
             }
             card.append(actions);
-            if(problem){const reason=element("span",problem);reason.className="fitting-muted";card.append(reason);}
             stash.append(card);
         }
         section.append(stash);this.content.append(section);
