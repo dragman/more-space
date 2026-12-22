@@ -189,6 +189,7 @@ pub(super) fn approach(grid:&Grid,members:&[&Unit],body:Option<&FormationBody>,
     if let Some(result)=immediate_approach(members,anchor,target,reach,&valid) {
         return Some(result);
     }
+    if members.iter().any(|u|u.stats.movement_range==0){return None;}
     if let Some(b)=body {
         let targets=body_approach_targets(grid,b,target,reach,&valid);
         let (arrivals,_)=b.search(grid,blocked,&targets);
@@ -217,6 +218,7 @@ pub(super) fn approaches(grid:&Grid,members:&[&Unit],body:Option<&FormationBody>
     };
     let anchor=body.pose().anchor();
     let immediate:Vec<_>=targets.iter().map(|&target|immediate_approach(members,anchor,target,reach,&valid)).collect();
+    if members.iter().any(|u|u.stats.movement_range==0){return immediate;}
     let candidates:Vec<_>=targets.iter().zip(&immediate).map(|(&target,result)|{
         if result.is_some() { Vec::new() } else { body_approach_targets(grid,body,target,reach,&valid) }
     }).collect();
@@ -241,6 +243,7 @@ impl SimState {
         if let Some(u)=members.iter().filter(|u|cube_distance(&u.pos,&target)<=1).min_by_key(|u|u.id){
             return Ok(Some(SalvageApproach{unit_id:u.id,target:None}));
         }
+        if members.iter().any(|u|u.stats.movement_range==0){return Ok(None);}
         let occupied=self.movement_blockers(&request.unit_ids,BlockerKnowledge::Preview(0));
         let body=if members.len()>1 {self.body_for_members(&members,&occupied).ok()}else{None};
         Ok(approach(&self.grid,&members,body.as_ref(),&occupied,target,1,|_|true)
@@ -260,6 +263,19 @@ impl SimState {
         let positions: Vec<_> = members.iter().map(|u| u.pos).collect();
         let origin = formation::anchor(&positions);
         let movement_range = members.iter().map(|u| u.stats.movement_range).min().unwrap_or(0);
+        // An immobile member pins the entire group. Do not search or assemble
+        // a new rigid pose; only a hold at the current pivot is reachable.
+        if movement_range==0 {
+            let origin=self.formation_origin(&request.unit_ids).ok_or("invalid route members")?;
+            let mut blocked=false;
+            let mut legs=Vec::new();
+            for &id in &request.targets {
+                let target=CellRef::from_coord(&self.grid.cells[self.grid.cell_index(id).ok_or("invalid route target")?].coord);
+                blocked|=target.id!=origin.id;
+                legs.push(RouteLeg{target,steps:(!blocked).then(Vec::new)});
+            }
+            return Ok(RoutePreview{origin,movement_range,legs});
+        }
         let visible = |p: CubeCoord| self.is_directly_visible(team, p);
         let occupied = self.movement_blockers(&request.unit_ids, BlockerKnowledge::Preview(team));
         if members.len()>1 {

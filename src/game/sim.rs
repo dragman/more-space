@@ -585,6 +585,13 @@ impl SimState {
             if unit.team_id != team_id || unit.hp <= 0 {
                 return false;
             }
+            // Formed commands use the group pivot rather than the individual
+            // anchor, and are validated by the formation route planner.
+            if unit.stats.movement_range==0 && !self.formation_moves.iter().any(|m|m.unit_ids.contains(&unit_id)) {
+                if let UnitIntent::Move{to_cell_id,..}=action {
+                    if *to_cell_id!=pack_id(unit.pos.x,unit.pos.z){return false;}
+                }
+            }
         }
         true
     }
@@ -1476,11 +1483,12 @@ impl SimState {
             let members:Vec<_>=self.units.iter().enumerate().filter(|(_,u)|order.unit_ids.contains(&u.id)&&u.hp>0).map(|(i,_)|i).collect();
             if members.len()!=order.unit_ids.len(){continue;}
             moved.extend(order.unit_ids.iter().copied());
+            let budget=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
             for &i in &members {
                 let meta=self.intent_meta_for_unit(self.units[i].id);
                 events.push(SimEvent::UnitDecision{unit_id:self.units[i].id,intent:meta.as_ref().map_or(DecisionIntent::Advance,|m|m.intent_kind),reason:meta.map_or_else(||"formation move".to_string(),|m|m.reason),target:Some(CellRef::from_coord(&target))});
             }
-            let budget=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
+            if budget==0{continue;}
             if members.len()>1 {
                 let blocked=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Actual);
                 let known=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Preview(self.units[members[0]].team_id));

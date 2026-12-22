@@ -538,6 +538,7 @@ impl Campaign {
                 let request=super::sim::RouteRequest{unit_ids:order.unit_ids.clone(),targets:vec![order.to_cell_id]};
                 match game.preview_route(&request) {
                     Ok(route) if route.legs.first().is_some_and(|leg|leg.steps.is_some())=>None,
+                    Ok(route) if route.movement_range==0=>Some((RejectReason::InvalidIntent,Some("formation has no movement capacity".to_string()))),
                     Ok(_)=>Some((RejectReason::InvalidIntent,Some("destination unreachable with known occupancy".to_string()))),
                     Err(reason)=>Some((RejectReason::InvalidIntent,Some(reason.to_string()))),
                 }
@@ -985,6 +986,26 @@ mod tests {
         ] {
             assert_eq!(equipment::movement_range(AiArchetype::Dreadnaught, kinds.into_iter()), expected);
         }
+    }
+
+    #[test]
+    fn engineless_dread_pins_formation_until_detached() {
+        let mut c=Campaign::default();
+        c.unfit(2,"engine-negative-x").unwrap();
+        c.unfit(2,"engine-positive-x").unwrap();
+        let snap=c.deploy_formed(42,&[1,2]).unwrap();
+        let ids:Vec<_>=snap.units.iter().filter(|u|u.team_id==0).map(|u|u.id).collect();
+        let scout=snap.units.iter().find(|u|u.team_id==0&&u.movement_range>0).unwrap();
+        let target=snap.extraction_zones[0].cells[0].id.parse().unwrap();
+        let status=c.deployment_status().unwrap();
+        assert_eq!(status["formations"][0]["movement_range"],0);
+        let reply=c.submit_formed(1,0,vec![FormationMove{unit_ids:ids,to_cell_id:target}]).unwrap();
+        assert!(matches!(reply,CommandReply::Rejected(RejectedReply{reason:RejectReason::InvalidIntent,..})));
+        assert_eq!(c.revision().unwrap(),0);
+        assert_eq!(c.deployment_status().unwrap(),status);
+        let reply=c.submit_formed(2,0,vec![FormationMove{unit_ids:vec![scout.id],to_cell_id:scout.pos.id.parse().unwrap()}]).unwrap();
+        assert!(matches!(reply,CommandReply::Accepted(_)));
+        assert_eq!(c.deployment_status().unwrap()["formations"].as_array().unwrap().len(),2);
     }
 
     #[test]
