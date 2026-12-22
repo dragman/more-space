@@ -207,6 +207,14 @@ async function waitTurn(page,turn) {
 (async()=>{
  fs.mkdirSync("browser-artifacts",{recursive:true});
  let browser,page;
+ const diagnostics=[];
+ async function tracedPage(options){
+  const p=await browser.newPage(options);
+  await p.context().tracing.start({screenshots:true,snapshots:true,sources:false});
+  p.on('console',m=>diagnostics.push({type:m.type(),text:m.text()}));
+  p.on('pageerror',e=>diagnostics.push({type:'pageerror',text:String(e)}));
+  return p;
+ }
  try {
   const seed=await phase("WASM fixture",extractionSeed);
   const combat=await phase("WASM combat fixture",combatFixture);
@@ -214,7 +222,7 @@ async function waitTurn(page,turn) {
   await phase("standalone preview boot",async()=>{
    // Still verify the old bookmark and real model loading. The complete
    // standalone replay, environments, and screenshots are the full suite.
-   page=await browser.newPage({viewport:{width:960,height:720},deviceScaleFactor:1});
+   page=await tracedPage({viewport:{width:960,height:720},deviceScaleFactor:1});
    const errors=watchErrors(page);
    await page.goto(base+"/sim.html?test=1&testFleet=1&lite=1");
    await page.waitForURL("**/experiment.html?test=1&testFleet=1&lite=1");
@@ -272,7 +280,7 @@ async function waitTurn(page,turn) {
    const mark=name=>{const now=performance.now();console.log(`[smoke] desktop / ${name}: ${((now-checkpoint)/1000).toFixed(1)}s`);checkpoint=now;};
    // Normal desktop renderer, including visual effects and one animated
    // movement. A smaller viewport reduces software-rendering work.
-   page=await browser.newPage({viewport:{width:1024,height:768},deviceScaleFactor:1});
+   page=await tracedPage({viewport:{width:1024,height:768},deviceScaleFactor:1});
    mark("browser page creation");
    const errors=watchErrors(page);
    await page.goto(base+`/campaign.html?seed=${seed}&test=1&testFleet=1&renderer=babylon`);
@@ -339,7 +347,7 @@ async function waitTurn(page,turn) {
   });
   await phase("all-in capital deployment and permanent loss",async()=>{
    const fixture=await capitalPoseFixture();
-   page=await browser.newPage({viewport:{width:960,height:720},deviceScaleFactor:1});
+   page=await tracedPage({viewport:{width:960,height:720},deviceScaleFactor:1});
    const errors=watchErrors(page);
    await page.goto(base+`/campaign-3d.html?seed=${fixture.seed}&test=1&lite=1&testCapitalPose=1&testTargetCell=${fixture.target}`);
    await page.locator("#allInBtn").waitFor();
@@ -376,7 +384,7 @@ async function waitTurn(page,turn) {
    await page.close();
   });
   await phase("continuous exploration until hostile contact",async()=>{
-   page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
+   page=await tracedPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
    const errors=watchErrors(page);
    await page.goto(base+`/campaign-3d.html?seed=${combat.seed}&test=1&testFleet=1&lite=1&testTargetCell=${combat.target}`);
    await page.locator("#deployBtn").tap();
@@ -399,7 +407,7 @@ async function waitTurn(page,turn) {
    await page.close();
   });
   await phase("mobile formation, combat playback and fleet controls",async()=>{
-   page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+   page=await tracedPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
    const errors=watchErrors(page);
    // The compact rival fleets now start well apart. A purposeful five-turn
    // approach to a hunter provides real combat without artificially close spawns.
@@ -483,7 +491,7 @@ async function waitTurn(page,turn) {
   });
   await phase("instant cargo mouse and touch drag",async()=>{
    const {seed,id,required,target}=await cargoFixture();
-   page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+   page=await tracedPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
    const errors=watchErrors(page);
    await page.goto(base+`/campaign-3d.html?seed=${seed}&test=1&testFleet=1&lite=1&testTargetCell=${target}`);
    await page.locator("#deployBtn").tap();
@@ -578,7 +586,14 @@ async function waitTurn(page,turn) {
  } catch(e) {
   // No success screenshots or arbitrary sleeps: only collect visual evidence
   // when a test fails, and bound how long capture can delay a failure.
-  if(page&&!page.isClosed()) await page.screenshot({path:"browser-artifacts/fast-smoke-failure.png",timeout:5000}).catch(()=>{});
+  fs.writeFileSync("browser-artifacts/fast-smoke-console.json",JSON.stringify(diagnostics,null,2));
+  if(page&&!page.isClosed()){
+   const state=await page.evaluate(()=>({url:location.href,scene:{...document.querySelector("#scene")?.dataset},status:document.body.innerText.slice(0,12000)})).catch(e=>({error:String(e)}));
+   fs.writeFileSync("browser-artifacts/fast-smoke-state.json",JSON.stringify(state,null,2));
+   console.error("[smoke] failure state",JSON.stringify(state));
+   await page.screenshot({path:"browser-artifacts/fast-smoke-failure.png",timeout:5000}).catch(()=>{});
+   await page.context().tracing.stop({path:"browser-artifacts/fast-smoke-trace.zip"}).catch(e=>console.error("Trace capture failed",e));
+  }
   throw e;
  } finally { if(browser) await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});
