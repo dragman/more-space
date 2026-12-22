@@ -2,13 +2,19 @@ import { createEquipmentPreview, equipmentKinds } from "./assets/procedural/equi
 import type { ModuleKind } from "./bindings/ModuleKind";
 import { createSalvagePreview } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
-import { Engine, Scene, ArcRotateCamera, Camera, Vector3, Color4, HemisphericLight, DirectionalLight, ShadowGenerator, LoadAssetContainerAsync } from "@babylonjs/core";
+import { Engine, Scene, ArcRotateCamera, Camera, Vector3, Color4, HemisphericLight, DirectionalLight, ShadowGenerator, TransformNode, LoadAssetContainerAsync } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
+import { authoredYaw } from "./ship-component-orientation";
 import { componentGlb } from "./ship-component-glb.mjs";
 import manifest from "./assets/ships/mesh-components.json";
 import scout from "./assets/ships/scout.glb?url";
 import dreadnaught from "./assets/ships/dreadnought.glb?url";
 const assets = { scout, dreadnaught };
+function orientAsset(scene: Scene, roots: readonly import("@babylonjs/core").Node[], hull: keyof typeof authoredYaw) {
+ const visual = new TransformNode("authored-orientation", scene);
+ for (const root of roots) root.parent = visual;
+ visual.rotation.y = authoredYaw[hull];
+}
 const canvas = document.querySelector<HTMLCanvasElement>("#asset")!;
 const engine = new Engine(canvas,true,{preserveDrawingBuffer:true,alpha:true,premultipliedAlpha:false});
 Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKind|`${LootKind}_open`,size:number)=>{
@@ -32,11 +38,13 @@ Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKi
    const bytes=componentGlb(await response.arrayBuffer(),ship);
    const asset=await LoadAssetContainerAsync(bytes,scene,{pluginExtension:".glb"});
    asset.addAllToScene();
+   orientAsset(scene, asset.rootNodes, weapon ? "scout" : "dreadnaught");
    const component=asset.meshes.find(m=>m.name===point.stock_component);
    if(!component)throw Error("Missing stock mesh "+id);
    for(const mesh of asset.meshes)if(mesh!==component&&mesh.getTotalVertices()>0)mesh.setEnabled(false);
   }else if(equipmentKinds.some(kind=>kind===id)){key.intensity=1.8;fill.intensity=.35;createEquipmentPreview(scene,id as ModuleKind);}else if(id!=="scout"&&id!=="dreadnaught"){const open=id.endsWith("_open");createSalvagePreview(scene,(open?id.slice(0,-5):id) as LootKind,open);}else{
   const asset=await LoadAssetContainerAsync(assets[id],scene);asset.addAllToScene();
+  orientAsset(scene, asset.rootNodes, id);
   }
   const meshes=scene.meshes.filter(m=>m.isEnabled()&&m.getTotalVertices()>0);
   if(!meshes.length)throw Error("Empty asset "+id);
