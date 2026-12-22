@@ -142,6 +142,15 @@ impl FormationBody {
         self.geometry.members.iter().enumerate().all(|(i,a)|self.geometry.members[i+1..].iter().all(|b|
             hulls_disjoint(a.dimensions,b.dimensions,b.local.sub(a.local))))
     }
+    /// Exact geometric centroid of member hull centres, independent of the
+    /// lattice navigation reference. Return summed world ticks and divisor
+    /// rather than rounding a potentially fractional centroid onto a hex.
+    #[cfg(test)]
+    fn physical_centroid(&self,pose:BodyPose)->(WorldTicks,usize){
+        let sum=self.geometry.members.iter().fold(WorldTicks{q:0,r:0},|sum,m|
+            sum.add(pose.position.add(m.local.rotated(turns(pose.heading)))));
+        (sum,self.geometry.members.len())
+    }
     pub(super) fn member_positions(&self,pose:BodyPose)->Vec<(u32,WorldTicks)>{
         // Rotate physical centres around the virtual origin. Rebase each
         // member's hull reference cell onto its undirected occupied axis.
@@ -462,6 +471,13 @@ fn singleton_body_preserves_initial_pose_and_checks_transitions() {
             let body = FormationBody::join(&grid,&[&unit],&empty).unwrap();
             assert_eq!(body.pose(),BodyPose::at(origin,heading));
             assert!(body.matches_members(&[&unit]));
+            let (centre,count)=body.physical_centroid(body.pose());
+            assert_eq!(count,1);
+            assert_eq!(centre,WorldTicks::from_cell(origin).add(centre_offset(dimensions,heading)));
+            // Physical centres need not be lattice points.
+            if dimensions.centre_offset_ticks() % CELL_STEP_TICKS as i64 != 0 {
+                assert!(centre.cell().is_none());
+            }
             let occupied:HashSet<_> = unit.footprint.cells_at(origin,heading).collect();
             assert_eq!(body.member_cells(body.pose())[0].2.iter().copied().collect::<HashSet<_>>(),occupied);
             assert!(FormationBody::join(&grid,&[&unit],&HashSet::from([origin])).is_err());
