@@ -791,20 +791,21 @@ impl SimState {
             }
         }
 
+        let loot_count = if campaign { self.config.max_loot.div_ceil(3) } else { self.config.max_loot };
         if let Some(seed)=layout_seed {
             let mut loot_rng=rand_chacha::ChaCha8Rng::seed_from_u64(seed^0xdc11_6d4b_a0eb_33c1);
-            for _ in 0..self.config.max_loot {
+            for _ in 0..loot_count {
                 let pos=self.random_cell(&mut loot_rng);
                 let pos=if campaign { self.free_loot_spawn(pos) } else { Some(pos) };
                 let Some(pos)=pos else {break;};
-                self.spawn_loot(&mut loot_rng,pos,groups.is_some());
+                self.spawn_loot(&mut loot_rng,pos,groups.is_some(), campaign);
             }
         } else {
-            for _ in 0..self.config.max_loot {
+            for _ in 0..loot_count {
                 let pos = self.random_cell(rng);
                 let pos=if campaign { self.free_loot_spawn(pos) } else { Some(pos) };
                 let Some(pos)=pos else {break;};
-                self.spawn_loot(rng, pos, groups.is_some());
+                self.spawn_loot(rng, pos, groups.is_some(), campaign);
             }
         }
     }
@@ -891,8 +892,9 @@ impl SimState {
         self.random_empty_cell_for_unit(rng)
     }
 
-    fn spawn_loot<R: Rng>(&mut self, rng: &mut R, pos: CubeCoord, formed:bool) {
+    fn spawn_loot<R: Rng>(&mut self, rng: &mut R, pos: CubeCoord, formed:bool, campaign:bool) {
         let mut value = rng.gen_range(10..=60);
+        if campaign { value *= 3; }
         let kind=if formed {
             match rng.gen_range(0..10) {0..=4=>LootKind::FloatingCargo,5..=7=>LootKind::SealedContainer,_=>LootKind::MilitaryCache}
         }else{LootKind::FloatingCargo};
