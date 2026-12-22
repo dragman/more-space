@@ -1,7 +1,7 @@
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
 import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, MeshBuilder, Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
-import { ShipModels } from "./ship-models";
+import { ShipModels, type VisualLoadout } from "./ship-models";
 
 export class CapitalInspection {
     readonly canvas=document.createElement("canvas");
@@ -13,6 +13,8 @@ export class CapitalInspection {
     private resizeObserver:ResizeObserver;
     private disposed=false;
     private archetype="";
+    private loadout?:VisualLoadout;
+    private loadoutKey:string|undefined;
     constructor() {
         this.canvas.id="capitalInspection";
         this.canvas.setAttribute("aria-label","3D ship inspection: drag to orbit, scroll or pinch to zoom");
@@ -34,14 +36,18 @@ export class CapitalInspection {
         this.resizeObserver=new ResizeObserver(()=>{if(!this.disposed)this.engine.resize();});
         this.resizeObserver.observe(this.canvas);
         this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected)this.scene.render();});
-        void this.models.load().then(()=>{if(!this.disposed)this.show(this.archetype,true);});
+        void this.models.load().then(()=>{if(!this.disposed)this.show(this.archetype,this.loadout,true);});
     }
-    show(archetype:string,force=false) {
-        if(this.disposed||(!force&&this.archetype===archetype))return;
+    show(archetype:string,loadout?:VisualLoadout,force=false) {
+        const key=JSON.stringify(loadout);
+        if(this.disposed||(!force&&this.archetype===archetype&&this.loadoutKey===key))return;
+        const changedHull=this.archetype!==archetype;
+        this.loadout=loadout;
+        this.loadoutKey=key;
         this.archetype=archetype;
         for(const child of this.root.getChildren())child.dispose();
         this.root.scaling.setAll(archetype==="capital"?4:1);
-        const loaded=this.models.attach(this.root,archetype,true);
+        const loaded=this.models.attach(this.root,archetype,true,undefined,loadout);
         this.canvas.dataset.model=loaded?archetype:"placeholder";
         if(!loaded){
             const length=archetype==="scout"?1.48:3.78;
@@ -50,7 +56,7 @@ export class CapitalInspection {
             const material=new StandardMaterial("inspection-fallback",this.scene);
             material.diffuseColor=new Color3(.38,.50,.62);keel.material=material;
         }
-        if(!force)this.reset();
+        if(!force&&changedHull)this.reset();
     }
     reset(){
         const scale=this.archetype==="capital"?4:1;
