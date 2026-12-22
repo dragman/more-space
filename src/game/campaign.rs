@@ -402,6 +402,10 @@ impl Campaign {
     pub fn deploy_equipment_recovery_fixture(&mut self)->Result<TurnLog,&'static str>{
         self.deploy_roster(597,&[1],Some("equipment"))
     }
+    pub fn deploy_capital_pose_fixture(&mut self)->Result<TurnLog,&'static str>{
+        let capital=self.capital_ship_id.ok_or("no capital ship")?;
+        self.deploy_roster(42,&[capital],Some("capital_pose"))
+    }
     pub fn deploy_combat_fixture(&mut self)->Result<TurnLog,&'static str>{
         self.deploy_roster(42,&[1,2],Some("combat"))
     }
@@ -424,7 +428,7 @@ impl Campaign {
         if self.rivals.is_empty() {
             self.rivals=(1..=RIVAL_OWNERS).map(|id|Self::rival_owner(id as u8)).collect();
         }
-        let max_rivals=if fixture==Some("equipment") {0} else {Game::encounter_team_count(seed).saturating_sub(1)};
+        let max_rivals=if matches!(fixture,Some("equipment"|"capital_pose")) {0} else {Game::encounter_team_count(seed).saturating_sub(1)};
         let mut rosters=BTreeMap::from([(0,roster)]);
         let mut doctrines=BTreeMap::new();
         let mut participants=Vec::new();
@@ -447,6 +451,7 @@ impl Campaign {
         let mut game=Game::new_formed(seed,galaxy_seed,&rosters,Some(&groups),self.module_salvage,&doctrines,Some(rosters.len()));
         if fixture==Some("equipment") {game.equipment_recovery_fixture();}
         if fixture==Some("combat") {game.combat_fixture();}
+        if fixture==Some("capital_pose") {game.capital_pose_fixture();}
         game.identify_faction(0,0);
         for (owner,team,_) in &participants {game.identify_faction(*team,*owner+1);}
         let snapshot = game.snapshot();
