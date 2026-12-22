@@ -110,6 +110,8 @@ impl Game {
 
     pub(crate) fn formation_origin(&self,ids:&[u32])->Option<sim::CellRef>{self.sim.formation_origin(ids)}
 
+    pub(crate) fn preview_reachability(&self,request:&sim::ReachabilityRequest)->Result<sim::ReachabilityPreview,&'static str>{self.sim.preview_reachability(request)}
+
     pub(crate) fn preview_route(&self, request:&sim::RouteRequest)->Result<sim::RoutePreview, &'static str>{self.sim.preview_route(request)}
 
     pub(crate) fn preview_salvage_approach(&self,request:&sim::SalvageApproachRequest)->Result<Option<sim::SalvageApproach>,&'static str>{self.sim.preview_salvage_approach(request)}
