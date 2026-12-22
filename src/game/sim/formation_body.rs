@@ -212,6 +212,11 @@ impl FormationBody {
             |p|self.fits_any(grid,p,blocked),
             |a,h,b,k|self.transition_fits(grid,BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),blocked))
     }
+    pub(super) fn reachable_poses(&self,grid:&Grid,blocked:&HashSet<CubeCoord>,budget:u32)
+        ->std::collections::HashMap<super::navigation::Pose,u32>{
+        super::navigation::reachable_poses_with(grid,self.pose.anchor(),heading_index(self.pose.heading),budget,
+            |a,h,b,k|self.transition_fits(grid,BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),blocked))
+    }
     pub(super) fn route_from_search(&self,target:CubeCoord,arrivals:&std::collections::HashMap<CubeCoord,usize>,
         previous:&std::collections::HashMap<super::navigation::Pose,super::navigation::Pose>)->Option<Vec<BodyPose>>{
         let mut node=(target,*arrivals.get(&target)?);
