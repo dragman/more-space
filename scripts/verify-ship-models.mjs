@@ -219,6 +219,17 @@ try {
     assert.equal(mesh.getTotalIndices(),3*component.triangle_ranges.reduce((n,r)=>n+r[1],0));
     assert.ok(mesh.material?.albedoTexture);
    }
+   const root=asset.rootNodes.find(n=>KHR_materials_variants.GetAvailableVariants(n).includes("Red"));
+   assert.ok(root,name+" missing faction variants");
+   const blue=ship.components.map(c=>asset.meshes.find(m=>m.name===c.id).material);
+   KHR_materials_variants.SelectVariant(root,"Red");
+   for(const [i,c] of ship.components.entries()){
+    const red=asset.meshes.find(m=>m.name===c.id).material;
+    assert.notEqual(red,blue[i]);
+    assert.ok(red.albedoTexture);
+   }
+   KHR_materials_variants.SelectVariant(root,"Blue");
+   for(const [i,c] of ship.components.entries())assert.equal(asset.meshes.find(m=>m.name===c.id).material,blue[i]);
    // Compare every reconstructed world-space vertex against the stock mesh.
    const stock=await LoadAssetContainerAsync(new Uint8Array(source),scene,{pluginExtension:".glb"});
    try {
@@ -260,17 +271,6 @@ try {
      assert.ok(first.isEnabled()&&first.position.equals(saved));
     } finally {a.dispose();b.dispose();}
    } finally {stock.dispose();}
-   const root=asset.rootNodes.find(n=>KHR_materials_variants.GetAvailableVariants(n).includes("Red"));
-   assert.ok(root,name+" missing faction variants");
-   const blue=ship.components.map(c=>asset.meshes.find(m=>m.name===c.id).material);
-   KHR_materials_variants.SelectVariant(root,"Red");
-   for(const [i,c] of ship.components.entries()){
-    const red=asset.meshes.find(m=>m.name===c.id).material;
-    assert.notEqual(red,blue[i]);
-    assert.ok(red.albedoTexture);
-   }
-   KHR_materials_variants.SelectVariant(root,"Blue");
-   for(const [i,c] of ship.components.entries())assert.equal(asset.meshes.find(m=>m.name===c.id).material,blue[i]);
    console.log(name,"component meshes and faction variants loaded");
   } finally {asset.dispose();}
  }
