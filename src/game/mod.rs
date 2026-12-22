@@ -37,6 +37,8 @@ impl Game {
         Self {rng,sim}
     }
 
+    pub(crate) fn combat_fixture(&mut self){self.sim.combat_fixture(&mut self.rng);}
+
     pub(crate) fn equipment_recovery_fixture(&mut self){self.sim.equipment_recovery_fixture(&mut self.rng);}
 
     pub(crate) fn submit_formed(&mut self,command_id:u64,expected_revision:u64,intent:TeamTurnIntent,moves:Vec<formation::FormationMove>,groups:Vec<Vec<u32>>,extraction:Vec<formation::ExtractionOrder>,loot:Vec<formation::LootOrder>)->CommandReply {
