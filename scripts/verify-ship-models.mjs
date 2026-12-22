@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {captureComponentPaint,applyComponentPaint} from "../www/ship-component-materials.mjs";
 import {componentGlb} from "../www/ship-component-glb.mjs";
 import {extractComponent} from "../www/ship-component-geometry.mjs";
 
@@ -230,6 +231,7 @@ try {
    }
    KHR_materials_variants.SelectVariant(root,"Blue");
    for(const [i,c] of ship.components.entries())assert.equal(asset.meshes.find(m=>m.name===c.id).material,blue[i]);
+   const paints=captureComponentPaint(root,ship.components.map(c=>asset.meshes.find(m=>m.name===c.id)),KHR_materials_variants);
    // Compare every reconstructed world-space vertex against the stock mesh.
    const stock=await LoadAssetContainerAsync(new Uint8Array(source),scene,{pluginExtension:".glb"});
    try {
@@ -257,19 +259,18 @@ try {
      const sibling=find(a,"a-",ship.components[1].id);
      assert.ok(first&&second&&sibling);
      assert.equal(first.geometry,second.geometry);
-     const variantRoot=entries=>entries.rootNodes.flatMap(n=>[n,...n.getDescendants(false)])
-      .find(n=>KHR_materials_variants.GetAvailableVariants(n).includes("Red"));
-     const rootA=variantRoot(a), rootB=variantRoot(b);
-     assert.ok(rootA&&rootB);
-     KHR_materials_variants.SelectVariant(rootA,"Red");
-     KHR_materials_variants.SelectVariant(rootB,"Blue");
+     const paint=(entries,prefix,colour)=>applyComponentPaint(
+      ship.components.map(c=>find(entries,prefix,c.id)),colour,paints,m=>m.name.slice(prefix.length));
+     paint(a,"a-","Red");
+     paint(b,"b-","Blue");
      for(const [i,component] of ship.components.entries()){
       const redMesh=find(a,"a-",component.id), blueMesh=find(b,"b-",component.id);
       assert.equal(blueMesh.material,blue[i]);
+      assert.equal(redMesh.material,paints.get("Red").get(component.id));
       assert.notEqual(redMesh.material,blueMesh.material);
       assert.ok(redMesh.material?.albedoTexture);
      }
-     KHR_materials_variants.SelectVariant(rootA,"Blue");
+     paint(a,"a-","Blue");
      for(const [i,component] of ship.components.entries()){
       assert.equal(find(a,"a-",component.id).material,blue[i]);
       assert.equal(find(b,"b-",component.id).material,blue[i]);
