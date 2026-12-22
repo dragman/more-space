@@ -2,11 +2,24 @@ import { createEquipmentPreview, equipmentKinds } from "./assets/procedural/equi
 import type { ModuleKind } from "./bindings/ModuleKind";
 import { createSalvagePreview } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
-import { Engine, Scene, ArcRotateCamera, Camera, Vector3, Color4, HemisphericLight, DirectionalLight, ShadowGenerator, LoadAssetContainerAsync } from "@babylonjs/core";
+import { Engine, Scene, ArcRotateCamera, Camera, Vector3, Color4, HemisphericLight, DirectionalLight, ShadowGenerator, TransformNode, LoadAssetContainerAsync } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
+import { authoredYaw } from "./ship-component-orientation";
+import { componentGlb } from "./ship-component-glb.mjs";
+import manifest from "./assets/ships/mesh-components.json";
 import scout from "./assets/ships/scout.glb?url";
 import dreadnaught from "./assets/ships/dreadnought.glb?url";
 const assets = { scout, dreadnaught };
+// Inventory presentation is independent of the tactical model orientation.
+const stockPreview = {
+ stock_weapon: { hardpoint: "weapon-negative-x", alpha: Math.PI/4, beta: Math.PI/3 },
+ stock_engine: { hardpoint: "engine-negative-x", alpha: -Math.PI/4, beta: Math.PI/3 },
+} as const;
+function orientAsset(scene: Scene, roots: readonly import("@babylonjs/core").Node[], hull: keyof typeof authoredYaw) {
+ const visual = new TransformNode("authored-orientation", scene);
+ for (const root of roots) root.parent = visual;
+ visual.rotation.y = authoredYaw[hull];
+}
 const canvas = document.querySelector<HTMLCanvasElement>("#asset")!;
 const engine = new Engine(canvas,true,{preserveDrawingBuffer:true,alpha:true,premultipliedAlpha:false});
 Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKind|`${LootKind}_open`,size:number)=>{
@@ -20,14 +33,34 @@ Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKi
   const key=new DirectionalLight("key",new Vector3(-1,-2,-1),scene);key.intensity=2.6;
   const rim=new DirectionalLight("rim",new Vector3(1,-.5,1),scene);rim.intensity=.9;
   const bounce=new HemisphericLight("bounce",new Vector3(0,-1,0),scene);bounce.intensity=.18;
-  if(equipmentKinds.some(kind=>kind===id)){key.intensity=1.8;fill.intensity=.35;createEquipmentPreview(scene,id as ModuleKind);}else if(id!=="scout"&&id!=="dreadnaught"){const open=id.endsWith("_open");createSalvagePreview(scene,(open?id.slice(0,-5):id) as LootKind,open);}else{
+  if(id==="stock_weapon"||id==="stock_engine"){
+   const weapon=id==="stock_weapon";
+   const ship=weapon?manifest.ships.scout:manifest.ships.dreadnought;
+   const preference=stockPreview[id];
+   const point=ship.hardpoints.find(p=>p.id===preference.hardpoint&&p.stock_component);
+   if(!point)throw Error("Missing stock component "+id);
+   const response=await fetch(weapon?scout:dreadnaught);
+   if(!response.ok)throw Error("Stock asset fetch failed "+id);
+   const bytes=componentGlb(await response.arrayBuffer(),ship);
+   const asset=await LoadAssetContainerAsync(bytes,scene,{pluginExtension:".glb"});
+   asset.addAllToScene();
+   orientAsset(scene, asset.rootNodes, weapon ? "scout" : "dreadnaught");
+   const component=asset.meshes.find(m=>m.name===point.stock_component);
+   if(!component)throw Error("Missing stock mesh "+id);
+   for(const mesh of asset.meshes)if(mesh!==component&&mesh.getTotalVertices()>0)mesh.setEnabled(false);
+  }else if(equipmentKinds.some(kind=>kind===id)){key.intensity=1.8;fill.intensity=.35;createEquipmentPreview(scene,id as ModuleKind);}else if(id!=="scout"&&id!=="dreadnaught"){const open=id.endsWith("_open");createSalvagePreview(scene,(open?id.slice(0,-5):id) as LootKind,open);}else{
   const asset=await LoadAssetContainerAsync(assets[id],scene);asset.addAllToScene();
+  orientAsset(scene, asset.rootNodes, id);
   }
-  const meshes=scene.meshes.filter(m=>m.getTotalVertices()>0);
+  const meshes=scene.meshes.filter(m=>m.isEnabled()&&m.getTotalVertices()>0);
   if(!meshes.length)throw Error("Empty asset "+id);
   let min=new Vector3(Infinity,Infinity,Infinity),max=new Vector3(-Infinity,-Infinity,-Infinity);
   for(const mesh of meshes){mesh.computeWorldMatrix(true);const b=mesh.getBoundingInfo().boundingBox;min=Vector3.Minimize(min,b.minimumWorld);max=Vector3.Maximize(max,b.maximumWorld);}
   camera.setTarget(min.add(max).scale(.5));
+  // setTarget can rebuild the orbit angles; apply presentation afterwards.
+  const view=id==="stock_weapon"||id==="stock_engine"?stockPreview[id]:{alpha:Math.PI/4,beta:Math.PI/3};
+  camera.alpha=view.alpha;
+  camera.beta=view.beta;
   const radius=max.subtract(min).length()/2;
   camera.radius=radius*4;const extent=radius*1.12;
   camera.orthoLeft=-extent;camera.orthoRight=extent;camera.orthoTop=extent;camera.orthoBottom=-extent;
