@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {componentGlb} from "../www/ship-component-glb.mjs";
 import {extractComponent} from "../www/ship-component-geometry.mjs";
 
 const variantExtension = "KHR_materials_variants";
@@ -197,3 +198,39 @@ for (const [name, ship] of Object.entries(manifest.ships)) {
   name==="scout"?["weapon","weapon"]:name==="dreadnought"?["engine","engine","weapon","weapon","weapon","weapon"]:[]);
  console.log(name, ids.size, "components;", ship.vertex_count, "vertices and", ship.triangle_count, "triangles accounted for;", ship.hardpoints.length, "hardpoints");
 }
+
+ // Load generated components with the actual Babylon glTF loader, not a
+ // second hand-written conversion. NullEngine checks geometry and materials.
+const {NullEngine,Scene,LoadAssetContainerAsync}=await import("@babylonjs/core");
+await import("@babylonjs/loaders/glTF/index.js");
+const {KHR_materials_variants}=await import("@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants.js");
+const engine=new NullEngine();
+const scene=new Scene(engine);
+try {
+ for(const [name,ship] of Object.entries(manifest.ships)){
+  const source=fs.readFileSync(new URL("../www/assets/ships/"+ship.asset,import.meta.url));
+  const generated=componentGlb(source,ship);
+  const asset=await LoadAssetContainerAsync(generated,scene,{pluginExtension:".glb"});
+  try {
+   for(const component of ship.components){
+    const mesh=asset.meshes.find(m=>m.name===component.id);
+    assert.ok(mesh,name+" missing "+component.id);
+    assert.equal(mesh.getTotalVertices(),component.vertex_ranges.reduce((n,r)=>n+r[1],0));
+    assert.equal(mesh.getTotalIndices(),3*component.triangle_ranges.reduce((n,r)=>n+r[1],0));
+    assert.ok(mesh.material?.albedoTexture);
+   }
+   const root=asset.rootNodes.find(n=>KHR_materials_variants.GetAvailableVariants(n).includes("Red"));
+   assert.ok(root,name+" missing faction variants");
+   const blue=ship.components.map(c=>asset.meshes.find(m=>m.name===c.id).material);
+   KHR_materials_variants.SelectVariant(root,"Red");
+   for(const [i,c] of ship.components.entries()){
+    const red=asset.meshes.find(m=>m.name===c.id).material;
+    assert.notEqual(red,blue[i]);
+    assert.ok(red.albedoTexture);
+   }
+   KHR_materials_variants.SelectVariant(root,"Blue");
+   for(const [i,c] of ship.components.entries())assert.equal(asset.meshes.find(m=>m.name===c.id).material,blue[i]);
+   console.log(name,"component meshes and faction variants loaded");
+  } finally {asset.dispose();}
+ }
+} finally {scene.dispose();engine.dispose();}
