@@ -934,10 +934,15 @@ fn extended_footprint_detours_and_execution_matches_preview() {
 #[test]
 fn remote_hull_cell_cannot_cross_map_boundary() {
     let mut sim=make_test_state();
-    sim.units[0].archetype=AiArchetype::Dreadnaught;
-    sim.units[0].hull_dimensions=AiArchetype::Dreadnaught.hull_dimensions();
-    sim.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
-    let preview=sim.preview_route(&RouteRequest{unit_ids:vec![1],targets:vec![pack_id(5,0)]}).unwrap();
+    sim.units[0].archetype=AiArchetype::Capital;
+    sim.units[0].hull_dimensions=AiArchetype::Capital.hull_dimensions();
+    sim.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Capital);
+    sim.units[0].heading=HexHeading::East;
+    sim.units[1].pos=CubeCoord::new(-4,4,0);
+    let body=formation_body::FormationBody::join(&sim.grid,&[&sim.units[0]],&HashSet::new()).unwrap();
+    let target=CubeCoord::new(sim.grid.radius,-sim.grid.radius,0);
+    assert!(HexHeading::ALL.iter().all(|&h|!body.fits(&sim.grid,formation_body::BodyPose::at(target,h),&HashSet::new())));
+    let preview=sim.preview_route(&RouteRequest{unit_ids:vec![1],targets:vec![pack_id(target.x,target.z)]}).unwrap();
     assert!(preview.legs[0].steps.is_none());
 }
 
