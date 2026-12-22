@@ -8,7 +8,7 @@ pub enum Slot { Weapon, Defence, Sensors, Cargo, Propulsion }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../www/bindings/")]
-pub enum ModuleKind { ImprovedWeapon, ReinforcedArmour, AdvancedSensors, CargoExpansion, ImprovedPropulsion }
+pub enum ModuleKind { ImprovedWeapon, ReinforcedArmour, AdvancedSensors, CargoExpansion, ImprovedPropulsion, StockWeapon, StockEngine }
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct ModuleDefinition {
@@ -23,7 +23,9 @@ pub struct ModuleDefinition {
     pub movement: u32,
 }
 
-pub const CATALOGUE: [ModuleDefinition; 5] = [
+pub const CATALOGUE: [ModuleDefinition; 7] = [
+    ModuleDefinition { kind: ModuleKind::StockWeapon, slot: Slot::Weapon, price: 20, asset_key: "weapon/improved", damage: 0, hp: 0, scan: 0, cargo: 0, movement: 0 },
+    ModuleDefinition { kind: ModuleKind::StockEngine, slot: Slot::Propulsion, price: 20, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, movement: 0 },
     ModuleDefinition { kind: ModuleKind::ImprovedWeapon, slot: Slot::Weapon, price: 80, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, movement: 0 },
     ModuleDefinition { kind: ModuleKind::ReinforcedArmour, slot: Slot::Defence, price: 60, asset_key: "defence/reinforced", damage: 0, hp: 8, scan: 0, cargo: 0, movement: 0 },
     ModuleDefinition { kind: ModuleKind::AdvancedSensors, slot: Slot::Sensors, price: 60, asset_key: "sensors/advanced", damage: 0, hp: 0, scan: 2, cargo: 0, movement: 0 },
