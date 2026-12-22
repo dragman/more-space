@@ -389,7 +389,7 @@ impl Campaign {
         if self.capital_ship_id.is_some_and(|id| ids.contains(&id)) {
             return Err("capital ship requires all-in deployment");
         }
-        self.deploy_roster(seed, ids, false)
+        self.deploy_roster(seed, ids, None)
     }
     pub fn deploy_all_in(&mut self, seed:u64, escorts:&[u32])->Result<TurnLog,&'static str> {
         self.require_hangar()?;
@@ -397,12 +397,15 @@ impl Campaign {
         if escorts.contains(&capital) { return Err("capital ship is already included"); }
         let mut ids = escorts.to_vec();
         ids.push(capital);
-        self.deploy_roster(seed, &ids, false)
+        self.deploy_roster(seed, &ids, None)
     }
     pub fn deploy_equipment_recovery_fixture(&mut self)->Result<TurnLog,&'static str>{
-        self.deploy_roster(597,&[1],true)
+        self.deploy_roster(597,&[1],Some("equipment"))
     }
-    fn deploy_roster(&mut self,seed:u64,ids:&[u32],equipment_fixture:bool)->Result<TurnLog,&'static str>{
+    pub fn deploy_combat_fixture(&mut self)->Result<TurnLog,&'static str>{
+        self.deploy_roster(42,&[1,2],Some("combat"))
+    }
+    fn deploy_roster(&mut self,seed:u64,ids:&[u32],fixture:Option<&str>)->Result<TurnLog,&'static str>{
         self.require_hangar()?;
         if ids.is_empty() || ids.len() > MAX_FLEET { return Err("invalid deployment size"); }
         let unique: BTreeSet<_> = ids.iter().copied().collect();
@@ -421,7 +424,7 @@ impl Campaign {
         if self.rivals.is_empty() {
             self.rivals=(1..=RIVAL_OWNERS).map(|id|Self::rival_owner(id as u8)).collect();
         }
-        let max_rivals=if equipment_fixture {0} else {Game::encounter_team_count(seed).saturating_sub(1)};
+        let max_rivals=if fixture==Some("equipment") {0} else {Game::encounter_team_count(seed).saturating_sub(1)};
         let mut rosters=BTreeMap::from([(0,roster)]);
         let mut doctrines=BTreeMap::new();
         let mut participants=Vec::new();
@@ -442,7 +445,8 @@ impl Campaign {
             participants.push((owner,team,ids));
         }
         let mut game=Game::new_formed(seed,galaxy_seed,&rosters,Some(&groups),self.module_salvage,&doctrines,Some(rosters.len()));
-        if equipment_fixture {game.equipment_recovery_fixture();}
+        if fixture==Some("equipment") {game.equipment_recovery_fixture();}
+        if fixture==Some("combat") {game.combat_fixture();}
         game.identify_faction(0,0);
         for (owner,team,_) in &participants {game.identify_faction(*team,*owner+1);}
         let snapshot = game.snapshot();

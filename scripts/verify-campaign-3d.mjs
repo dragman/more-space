@@ -70,9 +70,9 @@ reconcileOrders(queue,[]);assert.equal(queue.size,0);
 // longer implies an automatic shot or instant extraction.
 const {verifyCombatReplay}=await import("./verify-combat-playback.mjs");
 let verifiedCombat=false;
-for(let seed=42;seed<48&&!verifiedCombat;seed++){
+{
  unwrap(wasm.init_campaign());
- let previous=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
+ let previous=unwrap(wasm.campaign_deploy_combat_fixture());
  for(let turn=1;turn<=45&&!unwrap(wasm.campaign_deployment_status()).ready;turn++){
   const reply=unwrap(wasm.campaign_submit_formed(BigInt(turn),BigInt(unwrap(wasm.campaign_revision())),JSON.stringify({moves:[],extraction:[],loot:[]})));
   const current=reply.resolved_turn;
