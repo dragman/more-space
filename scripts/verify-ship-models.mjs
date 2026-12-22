@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {extractComponent} from "../www/ship-component-geometry.mjs";
 
 const variantExtension = "KHR_materials_variants";
 for (const [name, length, maxWidth, emissive] of [
@@ -101,6 +102,14 @@ for (const [name, ship] of Object.entries(manifest.ships)) {
   }
   return entries;
  }
+ // Decode every authored attribute, not just positions, for extraction parity.
+ const attributes = Object.fromEntries(Object.entries(p.attributes).map(([semantic,index])=>{
+  const accessor=gltf.accessors[index];
+  const size={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[accessor.type];
+  assert.ok(size);
+  const values=readAccessor(index,accessor.type,{5126:[4,"readFloatLE"],5121:[1,"readUInt8"],5123:[2,"readUInt16LE"],5120:[1,"readInt8"],5122:[2,"readInt16LE"],5125:[4,"readUInt32LE"]},size);
+  return [semantic,{data:Float64Array.from(values.flat()),size}];
+ }));
  const vertexOwner = new Array(positions.length).fill(undefined);
  const triangleOwner = new Array(ship.triangle_count).fill(undefined);
  const ids = new Set();
@@ -111,6 +120,18 @@ for (const [name, ship] of Object.entries(manifest.ships)) {
   assert.ok(["structure", "equipment"].includes(component.kind));
   const vertices = claim(component.vertex_ranges, vertexOwner, id);
   const triangles = claim(component.triangle_ranges, triangleOwner, id);
+  const extracted=extractComponent(component,attributes,indices);
+  assert.equal(extracted.indices.length,triangles.length*3);
+  for(const [i,t] of triangles.entries()){
+   for(let corner=0;corner<3;corner++){
+    const source=indices[t*3+corner], local=extracted.indices[i*3+corner];
+    assert.equal(vertices[local],source);
+    for(const [semantic,{data,size}] of Object.entries(attributes)){
+     assert.deepEqual(extracted.attributes[semantic].data.subarray(local*size,(local+1)*size),
+      data.subarray(source*size,(source+1)*size),id+" "+semantic+" extraction parity");
+    }
+   }
+  }
   const referenced = new Set(triangles.flatMap(t => indices.slice(t * 3, t * 3 + 3)));
   assert.deepEqual(referenced, new Set(vertices), id + " triangle/vertex membership mismatch");
   for (let axis = 0; axis < 3; axis++) {
