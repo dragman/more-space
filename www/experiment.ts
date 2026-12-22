@@ -1180,6 +1180,23 @@ function observePersistentVisuals(){
  previousVisualFrame=current;previousVisualTurn=log.turn;
  canvas.dataset.testVisualContinuity=JSON.stringify({checks:continuityChecks,failures:continuityFailures});
 }
+// Test bounds are root-local, so movement and camera changes cannot alter them.
+// Measure actual fitted geometry once per model attachment, not once per frame.
+function measureTestModelBounds(root:TransformNode){
+ const inverse=root.computeWorldMatrix(true).clone().invert();
+ const min=new Vector3(Infinity,Infinity,Infinity),max=new Vector3(-Infinity,-Infinity,-Infinity);
+ for(const mesh of root.getChildMeshes(false)){
+  const positions=mesh.getVerticesData(VertexBuffer.PositionKind);
+  if(!positions)continue;
+  const transform=mesh.computeWorldMatrix(true).multiply(inverse);
+  for(let i=0;i<positions.length;i+=3){
+   const point=Vector3.TransformCoordinates(Vector3.FromArray(positions,i),transform);
+   min.minimizeInPlace(point);max.maximizeInPlace(point);
+  }
+ }
+ return {width:max.x-min.x,length:max.z-min.z,centreX:(max.x+min.x)/2,centreZ:(max.z+min.z)/2,bottom:min.y};
+}
+const testModelBounds=new WeakMap<TransformNode,{model:unknown;bounds:ReturnType<typeof measureTestModelBounds>}>();
 engine.runRenderLoop(()=>{
  tickKeyboardCamera();
  try{tickPlayback(performance.now());}
@@ -1256,18 +1273,12 @@ engine.runRenderLoop(()=>{
    })));
    canvas.dataset.testModelBounds=JSON.stringify(Object.fromEntries([...units].flatMap(([id,root])=>{
     if(!root.metadata?.shipModel)return [];
-    const inverse=root.computeWorldMatrix(true).clone().invert();
-    const min=new Vector3(Infinity,Infinity,Infinity),max=new Vector3(-Infinity,-Infinity,-Infinity);
-    for(const mesh of root.getChildMeshes(false)){
-     const positions=mesh.getVerticesData(VertexBuffer.PositionKind);
-     if(!positions)continue;
-     const transform=mesh.computeWorldMatrix(true).multiply(inverse);
-     for(let i=0;i<positions.length;i+=3){
-      const point=Vector3.TransformCoordinates(Vector3.FromArray(positions,i),transform);
-      min.minimizeInPlace(point);max.maximizeInPlace(point);
-     }
-    }
-    return [[id,{width:max.x-min.x,length:max.z-min.z,centreX:(max.x+min.x)/2,centreZ:(max.z+min.z)/2,bottom:min.y}]];
+    // ShipModels.attach replaces root.metadata whenever it installs a new visual.
+    const cached=testModelBounds.get(root);
+    if(cached&&cached.model===root.metadata)return [[id,cached.bounds]];
+    const bounds=measureTestModelBounds(root);
+    testModelBounds.set(root,{model:root.metadata,bounds});
+    return [[id,bounds]];
    })));
    canvas.dataset.testModelPoses=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>{
     const p=root.getAbsolutePosition();
