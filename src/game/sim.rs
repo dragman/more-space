@@ -1484,13 +1484,11 @@ impl SimState {
             return Some(CellRef::from_coord(&body.pose().anchor()));
         }
         // Use the same alignment and physical pivot as route construction.
-        // Singletons still use legacy routing until the resolver is migrated.
-        if members.len()>1 {
+        {
             let blocked=self.movement_blockers(&key,BlockerKnowledge::Preview(members[0].team_id));
             return self.body_for_members(&members,&blocked).ok()
                 .map(|body|CellRef::from_coord(&body.pose().anchor()));
         }
-        Some(CellRef::from_coord(&members[0].pos))
     }
 
     // Attrition changes geometry but must not move the surviving formation.
@@ -1498,7 +1496,7 @@ impl SimState {
         let live:std::collections::HashSet<_>=self.units.iter().filter(|u|u.hp>0).map(|u|u.id).collect();
         for (mut ids,mut body) in std::mem::take(&mut self.formation_bodies){
             let old_len=ids.len();ids.retain(|id|live.contains(id));
-            if ids.len()<2{continue;}
+            if ids.is_empty(){continue;}
             if ids.len()!=old_len{body.retain_members(&live);}
             self.formation_bodies.insert(ids,body);
         }
@@ -1528,7 +1526,7 @@ impl SimState {
                 events.push(SimEvent::UnitDecision{unit_id:self.units[i].id,intent:meta.as_ref().map_or(DecisionIntent::Advance,|m|m.intent_kind),reason:meta.map_or_else(||"formation move".to_string(),|m|m.reason),target:Some(CellRef::from_coord(&target))});
             }
             if budget==0{continue;}
-            if members.len()>1 {
+            {
                 let blocked=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Actual);
                 let known=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Preview(self.units[members[0]].team_id));
                 let refs:Vec<_>=members.iter().map(|&i|&self.units[i]).collect();
@@ -1558,34 +1556,7 @@ impl SimState {
                 }
                 continue;
             }
-            let Some(route)=plan.and_then(|p|p.legs.into_iter().next()).and_then(|leg|leg.steps) else {continue;};
-            let origin=formation::anchor(&members.iter().map(|&i|self.units[i].pos).collect::<Vec<_>>());
-            let footprint=FormationFootprint::new(origin,members.iter().map(|&i| &self.units[i]));
-            let blocked=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Actual);
-            let mut pose=occupancy::INITIAL_POSE;
-            for step in route.into_iter().take(movement_steps(budget)) {
-                let target_anchor=CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r);
-                let positions:Vec<_>=members.iter().map(|&i|self.units[i].pos).collect();
-                let anchor=formation::anchor(&positions);
-                let next_pose=FormationFootprint::step_pose(anchor,target_anchor);
-                let after=step.turn_after_move.unwrap_or(false);
-                if !footprint.transition_fits_order(&self.grid,anchor,pose,target_anchor,next_pose,&blocked,after){break;}
-                // All formation members use the same phase timing, including
-                // scouts and members already facing the travel heading.
-                let shared_turn=(members.len()>1&&footprint.is_extended()
-                    &&members.iter().any(|&i|self.units[i].heading!=HexHeading::ALL[next_pose])).then_some(after);
-                pose=next_pose;
-                let delta=(step.cell.q-anchor.x,-step.cell.q-step.cell.r-anchor.y,step.cell.r-anchor.z);
-                let destinations:Vec<_>=positions.iter().map(|c|CubeCoord::new(c.x+delta.0,c.y+delta.1,c.z+delta.2)).collect();
-                // Validate every destination before changing any position.
-                for (&i,next) in members.iter().zip(destinations) {
-                    let unit=&mut self.units[i];
-                    let from=unit.pos;let from_heading=unit.heading;
-                    unit.heading=HexHeading::from_step(&from,&next).expect("adjacent formation step");
-                    unit.pos=next;
-                    events.push(SimEvent::UnitMoved{unit_id:unit.id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&next),from_heading,to_heading:unit.heading,movement_range:unit.stats.movement_range,formation_turn_after_move:shared_turn,formation_motion:None});
-                }
-            }
+
         }
         moved
     }
