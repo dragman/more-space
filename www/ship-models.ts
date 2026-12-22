@@ -3,6 +3,7 @@
 import { AbstractMesh, AssetContainer, LoadAssetContainerAsync, Scene, TransformNode, Vector3 } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
 import { KHR_materials_variants } from "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants";
+import { authoredYaw } from "./ship-component-orientation";
 import { componentGlb } from "./ship-component-glb.mjs";
 import { captureComponentPaint, applyComponentPaint } from "./ship-component-materials.mjs";
 import manifest from "./assets/ships/mesh-components.json";
@@ -19,9 +20,9 @@ import type { HullDimensions } from "./bindings/HullDimensions";
 
 // Orientation corrections belong to the authored assets, not tactical poses.
 const models={
-    scout:{url:scoutUrl,yaw:Math.PI,ship:manifest.ships.scout},
-    dreadnaught:{url:dreadnoughtUrl,yaw:Math.PI,ship:manifest.ships.dreadnought},
-    capital:{url:capitalUrl,yaw:0,ship:manifest.ships.capital},
+    scout:{url:scoutUrl,yaw:authoredYaw.scout,ship:manifest.ships.scout},
+    dreadnaught:{url:dreadnoughtUrl,yaw:authoredYaw.dreadnaught,ship:manifest.ships.dreadnought},
+    capital:{url:capitalUrl,yaw:authoredYaw.capital,ship:manifest.ships.capital},
 };
 type Hull=keyof typeof models;
 
