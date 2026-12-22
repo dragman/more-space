@@ -1,13 +1,11 @@
 //! Deterministic routing over formation anchors and extended hull poses. A node is traversable only if
 //! every member's translated footprint fits. Planning never consults hidden
 //! contacts; execution checks actual occupancy before committing each step.
-use super::{BlockerKnowledge, CellRef, CubeCoord, FormationFootprint, Grid, HexHeading, SimState, Unit, cube_distance};
+use super::{BlockerKnowledge, CellRef, CubeCoord, Grid, HexHeading, SimState, Unit, cube_distance};
 use super::formation_body::{BodyPose,FormationBody};
-use crate::hex::{travel_ticks, CELL_STEP_TICKS};
-use super::occupancy::INITIAL_POSE;
+use super::occupancy::heading_index;
 use serde::{Deserialize, Serialize};
-use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Deserialize)]
 pub struct RouteRequest {
@@ -52,40 +50,6 @@ pub struct RoutePreview {
     pub legs: Vec<RouteLeg>,
 }
 
-pub(super) fn path(grid: &Grid, origin: CubeCoord, target: CubeCoord, fits: impl Fn(CubeCoord) -> bool) -> Option<Vec<CubeCoord>> {
-    if origin == target { return Some(Vec::new()); }
-    if !fits(target) { return None; }
-    let mut open = BinaryHeap::new();
-    let mut costs = HashMap::from([(origin, 0u64)]);
-    let mut previous = HashMap::new();
-    let h = travel_ticks(&origin, &target);
-    open.push(Reverse((h, h, origin.x, origin.z, 0u64)));
-    while let Some(Reverse((_, _, x, z, cost))) = open.pop() {
-        let current = CubeCoord::new(x, -x-z, z);
-        if costs.get(&current) != Some(&cost) { continue; }
-        if current == target {
-            let mut route = Vec::new();
-            let mut node = target;
-            while node != origin {
-                route.push(node);
-                node = previous[&node];
-            }
-            route.reverse();
-            return Some(route);
-        }
-        for next in grid.neighbors(&current) {
-            let g = cost + CELL_STEP_TICKS;
-            if !fits(next) || costs.get(&next).is_some_and(|old| *old <= g) { continue; }
-            costs.insert(next, g);
-            previous.insert(next, current);
-            let h = travel_ticks(&next, &target);
-            // Prefer progress towards the goal, then stable axial ordering.
-            open.push(Reverse((g+h, h, next.x, next.z, g)));
-        }
-    }
-    None
-}
-
 /// A deterministic shortest-path traversal of (anchor, arrival heading).
 /// All steps cost the same. Target-independent ordering lets extraction
 /// evaluate multiple destinations with the same traversal that movement uses.
@@ -111,7 +75,7 @@ pub(super) fn search_poses_with(grid:&Grid,origin:CubeCoord,start_pose:usize,tar
         let mut neighbors=grid.neighbors(&current);
         neighbors.sort_by_key(|p|(p.x,p.z));
         for next in neighbors{
-            let next_pose=FormationFootprint::step_pose(current,next);
+            let next_pose=heading_index(HexHeading::from_step(&current,&next).expect("adjacent body step"));
             let node=(next,next_pose);
             if visited.contains(&node)
                 ||!transition_fits(current,pose,next,next_pose){continue;}
@@ -121,32 +85,6 @@ pub(super) fn search_poses_with(grid:&Grid,origin:CubeCoord,start_pose:usize,tar
         }
     }
     (arrivals,previous)
-}
-
-fn search_poses(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCoord>,
-    origin:CubeCoord,start_pose:usize,targets:&[CubeCoord])
-    ->(HashMap<CubeCoord,usize>,HashMap<Pose,Pose>){
-    search_poses_with(grid,origin,start_pose,targets,|p|footprint.fits_any(grid,p,blocked),
-        |a,pose,b,next|footprint.transition_fits(grid,a,pose,b,next,blocked))
-}
-
-pub(super) fn pose_arrivals(grid:&Grid,footprint:&FormationFootprint,blocked:&HashSet<CubeCoord>,
-    origin:CubeCoord,targets:&[CubeCoord])->HashMap<CubeCoord,usize>{
-    search_poses(grid,footprint,blocked,origin,INITIAL_POSE,targets).0
-}
-
-pub(super) fn pose_path(grid:&Grid, footprint:&FormationFootprint, blocked:&HashSet<CubeCoord>,
-    origin:CubeCoord, start_pose:usize,target:CubeCoord)->Option<Vec<(CubeCoord,usize)>>{
-    if !footprint.is_extended(){
-        let route=path(grid,origin,target,|p|footprint.fits(grid,p,blocked))?;
-        let mut from=origin;
-        return Some(route.into_iter().map(|p|{let h=FormationFootprint::step_pose(from,p);from=p;(p,h)}).collect());
-    }
-    let (arrivals,previous)=search_poses(grid,footprint,blocked,origin,start_pose,&[target]);
-    let mut node=(target,*arrivals.get(&target)?);
-    let mut route=Vec::new();
-    while node!=(origin,start_pose){route.push(node);node=previous[&node];}
-    route.reverse();Some(route)
 }
 
 // Shared interaction planner. Reach is a property of the resolved group
@@ -293,30 +231,3 @@ impl SimState {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hex::cube_distance;
-    fn c(q:i32,r:i32)->CubeCoord { CubeCoord::new(q,-q-r,r) }
-    #[test]
-    fn takes_shortest_detour_and_is_deterministic() {
-        let grid=Grid::new(4);
-        let fits=|p| p!=c(1,0);
-        let route=path(&grid,c(0,0),c(2,0),fits).unwrap();
-        assert_eq!(route.len(),3);
-        assert_eq!(route.last(),Some(&c(2,0)));
-        assert!(route.iter().all(|&p|fits(p)));
-        assert!(std::iter::once(c(0,0)).chain(route.iter().copied()).zip(route.iter()).all(|(a,b)|cube_distance(&a,b)==1));
-        assert_eq!(path(&grid,c(0,0),c(2,0),fits),Some(route));
-    }
-    #[test]
-    fn footprint_and_unreachable_destination() {
-        let grid=Grid::new(3);
-        let fits=|p:CubeCoord| [p,c(p.x+1,p.z)].iter().all(|v|grid.in_bounds(v)&&*v!=c(2,0));
-        assert!(path(&grid,c(0,0),c(3,0),fits).is_none());
-        assert!(path(&grid,c(0,0),c(1,0),fits).is_none());
-        let route=path(&grid,c(0,0),c(1,1),fits).unwrap();
-        assert!(route.iter().all(|&p|fits(p)));
-        assert_eq!(path(&grid,c(0,0),c(0,0),fits),Some(vec![]));
-    }
-}

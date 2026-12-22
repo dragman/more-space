@@ -451,15 +451,15 @@ fn navigation_traces_are_repeatable_and_safe_large_singleton() {
     let target = c(3, 0);
     let mut capital = unit(1, 0, AiArchetype::Dreadnaught, origin, HexHeading::East);
     capital.set_hull_dimensions(HullDimensions { length: 4, width: 3 });
-    let body = occupancy::FormationFootprint::new(origin, [&capital]);
     let empty = HashSet::new();
-    let route = navigation::pose_path(&grid, &body, &empty, origin,
-        occupancy::INITIAL_POSE, target).expect("large hull can navigate open space");
+    let body = super::formation_body::FormationBody::join(&grid, &[&capital], &empty).unwrap();
+    let (arrivals,previous)=body.search(&grid,&empty,&[target]);
+    let route=body.route_from_search(target,&arrivals,&previous).expect("large hull can navigate open space");
     assert!(!route.is_empty());
     let wall: HashSet<_> = (-12..=12).map(|r| c(0,r))
         .filter(|p| grid.in_bounds(p)).collect();
-    assert!(navigation::pose_path(&grid, &body, &wall, origin,
-        occupancy::INITIAL_POSE, target).is_none(), "large hull cannot cross solid wall");
+    let (arrivals,_)=body.search(&grid,&wall,&[target]);
+    assert!(!arrivals.contains_key(&target), "large hull cannot cross solid wall");
 }
 
 #[cfg(test)]
