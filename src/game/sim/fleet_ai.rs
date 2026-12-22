@@ -247,7 +247,6 @@ impl SimState {
             return (holds,meta);
         }
         let positions: Vec<_> = members.iter().map(|u| u.pos).collect();
-        let centroid = formation::anchor(&positions);
         let visible = |p| self.is_directly_visible(team, p);
         let contacts: Vec<_> = self
             .units
@@ -256,7 +255,13 @@ impl SimState {
             .collect();
         let occupied = self.movement_blockers(&ids, BlockerKnowledge::FleetAi(team));
         let body=self.body_for_members(&members,&occupied).ok();
-        let anchor=body.as_ref().map_or(centroid,|b|b.pose().anchor());
+        let Some(anchor)=body.as_ref().map(|b|b.pose().anchor()) else {
+            // No legal body pose: do not invent a navigation origin.
+            let meta=ids.iter().map(|&id|(id,IntentMeta{
+                intent_kind:DecisionIntent::Wander,reason:"fleet has no legal body pose".into(),target:None
+            })).collect();
+            return (holds,meta);
+        };
         let fits = |p| body.as_ref().is_some_and(|b|b.fits_any(&self.grid,p,&occupied));
         let range = members
             .iter()

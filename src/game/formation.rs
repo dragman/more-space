@@ -1,6 +1,5 @@
 //! Expedition formations are independent of persistent loadout groups.
 //! Formations always partition the living deployed units; a singleton is valid.
-use crate::hex::CubeCoord;
 use super::sim::{CellRef, UnitView};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -102,19 +101,6 @@ impl FormationBook {
     }
 }
 
-/// Integer cube rounding of the centroid, using translation-invariant floor
-/// rounding at ties so translating every member also translates the anchor.
-pub(crate) fn anchor(positions:&[CubeCoord])->CubeCoord {
-    assert!(!positions.is_empty());
-    let n=positions.len() as i32;
-    let sums=[positions.iter().map(|p|p.x).sum::<i32>(),positions.iter().map(|p|p.y).sum(),positions.iter().map(|p|p.z).sum()];
-    let mut rounded=sums.map(|s|(s*2+n).div_euclid(2*n));
-    let errors=[(rounded[0]*n-sums[0]).abs(),(rounded[1]*n-sums[1]).abs(),(rounded[2]*n-sums[2]).abs()];
-    let i=if errors[0]>=errors[1]&&errors[0]>=errors[2]{0}else if errors[1]>=errors[2]{1}else{2};
-    rounded[i]=-rounded[(i+1)%3]-rounded[(i+2)%3];
-    CubeCoord::new(rounded[0],rounded[1],rounded[2])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,12 +117,5 @@ mod tests {
         book.retain_live(&BTreeSet::from([1,4]));
         assert_eq!(book.groups.values().flatten().copied().collect::<BTreeSet<_>>(),BTreeSet::from([1,4]));
         assert!(book.regroup(&[99]).is_err());
-    }
-    #[test]
-    fn anchor_moves_with_formation_at_rounding_ties() {
-        let a=[CubeCoord::new(-2,1,1),CubeCoord::new(-1,0,1)];
-        let b=a.map(|p|CubeCoord::new(p.x+1,p.y-1,p.z));
-        let old=anchor(&a);let new=anchor(&b);
-        assert_eq!(new,CubeCoord::new(old.x+1,old.y-1,old.z));
     }
 }
