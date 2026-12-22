@@ -10,6 +10,10 @@ import capitalUrl from "./assets/ships/capital.glb?url";
 import scoutUrl from "./assets/ships/scout.glb?url";
 import dreadnoughtUrl from "./assets/ships/dreadnought.glb?url";
 
+import { buildEquipment } from "./assets/procedural/equipment-kit";
+import { createSalvageMaterials } from "./assets/procedural/materials";
+export type VisualLoadout = Readonly<Record<string, {kind:string}>>;
+
 import { WORLD_UNIT_TO_SCENE } from "./spatial";
 import type { HullDimensions } from "./bindings/HullDimensions";
 
@@ -47,7 +51,7 @@ export class ShipModels {
         }));
         return this.assets.size;
     }
-    attach(root:TransformNode,archetype:string,friendly:boolean,dimensions?:HullDimensions):boolean{
+    attach(root:TransformNode,archetype:string,friendly:boolean,dimensions?:HullDimensions,loadout?:VisualLoadout):boolean{
         const model=this.assets.get(archetype as Hull);
         if(!model||this.disposed)return false;
         const {asset,paints}=model;
@@ -87,6 +91,26 @@ export class ShipModels {
             const centre=min.add(max).scale(.5);
             // The tactical root already hovers .35 scene units above the grid.
             visual.position.set(-centre.x*scale,-min.y*scale,-centre.z*scale);
+        }
+        if(loadout){
+            const ship=models[archetype as Hull].ship;
+            for(const point of ship.hardpoints){
+                const fitted=loadout[point.id];
+                if(point.stock_component){
+                    meshes.find(m=>m.name===prefix+point.stock_component)?.setEnabled(!!fitted);
+                }else if(fitted && point.slot==="weapon"){
+                    const parent=meshes.find(m=>m.name===prefix+point.parent_component);
+                    if(!parent)throw new Error("Missing hardpoint parent");
+                    const component=ship.components.find(c=>c.id===point.parent_component)!;
+                    const equipment=buildEquipment(this.scene,fitted.kind==="improved_weapon"?"improved_weapon":"stock_weapon",createSalvageMaterials(this.scene)).root;
+                    equipment.parent=parent;
+                    equipment.position.copyFrom(Vector3.FromArray(point.position).subtract(Vector3.FromArray(component.pivot)));
+                    // Procedural weapons point +X; authored dorsal mounts point -Z.
+                    equipment.rotation.y=Math.PI/2;
+                    equipment.scaling.setAll(.4);
+                    equipment.metadata={hardpointId:point.id};
+                }
+            }
         }
         visual.parent=root;
         for(const node of old)node.dispose();
