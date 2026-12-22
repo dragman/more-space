@@ -4,6 +4,8 @@ import { createSalvagePreview } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
 import { Engine, Scene, ArcRotateCamera, Camera, Vector3, Color4, HemisphericLight, DirectionalLight, ShadowGenerator, LoadAssetContainerAsync } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
+import { componentGlb } from "./ship-component-glb.mjs";
+import manifest from "./assets/ships/mesh-components.json";
 import scout from "./assets/ships/scout.glb?url";
 import dreadnaught from "./assets/ships/dreadnought.glb?url";
 const assets = { scout, dreadnaught };
@@ -20,10 +22,23 @@ Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKi
   const key=new DirectionalLight("key",new Vector3(-1,-2,-1),scene);key.intensity=2.6;
   const rim=new DirectionalLight("rim",new Vector3(1,-.5,1),scene);rim.intensity=.9;
   const bounce=new HemisphericLight("bounce",new Vector3(0,-1,0),scene);bounce.intensity=.18;
-  if(equipmentKinds.some(kind=>kind===id)){key.intensity=1.8;fill.intensity=.35;createEquipmentPreview(scene,id as ModuleKind);}else if(id!=="scout"&&id!=="dreadnaught"){const open=id.endsWith("_open");createSalvagePreview(scene,(open?id.slice(0,-5):id) as LootKind,open);}else{
+  if(id==="stock_weapon"||id==="stock_engine"){
+   const weapon=id==="stock_weapon";
+   const ship=weapon?manifest.ships.scout:manifest.ships.dreadnought;
+   const point=ship.hardpoints.find(p=>p.slot===(weapon?"weapon":"engine")&&p.stock_component);
+   if(!point)throw Error("Missing stock component "+id);
+   const response=await fetch(weapon?scout:dreadnaught);
+   if(!response.ok)throw Error("Stock asset fetch failed "+id);
+   const bytes=componentGlb(await response.arrayBuffer(),ship);
+   const asset=await LoadAssetContainerAsync(bytes,scene,{pluginExtension:".glb"});
+   asset.addAllToScene();
+   const component=asset.meshes.find(m=>m.name===point.stock_component);
+   if(!component)throw Error("Missing stock mesh "+id);
+   for(const mesh of asset.meshes)if(mesh!==component&&mesh.getTotalVertices()>0)mesh.setEnabled(false);
+  }else if(equipmentKinds.some(kind=>kind===id)){key.intensity=1.8;fill.intensity=.35;createEquipmentPreview(scene,id as ModuleKind);}else if(id!=="scout"&&id!=="dreadnaught"){const open=id.endsWith("_open");createSalvagePreview(scene,(open?id.slice(0,-5):id) as LootKind,open);}else{
   const asset=await LoadAssetContainerAsync(assets[id],scene);asset.addAllToScene();
   }
-  const meshes=scene.meshes.filter(m=>m.getTotalVertices()>0);
+  const meshes=scene.meshes.filter(m=>m.isEnabled()&&m.getTotalVertices()>0);
   if(!meshes.length)throw Error("Empty asset "+id);
   let min=new Vector3(Infinity,Infinity,Infinity),max=new Vector3(-Infinity,-Infinity,-Infinity);
   for(const mesh of meshes){mesh.computeWorldMatrix(true);const b=mesh.getBoundingInfo().boundingBox;min=Vector3.Minimize(min,b.minimumWorld);max=Vector3.Maximize(max,b.maximumWorld);}
