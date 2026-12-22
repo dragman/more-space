@@ -418,6 +418,21 @@ impl SimState {
         self.update_contact_memory();
     }
 
+    pub(crate) fn combat_fixture<R:Rng>(&mut self,rng:&mut R) {
+        self.loot.clear();
+        let scout=self.units.iter().find(|u|u.team_id==0).expect("fixture scout");
+        let origin=scout.pos;
+        let range=scout.weapon_profile().range;
+        let enemy=self.units.iter().find(|u|u.team_id!=0).expect("fixture rival");
+        let id=enemy.id;
+        let blocked=self.movement_blockers(&[id],BlockerKnowledge::Actual);
+        let pos=self.grid.cells.iter().map(|c|c.coord).filter(|p|within_travel_range(&origin,p,range)&&enemy.footprint.fits(&self.grid,*p,enemy.heading,&blocked)).min_by_key(|p|(cube_distance(&origin,p),p.x,p.z)).expect("combat fixture placement");
+        self.units.iter_mut().find(|u|u.id==id).unwrap().pos=pos;
+        self.formation_bodies.clear();
+        self.initialize_starting_beliefs(rng);
+        self.update_contact_memory();
+    }
+
     pub(crate) fn identify_faction(&mut self,team:TeamId,owner:usize){
         if let Some(state)=self.teams.iter_mut().find(|t|t.view.id==team){
             let (name,color)=TEAM_PALETTE[owner%TEAM_PALETTE.len()].clone();
