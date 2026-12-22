@@ -405,9 +405,9 @@ const recalc=(rebuildGrid=true)=>{
  chargingGrid=makeGrid("charging-drives",friendly().filter(u=>chargeState(u.id)?.zone_id!=null).map(u=>u.pos),new Color3(.3,1,.95),.20);
  canvas.dataset.chargingCount=String(friendly().filter(u=>chargeState(u.id)?.zone_id!=null).length);
  if(rebuildGrid)syncSensorGrid();
- // Shape and colour distinguish open, non-empty containers from sealed ones.
+ // Keep opened containers visible even after their contents have been claimed.
  const confirmed=new Map<string,{pos:Cell;open:boolean;kind:LootKind}>();
- for(const l of log.loot.filter(l=>!l.claimed&&visible.has(l.pos.id))){
+ for(const l of log.loot.filter(l=>(!l.claimed||(!!campaign&&l.id===l.container_id))&&visible.has(l.pos.id))){
   const open=!!campaign&&l.progress>=l.required;
   const existing=confirmed.get(l.pos.id);
   confirmed.set(l.pos.id,{pos:l.pos,open:open||!!existing?.open,kind:existing?.kind??l.kind});
@@ -450,7 +450,7 @@ function mark(c:Cell|undefined){
  const belief=log.beliefs?.find(b=>b.team_id===0)?.cells.find(b=>b.cell_id===c.id);
  const salvage=visible.has(c.id)?log.loot.filter(l=>!l.claimed&&l.pos.id===c.id):[];
  const open=salvage.filter(l=>l.progress>=l.required);
- const salvageLabel=salvage.length?" · "+(open.length?open.length+" revealed items · Open container":"Sealed salvage"):"";
+ const salvageLabel=salvage.length?" · "+(open.length?open.length+" revealed items · Open container":"Sealed salvage") : (visible.has(c.id)&&log.loot.some(l=>l.id===l.container_id&&l.claimed&&l.pos.id===c.id)?" · Empty container":"");
  hover.textContent="q "+c.q+" · r "+c.r+(!orderable(c)?" · Manoeuvre clearance (no destinations)":"")+(visible.has(c.id)?" · directly observed":" · outside visual range")+
   (zoneByCell.has(c.id)?" · Extraction zone "+zoneByCell.get(c.id):"")+salvageLabel+
   (!campaign&&belief?" · enemy "+Math.round(belief.enemy*100)+"% · salvage "+Math.round(belief.loot*100)+"%":"");
