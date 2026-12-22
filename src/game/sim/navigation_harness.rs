@@ -552,6 +552,6 @@ fn navigation_traces_are_repeatable_and_safe_capital_breakaway() {
     sim.formation_moves = vec![FormationMove { unit_ids: vec![2],
         to_cell_id: pack_id(target.x, target.z) }];
     sim.move_formations(&mut Vec::new());
-    assert_eq!(sim.units.iter().find(|u| u.id == 2).unwrap().pos, target);
+    assert_eq!(sim.formation_bodies.get(&vec![2]).unwrap().pose().anchor(), target);
     assert_eq!(collisions(&sim.grid, &sim.units), 0);
 }
