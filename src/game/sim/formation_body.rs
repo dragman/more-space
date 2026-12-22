@@ -212,6 +212,11 @@ impl FormationBody {
             |p|self.fits_any(grid,p,blocked),
             |a,h,b,k|self.transition_fits(grid,BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),blocked))
     }
+    pub(super) fn reachable_poses(&self,grid:&Grid,blocked:&HashSet<CubeCoord>,budget:u32)
+        ->std::collections::HashMap<super::navigation::Pose,u32>{
+        super::navigation::reachable_poses_with(grid,self.pose.anchor(),heading_index(self.pose.heading),budget,
+            |a,h,b,k|self.transition_fits(grid,BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),blocked))
+    }
     pub(super) fn route_from_search(&self,target:CubeCoord,arrivals:&std::collections::HashMap<CubeCoord,usize>,
         previous:&std::collections::HashMap<super::navigation::Pose,super::navigation::Pose>)->Option<Vec<BodyPose>>{
         let mut node=(target,*arrivals.get(&target)?);
@@ -502,6 +507,16 @@ fn singleton_body_preserves_initial_pose_and_checks_transitions() {
             assert_eq!(body.member_cells(body.pose())[0].2.iter().copied().collect::<HashSet<_>>(),occupied);
             assert!(FormationBody::join(&grid,&[&unit],&HashSet::from([origin])).is_err());
             let pivot=body.pose().anchor();
+            let start=(pivot,heading_index(heading));
+            assert_eq!(body.reachable_poses(&grid,&empty,0),std::collections::HashMap::from([(start,0)]));
+            let reachable=body.reachable_poses(&grid,&empty,2);
+            assert!(reachable.values().all(|&cost|cost<=2));
+            assert_eq!(reachable,body.reachable_poses(&grid,&empty,2));
+            for (&(target,_),&cost) in &reachable {
+                let (arrivals,previous)=body.search(&grid,&empty,&[target]);
+                let route=body.route_from_search(target,&arrivals,&previous).unwrap();
+                assert!(route.len()<=cost as usize);
+            }
             for target in grid.neighbors(&pivot) {
                 let next = BodyPose::at(target,HexHeading::from_step(&pivot,&target).unwrap());
                 assert!(body.transition_fits(&grid,body.pose(),next,&empty));
@@ -510,6 +525,7 @@ fn singleton_body_preserves_initial_pose_and_checks_transitions() {
                 assert_eq!(moved.pose(),next);
                 let blocker = moved.member_cells(next)[0].2[0];
                 assert!(!body.transition_fits(&grid,body.pose(),next,&HashSet::from([blocker])));
+                assert!(!body.reachable_poses(&grid,&HashSet::from([blocker]),1).contains_key(&(target,heading_index(next.heading))));
             }
         }
     }
