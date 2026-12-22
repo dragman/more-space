@@ -121,6 +121,12 @@ pub fn init_capital_campaign() -> String {
 }
 
 #[wasm_bindgen]
+pub fn init_capital_campaign_fixture() -> String {
+    CAMPAIGN.with(|cell| *cell.borrow_mut() = Some(game::campaign::Campaign::with_capital_and_escorts()));
+    campaign_state()
+}
+
+#[wasm_bindgen]
 pub fn campaign_deploy_all_in(seed: u64, escorts_json: &str) -> String {
     campaign_json(|c| {
         let ids: Vec<u32> = serde_json::from_str(escorts_json).map_err(|_| "invalid ship IDs")?;

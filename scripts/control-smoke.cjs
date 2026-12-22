@@ -9,7 +9,7 @@ const mobile=process.argv.includes("--mobile");
   // Babylon sizes its touch slots from navigator.maxTouchPoints at startup.
   const emulation=mobile?await page.context().newCDPSession(page):null;
   if(emulation)await emulation.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:5});
-  await page.goto(base+"/campaign-3d.html?seed=247&test=1&lite=1");
+  await page.goto(base+"/campaign-3d.html?seed=247&test=1&testFleet=1&lite=1");
   if(mobile)assert.ok(await page.evaluate(()=>navigator.maxTouchPoints>=2),"Multi-touch emulation must be enabled before Babylon starts");
   await page.locator("#deployBtn").click();
   await page.waitForFunction(()=>document.querySelector("#scene")?.dataset.ready==="true",null,{timeout:45000});

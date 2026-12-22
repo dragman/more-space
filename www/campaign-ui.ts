@@ -1,5 +1,5 @@
 import {
-    init_capital_campaign, campaign_deploy_all_in, campaign_state, campaign_deploy_formed, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
+    init_capital_campaign, init_capital_campaign_fixture, campaign_deploy_all_in, campaign_state, campaign_deploy_formed, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
     campaign_repair, campaign_buy, campaign_hull_catalogue, equipment_catalogue,
     campaign_deployment_status, campaign_revision, campaign_preview_route, campaign_preview_salvage_approach, campaign_cargo_action,
     campaign_fit, campaign_unfit, campaign_repair_module
@@ -51,7 +51,9 @@ export class CampaignUI {
     start():void {
         this.seed=this.initialSeed();
         this.closeInspection();
-        const s=unwrap<State>(init_capital_campaign());
+        const params=new URLSearchParams(location.search);
+        const fixture=params.get("test")==="1"&&params.get("testFleet")==="1";
+        const s=unwrap<State>(fixture?init_capital_campaign_fixture():init_capital_campaign());
         this.selected=new Set(s.fleet.filter(x=>x.id!==s.capital_ship_id).map(x=>x.id));
         this.fittingShipId=s.capital_ship_id;
         this.hangar();

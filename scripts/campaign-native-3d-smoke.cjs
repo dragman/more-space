@@ -48,8 +48,8 @@ async function shortExtractionSeed(){
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
  try{
   // Existing campaign bookmarks must land on the native renderer with the same seed.
-  await page.goto("http://127.0.0.1:4173/more-space/campaign.html?seed="+seed+"&test=1&renderer=babylon");
-  await page.waitForURL("**/campaign-3d.html?seed="+seed+"&test=1&renderer=babylon");
+  await page.goto("http://127.0.0.1:4173/more-space/campaign.html?seed="+seed+"&test=1&testFleet=1&renderer=babylon");
+  await page.waitForURL("**/campaign-3d.html?seed="+seed+"&test=1&testFleet=1&renderer=babylon");
   await page.locator("#deployBtn").waitFor();
   assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
   const canvas=page.locator("#scene");
@@ -188,7 +188,7 @@ async function shortExtractionSeed(){
   page=mobile; // Capture the mobile screen if this phase fails.
   mobile.setDefaultTimeout(60000);
   mobile.on("pageerror",e=>errors.push(e.message));
-  await mobile.goto("http://127.0.0.1:4173/more-space/campaign-3d.html?seed="+nextSeed+"&test=1&lite=1");
+  await mobile.goto("http://127.0.0.1:4173/more-space/campaign-3d.html?seed="+nextSeed+"&test=1&testFleet=1&lite=1");
   await mobile.locator('select[data-formation-ship="2"]').locator("..").locator("summary").tap();
   await mobile.locator('select[data-formation-ship="2"]').selectOption("2");
   assert.equal(await mobile.locator('select[data-formation-ship="2"]').inputValue(),"2");

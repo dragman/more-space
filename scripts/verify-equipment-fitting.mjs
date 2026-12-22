@@ -17,7 +17,7 @@ const state=()=>unwrap(wasm.campaign_state());
 const distance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
 function recoverFixture(){
  for(const seed of [597,...Array.from({length:1200},(_,i)=>i)]){
-  unwrap(wasm.init_capital_campaign());
+  unwrap(wasm.init_capital_campaign_fixture());
   const start=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1]"));
   const scout=start.units.find(u=>u.id===1);
   const salvage=start.loot.filter(l=>l.required>1&&distance(l.pos,scout.pos)<=1).sort((a,b)=>a.id-b.id)[0];

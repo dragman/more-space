@@ -215,6 +215,14 @@ impl Campaign {
     /// The playable mobile-base campaign. The capital ship has its own
     /// mount topology; independent fleet and economy fixtures are unchanged.
     pub fn with_capital_ship() -> Self {
+        let mut campaign = Self::with_capital_and_escorts();
+        campaign.fleet.retain(|id, _| Some(*id) == campaign.capital_ship_id);
+        campaign.next_module_id = 1;
+        campaign
+    }
+
+    /// Explicit legacy fleet fixture for integration tests.
+    pub fn with_capital_and_escorts() -> Self {
         let mut campaign = Self::default();
         let id = campaign.next_ship_id;
         campaign.next_ship_id += 1;
@@ -705,8 +713,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normal_sortie_keeps_capital_safe_and_all_in_is_explicit() {
+    fn playable_campaign_starts_with_capital_only() {
         let mut c = Campaign::with_capital_ship();
+        let state = c.view();
+        assert_eq!(state.fleet.len(), 1);
+        assert_eq!(Some(state.fleet[0].id), state.capital_ship_id);
+        assert_eq!(state.credits, STARTING_CREDITS);
+        assert!(state.stash.is_empty());
+        assert!(c.deploy_formed(42, &[]).is_err());
+        assert!(c.deploy_all_in(42, &[]).is_ok());
+    }
+
+    #[test]
+    fn normal_sortie_keeps_capital_safe_and_all_in_is_explicit() {
+        let mut c = Campaign::with_capital_and_escorts();
         let capital = c.view().capital_ship_id.unwrap();
         assert!(c.deploy_formed(42, &[1, capital]).is_err());
         assert!(c.deploy_all_in(42, &[capital]).is_err());
@@ -725,7 +745,7 @@ mod tests {
 
     #[test]
     fn losing_capital_ends_expedition_even_with_surviving_escorts() {
-        let mut c = Campaign::with_capital_ship();
+        let mut c = Campaign::with_capital_and_escorts();
         let capital = c.view().capital_ship_id.unwrap();
         c.deploy_all_in(42, &[1]).unwrap();
         let active = c.active.as_mut().unwrap();
@@ -740,7 +760,7 @@ mod tests {
 
     #[test]
     fn extracted_capital_returns_to_home_and_preserves_campaign() {
-        let mut c = Campaign::with_capital_ship();
+        let mut c = Campaign::with_capital_and_escorts();
         let capital = c.view().capital_ship_id.unwrap();
         c.deploy_all_in(42, &[]).unwrap();
         let active = c.active.as_mut().unwrap();
@@ -907,7 +927,7 @@ mod tests {
 
     #[test]
     fn stock_loadouts_are_owned_once_and_included_in_purchase_price() {
-        let mut c = Campaign::with_capital_ship();
+        let mut c = Campaign::with_capital_and_escorts();
         let rival = Campaign::rival_owner(1);
         let initial_value = c.view().asset_value;
         let mut ids = BTreeSet::new();
