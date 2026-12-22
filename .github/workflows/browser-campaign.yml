@@ -172,6 +172,19 @@ jobs:
           path: asset-previews/
           if-no-files-found: error
           retention-days: 7
+      - name: Upload experimental asset gallery images
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          (github.head_ref == 'feature/114-authored-stock-icons' || startsWith(github.head_ref, 'asset-review/'))
+        uses: actions/upload-artifact@v4
+        with:
+          name: asset-gallery-review
+          path: |
+            asset-previews/*.png
+            generated-assets/*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Desktop and mobile campaign smoke tests
         timeout-minutes: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_browser_suite) && 15 || 5 }}
         env:
