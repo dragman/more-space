@@ -15,7 +15,6 @@ pub struct ModuleDefinition {
     pub kind: ModuleKind,
     pub slot: Slot,
     pub price: u64,
-    pub fitting_cost: u32,
     pub asset_key: &'static str,
     pub damage: i32,
     pub hp: i32,
@@ -25,44 +24,17 @@ pub struct ModuleDefinition {
 }
 
 pub const CATALOGUE: [ModuleDefinition; 5] = [
-    ModuleDefinition { kind: ModuleKind::ImprovedWeapon, slot: Slot::Weapon, price: 80, fitting_cost: 2, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, movement: 0 },
-    ModuleDefinition { kind: ModuleKind::ReinforcedArmour, slot: Slot::Defence, price: 60, fitting_cost: 2, asset_key: "defence/reinforced", damage: 0, hp: 8, scan: 0, cargo: 0, movement: 0 },
-    ModuleDefinition { kind: ModuleKind::AdvancedSensors, slot: Slot::Sensors, price: 60, fitting_cost: 1, asset_key: "sensors/advanced", damage: 0, hp: 0, scan: 2, cargo: 0, movement: 0 },
-    ModuleDefinition { kind: ModuleKind::CargoExpansion, slot: Slot::Cargo, price: 40, fitting_cost: 1, asset_key: "cargo/expanded", damage: 0, hp: 0, scan: 0, cargo: 2, movement: 0 },
-    ModuleDefinition { kind: ModuleKind::ImprovedPropulsion, slot: Slot::Propulsion, price: 100, fitting_cost: 2, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, movement: 1 },
+    ModuleDefinition { kind: ModuleKind::ImprovedWeapon, slot: Slot::Weapon, price: 80, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, movement: 0 },
+    ModuleDefinition { kind: ModuleKind::ReinforcedArmour, slot: Slot::Defence, price: 60, asset_key: "defence/reinforced", damage: 0, hp: 8, scan: 0, cargo: 0, movement: 0 },
+    ModuleDefinition { kind: ModuleKind::AdvancedSensors, slot: Slot::Sensors, price: 60, asset_key: "sensors/advanced", damage: 0, hp: 0, scan: 2, cargo: 0, movement: 0 },
+    ModuleDefinition { kind: ModuleKind::CargoExpansion, slot: Slot::Cargo, price: 40, asset_key: "cargo/expanded", damage: 0, hp: 0, scan: 0, cargo: 2, movement: 0 },
+    ModuleDefinition { kind: ModuleKind::ImprovedPropulsion, slot: Slot::Propulsion, price: 100, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, movement: 1 },
 ];
 
 impl ModuleKind {
     pub fn definition(self) -> &'static ModuleDefinition {
         CATALOGUE.iter().find(|m| m.kind == self).expect("catalogue covers every kind")
     }
-}
-
-#[derive(Debug, Clone, Copy, Serialize)]
-pub struct Hardpoint { pub key: &'static str, pub slot: Slot }
-
-const DREADNAUGHT_HARDPOINTS: [Hardpoint; 5] = [
-    Hardpoint { key: "weapon_primary", slot: Slot::Weapon },
-    Hardpoint { key: "defence_core", slot: Slot::Defence },
-    Hardpoint { key: "sensor_mast", slot: Slot::Sensors },
-    Hardpoint { key: "cargo_bay", slot: Slot::Cargo },
-    Hardpoint { key: "engine_aft", slot: Slot::Propulsion },
-];
-
-// Scouts specialise in reconnaissance, mobility and recovery. Their
-// integral weapon and hull remain, but lack upgrade bays for weapon/armour.
-const SCOUT_HARDPOINTS: [Hardpoint; 3] = [DREADNAUGHT_HARDPOINTS[2],DREADNAUGHT_HARDPOINTS[3],DREADNAUGHT_HARDPOINTS[4]];
-
-pub fn hardpoints(hull: AiArchetype) -> &'static [Hardpoint] {
-    match hull { AiArchetype::Scout => &SCOUT_HARDPOINTS, AiArchetype::Dreadnaught | AiArchetype::Capital => &DREADNAUGHT_HARDPOINTS }
-}
-
-pub fn supports_slot(hull: AiArchetype, slot: Slot) -> bool {
-    hardpoints(hull).iter().any(|point| point.slot == slot)
-}
-
-pub fn capacity(hull: AiArchetype) -> u32 {
-    match hull { AiArchetype::Scout => 3, AiArchetype::Dreadnaught | AiArchetype::Capital => 5 }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -114,44 +86,55 @@ pub(crate) fn bonuses<'a>(modules: impl Iterator<Item = &'a OwnedModule>) -> Bon
 }
 
 
-// Physical mounts describe authored stock geometry, not upgrade bays or
-// additional combat capability. Existing fitting rules remain unchanged.
+// Named mounts are the sole fitting topology. Stock component metadata
+// identifies authored geometry; occupancy is owned by the campaign.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct PhysicalHardpoint {
+pub struct Hardpoint {
     pub key: &'static str,
     pub slot: Slot,
     pub stock_component: Option<&'static str>,
 }
 
-const SCOUT_PHYSICAL: [PhysicalHardpoint; 2] = [
-    PhysicalHardpoint { key: "weapon-negative-x", slot: Slot::Weapon, stock_component: Some("equipment-negative-x") },
-    PhysicalHardpoint { key: "weapon-positive-x", slot: Slot::Weapon, stock_component: Some("equipment-positive-x") },
+const DEFENCE: Hardpoint = Hardpoint { key: "defence_core", slot: Slot::Defence, stock_component: None };
+const SENSORS: Hardpoint = Hardpoint { key: "sensor_mast", slot: Slot::Sensors, stock_component: None };
+const CARGO: Hardpoint = Hardpoint { key: "cargo_bay", slot: Slot::Cargo, stock_component: None };
+const CAPITAL_HARDPOINTS: [Hardpoint; 3] = [DEFENCE, SENSORS, CARGO];
+
+const SCOUT_HARDPOINTS: [Hardpoint; 5] = [
+    Hardpoint { key: "weapon-negative-x", slot: Slot::Weapon, stock_component: Some("equipment-negative-x") },
+    Hardpoint { key: "weapon-positive-x", slot: Slot::Weapon, stock_component: Some("equipment-positive-x") },
+    DEFENCE, SENSORS, CARGO,
 ];
-const DREADNAUGHT_PHYSICAL: [PhysicalHardpoint; 6] = [
-    PhysicalHardpoint { key: "engine-negative-x", slot: Slot::Propulsion, stock_component: Some("engine-negative-x") },
-    PhysicalHardpoint { key: "engine-positive-x", slot: Slot::Propulsion, stock_component: Some("engine-positive-x") },
-    PhysicalHardpoint { key: "dorsal-positive-x", slot: Slot::Weapon, stock_component: None },
-    PhysicalHardpoint { key: "dorsal-negative-x", slot: Slot::Weapon, stock_component: None },
-    PhysicalHardpoint { key: "forward-positive-x", slot: Slot::Weapon, stock_component: None },
-    PhysicalHardpoint { key: "forward-negative-x", slot: Slot::Weapon, stock_component: None },
+const DREADNAUGHT_HARDPOINTS: [Hardpoint; 9] = [
+    Hardpoint { key: "engine-negative-x", slot: Slot::Propulsion, stock_component: Some("engine-negative-x") },
+    Hardpoint { key: "engine-positive-x", slot: Slot::Propulsion, stock_component: Some("engine-positive-x") },
+    Hardpoint { key: "dorsal-positive-x", slot: Slot::Weapon, stock_component: None },
+    Hardpoint { key: "dorsal-negative-x", slot: Slot::Weapon, stock_component: None },
+    Hardpoint { key: "forward-positive-x", slot: Slot::Weapon, stock_component: None },
+    Hardpoint { key: "forward-negative-x", slot: Slot::Weapon, stock_component: None },
+    DEFENCE, SENSORS, CARGO,
 ];
 
-pub fn physical_hardpoints(hull: AiArchetype) -> &'static [PhysicalHardpoint] {
+pub fn hardpoints(hull: AiArchetype) -> &'static [Hardpoint] {
     match hull {
-        AiArchetype::Scout => &SCOUT_PHYSICAL,
-        AiArchetype::Dreadnaught => &DREADNAUGHT_PHYSICAL,
-        AiArchetype::Capital => &[],
+        AiArchetype::Scout => &SCOUT_HARDPOINTS,
+        AiArchetype::Dreadnaught => &DREADNAUGHT_HARDPOINTS,
+        AiArchetype::Capital => &CAPITAL_HARDPOINTS,
     }
+}
+
+pub fn supports_slot(hull: AiArchetype, slot: Slot) -> bool {
+    hardpoints(hull).iter().any(|point| point.slot == slot)
 }
 
 #[cfg(test)]
 mod physical_tests {
     use super::*;
     #[test]
-    fn physical_mounts_match_authored_manifest_without_changing_upgrade_rules() {
+    fn physical_mounts_match_authored_manifest() {
         let manifest: serde_json::Value = serde_json::from_str(include_str!("../../www/assets/ships/mesh-components.json")).unwrap();
         for (hull, name) in [(AiArchetype::Scout,"scout"),(AiArchetype::Dreadnaught,"dreadnought"),(AiArchetype::Capital,"capital")] {
-            let points = physical_hardpoints(hull);
+            let points: Vec<_> = hardpoints(hull).iter().filter(|p| matches!(p.slot, Slot::Weapon | Slot::Propulsion)).collect();
             let authored = manifest["ships"][name]["hardpoints"].as_array().unwrap();
             assert_eq!(points.len(), authored.len());
             let mut ids = std::collections::BTreeSet::new();
@@ -164,8 +147,11 @@ mod physical_tests {
                 assert_eq!(source["stock_component"].as_str(), point.stock_component);
             }
         }
-        assert!(!supports_slot(AiArchetype::Scout, Slot::Weapon));
-        assert_eq!(capacity(AiArchetype::Scout), 3);
-        assert_eq!(capacity(AiArchetype::Dreadnaught), 5);
+        assert!(supports_slot(AiArchetype::Scout, Slot::Weapon));
+        assert!(!supports_slot(AiArchetype::Scout, Slot::Propulsion));
+        for hull in [AiArchetype::Scout, AiArchetype::Dreadnaught, AiArchetype::Capital] {
+            let ids: std::collections::BTreeSet<_> = hardpoints(hull).iter().map(|p| p.key).collect();
+            assert_eq!(ids.len(), hardpoints(hull).len());
+        }
     }
 }

@@ -281,12 +281,10 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator("#allInBtn").isEnabled(),true);
    assert.equal(await page.locator('input[data-ship-id="3"]').count(),0,"capital ship cannot be selected as escort");
    await page.locator('[data-inspect-ship="1"]').click();
-   assert.equal(await page.locator("#fittingBudget").innerText(),"0 / 3 fitting points");
-   assert.equal(await page.locator("[data-fitting-slot]").count(),3);
-   assert.equal(await page.locator('[data-fitting-slot="weapon"]').count(),0);
-   await page.locator('[data-inspect-ship="2"]').click();
-   assert.equal(await page.locator("#fittingBudget").innerText(),"0 / 5 fitting points");
    assert.equal(await page.locator("[data-fitting-slot]").count(),5);
+   assert.equal(await page.locator('[data-fitting-slot^="weapon-"]').count(),2);
+   await page.locator('[data-inspect-ship="2"]').click();
+   assert.equal(await page.locator("[data-fitting-slot]").count(),9);
    assert.equal(await page.locator('input[data-ship-id="1"]').isChecked(),true);
    assert.equal(await page.locator('input[data-ship-id="2"]').isChecked(),true);
    await page.locator('input[data-ship-id="2"]').uncheck();

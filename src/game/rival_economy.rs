@@ -120,7 +120,6 @@ pub(crate) fn fit_rival(
     rule: EconomyRule,
     fitting: Fitting,
 ) -> Result<u64, &'static str> {
-    use crate::game::equipment::{capacity, supports_slot};
     let ships: Vec<_> = c
         .view()
         .fleet
@@ -130,19 +129,9 @@ pub(crate) fn fit_rival(
     let reserve = launch_fee(rule, &ships) + 100;
     let mut cost = 0;
     for ship in ships {
-        let mut used: u32 = ship
-            .modules
-            .values()
-            .map(|m| m.kind.definition().fitting_cost)
-            .sum();
         for &kind in fitting.modules() {
             let def = kind.definition();
-            if !supports_slot(ship.archetype, def.slot)
-                || ship.modules.contains_key(&def.slot)
-                || used + def.fitting_cost > capacity(ship.archetype)
-            {
-                continue;
-            }
+            let Some(point) = ship.free_hardpoint(def.slot) else { continue; };
             let v = c.view();
             let module = if let Some(m) = v
                 .stash
@@ -162,8 +151,7 @@ pub(crate) fn fit_rival(
                 cost += def.price;
                 c.buy_module(kind)?
             };
-            c.fit(ship.id, module)?;
-            used += def.fitting_cost;
+            c.fit(ship.id, module, point)?;
         }
         let ship = c
             .view()

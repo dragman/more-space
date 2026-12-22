@@ -235,8 +235,7 @@ pub fn equipment_catalogue() -> String {
             "scout": equipment::hardpoints(AiArchetype::Scout),
             "dreadnaught": equipment::hardpoints(AiArchetype::Dreadnaught),
             "capital": equipment::hardpoints(AiArchetype::Capital)
-        },
-        "capacities": {"scout": equipment::capacity(AiArchetype::Scout), "dreadnaught": equipment::capacity(AiArchetype::Dreadnaught), "capital": equipment::capacity(AiArchetype::Capital)}
+        }
     }).to_string()
 }
 
@@ -249,16 +248,13 @@ pub fn campaign_buy_module(kind: &str) -> String {
 }
 
 #[wasm_bindgen]
-pub fn campaign_fit(ship_id: u32, module_id: u32) -> String {
-    campaign_json(|c| c.fit(ship_id, module_id))
+pub fn campaign_fit(ship_id: u32, module_id: u32, hardpoint: &str) -> String {
+    campaign_json(|c| c.fit(ship_id, module_id, hardpoint))
 }
 
 #[wasm_bindgen]
-pub fn campaign_unfit(ship_id: u32, slot: &str) -> String {
-    campaign_json(|c| {
-        let slot = serde_json::from_value(serde_json::Value::String(slot.to_owned())).map_err(|_| "unknown slot")?;
-        c.unfit(ship_id, slot)
-    })
+pub fn campaign_unfit(ship_id: u32, hardpoint: &str) -> String {
+    campaign_json(|c| c.unfit(ship_id, hardpoint))
 }
 
 #[wasm_bindgen]
