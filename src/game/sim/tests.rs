@@ -1063,7 +1063,7 @@ fn turning_sweeps_intermediate_cells_and_hidden_obstacles_stop_execution(){
     sim.units[1].pos=CubeCoord::new(1,0,-1); // intermediate SE axis for 120° turn
     let origin=sim.units[0].pos;
     let target=CubeCoord::new(0,1,-1);
-    let body=FormationBody::join(&sim.grid,&[&sim.units[0]],&HashSet::new()).unwrap();
+    let body=formation_body::FormationBody::join(&sim.grid,&[&sim.units[0]],&HashSet::new()).unwrap();
     let actual=sim.movement_blockers(&[1],BlockerKnowledge::Actual);
     let heading=HexHeading::from_step(&body.pose().anchor(),&target).unwrap();
     let next=formation_body::BodyPose::at(target,heading);
