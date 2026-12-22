@@ -1483,7 +1483,14 @@ impl SimState {
         if let Some(body)=self.formation_bodies.get(&key).filter(|b|b.matches_members(&members)){
             return Some(CellRef::from_coord(&body.pose().anchor()));
         }
-        Some(CellRef::from_coord(&formation::anchor(&members.iter().map(|u|u.pos).collect::<Vec<_>>())))
+        // Use the same alignment and physical pivot as route construction.
+        // Singletons still use legacy routing until the resolver is migrated.
+        if members.len()>1 {
+            let blocked=self.movement_blockers(&key,BlockerKnowledge::Preview(members[0].team_id));
+            return self.body_for_members(&members,&blocked).ok()
+                .map(|body|CellRef::from_coord(&body.pose().anchor()));
+        }
+        Some(CellRef::from_coord(&members[0].pos))
     }
 
     // Attrition changes geometry but must not move the surviving formation.
