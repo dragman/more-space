@@ -10,6 +10,11 @@ import manifest from "./assets/ships/mesh-components.json";
 import scout from "./assets/ships/scout.glb?url";
 import dreadnaught from "./assets/ships/dreadnought.glb?url";
 const assets = { scout, dreadnaught };
+// Inventory presentation is independent of the tactical model orientation.
+const stockPreview = {
+ stock_weapon: { hardpoint: "weapon-positive-x", alpha: Math.PI/4, beta: Math.PI/3 },
+ stock_engine: { hardpoint: "engine-negative-x", alpha: -Math.PI/4, beta: Math.PI/3 },
+} as const;
 function orientAsset(scene: Scene, roots: readonly import("@babylonjs/core").Node[], hull: keyof typeof authoredYaw) {
  const visual = new TransformNode("authored-orientation", scene);
  for (const root of roots) root.parent = visual;
@@ -31,7 +36,10 @@ Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKi
   if(id==="stock_weapon"||id==="stock_engine"){
    const weapon=id==="stock_weapon";
    const ship=weapon?manifest.ships.scout:manifest.ships.dreadnought;
-   const point=ship.hardpoints.find(p=>p.slot===(weapon?"weapon":"engine")&&p.stock_component);
+   const preference=stockPreview[id];
+   const point=ship.hardpoints.find(p=>p.id===preference.hardpoint&&p.stock_component);
+   camera.alpha=preference.alpha;
+   camera.beta=preference.beta;
    if(!point)throw Error("Missing stock component "+id);
    const response=await fetch(weapon?scout:dreadnaught);
    if(!response.ok)throw Error("Stock asset fetch failed "+id);
