@@ -12,8 +12,7 @@ import dreadnoughtUrl from "./assets/ships/dreadnought.glb?url";
 
 import { buildEquipment } from "./assets/procedural/equipment-kit";
 import { createSalvageMaterials } from "./assets/procedural/materials";
-import type { ModuleKind } from "./bindings/ModuleKind";
-export type VisualLoadout = Readonly<Record<string, {kind:ModuleKind}>>;
+export type VisualLoadout = Readonly<Record<string, {kind:string}>>;
 
 import { WORLD_UNIT_TO_SCENE } from "./spatial";
 import type { HullDimensions } from "./bindings/HullDimensions";
@@ -103,7 +102,7 @@ export class ShipModels {
                     const parent=meshes.find(m=>m.name===prefix+point.parent_component);
                     if(!parent)throw new Error("Missing hardpoint parent");
                     const component=ship.components.find(c=>c.id===point.parent_component)!;
-                    const equipment=buildEquipment(this.scene,fitted.kind,createSalvageMaterials(this.scene)).root;
+                    const equipment=buildEquipment(this.scene,fitted.kind==="improved_weapon"?"improved_weapon":"stock_weapon",createSalvageMaterials(this.scene)).root;
                     equipment.parent=parent;
                     equipment.position.copyFrom(Vector3.FromArray(point.position).subtract(Vector3.FromArray(component.pivot)));
                     // Procedural weapons point +X; authored dorsal mounts point -Z.
