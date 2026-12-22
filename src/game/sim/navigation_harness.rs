@@ -158,7 +158,7 @@ pub fn run_navigation(scenario:&str,seed:u64,max_turns:u32)->Result<Value,&'stat
     }
     if scenario=="hidden-contact" {
         let u=&sim.units[0];
-        let body=FormationBody::join(&sim.grid,&[u],&HashSet::new()).unwrap();
+        let body=formation_body::FormationBody::join(&sim.grid,&[u],&HashSet::new()).unwrap();
         let origin=body.pose().anchor();
         let d=rotate(c(0,-1),rotation);
         let target=c(origin.x+d.x,origin.z+d.z);
