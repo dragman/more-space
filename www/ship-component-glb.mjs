@@ -63,11 +63,15 @@ export function componentGlb(source, ship) {
     node.children=[...(node.children??[])];
     for(const component of ship.components){
         const part=extractComponent(component,attributes,indices);
+        // Centre positions on the manifest pivot; node translation restores
+        // the authored pose. Other attributes remain in the original basis.
+        const positions=part.attributes.POSITION.data;
+        for(let i=0;i<positions.length;i++)positions[i]-=component.pivot[i%3];
         const attrs=Object.fromEntries(Object.entries(part.attributes).map(([key,{data}])=>
             [key,append(data,gltf.accessors[primitive.attributes[key]],34962)]));
         const index=append(part.indices,gltf.accessors[primitive.indices],34963);
         const meshIndex=gltf.meshes.push({name:component.id,primitives:[{...primitive,attributes:attrs,indices:index}]})-1;
-        node.children.push(gltf.nodes.push({name:component.id,mesh:meshIndex})-1);
+        node.children.push(gltf.nodes.push({name:component.id,mesh:meshIndex,translation:component.pivot,extras:{componentId:component.id}})-1);
     }
     const pad=(4-offset%4)%4;
     if(pad){chunks.push(new Uint8Array(pad));offset+=pad;}
