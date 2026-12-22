@@ -29,3 +29,41 @@ Meshes are centred, Y-up and +Z-forward in Babylon. Tactical meshes retain
 the old scout and dreadnaught lengths; the capital uses dreadnaught length
 in battle and is scaled to four times that length only in inspection.
 No hull stats or tactical footprints are derived from these files.
+
+## Component membership
+
+`mesh-components.json` is the component manifest for the **unchanged** GLBs.
+It gives destruction and loadout code the following data, without requiring
+runtime mesh surgery or new procedural hulls:
+
+- Stable component IDs, raw mesh-local bounds and bounding-box centre pivots.
+- Zero-based `vertex_ranges` and `triangle_ranges`, each recorded as
+  `[start, count]`. Vertices reference the original POSITION accessor; triangle
+  ranges reference triples of the original index accessor. The complete
+  geometry, including duplicated seam vertices, belongs to exactly one
+  component. Copy the corresponding authored vertex attributes when extracting
+  a component. Do not assume a Babylon-imported index buffer keeps this order.
+- Stock equipment classification and provisional inboard mounting frames for
+  the two scout weapon assemblies and two dreadnought engine pods. Mount
+  positions are bounding-box-based starting points, not certified universal
+  interfaces. No new or empty hardpoints are inferred.
+
+All coordinates are in the original right-handed GLB mesh-local space
+(+Y up), before the existing per-model orientation correction, scaling or
+placement in `ship-models.ts`. Scout and dreadnought visual-side labels refer
+to their corrected orientation, not raw local X. Their actual forward vector
+is -Z in the source mesh; capital is +Z. The manifest uses the existing
+game archetype spelling `dreadnaught`.
+
+Scout and dreadnought groupings reuse the reviewed authored islands; the
+dreadnought's connected chassis is intact, including the forward booms.
+The capital's twenty naturally separable islands have spatial labels, not
+assigned gameplay functions. A centre pivot is useful for debris/animation
+experiments, but is not a validated hinge or articulation axis.
+
+Run `node scripts/verify-ship-models.mjs` to check the manifest against the
+exact SHA-256 of each original GLB, complete non-overlapping vertex and
+triangle ownership, bounds and stock equipment classifications, alongside
+the existing material checks. If an asset is regenerated, re-review and
+update its membership; do not reuse stale indices. These data do not change
+runtime behaviour, damage simulation, loadout rules or the visual models.
