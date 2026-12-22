@@ -418,6 +418,16 @@ impl SimState {
         self.update_contact_memory();
     }
 
+    pub(crate) fn capital_pose_fixture<R:Rng>(&mut self,rng:&mut R) {
+        self.loot.clear();
+        let capital=self.units.iter_mut().find(|u|u.team_id==0).expect("fixture capital");
+        capital.pos=CubeCoord::new(0,0,0);
+        capital.heading=HexHeading::East;
+        self.formation_bodies.clear();
+        self.initialize_starting_beliefs(rng);
+        self.update_contact_memory();
+    }
+
     pub(crate) fn combat_fixture<R:Rng>(&mut self,rng:&mut R) {
         self.loot.clear();
         let scout=self.units.iter().find(|u|u.team_id==0).expect("fixture scout");
