@@ -1,7 +1,7 @@
 //! Deterministic routing over formation anchors and extended hull poses. A node is traversable only if
 //! every member's translated footprint fits. Planning never consults hidden
 //! contacts; execution checks actual occupancy before committing each step.
-use super::{formation, BlockerKnowledge, CellRef, CubeCoord, FormationFootprint, Grid, HexHeading, SimState, Unit, cube_distance};
+use super::{BlockerKnowledge, CellRef, CubeCoord, FormationFootprint, Grid, HexHeading, SimState, Unit, cube_distance};
 use super::formation_body::{BodyPose,FormationBody};
 use crate::hex::{travel_ticks, CELL_STEP_TICKS};
 use super::occupancy::INITIAL_POSE;
@@ -194,14 +194,6 @@ pub(super) fn approach(grid:&Grid,members:&[&Unit],body:Option<&FormationBody>,
         let targets=body_approach_targets(grid,b,target,reach,&valid);
         let (arrivals,_)=b.search(grid,blocked,&targets);
         body_approach_choice(b,target,reach,targets,&arrivals)
-    } else if members.len()==1 {
-        let footprint=FormationFootprint::new(anchor,members.iter().copied());
-        let targets:Vec<_>=grid.cells.iter().map(|c|c.coord)
-            .filter(|p|cube_distance(p,&target)<=reach)
-            .filter(|&p|valid(p)&&footprint.fits_any(grid,p,blocked)).collect();
-        let arrivals=pose_arrivals(grid,&footprint,blocked,anchor,&targets);
-        targets.into_iter().filter(|p|arrivals.contains_key(p)).min_by_key(|p|(cube_distance(p,&anchor),cube_distance(p,&target),p.x,p.z))
-            .map(|p|(members[0].id,p))
     } else {None}
 }
 
@@ -245,7 +237,7 @@ impl SimState {
         }
         if members.iter().any(|u|u.stats.movement_range==0){return Ok(None);}
         let occupied=self.movement_blockers(&request.unit_ids,BlockerKnowledge::Preview(0));
-        let body=if members.len()>1 {self.body_for_members(&members,&occupied).ok()}else{None};
+        let body=self.body_for_members(&members,&occupied).ok();
         Ok(approach(&self.grid,&members,body.as_ref(),&occupied,target,1,|_|true)
             .map(|(unit_id,p)|SalvageApproach{unit_id,target:Some(CellRef::from_coord(&p))}))
     }
