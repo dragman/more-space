@@ -33,7 +33,21 @@ pub const CATALOGUE: [ModuleDefinition; 7] = [
     ModuleDefinition { kind: ModuleKind::ImprovedPropulsion, slot: Slot::Propulsion, price: 100, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, movement: 1 },
 ];
 
+impl Hardpoint {
+    pub fn stock_kind(&self) -> Option<ModuleKind> {
+        self.stock_component.and_then(|_| match self.slot {
+            Slot::Weapon => Some(ModuleKind::StockWeapon),
+            Slot::Propulsion => Some(ModuleKind::StockEngine),
+            _ => None,
+        })
+    }
+}
+
 impl ModuleKind {
+    pub fn is_stock(self) -> bool {
+        matches!(self, Self::StockWeapon | Self::StockEngine)
+    }
+
     pub fn definition(self) -> &'static ModuleDefinition {
         CATALOGUE.iter().find(|m| m.kind == self).expect("catalogue covers every kind")
     }

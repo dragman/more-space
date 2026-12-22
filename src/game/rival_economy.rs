@@ -32,7 +32,8 @@ pub(crate) fn mass(ship: &Ship) -> u64 {
         AiArchetype::Scout => 1,
         AiArchetype::Dreadnaught | AiArchetype::Capital => 2,
     };
-    hull + ship.modules.len() as u64 / 2
+    // Baseline hull mass already includes the stock systems.
+    hull + ship.modules.values().filter(|m| !m.kind.is_stock()).count() as u64 / 2
 }
 pub(crate) fn launch_fee(rule: EconomyRule, ships: &[Ship]) -> u64 {
     rule.fee(ships.iter().map(mass).sum())

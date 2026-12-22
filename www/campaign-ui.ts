@@ -31,7 +31,7 @@ export class CampaignUI {
     private message=document.getElementById("campaignMessage")!;
     private app=document.getElementById("app")!;
     private title=this.panel.querySelector("h1")!;
-    private hulls=JSON.parse(campaign_hull_catalogue()) as {hulls:{archetype:string;price:number;max_hp:number;purchasable:boolean}[];max_fleet:number;repair_per_hp:number};
+    private hulls=JSON.parse(campaign_hull_catalogue()) as {hulls:{archetype:string;price:number;bare_price:number;max_hp:number;purchasable:boolean}[];max_fleet:number;repair_per_hp:number};
     private catalogue=JSON.parse(equipment_catalogue()) as EquipmentCatalogue;
     private fittingShipId:number|undefined;
     private inspection:CapitalInspection|null=null;
@@ -59,7 +59,7 @@ export class CampaignUI {
     private state():State { return unwrap<State>(campaign_state()); }
     private hull(ship:Ship) { return this.hulls.hulls.find(h=>h.archetype===ship.archetype)!; }
     private maxHp(ship:Ship):number { return this.hull(ship).max_hp+Object.values(ship.modules).reduce((n,m)=>n+(this.catalogue.modules.find(d=>d.kind===m.kind)?.hp??0),0); }
-    private value(ship:Ship):number { return this.hull(ship).price+Object.values(ship.modules).reduce((n,m)=>{const p=this.catalogue.modules.find(d=>d.kind===m.kind)?.price??0;return n+p-Math.ceil(p*(100-m.integrity)/200)},0); }
+    private value(ship:Ship):number { return this.hull(ship).bare_price+Object.values(ship.modules).reduce((n,m)=>{const p=this.catalogue.modules.find(d=>d.kind===m.kind)?.price??0;return n+p-Math.ceil(p*(100-m.integrity)/200)},0); }
     private safely(action:()=>void):void { try{action();}catch(e){this.message.textContent=(e as Error).message;} }
     private closeInspection():void {
         this.inspection?.dispose();this.inspection=null;

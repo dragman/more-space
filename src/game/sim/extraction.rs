@@ -164,7 +164,8 @@ impl SimState {
         let partial = zone.is_some() && group.iter().any(|id|self.units.iter()
             .find(|u|u.id==*id).is_some_and(|u|self.unit_zone_at(u,u.pos)!=zone));
         required(self.environment.as_ref().expect("canonical environment").kind,
-            unit.archetype, unit.inventory_used, unit.fitted_modules.len(),
+            // Baseline hull mass already includes stock components.
+            unit.archetype, unit.inventory_used, unit.fitted_modules.iter().filter(|m| !m.kind.is_stock()).count(),
             unit.fitted_modules.iter().any(|m|m.kind==equipment::ModuleKind::ImprovedPropulsion && m.integrity>0),
             group.len(), partial)
     }

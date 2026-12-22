@@ -277,13 +277,13 @@ pub fn campaign_deployment_status() -> String {
 }
 #[wasm_bindgen]
 pub fn campaign_hull_catalogue() -> String {
-    use game::campaign::{price,max_hp,MAX_FLEET,REPAIR_PER_HP};
+    use game::campaign::{price,bare_price,max_hp,MAX_FLEET,REPAIR_PER_HP};
     use game::sim::AiArchetype::*;
     serde_json::json!({
         "hulls": [
-            {"archetype":Scout,"price":price(Scout),"max_hp":max_hp(Scout),"purchasable":true},
-            {"archetype":Dreadnaught,"price":price(Dreadnaught),"max_hp":max_hp(Dreadnaught),"purchasable":true},
-            {"archetype":Capital,"price":price(Capital),"max_hp":max_hp(Capital),"purchasable":false}
+            {"archetype":Scout,"price":price(Scout),"bare_price":bare_price(Scout),"max_hp":max_hp(Scout),"purchasable":true},
+            {"archetype":Dreadnaught,"price":price(Dreadnaught),"bare_price":bare_price(Dreadnaught),"max_hp":max_hp(Dreadnaught),"purchasable":true},
+            {"archetype":Capital,"price":price(Capital),"bare_price":bare_price(Capital),"max_hp":max_hp(Capital),"purchasable":false}
         ],
         "max_fleet":MAX_FLEET,"repair_per_hp":REPAIR_PER_HP
     }).to_string()
