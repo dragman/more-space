@@ -257,6 +257,23 @@ try {
      const sibling=find(a,"a-",ship.components[1].id);
      assert.ok(first&&second&&sibling);
      assert.equal(first.geometry,second.geometry);
+     const variantRoot=entries=>entries.rootNodes.flatMap(n=>[n,...n.getDescendants(false)])
+      .find(n=>KHR_materials_variants.GetAvailableVariants(n).includes("Red"));
+     const rootA=variantRoot(a), rootB=variantRoot(b);
+     assert.ok(rootA&&rootB);
+     KHR_materials_variants.SelectVariant(rootA,"Red");
+     KHR_materials_variants.SelectVariant(rootB,"Blue");
+     for(const [i,component] of ship.components.entries()){
+      const redMesh=find(a,"a-",component.id), blueMesh=find(b,"b-",component.id);
+      assert.equal(blueMesh.material,blue[i]);
+      assert.notEqual(redMesh.material,blueMesh.material);
+      assert.ok(redMesh.material?.albedoTexture);
+     }
+     KHR_materials_variants.SelectVariant(rootA,"Blue");
+     for(const [i,component] of ship.components.entries()){
+      assert.equal(find(a,"a-",component.id).material,blue[i]);
+      assert.equal(find(b,"b-",component.id).material,blue[i]);
+     }
      const saved=first.position.clone(), other=second.position.clone(), siblingPosition=sibling.getAbsolutePosition().clone();
      first.position.x+=1;
      first.rotate(Vector3.Up(),0.5);
