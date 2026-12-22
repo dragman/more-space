@@ -95,10 +95,7 @@ jobs:
         run: npm run build
       - name: Verify native 3D preview data
         run: |
-          node scripts/verify-canonical-heading.mjs
-          node scripts/verify-movement-playback.mjs
-          node scripts/verify-formation-orders.mjs
-          node scripts/verify-tactical-grid.mjs
+          # verify-3d-data also runs heading, movement, formation and grid checks.
           node scripts/verify-3d-data.mjs
           node scripts/verify-campaign-3d.mjs
       - name: Restore Chromium binaries
