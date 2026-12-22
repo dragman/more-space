@@ -27,6 +27,7 @@ export function buildEquipment(scene:Scene,kind:ModuleKind,materials:EquipmentMa
  const mount=socket("mount",0,0,0);
  let functional:TransformNode|undefined;
  switch(kind){
+ case "stock_weapon":
  case "improved_weapon":
   box("receiver",.65,.28,.42,-.16,.23,0,hull);
   for(const z of [-.24,.24]){
@@ -60,6 +61,7 @@ export function buildEquipment(scene:Scene,kind:ModuleKind,materials:EquipmentMa
   }
   for(const z of [-.18,.18])box("door",.06,.38,.32,.46,.34,z,frame);
   box("latch",.08,.10,.10,.51,.34,0,sealed);break;
+ case "stock_engine":
  case "improved_propulsion":
   tube("drive-core",.66,.42,.42,.04,.33,0,hull);
   for(const x of [-.20,.20])tube("retaining-ring",.09,.48,.48,x,.33,0,frame);

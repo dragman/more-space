@@ -91,7 +91,7 @@ fn make_test_state() -> SimState {
         cargo:Vec::new(),
         fitted_modules: Vec::new(),
         module_cargo: Vec::new(),
-        stats: unit_stats_for(AiArchetype::Scout, sim.config.visible_radius),
+        stats: UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, sim.config.visible_radius) },
         active_scan_cd: 0,
     });
     sim.units.push(Unit {
@@ -107,7 +107,7 @@ fn make_test_state() -> SimState {
         cargo:Vec::new(),
         fitted_modules: Vec::new(),
         module_cargo: Vec::new(),
-        stats: unit_stats_for(AiArchetype::Scout, sim.config.visible_radius),
+        stats: UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, sim.config.visible_radius) },
         active_scan_cd: 0,
     });
     sim
@@ -426,6 +426,60 @@ fn formation_translation_is_atomic_and_uses_slowest_members_speed() {
     assert_eq!(sim.units[0].pos,CubeCoord::new(1,-1,0));
     assert_eq!(sim.units[2].pos,expected.iter().find(|(id,_,_)|*id==3).unwrap().1);
     assert!(!events.iter().any(|e|matches!(e,SimEvent::UnitMoved{..})));
+}
+
+#[test]
+fn immobile_formation_cannot_move_but_detached_scout_can() {
+    let mut sim=make_test_state();
+    let mut second=sim.units[0].clone();
+    second.id=3;
+    second.pos=CubeCoord::new(1,-1,0);
+    second.stats.movement_range=0;
+    sim.units.push(second);
+    let ids=vec![1,3];
+    let origin=sim.formation_origin(&ids).unwrap().id.parse().unwrap();
+    let destination=pack_id(-1,0);
+    let preview=sim.preview_route(&RouteRequest{unit_ids:ids.clone(),targets:vec![origin,destination,origin]}).unwrap();
+    assert_eq!(preview.movement_range,0);
+    assert!(preview.legs[0].steps.as_ref().unwrap().is_empty());
+    assert!(preview.legs[1].steps.is_none());
+    assert!(preview.legs[2].steps.is_none());
+    let initial:Vec<_>=sim.units.iter().map(|u|(u.pos,u.heading)).collect();
+    sim.formation_moves=vec![FormationMove{unit_ids:ids,to_cell_id:destination}];
+    let mut events=Vec::new();
+    sim.move_formations(&mut events);
+    assert_eq!(initial,sim.units.iter().map(|u|(u.pos,u.heading)).collect::<Vec<_>>());
+    assert!(!events.iter().any(|e|matches!(e,SimEvent::UnitMoved{..})));
+
+    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:destination}];
+    sim.move_formations(&mut events);
+    assert_eq!(sim.units[0].pos,CubeCoord::new(-1,1,0));
+    assert_eq!((sim.units[2].pos,sim.units[2].heading),initial[2]);
+}
+
+#[test]
+fn immobile_ship_rejects_move_but_can_interact_locally() {
+    let mut sim=make_test_state();
+    let mut rng=ChaCha8Rng::seed_from_u64(42);
+    sim.units[0].stats.movement_range=0;
+    sim.units[1].pos=CubeCoord::new(1,-1,0);
+    let reply=sim.submit_command(&mut rng,CommandEnvelope{
+        command_id:1,expected_revision:0,
+        command:SimCommand::SubmitTeamIntent{team_id:0,intent:TeamTurnIntent{
+            unit_intents:vec![UnitIntent::Move{unit_id:1,to_cell_id:pack_id(-1,0)}],
+        }},
+    });
+    assert!(matches!(reply,CommandReply::Rejected(RejectedReply{reason:RejectReason::InvalidIntent,..})));
+    assert_eq!(sim.revision(),0);
+    sim.spawn_loot_with_value(CubeCoord::new(-1,1,0),42);
+    sim.spawn_loot_with_value(CubeCoord::new(-2,2,0),42);
+    let near=sim.preview_salvage_approach(&SalvageApproachRequest{unit_ids:vec![1],target_cell_id:pack_id(-1,0)}).unwrap().unwrap();
+    assert_eq!(near.unit_id,1);
+    assert!(near.target.is_none());
+    assert!(sim.preview_salvage_approach(&SalvageApproachRequest{unit_ids:vec![1],target_cell_id:pack_id(-2,0)}).unwrap().is_none());
+    let mut events=Vec::new();
+    sim.resolve_combat(&mut rng,&mut events);
+    assert!(events.iter().any(|e|matches!(e,SimEvent::Attack{attacker_id:1,..})));
 }
 
 #[test]
@@ -1263,4 +1317,17 @@ fn surviving_formation_can_move_through_its_own_wreck() {
     assert_eq!(sim.formation_origin(&ids).unwrap().id,target.to_string());
     assert_eq!(sim.units.iter().find(|u|u.id==4).unwrap().pos,wreck);
     assert!(!sim.loot[0].claimed);
+}
+
+#[test]
+fn unarmed_units_do_not_fire_but_remain_targets() {
+    let mut sim = make_test_state();
+    sim.units[0].stats.weapon_damage = 0;
+    sim.units[1].pos = CubeCoord::new(1, -1, 0);
+    let mut rng = ChaCha8Rng::seed_from_u64(42);
+    let mut events = Vec::new();
+    sim.resolve_combat(&mut rng, &mut events);
+    assert!(!events.iter().any(|e| matches!(e, SimEvent::Attack { attacker_id: 1, .. })));
+    assert!(events.iter().any(|e| matches!(e, SimEvent::Attack { attacker_id: 2, target_id: 1, .. })));
+    assert_eq!(unit_stats_for(AiArchetype::Capital, 3).weapon_damage, 5);
 }

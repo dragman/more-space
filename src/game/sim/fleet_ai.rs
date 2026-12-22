@@ -204,6 +204,48 @@ impl SimState {
         if ids.is_empty() {
             return (holds, HashMap::new());
         }
+        let slot = |u: &Unit, l: &LootNode| {
+            if l.progress < l.required {
+                // For a sealed container, allow opening if room or a credit
+                // stack exists (contents are not yet known).
+                return (u.inventory_used < u.stats.inventory_slots
+                    || u.cargo.iter().any(|i| i.module.is_none()))
+                .then_some(0);
+            }
+            Self::rival_cargo_slot(u, l)
+        };
+        if members.iter().any(|u|u.stats.movement_range==0) {
+            // Keep local interactions and sensors available without creating
+            // unreachable search, evade or extraction waypoints.
+            let anchor=self.formation_origin(&ids).expect("live fleet");
+            let anchor=CubeCoord::new(anchor.q,-anchor.q-anchor.r,anchor.r);
+            let charge=self.environment.is_some()&&self.group_zone(&ids).is_some();
+            let loot_order=if charge {None} else {
+                self.loot.iter()
+                    .filter(|l|!l.claimed&&self.is_directly_visible(team,l.pos)
+                        &&members.iter().any(|u|cube_distance(&u.pos,&l.pos)<=1))
+                    .filter_map(|l|members.iter().find_map(|u|slot(u,l).map(|cell|(l,u.id,cell))))
+                    .min_by_key(|(l,_,_)|(l.container_id,l.id))
+                    .map(|(l,unit_id,cell)|formation::LootOrder{unit_id,loot_id:l.id,
+                        cargo_cell:(l.progress>=l.required).then_some(cell)})
+            };
+            let (kind,intent_kind,reason)=if charge {
+                (Goal::Extract,DecisionIntent::Retreat,"fleet charging extraction")
+            } else if loot_order.is_some() {
+                (Goal::Salvage,DecisionIntent::SeekLoot,"fleet salvaging")
+            } else {
+                (Goal::Search,DecisionIntent::Wander,"fleet immobile")
+            };
+            brain.goal=Some(Objective{kind,target:anchor,since:self.turn});
+            brain.navigation=DestinationMemory::default();
+            let meta=ids.iter().map(|&id|(id,IntentMeta{intent_kind,reason:reason.into(),target:None})).collect();
+            self.rival_fleets.insert(team,brain);
+            if let Some(order)=loot_order {self.loot_orders.push(order);}
+            let old_groups=self.extraction_groups.clone();
+            self.pending_extraction.get_or_insert_with(||(old_groups,Vec::new())).1
+                .push(formation::ExtractionOrder{unit_ids:ids,start:charge});
+            return (holds,meta);
+        }
         let positions: Vec<_> = members.iter().map(|u| u.pos).collect();
         let centroid = formation::anchor(&positions);
         let visible = |p| self.is_directly_visible(team, p);
@@ -385,16 +427,6 @@ impl SimState {
                 .iter()
                 .filter(|l| !l.claimed && visible(l.pos) && not_rejected(l.pos))
                 .collect();
-            let slot = |u: &Unit, l: &LootNode| {
-                if l.progress < l.required {
-                    // For a sealed container, allow opening if room or a credit
-                    // stack exists (contents are not yet known).
-                    return (u.inventory_used < u.stats.inventory_slots
-                        || u.cargo.iter().any(|i| i.module.is_none()))
-                    .then_some(0);
-                }
-                Self::rival_cargo_slot(u, l)
-            };
             let candidates: Vec<_> = visible_loot
                 .into_iter()
                 .filter(|l| members.iter().any(|u| slot(u, l).is_some()))
@@ -578,19 +610,19 @@ mod tests {
             0,
             AiArchetype::Scout,
             c(-10, 0),
-            unit_stats_for(AiArchetype::Scout, 4),
+            UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, 4) },
         );
         sim.spawn_unit(
             1,
             AiArchetype::Scout,
             c(0, 0),
-            unit_stats_for(AiArchetype::Scout, 4),
+            UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, 4) },
         );
         sim.spawn_unit(
             1,
             AiArchetype::Scout,
             c(0, 1),
-            unit_stats_for(AiArchetype::Scout, 4),
+            UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, 4) },
         );
         for knowledge in &mut sim.knowledge {
             for b in &mut knowledge.beliefs {
@@ -648,6 +680,28 @@ mod tests {
         let reversed:Vec<_>=targets.iter().rev().copied().collect();
         assert_eq!(navigation::approaches(&sim.grid,&members,Some(&body),&blocked,&reversed,1,valid),
             independent.into_iter().rev().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn immobile_fleet_holds_salvages_and_charges_locally() {
+        let (mut sim,mut rng)=fixture(Role::Scavenger);
+        sim.units.iter_mut().find(|u|u.id==2).unwrap().stats.movement_range=0;
+        let loot=sim.spawn_loot_with_value(c(1,0),42);
+        sim.loot[0].required=1;
+        let log=step(&mut sim,&mut rng);
+        assert!(log.events.iter().any(|e|matches!(e,SimEvent::LootRecovered{loot_id,..} if *loot_id==loot)));
+        assert!(!log.events.iter().any(|e|matches!(e,SimEvent::UnitMoved{unit_id:2|3,..})));
+        // Even an extraction-first fleet cannot route away from here.
+        sim.set_fleet_profile(1,FleetProfile::ExtractionFirst);
+        let log=step(&mut sim,&mut rng);
+        assert!(!log.events.iter().any(|e|matches!(e,SimEvent::UnitMoved{unit_id:2|3,..})));
+        assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind,Goal::Search);
+        // If already overlapping a zone, an immobile fleet may still charge.
+        sim.units.iter_mut().find(|u|u.id==2).unwrap().pos=c(8,0);
+        sim.units.iter_mut().find(|u|u.id==3).unwrap().pos=c(8,1);
+        step(&mut sim,&mut rng);
+        assert!(sim.extraction_status().iter().filter(|s|s.unit_id==2||s.unit_id==3)
+            .any(|s|s.zone_id==Some(1)&&s.progress>0));
     }
 
     #[test]
@@ -742,7 +796,7 @@ mod tests {
         sim.units[0].pos = c(3, 0);
         sim.units[0].hp = 5;
         let mut escort = unit_stats_for(AiArchetype::Dreadnaught, 4);
-        escort.bonus_damage = 10;
+        escort.weapon_damage = 15;
         sim.spawn_unit(0, AiArchetype::Dreadnaught, c(3, 1), escort);
         sim.plan_rival_turn(&mut rng, 1);
         assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Evade);
@@ -762,7 +816,7 @@ mod tests {
         let (mut sim, mut rng) = fixture(Role::Hunter);
         sim.units[0].pos = c(3, 0);
         sim.units[0].stats.weapon = WeaponType::Railgun;
-        sim.units[0].stats.bonus_damage = 10;
+        sim.units[0].stats.weapon_damage = 15;
         sim.plan_rival_turn(&mut rng, 1);
         assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Evade);
         let (mut sim, mut rng) = fixture(Role::Hunter);

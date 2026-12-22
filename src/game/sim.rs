@@ -136,7 +136,7 @@ impl WeaponType {
 #[derive(Debug, Clone)]
 struct UnitStats {
     hp_max: i32,
-    bonus_damage: i32,
+    weapon_damage: i32,
     movement_range: u32,
     weapon: WeaponType,
     inventory_slots: u32,
@@ -170,7 +170,8 @@ impl Unit {
 
     fn weapon_profile(&self) -> WeaponProfile {
         let mut profile = self.stats.weapon.profile();
-        profile.damage += self.stats.bonus_damage;
+        profile.damage = self.stats.weapon_damage;
+        if profile.damage <= 0 { profile.range = 0; }
         profile
     }
 }
@@ -179,7 +180,7 @@ fn unit_stats_for(archetype: AiArchetype, visible_radius: u32) -> UnitStats {
     match archetype {
         AiArchetype::Scout => UnitStats {
             hp_max: 24,
-            bonus_damage: 0,
+            weapon_damage: 0,
             movement_range: 2,
             weapon: WeaponType::PulseLaser,
             inventory_slots: 2,
@@ -188,7 +189,7 @@ fn unit_stats_for(archetype: AiArchetype, visible_radius: u32) -> UnitStats {
         },
         AiArchetype::Dreadnaught | AiArchetype::Capital => UnitStats {
             hp_max: 32,
-            bonus_damage: 0,
+            weapon_damage: if archetype == AiArchetype::Capital { WeaponType::Railgun.profile().damage } else { 0 },
             movement_range: 1,
             weapon: WeaponType::Railgun,
             inventory_slots: 4,
@@ -584,6 +585,13 @@ impl SimState {
             if unit.team_id != team_id || unit.hp <= 0 {
                 return false;
             }
+            // Formed commands use the group pivot rather than the individual
+            // anchor, and are validated by the formation route planner.
+            if unit.stats.movement_range==0 && !self.formation_moves.iter().any(|m|m.unit_ids.contains(&unit_id)) {
+                if let UnitIntent::Move{to_cell_id,..}=action {
+                    if *to_cell_id!=pack_id(unit.pos.x,unit.pos.z){return false;}
+                }
+            }
         }
         true
     }
@@ -686,22 +694,29 @@ impl SimState {
                     let b = equipment::bonuses(ship.modules.iter());
                     fitted = ship.modules.iter().map(|m| ModuleCargo { kind: m.kind, integrity: m.integrity, owned_id: Some(m.id) }).collect();
                     stats.hp_max += b.hp;
-                    stats.bonus_damage += b.damage;
+                    stats.weapon_damage += b.damage;
                     stats.scan_range += b.scan;
                     stats.inventory_slots += b.cargo;
-                    stats.movement_range += b.movement;
                 }
-                if self.module_salvage && supplied.is_none() && *team_id != 0 && rng.gen_bool(0.35) {
-                    let def = CATALOGUE[rng.gen_range(0..CATALOGUE.len())];
-                    if equipment::supports_slot(archetype,def.slot) {
-                        let kind=def.kind;
-                        let module = OwnedModule { id: 0, kind, integrity: 100 };
-                        let b = equipment::bonuses(std::iter::once(&module));
-                        stats.hp_max += b.hp; stats.bonus_damage += b.damage;
-                        stats.scan_range += b.scan; stats.inventory_slots += b.cargo; stats.movement_range += b.movement;
+                if supplied.is_none() {
+                    for kind in equipment::hardpoints(archetype).iter().filter_map(|p| p.stock_kind()) {
+                        stats.weapon_damage += kind.definition().damage;
                         fitted.push(ModuleCargo { kind, integrity: 100, owned_id: None });
                     }
                 }
+                if self.module_salvage && supplied.is_none() && *team_id != 0 && rng.gen_bool(0.35) {
+                    let def = CATALOGUE[rng.gen_range(0..CATALOGUE.len())];
+                    if fitted.iter().filter(|m| m.kind.definition().slot == def.slot).count()
+                        < equipment::hardpoints(archetype).iter().filter(|p| p.slot == def.slot).count() {
+                        let kind=def.kind;
+                        let module = OwnedModule { id: 0, kind, integrity: 100 };
+                        let b = equipment::bonuses(std::iter::once(&module));
+                        stats.hp_max += b.hp; stats.weapon_damage += b.damage;
+                        stats.scan_range += b.scan; stats.inventory_slots += b.cargo;
+                        fitted.push(ModuleCargo { kind, integrity: 100, owned_id: None });
+                    }
+                }
+                stats.movement_range = equipment::movement_range(archetype, fitted.iter().map(|m| m.kind));
                 let footprint = if campaign { Footprint::for_campaign_hull(archetype) } else { Footprint::default() };
                 if campaign {
                     let mut unit = self.make_unit(*team_id, archetype, anchor, stats);
@@ -1468,11 +1483,12 @@ impl SimState {
             let members:Vec<_>=self.units.iter().enumerate().filter(|(_,u)|order.unit_ids.contains(&u.id)&&u.hp>0).map(|(i,_)|i).collect();
             if members.len()!=order.unit_ids.len(){continue;}
             moved.extend(order.unit_ids.iter().copied());
+            let budget=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
             for &i in &members {
                 let meta=self.intent_meta_for_unit(self.units[i].id);
                 events.push(SimEvent::UnitDecision{unit_id:self.units[i].id,intent:meta.as_ref().map_or(DecisionIntent::Advance,|m|m.intent_kind),reason:meta.map_or_else(||"formation move".to_string(),|m|m.reason),target:Some(CellRef::from_coord(&target))});
             }
-            let budget=members.iter().map(|&i|self.units[i].stats.movement_range).min().unwrap_or(0);
+            if budget==0{continue;}
             if members.len()>1 {
                 let blocked=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Actual);
                 let known=self.movement_blockers(&order.unit_ids,BlockerKnowledge::Preview(self.units[members[0]].team_id));
@@ -1560,21 +1576,20 @@ impl SimState {
     fn resolve_combat<R: Rng>(&mut self, rng: &mut R, events: &mut Vec<SimEvent>) {
         let attackers = self.units.clone();
         for attacker in attackers {
-            if attacker.hp <= 0 {
+            let weapon = attacker.weapon_profile();
+            if attacker.hp <= 0 || weapon.damage <= 0 {
                 continue;
             }
             let target = self
                 .units
                 .iter()
                 .find(|unit| {
-                    let weapon = attacker.weapon_profile();
                     unit.team_id != attacker.team_id
                         && unit.hp > 0
                         && within_travel_range(&attacker.pos, &unit.pos, weapon.range)
                 })
                 .map(|unit| (unit.id, unit.pos));
             if let Some((target_id, target_pos)) = target {
-                let weapon = attacker.weapon_profile();
                 let hit = rng.gen_bool(weapon.accuracy);
                 let damage = if hit { weapon.damage } else { 0 };
                 events.push(SimEvent::Attack {

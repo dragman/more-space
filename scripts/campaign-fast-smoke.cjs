@@ -216,8 +216,8 @@ async function waitTurn(page,turn) {
    // standalone replay, environments, and screenshots are the full suite.
    page=await browser.newPage({viewport:{width:960,height:720},deviceScaleFactor:1});
    const errors=watchErrors(page);
-   await page.goto(base+"/sim.html?test=1&lite=1");
-   await page.waitForURL("**/experiment.html?test=1&lite=1");
+   await page.goto(base+"/sim.html?test=1&testFleet=1&lite=1");
+   await page.waitForURL("**/experiment.html?test=1&testFleet=1&lite=1");
    const canvas=await ready(page);
    const models=JSON.parse(await canvas.getAttribute("data-test-models"));
    assert.equal(models["1"],"scout");
@@ -272,8 +272,8 @@ async function waitTurn(page,turn) {
    // movement. A smaller viewport reduces software-rendering work.
    page=await browser.newPage({viewport:{width:1024,height:768},deviceScaleFactor:1});
    const errors=watchErrors(page);
-   await page.goto(base+`/campaign.html?seed=${seed}&test=1&renderer=babylon`);
-   await page.waitForURL(`**/campaign-3d.html?seed=${seed}&test=1&renderer=babylon`);
+   await page.goto(base+`/campaign.html?seed=${seed}&test=1&testFleet=1&renderer=babylon`);
+   await page.waitForURL(`**/campaign-3d.html?seed=${seed}&test=1&testFleet=1&renderer=babylon`);
    await page.locator("#deployBtn").waitFor();
    assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
    await page.waitForFunction(()=>document.querySelector("#capitalInspection")?.dataset.model==="capital",null,{timeout});
@@ -281,12 +281,10 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator("#allInBtn").isEnabled(),true);
    assert.equal(await page.locator('input[data-ship-id="3"]').count(),0,"capital ship cannot be selected as escort");
    await page.locator('[data-inspect-ship="1"]').click();
-   assert.equal(await page.locator("#fittingBudget").innerText(),"0 / 3 fitting points");
-   assert.equal(await page.locator("[data-fitting-slot]").count(),3);
-   assert.equal(await page.locator('[data-fitting-slot="weapon"]').count(),0);
-   await page.locator('[data-inspect-ship="2"]').click();
-   assert.equal(await page.locator("#fittingBudget").innerText(),"0 / 5 fitting points");
    assert.equal(await page.locator("[data-fitting-slot]").count(),5);
+   assert.equal(await page.locator('[data-fitting-slot^="weapon-"]').count(),2);
+   await page.locator('[data-inspect-ship="2"]').click();
+   assert.equal(await page.locator("[data-fitting-slot]").count(),9);
    assert.equal(await page.locator('input[data-ship-id="1"]').isChecked(),true);
    assert.equal(await page.locator('input[data-ship-id="2"]').isChecked(),true);
    await page.locator('input[data-ship-id="2"]').uncheck();
@@ -333,8 +331,8 @@ async function waitTurn(page,turn) {
    const errors=watchErrors(page);
    await page.goto(base+`/campaign-3d.html?seed=${fixture.seed}&test=1&lite=1&testTargetCell=${fixture.target}`);
    await page.locator("#allInBtn").waitFor();
-   await page.locator('input[data-ship-id="1"]').uncheck();
-   await page.locator('input[data-ship-id="2"]').uncheck();
+   assert.equal(await page.locator('input[data-ship-id]').count(),0);
+   assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
    assert.equal(await page.locator("#deployBtn").isDisabled(),true);
    page.once("dialog",d=>d.dismiss());
    await page.locator("#allInBtn").click();
@@ -368,7 +366,7 @@ async function waitTurn(page,turn) {
   await phase("continuous exploration until hostile contact",async()=>{
    page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
    const errors=watchErrors(page);
-   await page.goto(base+`/campaign-3d.html?seed=${combat.seed}&test=1&lite=1&testTargetCell=${combat.target}`);
+   await page.goto(base+`/campaign-3d.html?seed=${combat.seed}&test=1&testFleet=1&lite=1&testTargetCell=${combat.target}`);
    await page.locator("#deployBtn").tap();
    const canvas=await ready(page);
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
@@ -393,7 +391,7 @@ async function waitTurn(page,turn) {
    const errors=watchErrors(page);
    // The compact rival fleets now start well apart. A purposeful five-turn
    // approach to a hunter provides real combat without artificially close spawns.
-   await page.goto(base+`/campaign-3d.html?seed=${combat.seed}&test=1&lite=1&testTargetCell=${combat.target}`);
+   await page.goto(base+`/campaign-3d.html?seed=${combat.seed}&test=1&testFleet=1&lite=1&testTargetCell=${combat.target}`);
    const group=page.locator('select[data-formation-ship="2"]');
    await group.locator("..").locator("summary").click();
    await group.selectOption("2");
@@ -475,7 +473,7 @@ async function waitTurn(page,turn) {
    const {seed,id,required,target}=await cargoFixture();
    page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
    const errors=watchErrors(page);
-   await page.goto(base+`/campaign-3d.html?seed=${seed}&test=1&lite=1&testTargetCell=${target}`);
+   await page.goto(base+`/campaign-3d.html?seed=${seed}&test=1&testFleet=1&lite=1&testTargetCell=${target}`);
    await page.locator("#deployBtn").tap();
    const canvas=await ready(page);
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();

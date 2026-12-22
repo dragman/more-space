@@ -5,8 +5,19 @@ import statistics
 import sys
 from collections import defaultdict
 
-prices = {"improved_weapon":80, "reinforced_armour":60, "advanced_sensors":60, "cargo_expansion":40, "improved_propulsion":100}
+prices = {"improved_weapon":80, "reinforced_armour":60, "advanced_sensors":60, "cargo_expansion":40, "improved_propulsion":100, "stock_weapon":20, "stock_engine":20}
 hulls = {"scout":100, "dreadnaught":160}
+stock_layout = {
+    "scout": {"weapon-negative-x":"stock_weapon", "weapon-positive-x":"stock_weapon"},
+    "dreadnaught": {"engine-negative-x":"stock_engine", "engine-positive-x":"stock_engine"},
+}
+bare_hulls = {hull: price-sum(prices[k] for k in stock_layout[hull].values()) for hull,price in hulls.items()}
+def stock_ship(id, hull, hp, first_module_id):
+    return {"id":id, "archetype":hull, "hp":hp, "modules":{
+        point:{"id":first_module_id+i,"kind":kind,"integrity":100}
+        for i,(point,kind) in enumerate(stock_layout[hull].items())
+    }}
+
 def modules(fleet):
     result = {}
     for ship in fleet.values():
@@ -20,7 +31,7 @@ def repair_cost(m):
     assert 0 <= m['integrity'] <= 100
     return (prices[m['kind']] * (100-m['integrity']) + 199)//200
 def value(fleet):
-    return sum(hulls[s["archetype"]] for s in fleet.values()) + sum(module_value(m) for m in modules(fleet).values())
+    return sum(bare_hulls[s["archetype"]] for s in fleet.values()) + sum(module_value(m) for m in modules(fleet).values())
 def validate(report, shared=False):
     assert report["schema_version"] == 4
     peak_fleet = 2
@@ -30,9 +41,9 @@ def validate(report, shared=False):
     stash = {}
     recovered_count = recovered_value = module_repairs = 0
     credits = 200
-    fleet = {1: {"id":1,"archetype":"scout","hp":24,"modules":{}}, 2: {"id":2,"archetype":"dreadnaught","hp":32,"modules":{}}}
+    fleet = {1:stock_ship(1,"scout",24,1), 2:stock_ship(2,"dreadnaught",32,3)}
     seen_ships = set(fleet)
-    seen_modules = set()
+    seen_modules = set(modules(fleet))
     cargo = repairs = replacements = spending = lost_equipment = losses = 0
     for i, row in enumerate(report["rounds"], 1):
         before = row["before"]
@@ -105,7 +116,14 @@ def validate(report, shared=False):
         assert credits >= 0 and credits == row["after"]["credits"]
         assert set(returned) <= set(after)
         assert not ((set(after)-set(returned)) & seen_ships)
-        assert modules(after) == modules(returned)
+        new_hulls = {k:after[k] for k in set(after)-set(returned)}
+        new_stock = modules(new_hulls)
+        assert not set(new_stock) & seen_modules
+        for ship in new_hulls.values():
+            assert {point:m["kind"] for point,m in ship["modules"].items()} == stock_layout[ship["archetype"]]
+            assert all(m["integrity"] == 100 for m in ship["modules"].values())
+        assert modules(after) == modules(returned) | new_stock
+        seen_modules.update(new_stock)
         for k in returned:
             assert after[k]["archetype"] == returned[k]["archetype"]
             assert after[k]["hp"] >= returned[k]["hp"]
@@ -154,7 +172,7 @@ if __name__ == '__main__':
         if salvage and (agent,fitting,False,strategy) in groups:
             assert seeds[agent,fitting,salvage,strategy] == seeds[agent,fitting,False,strategy]
     print("# Persistent campaign comparison")
-    print("\nStarting assets: 460 credits (200 cash, 260 hulls). Final assets use replacement prices less module repair costs, not resale prices.")
+    print("\nStarting assets: 460 credits (200 cash, 260 stock-equipped ships). Final assets use replacement prices less module repair costs, not resale prices.")
     print("\n| Agent | Strategy | Fitting | Module salvage | Campaigns | Mean cargo | Mean repairs | Mean replacement | Mean equipment spend | Mean equipment lost | Median final cash | Median final assets | Bankruptcy | Mean modules recovered | Mean recovered value | Mean module repair cost |")
     print("|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for (agent,fitting,salvage,strategy),rows in sorted(groups.items()):

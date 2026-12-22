@@ -196,10 +196,15 @@ follow-up work.
 
 Extracted modules appear in **Recovered equipment** after settlement. Select a
 ship in the hangar's equipment fitting panel, then fit a module from storage
-to its corresponding slot. Scouts have three hardpoints (sensors, cargo and
-propulsion) and three fitting points; dreadnaughts also have weapon and defence
-hardpoints and five fitting points. Scout hulls retain their standard weapon.
-Fitting points, condition, stat bonuses and blocked placements are shown using the WASM equipment catalogue. Remove an installed
+to a specific compatible hardpoint. Scouts have two weapon mounts and integral
+propulsion; dreadnaughts have four weapon and two engine mounts. Each hull also
+has internal defence, sensor and cargo bays. There is no fitting-point budget:
+any combination of compatible, unoccupied mounts is allowed. The capital's
+unclassified stock weapon and propulsion remain integral. New scouts come with two owned stock weapons and dreadnaughts with two owned
+stock engines. These are included in the hull purchase price and can be
+removed or transferred. Existing base tactical stats remain until capability
+derivation is implemented. Condition, stat bonuses
+and blocked placements are shown using the WASM equipment catalogue. Remove an installed
 module to return it to storage and assign it to another ship. Damaged modules
 can be repaired in storage for credits, and broken modules must be repaired
 before fitting. Refit selection is independent of which ships are selected for

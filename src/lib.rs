@@ -121,6 +121,12 @@ pub fn init_capital_campaign() -> String {
 }
 
 #[wasm_bindgen]
+pub fn init_capital_campaign_fixture() -> String {
+    CAMPAIGN.with(|cell| *cell.borrow_mut() = Some(game::campaign::Campaign::with_capital_and_escorts()));
+    campaign_state()
+}
+
+#[wasm_bindgen]
 pub fn campaign_deploy_all_in(seed: u64, escorts_json: &str) -> String {
     campaign_json(|c| {
         let ids: Vec<u32> = serde_json::from_str(escorts_json).map_err(|_| "invalid ship IDs")?;
@@ -235,8 +241,7 @@ pub fn equipment_catalogue() -> String {
             "scout": equipment::hardpoints(AiArchetype::Scout),
             "dreadnaught": equipment::hardpoints(AiArchetype::Dreadnaught),
             "capital": equipment::hardpoints(AiArchetype::Capital)
-        },
-        "capacities": {"scout": equipment::capacity(AiArchetype::Scout), "dreadnaught": equipment::capacity(AiArchetype::Dreadnaught), "capital": equipment::capacity(AiArchetype::Capital)}
+        }
     }).to_string()
 }
 
@@ -249,16 +254,13 @@ pub fn campaign_buy_module(kind: &str) -> String {
 }
 
 #[wasm_bindgen]
-pub fn campaign_fit(ship_id: u32, module_id: u32) -> String {
-    campaign_json(|c| c.fit(ship_id, module_id))
+pub fn campaign_fit(ship_id: u32, module_id: u32, hardpoint: &str) -> String {
+    campaign_json(|c| c.fit(ship_id, module_id, hardpoint))
 }
 
 #[wasm_bindgen]
-pub fn campaign_unfit(ship_id: u32, slot: &str) -> String {
-    campaign_json(|c| {
-        let slot = serde_json::from_value(serde_json::Value::String(slot.to_owned())).map_err(|_| "unknown slot")?;
-        c.unfit(ship_id, slot)
-    })
+pub fn campaign_unfit(ship_id: u32, hardpoint: &str) -> String {
+    campaign_json(|c| c.unfit(ship_id, hardpoint))
 }
 
 #[wasm_bindgen]
@@ -281,13 +283,13 @@ pub fn campaign_deployment_status() -> String {
 }
 #[wasm_bindgen]
 pub fn campaign_hull_catalogue() -> String {
-    use game::campaign::{price,max_hp,MAX_FLEET,REPAIR_PER_HP};
+    use game::campaign::{price,bare_price,max_hp,MAX_FLEET,REPAIR_PER_HP};
     use game::sim::AiArchetype::*;
     serde_json::json!({
         "hulls": [
-            {"archetype":Scout,"price":price(Scout),"max_hp":max_hp(Scout),"purchasable":true},
-            {"archetype":Dreadnaught,"price":price(Dreadnaught),"max_hp":max_hp(Dreadnaught),"purchasable":true},
-            {"archetype":Capital,"price":price(Capital),"max_hp":max_hp(Capital),"purchasable":false}
+            {"archetype":Scout,"price":price(Scout),"bare_price":bare_price(Scout),"max_hp":max_hp(Scout),"purchasable":true},
+            {"archetype":Dreadnaught,"price":price(Dreadnaught),"bare_price":bare_price(Dreadnaught),"max_hp":max_hp(Dreadnaught),"purchasable":true},
+            {"archetype":Capital,"price":price(Capital),"bare_price":bare_price(Capital),"max_hp":max_hp(Capital),"purchasable":false}
         ],
         "max_fleet":MAX_FLEET,"repair_per_hp":REPAIR_PER_HP
     }).to_string()

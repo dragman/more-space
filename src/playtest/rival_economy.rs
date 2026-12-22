@@ -446,7 +446,7 @@ mod tests {
             .fleet
             .iter()
             .all(|s| s.archetype == AiArchetype::Dreadnaught
-                && s.modules.len() == 3
+                && s.modules.len() == 5
                 && s.hp == s.max_hp()));
         assert_eq!(launch_fee(EconomyRule::Baseline, &v.fleet), 0);
         assert_eq!(launch_fee(EconomyRule::Linear, &v.fleet), 54);

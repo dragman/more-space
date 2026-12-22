@@ -8,61 +8,50 @@ pub enum Slot { Weapon, Defence, Sensors, Cargo, Propulsion }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../www/bindings/")]
-pub enum ModuleKind { ImprovedWeapon, ReinforcedArmour, AdvancedSensors, CargoExpansion, ImprovedPropulsion }
+pub enum ModuleKind { ImprovedWeapon, ReinforcedArmour, AdvancedSensors, CargoExpansion, ImprovedPropulsion, StockWeapon, StockEngine }
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct ModuleDefinition {
     pub kind: ModuleKind,
     pub slot: Slot,
     pub price: u64,
-    pub fitting_cost: u32,
     pub asset_key: &'static str,
     pub damage: i32,
     pub hp: i32,
     pub scan: u32,
     pub cargo: u32,
-    pub movement: u32,
+    pub mass: u32,
+    pub thrust: u32,
 }
 
-pub const CATALOGUE: [ModuleDefinition; 5] = [
-    ModuleDefinition { kind: ModuleKind::ImprovedWeapon, slot: Slot::Weapon, price: 80, fitting_cost: 2, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, movement: 0 },
-    ModuleDefinition { kind: ModuleKind::ReinforcedArmour, slot: Slot::Defence, price: 60, fitting_cost: 2, asset_key: "defence/reinforced", damage: 0, hp: 8, scan: 0, cargo: 0, movement: 0 },
-    ModuleDefinition { kind: ModuleKind::AdvancedSensors, slot: Slot::Sensors, price: 60, fitting_cost: 1, asset_key: "sensors/advanced", damage: 0, hp: 0, scan: 2, cargo: 0, movement: 0 },
-    ModuleDefinition { kind: ModuleKind::CargoExpansion, slot: Slot::Cargo, price: 40, fitting_cost: 1, asset_key: "cargo/expanded", damage: 0, hp: 0, scan: 0, cargo: 2, movement: 0 },
-    ModuleDefinition { kind: ModuleKind::ImprovedPropulsion, slot: Slot::Propulsion, price: 100, fitting_cost: 2, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, movement: 1 },
+pub const CATALOGUE: [ModuleDefinition; 7] = [
+    ModuleDefinition { kind: ModuleKind::StockWeapon, slot: Slot::Weapon, price: 20, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0 },
+    ModuleDefinition { kind: ModuleKind::StockEngine, slot: Slot::Propulsion, price: 20, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 50 },
+    ModuleDefinition { kind: ModuleKind::ImprovedWeapon, slot: Slot::Weapon, price: 80, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0 },
+    ModuleDefinition { kind: ModuleKind::ReinforcedArmour, slot: Slot::Defence, price: 60, asset_key: "defence/reinforced", damage: 0, hp: 8, scan: 0, cargo: 0, mass: 1, thrust: 0 },
+    ModuleDefinition { kind: ModuleKind::AdvancedSensors, slot: Slot::Sensors, price: 60, asset_key: "sensors/advanced", damage: 0, hp: 0, scan: 2, cargo: 0, mass: 1, thrust: 0 },
+    ModuleDefinition { kind: ModuleKind::CargoExpansion, slot: Slot::Cargo, price: 40, asset_key: "cargo/expanded", damage: 0, hp: 0, scan: 0, cargo: 2, mass: 1, thrust: 0 },
+    ModuleDefinition { kind: ModuleKind::ImprovedPropulsion, slot: Slot::Propulsion, price: 100, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 100 },
 ];
 
-impl ModuleKind {
-    pub fn definition(self) -> &'static ModuleDefinition {
-        CATALOGUE.iter().find(|m| m.kind == self).expect("catalogue covers every kind")
+impl Hardpoint {
+    pub fn stock_kind(&self) -> Option<ModuleKind> {
+        self.stock_component.and_then(|_| match self.slot {
+            Slot::Weapon => Some(ModuleKind::StockWeapon),
+            Slot::Propulsion => Some(ModuleKind::StockEngine),
+            _ => None,
+        })
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
-pub struct Hardpoint { pub key: &'static str, pub slot: Slot }
+impl ModuleKind {
+    pub fn is_stock(self) -> bool {
+        matches!(self, Self::StockWeapon | Self::StockEngine)
+    }
 
-const DREADNAUGHT_HARDPOINTS: [Hardpoint; 5] = [
-    Hardpoint { key: "weapon_primary", slot: Slot::Weapon },
-    Hardpoint { key: "defence_core", slot: Slot::Defence },
-    Hardpoint { key: "sensor_mast", slot: Slot::Sensors },
-    Hardpoint { key: "cargo_bay", slot: Slot::Cargo },
-    Hardpoint { key: "engine_aft", slot: Slot::Propulsion },
-];
-
-// Scouts specialise in reconnaissance, mobility and recovery. Their
-// integral weapon and hull remain, but lack upgrade bays for weapon/armour.
-const SCOUT_HARDPOINTS: [Hardpoint; 3] = [DREADNAUGHT_HARDPOINTS[2],DREADNAUGHT_HARDPOINTS[3],DREADNAUGHT_HARDPOINTS[4]];
-
-pub fn hardpoints(hull: AiArchetype) -> &'static [Hardpoint] {
-    match hull { AiArchetype::Scout => &SCOUT_HARDPOINTS, AiArchetype::Dreadnaught | AiArchetype::Capital => &DREADNAUGHT_HARDPOINTS }
-}
-
-pub fn supports_slot(hull: AiArchetype, slot: Slot) -> bool {
-    hardpoints(hull).iter().any(|point| point.slot == slot)
-}
-
-pub fn capacity(hull: AiArchetype) -> u32 {
-    match hull { AiArchetype::Scout => 3, AiArchetype::Dreadnaught | AiArchetype::Capital => 5 }
+    pub fn definition(self) -> &'static ModuleDefinition {
+        CATALOGUE.iter().find(|m| m.kind == self).expect("catalogue covers every kind")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -100,7 +89,7 @@ pub(crate) struct DeploymentShip {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Bonuses {
-    pub damage: i32, pub hp: i32, pub scan: u32, pub cargo: u32, pub movement: u32,
+    pub damage: i32, pub hp: i32, pub scan: u32, pub cargo: u32,
 }
 
 pub(crate) fn bonuses<'a>(modules: impl Iterator<Item = &'a OwnedModule>) -> Bonuses {
@@ -108,7 +97,93 @@ pub(crate) fn bonuses<'a>(modules: impl Iterator<Item = &'a OwnedModule>) -> Bon
     for module in modules {
         let d = module.kind.definition();
         b.damage += d.damage; b.hp += d.hp; b.scan += d.scan;
-        b.cargo += d.cargo; b.movement += d.movement;
+        b.cargo += d.cargo;
     }
     b
+}
+
+
+/// Normalised mass and thrust; integral propulsion belongs to the bare hull.
+pub(crate) fn movement_range(hull: AiArchetype, modules: impl Iterator<Item = ModuleKind>) -> u32 {
+    let (mut mass, mut thrust) = match hull {
+        AiArchetype::Scout => (18, 40),
+        AiArchetype::Dreadnaught => (98, 0),
+        AiArchetype::Capital => (300, 300),
+    };
+    for kind in modules {
+        let d = kind.definition();
+        mass += d.mass;
+        thrust += d.thrust;
+    }
+    thrust / mass
+}
+
+// Named mounts are the sole fitting topology. Stock component metadata
+// identifies authored geometry; occupancy is owned by the campaign.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Hardpoint {
+    pub key: &'static str,
+    pub slot: Slot,
+    pub stock_component: Option<&'static str>,
+}
+
+const DEFENCE: Hardpoint = Hardpoint { key: "defence_core", slot: Slot::Defence, stock_component: None };
+const SENSORS: Hardpoint = Hardpoint { key: "sensor_mast", slot: Slot::Sensors, stock_component: None };
+const CARGO: Hardpoint = Hardpoint { key: "cargo_bay", slot: Slot::Cargo, stock_component: None };
+const CAPITAL_HARDPOINTS: [Hardpoint; 3] = [DEFENCE, SENSORS, CARGO];
+
+const SCOUT_HARDPOINTS: [Hardpoint; 5] = [
+    Hardpoint { key: "weapon-negative-x", slot: Slot::Weapon, stock_component: Some("equipment-negative-x") },
+    Hardpoint { key: "weapon-positive-x", slot: Slot::Weapon, stock_component: Some("equipment-positive-x") },
+    DEFENCE, SENSORS, CARGO,
+];
+const DREADNAUGHT_HARDPOINTS: [Hardpoint; 9] = [
+    Hardpoint { key: "engine-negative-x", slot: Slot::Propulsion, stock_component: Some("engine-negative-x") },
+    Hardpoint { key: "engine-positive-x", slot: Slot::Propulsion, stock_component: Some("engine-positive-x") },
+    Hardpoint { key: "dorsal-positive-x", slot: Slot::Weapon, stock_component: None },
+    Hardpoint { key: "dorsal-negative-x", slot: Slot::Weapon, stock_component: None },
+    Hardpoint { key: "forward-positive-x", slot: Slot::Weapon, stock_component: None },
+    Hardpoint { key: "forward-negative-x", slot: Slot::Weapon, stock_component: None },
+    DEFENCE, SENSORS, CARGO,
+];
+
+pub fn hardpoints(hull: AiArchetype) -> &'static [Hardpoint] {
+    match hull {
+        AiArchetype::Scout => &SCOUT_HARDPOINTS,
+        AiArchetype::Dreadnaught => &DREADNAUGHT_HARDPOINTS,
+        AiArchetype::Capital => &CAPITAL_HARDPOINTS,
+    }
+}
+
+pub fn supports_slot(hull: AiArchetype, slot: Slot) -> bool {
+    hardpoints(hull).iter().any(|point| point.slot == slot)
+}
+
+#[cfg(test)]
+mod physical_tests {
+    use super::*;
+    #[test]
+    fn physical_mounts_match_authored_manifest() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!("../../www/assets/ships/mesh-components.json")).unwrap();
+        for (hull, name) in [(AiArchetype::Scout,"scout"),(AiArchetype::Dreadnaught,"dreadnought"),(AiArchetype::Capital,"capital")] {
+            let points: Vec<_> = hardpoints(hull).iter().filter(|p| matches!(p.slot, Slot::Weapon | Slot::Propulsion)).collect();
+            let authored = manifest["ships"][name]["hardpoints"].as_array().unwrap();
+            assert_eq!(points.len(), authored.len());
+            let mut ids = std::collections::BTreeSet::new();
+            for point in points {
+                assert!(ids.insert(point.key));
+                let source = authored.iter().find(|p| p["id"].as_str() == Some(point.key)).unwrap();
+                assert_eq!(source["slot"].as_str(), Some(match point.slot {
+                    Slot::Weapon => "weapon", Slot::Propulsion => "engine", _ => panic!("unexpected physical slot"),
+                }));
+                assert_eq!(source["stock_component"].as_str(), point.stock_component);
+            }
+        }
+        assert!(supports_slot(AiArchetype::Scout, Slot::Weapon));
+        assert!(!supports_slot(AiArchetype::Scout, Slot::Propulsion));
+        for hull in [AiArchetype::Scout, AiArchetype::Dreadnaught, AiArchetype::Capital] {
+            let ids: std::collections::BTreeSet<_> = hardpoints(hull).iter().map(|p| p.key).collect();
+            assert_eq!(ids.len(), hardpoints(hull).len());
+        }
+    }
 }

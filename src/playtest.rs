@@ -533,16 +533,14 @@ mod ecosystem_tests {
 }
 
 fn prepare_fleet(campaign: &mut crate::game::campaign::Campaign, ids: &[u32], fitting: Fitting, strategy: Strategy) -> Result<(u64,u64,u64), &'static str> {
-    use crate::game::equipment::{capacity,supports_slot};
     let profile = strategy.profile();
         let mut equipment_cost = 0;
         let mut module_repair_cost = 0;
         let mut fitting_repair_cost = 0;
         for ship in campaign.view().fleet.into_iter().filter(|s| ids.contains(&s.id)) {
-            let mut used: u32 = ship.modules.values().map(|m| m.kind.definition().fitting_cost).sum();
             for &kind in fitting.modules() {
                 let def = kind.definition();
-                if !supports_slot(ship.archetype,def.slot) || ship.modules.contains_key(&def.slot) || used + def.fitting_cost > capacity(ship.archetype) { continue; }
+                let Some(point) = ship.free_hardpoint(def.slot) else { continue; };
                 // Prefer reclaimed modules of the desired kind; restore before fitting.
                 let stash = campaign.view().stash;
                 let module = if let Some(module) = stash.iter().filter(|m| m.kind == kind).max_by_key(|m| (m.integrity, std::cmp::Reverse(m.id))) {
@@ -554,8 +552,7 @@ fn prepare_fleet(campaign: &mut crate::game::campaign::Campaign, ids: &[u32], fi
                     equipment_cost += def.price;
                     campaign.buy_module(kind)?
                 };
-                campaign.fit(ship.id, module)?;
-                used += def.fitting_cost;
+                campaign.fit(ship.id, module, point)?;
             }
             if fitting != Fitting::Budget {
                 if let Ok(cost) = campaign.repair(ship.id) { fitting_repair_cost += cost; }

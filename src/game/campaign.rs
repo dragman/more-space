@@ -22,17 +22,43 @@ pub fn price(kind: AiArchetype) -> u64 {
     match kind { AiArchetype::Scout => 100, AiArchetype::Dreadnaught | AiArchetype::Capital => 160 }
 }
 
+/// Purchase price includes the stock equipment; bare hull value does not.
+pub fn bare_price(kind: AiArchetype) -> u64 {
+    price(kind) - equipment::hardpoints(kind).iter()
+        .filter_map(|point| point.stock_kind())
+        .map(|module| module.definition().price).sum::<u64>()
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Ship {
     pub id: u32,
     pub archetype: AiArchetype,
     pub hp: i32,
-    pub modules: BTreeMap<Slot, OwnedModule>,
+    pub modules: BTreeMap<String, OwnedModule>,
 }
 
 impl Ship {
+    fn with_stock(id: u32, archetype: AiArchetype, next_module_id: &mut u32) -> Result<Self, &'static str> {
+        let mut modules = BTreeMap::new();
+        let mut next = *next_module_id;
+        for point in equipment::hardpoints(archetype) {
+            if let Some(kind) = point.stock_kind() {
+                let id = next;
+                next = next.checked_add(1).ok_or("module ID exhausted")?;
+                modules.insert(point.key.to_owned(), OwnedModule { id, kind, integrity: 100 });
+            }
+        }
+        *next_module_id = next;
+        Ok(Self { id, archetype, hp: max_hp(archetype), modules })
+    }
+
+    pub(crate) fn free_hardpoint(&self, slot: Slot) -> Option<&'static str> {
+        equipment::hardpoints(self.archetype).iter()
+            .find(|point| point.slot == slot && !self.modules.contains_key(point.key))
+            .map(|point| point.key)
+    }
     pub fn max_hp(&self) -> i32 { max_hp(self.archetype) + equipment::bonuses(self.modules.values()).hp }
-    pub fn value(&self) -> u64 { price(self.archetype) + self.modules.values().map(OwnedModule::value).sum::<u64>() }
+    pub fn value(&self) -> u64 { bare_price(self.archetype) + self.modules.values().map(OwnedModule::value).sum::<u64>() }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -181,22 +207,27 @@ pub struct Campaign {
 
 impl Default for Campaign {
     fn default() -> Self {
-        let fleet = [(1, AiArchetype::Scout), (2, AiArchetype::Dreadnaught)]
-            .into_iter().map(|(id, archetype)| (id, Ship { id, archetype, hp: max_hp(archetype), modules: BTreeMap::new() })).collect();
-        Self { galaxy_seed: None, capital_ship_id: None, credits: STARTING_CREDITS, fleet, loadout_groups:BTreeMap::new(), next_ship_id: 3, next_module_id: 1, module_salvage: true, stash: BTreeMap::new(), expeditions: 0, active: None, last_settlement: None, rivals:Vec::new(), active_rivals:Vec::new() }
+        Self::rival_owner(0)
     }
 }
 
 impl Campaign {
-    /// The playable mobile-base campaign. Reuse the existing dreadnaught
-    /// fitting rules for the first capital ship, without changing
-    /// the independent fleet/economy fixtures or rival starting portfolios.
+    /// The playable mobile-base campaign. The capital ship has its own
+    /// mount topology; independent fleet and economy fixtures are unchanged.
     pub fn with_capital_ship() -> Self {
+        let mut campaign = Self::with_capital_and_escorts();
+        campaign.fleet.retain(|id, _| Some(*id) == campaign.capital_ship_id);
+        campaign.next_module_id = 1;
+        campaign
+    }
+
+    /// Explicit legacy fleet fixture for integration tests.
+    pub fn with_capital_and_escorts() -> Self {
         let mut campaign = Self::default();
         let id = campaign.next_ship_id;
         campaign.next_ship_id += 1;
         let archetype = AiArchetype::Capital;
-        campaign.fleet.insert(id, Ship { id, archetype, hp: max_hp(archetype), modules: BTreeMap::new() });
+        campaign.fleet.insert(id, Ship::with_stock(id, archetype, &mut campaign.next_module_id).expect("capital stock IDs"));
         campaign.capital_ship_id = Some(id);
         campaign
     }
@@ -213,7 +244,10 @@ impl Campaign {
 
     pub(crate) fn rival_owner(owner: u8) -> Self {
         // Globally distinct allocation ranges; recovered modules keep their IDs across owners.
-        Self { next_module_id: (u32::from(owner) << 24) + 1, ..Self::default() }
+        let mut next_module_id = (u32::from(owner) << 24) + 1;
+        let fleet = [(1, AiArchetype::Scout), (2, AiArchetype::Dreadnaught)]
+            .into_iter().map(|(id, archetype)| (id, Ship::with_stock(id, archetype, &mut next_module_id).expect("starting stock IDs"))).collect();
+        Self { galaxy_seed: None, capital_ship_id: None, credits: STARTING_CREDITS, fleet, loadout_groups:BTreeMap::new(), next_ship_id: 3, next_module_id, module_salvage: true, stash: BTreeMap::new(), expeditions: 0, active: None, last_settlement: None, rivals:Vec::new(), active_rivals:Vec::new() }
     }
     // Headless experiment only: grants an exact asymmetric starting portfolio.
     // Normal campaigns still use the unchanged default starting fleet/cash.
@@ -228,7 +262,8 @@ impl Campaign {
             if fitted && hull==AiArchetype::Dreadnaught {
                 for kind in [ModuleKind::ImprovedWeapon,ModuleKind::ReinforcedArmour,ModuleKind::AdvancedSensors] {
                     let module=c.buy_module(kind).expect("starting fitting grant");
-                    c.fit(id,module).expect("valid experimental fitting");
+                    let point = c.fleet[&id].free_hardpoint(kind.definition().slot).expect("valid experimental mount");
+                    c.fit(id,module,point).expect("valid experimental fitting");
                 }
                 c.repair(id).expect("restore granted hull");
             }
@@ -291,9 +326,11 @@ impl Campaign {
         let cost = price(archetype);
         if self.credits < cost { return Err("insufficient credits"); }
         let id = self.next_ship_id;
-        self.next_ship_id = id.checked_add(1).ok_or("ship ID exhausted")?;
+        let next_ship_id = id.checked_add(1).ok_or("ship ID exhausted")?;
+        let ship = Ship::with_stock(id, archetype, &mut self.next_module_id)?;
+        self.next_ship_id = next_ship_id;
         self.credits -= cost;
-        self.fleet.insert(id, Ship { id, archetype, hp: max_hp(archetype), modules: BTreeMap::new() });
+        self.fleet.insert(id, ship);
         Ok(id)
     }
     pub fn buy_module(&mut self, kind: ModuleKind) -> Result<u32, &'static str> {
@@ -315,24 +352,23 @@ impl Campaign {
         module.integrity = 100;
         Ok(cost)
     }
-    pub fn fit(&mut self, ship_id: u32, module_id: u32) -> Result<(), &'static str> {
+    pub fn fit(&mut self, ship_id: u32, module_id: u32, hardpoint: &str) -> Result<(), &'static str> {
         self.require_hangar()?;
         let module = self.stash.get(&module_id).ok_or("unknown stashed module")?;
         if module.integrity == 0 { return Err("broken module requires repair"); }
         let def = module.kind.definition();
         let ship = self.fleet.get_mut(&ship_id).ok_or("unknown ship")?;
-        if !equipment::supports_slot(ship.archetype,def.slot) { return Err("hull has no hardpoint for this module"); }
-        if ship.modules.contains_key(&def.slot) { return Err("slot occupied"); }
-        let used: u32 = ship.modules.values().map(|m| m.kind.definition().fitting_cost).sum();
-        if used + def.fitting_cost > equipment::capacity(ship.archetype) { return Err("fitting capacity exceeded"); }
+        let point = equipment::hardpoints(ship.archetype).iter().find(|p| p.key == hardpoint).ok_or("unknown hardpoint")?;
+        if point.slot != def.slot { return Err("incompatible module"); }
+        if ship.modules.contains_key(hardpoint) { return Err("hardpoint occupied"); }
         // Additional armour raises capacity, not current HP: fitting cannot heal.
-        ship.modules.insert(def.slot, self.stash.remove(&module_id).expect("validated module"));
+        ship.modules.insert(hardpoint.to_owned(), self.stash.remove(&module_id).expect("validated module"));
         Ok(())
     }
-    pub fn unfit(&mut self, ship_id: u32, slot: Slot) -> Result<(), &'static str> {
+    pub fn unfit(&mut self, ship_id: u32, hardpoint: &str) -> Result<(), &'static str> {
         self.require_hangar()?;
         let ship = self.fleet.get_mut(&ship_id).ok_or("unknown ship")?;
-        let module = ship.modules.remove(&slot).ok_or("slot empty")?;
+        let module = ship.modules.remove(hardpoint).ok_or("hardpoint empty")?;
         ship.hp = ship.hp.min(ship.max_hp());
         self.stash.insert(module.id, module);
         Ok(())
@@ -502,6 +538,7 @@ impl Campaign {
                 let request=super::sim::RouteRequest{unit_ids:order.unit_ids.clone(),targets:vec![order.to_cell_id]};
                 match game.preview_route(&request) {
                     Ok(route) if route.legs.first().is_some_and(|leg|leg.steps.is_some())=>None,
+                    Ok(route) if route.movement_range==0=>Some((RejectReason::InvalidIntent,Some("formation has no movement capacity".to_string()))),
                     Ok(_)=>Some((RejectReason::InvalidIntent,Some("destination unreachable with known occupancy".to_string()))),
                     Err(reason)=>Some((RejectReason::InvalidIntent,Some(reason.to_string()))),
                 }
@@ -677,8 +714,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normal_sortie_keeps_capital_safe_and_all_in_is_explicit() {
+    fn playable_campaign_starts_with_capital_only() {
         let mut c = Campaign::with_capital_ship();
+        let state = c.view();
+        assert_eq!(state.fleet.len(), 1);
+        assert_eq!(Some(state.fleet[0].id), state.capital_ship_id);
+        assert_eq!(state.credits, STARTING_CREDITS);
+        assert!(state.stash.is_empty());
+        assert!(c.deploy_formed(42, &[]).is_err());
+        assert!(c.deploy_all_in(42, &[]).is_ok());
+    }
+
+    #[test]
+    fn normal_sortie_keeps_capital_safe_and_all_in_is_explicit() {
+        let mut c = Campaign::with_capital_and_escorts();
         let capital = c.view().capital_ship_id.unwrap();
         assert!(c.deploy_formed(42, &[1, capital]).is_err());
         assert!(c.deploy_all_in(42, &[capital]).is_err());
@@ -697,7 +746,7 @@ mod tests {
 
     #[test]
     fn losing_capital_ends_expedition_even_with_surviving_escorts() {
-        let mut c = Campaign::with_capital_ship();
+        let mut c = Campaign::with_capital_and_escorts();
         let capital = c.view().capital_ship_id.unwrap();
         c.deploy_all_in(42, &[1]).unwrap();
         let active = c.active.as_mut().unwrap();
@@ -712,7 +761,7 @@ mod tests {
 
     #[test]
     fn extracted_capital_returns_to_home_and_preserves_campaign() {
-        let mut c = Campaign::with_capital_ship();
+        let mut c = Campaign::with_capital_and_escorts();
         let capital = c.view().capital_ship_id.unwrap();
         c.deploy_all_in(42, &[]).unwrap();
         let active = c.active.as_mut().unwrap();
@@ -878,51 +927,175 @@ mod tests {
     }
 
     #[test]
-    fn equipment_ownership_capacity_and_loss() {
+    fn stock_loadouts_are_owned_once_and_included_in_purchase_price() {
+        let mut c = Campaign::with_capital_and_escorts();
+        let rival = Campaign::rival_owner(1);
+        let initial_value = c.view().asset_value;
+        let mut ids = BTreeSet::new();
+        for owner in [&c, &rival] {
+            for ship in owner.fleet.values() {
+                assert_eq!(ship.value(), price(ship.archetype));
+                for point in equipment::hardpoints(ship.archetype) {
+                    assert_eq!(ship.modules.get(point.key).map(|m| m.kind), point.stock_kind());
+                }
+                for module in ship.modules.values() {
+                    assert!(ids.insert(module.id));
+                    assert_eq!(module.integrity, 100);
+                }
+            }
+        }
+        let bought = c.buy(AiArchetype::Dreadnaught).unwrap();
+        assert_eq!(c.view().asset_value, initial_value);
+        for module in c.fleet[&bought].modules.values() {
+            assert!(ids.insert(module.id));
+        }
+        let engine = c.fleet[&bought].modules["engine-negative-x"].clone();
+        c.unfit(bought, "engine-negative-x").unwrap();
+        assert_eq!(c.stash[&engine.id], engine);
+        assert_eq!(c.view().asset_value, initial_value);
+        c.fit(bought, engine.id, "engine-negative-x").unwrap();
+        assert_eq!(c.fleet[&bought].modules["engine-negative-x"], engine);
+        assert_eq!(c.view().asset_value, initial_value);
+        assert!(!c.stash.contains_key(&engine.id));
+        // ID exhaustion cannot debit cash, consume a ship ID or install partial stock.
+        c.credits = 1000;
+        c.next_module_id = u32::MAX - 1;
+        let before = serde_json::to_value(c.view()).unwrap();
+        let next_ship = c.next_ship_id;
+        assert!(c.buy(AiArchetype::Scout).is_err());
+        assert_eq!(serde_json::to_value(c.view()).unwrap(), before);
+        assert_eq!(c.next_ship_id, next_ship);
+        assert_eq!(c.next_module_id, u32::MAX - 1);
+    }
+
+    #[test]
+    fn deployed_movement_follows_mass_and_thrust() {
+        for (removed, expected) in [(0, 1), (1, 0), (2, 0)] {
+            let mut c = Campaign::default();
+            for point in ["engine-negative-x", "engine-positive-x"].iter().take(removed) {
+                c.unfit(2, point).unwrap();
+            }
+            let snap = c.deploy(42, &[2]).unwrap();
+            assert_eq!(snap.units.iter().find(|u| u.team_id == 0).unwrap().movement_range, expected);
+        }
+        for (kinds, expected) in [
+            (vec![ModuleKind::ImprovedPropulsion], 1),
+            (vec![ModuleKind::StockEngine, ModuleKind::ImprovedPropulsion], 1),
+            (vec![ModuleKind::ImprovedPropulsion, ModuleKind::ImprovedPropulsion], 2),
+            (vec![ModuleKind::StockEngine, ModuleKind::StockEngine, ModuleKind::ReinforcedArmour], 0),
+        ] {
+            assert_eq!(equipment::movement_range(AiArchetype::Dreadnaught, kinds.into_iter()), expected);
+        }
+    }
+
+    #[test]
+    fn engineless_dread_pins_formation_until_detached() {
+        let mut c=Campaign::default();
+        c.unfit(2,"engine-negative-x").unwrap();
+        c.unfit(2,"engine-positive-x").unwrap();
+        let snap=c.deploy_formed(42,&[1,2]).unwrap();
+        let ids:Vec<_>=snap.units.iter().filter(|u|u.team_id==0).map(|u|u.id).collect();
+        let scout=snap.units.iter().find(|u|u.team_id==0&&u.movement_range>0).unwrap();
+        let target=snap.extraction_zones[0].cells[0].id.parse().unwrap();
+        let status=c.deployment_status().unwrap();
+        assert_eq!(status["formations"][0]["movement_range"],0);
+        let reply=c.submit_formed(1,0,vec![FormationMove{unit_ids:ids,to_cell_id:target}]).unwrap();
+        assert!(matches!(reply,CommandReply::Rejected(RejectedReply{reason:RejectReason::InvalidIntent,..})));
+        assert_eq!(c.revision().unwrap(),0);
+        assert_eq!(c.deployment_status().unwrap(),status);
+        let reply=c.submit_formed(2,0,vec![FormationMove{unit_ids:vec![scout.id],to_cell_id:scout.pos.id.parse().unwrap()}]).unwrap();
+        assert!(matches!(reply,CommandReply::Accepted(_)));
+        assert_eq!(c.deployment_status().unwrap()["formations"].as_array().unwrap().len(),2);
+    }
+
+    #[test]
+    fn deployed_weapon_damage_follows_loadout() {
+        for removed in 0..=2 {
+            let mut c = Campaign::default();
+            for point in ["weapon-negative-x", "weapon-positive-x"].iter().take(removed) {
+                c.unfit(1, point).unwrap();
+            }
+            let snap = c.deploy(42, &[1]).unwrap();
+            let u = snap.units.iter().find(|u| u.team_id == 0).unwrap();
+            assert_eq!(u.attack_damage, 4 - 2 * removed as i32);
+            assert_eq!(u.attack_range, if removed == 2 { 0 } else { 2 });
+        }
+        let mut c = Campaign::default();
+        let snap = c.deploy(42, &[2]).unwrap();
+        let u = snap.units.iter().find(|u| u.team_id == 0).unwrap();
+        assert_eq!((u.attack_damage, u.attack_range), (0, 0));
+    }
+
+    #[test]
+    fn equipment_ownership_compatibility_and_loss() {
         let mut c = Campaign::default();
         let gun = c.buy_module(ModuleKind::ImprovedWeapon).unwrap();
         let armour = c.buy_module(ModuleKind::ReinforcedArmour).unwrap();
-        assert!(c.fit(1, gun).is_err());
-        assert!(c.fit(1, armour).is_err());
+        assert!(c.fit(1, gun, "sensor_mast").is_err());
+        assert!(c.fit(1, armour, "weapon-positive-x").is_err());
         assert_eq!(c.view().stash.len(),2);
-        c.fit(2, armour).unwrap();
-        c.fit(2, gun).unwrap();
+        c.fit(2, armour, "defence_core").unwrap();
+        c.fit(2, gun, "dorsal-positive-x").unwrap();
         assert_eq!(c.repair(2).unwrap(), 16);
         let snap = c.deploy(42, &[2]).unwrap();
         let u = snap.units.iter().find(|u| u.team_id == 0).unwrap();
         assert_eq!(u.hp, 40);
-        assert_eq!(u.attack_damage, 7);
-        assert!(c.unfit(2, Slot::Weapon).is_err());
+        assert_eq!(u.attack_damage, 2);
+        assert!(c.unfit(2, "dorsal-positive-x").is_err());
         let settlement = c.settle(true).unwrap();
-        assert_eq!(settlement.equipment_lost_value, 140);
+        assert_eq!(settlement.equipment_lost_value, 180);
         assert_eq!(settlement.deployed_value, 300);
         assert!(c.view().stash.is_empty());
         assert_eq!(c.view().fleet.len(), 1);
     }
 
     #[test]
-    fn scout_hardpoints_support_recon_and_salvage_not_combat_upgrades() {
+    fn named_mounts_allow_multiple_weapons_and_no_budget() {
         let mut c=Campaign::default();
-        let sensors=c.buy_module(ModuleKind::AdvancedSensors).unwrap();
+        let first=c.buy_module(ModuleKind::ImprovedWeapon).unwrap();
+        let second=c.buy_module(ModuleKind::ImprovedWeapon).unwrap();
         let cargo=c.buy_module(ModuleKind::CargoExpansion).unwrap();
-        let propulsion=c.buy_module(ModuleKind::ImprovedPropulsion).unwrap();
-        c.fit(1,sensors).unwrap();
-        c.fit(1,cargo).unwrap();
-        assert!(c.fit(1,propulsion).is_err()); // 4 points exceeds scout budget
-        c.unfit(1,Slot::Cargo).unwrap();
-        c.fit(1,propulsion).unwrap();
-        assert_eq!(c.view().stash[0].id,cargo);
-        let log=c.deploy_formed(42,&[1]).unwrap();
-        let scout=log.units.iter().find(|u|u.team_id==0).unwrap();
-        assert_eq!(scout.movement_range,3);
-        assert_eq!(scout.attack_damage,4); // integral weapon remains
+        c.unfit(1,"weapon-negative-x").unwrap();
+        c.unfit(1,"weapon-positive-x").unwrap();
+        c.fit(1,first,"weapon-negative-x").unwrap();
+        assert!(c.fit(1,second,"weapon-negative-x").is_err());
+        assert!(c.fit(1,second,"unknown").is_err());
+        c.fit(1,second,"weapon-positive-x").unwrap();
+        c.fit(1,cargo,"cargo_bay").unwrap();
+        assert_eq!(c.view().fleet[0].modules.len(),3);
+        c.unfit(1,"weapon-negative-x").unwrap();
+        c.unfit(1,"weapon-positive-x").unwrap();
+        assert_eq!(c.view().stash.len(),4);
+        assert!(c.stash.contains_key(&first));
+        assert!(c.stash.contains_key(&second));
+        assert_eq!(c.view().fleet[0].modules.len(),1);
+        assert!(c.deploy_formed(42,&[1]).is_ok());
+    }
+
+    #[test]
+    fn dreadnaught_mounts_can_all_be_occupied_and_emptied() {
+        let mut c=Campaign::default();
+        c.credits=1000;
+        for point in equipment::hardpoints(AiArchetype::Dreadnaught) {
+            if c.fleet[&2].modules.contains_key(point.key) { continue; }
+            let kind=equipment::CATALOGUE.iter().find(|m| m.slot==point.slot).unwrap().kind;
+            let id=c.buy_module(kind).unwrap();
+            c.fit(2,id,point.key).unwrap();
+        }
+        assert_eq!(c.view().fleet[1].modules.len(),9);
+        for point in equipment::hardpoints(AiArchetype::Dreadnaught) {
+            c.unfit(2,point.key).unwrap();
+        }
+        assert_eq!(c.view().stash.len(),9);
+        assert!(c.view().fleet[1].modules.is_empty());
+        assert!(c.deploy_formed(42,&[2]).is_ok());
     }
 
     #[test]
     fn reclaimed_module_retains_identity_after_wreck() {
         let mut c = Campaign::cash_only();
         let id = c.buy_module(ModuleKind::ImprovedWeapon).unwrap();
-        c.fit(2, id).unwrap();
+        c.fit(2, id, "dorsal-positive-x").unwrap();
         c.deploy(42, &[1, 2]).unwrap();
         let a = c.active.as_mut().unwrap();
         let lost = *a.ships.iter().find(|(_,s)| s.id == 2).unwrap().0;
@@ -942,7 +1115,7 @@ mod tests {
         assert_eq!(result.recovered_modules[0].id, id);
         assert_eq!(result.recovered_modules[0].integrity, 25);
         assert_eq!(c.view().stash.len(), 1);
-        assert_eq!(result.equipment_lost_value, 80);
+        assert_eq!(result.equipment_lost_value, 120);
         assert_eq!(c.repair_module(id).unwrap(), 30);
     }
 
@@ -958,11 +1131,11 @@ mod tests {
         assert_eq!(s.recovered_modules.len(), 1);
         let id = s.recovered_modules[0].id;
         assert_eq!(c.view().credits, STARTING_CREDITS);
-        assert!(c.fit(2, id).is_err());
+        assert!(c.fit(2, id, "dorsal-positive-x").is_err());
         assert_eq!(c.repair_module(id).unwrap(), 40);
-        c.fit(2, id).unwrap();
+        c.fit(2, id, "dorsal-positive-x").unwrap();
         assert!(c.view().stash.is_empty());
-        assert_eq!(c.view().fleet[0].modules[&Slot::Weapon].integrity, 100);
+        assert_eq!(c.view().fleet[0].modules["dorsal-positive-x"].integrity, 100);
         assert!(c.settle(true).is_err());
     }
 
@@ -1007,7 +1180,7 @@ mod tests {
         let mut a = Campaign::rival_owner(0);
         let mut b = Campaign::rival_owner(1);
         let id = a.buy_module(ModuleKind::ImprovedWeapon).unwrap();
-        a.fit(2,id).unwrap();
+        a.fit(2,id,"dorsal-positive-x").unwrap();
         assert_ne!(id,b.buy_module(ModuleKind::ImprovedWeapon).unwrap());
         let rosters = BTreeMap::from([(0,a.shared_roster(&[2]).unwrap()),(1,b.shared_roster(&[1]).unwrap())]);
         let game = Game::new_formed(42,42,&rosters,None,true,&BTreeMap::new(),Some(2));
@@ -1026,7 +1199,7 @@ mod tests {
         a.record_shared(&log);
         b.record_shared(&log);
         b.record_shared(&log);
-        assert_eq!(a.settle(false).unwrap().equipment_lost_value,80);
+        assert_eq!(a.settle(false).unwrap().equipment_lost_value,120);
         assert_eq!(b.settle(false).unwrap().recovered_modules[0].id,id);
         assert!(a.view().stash.is_empty());
         assert_eq!(a.view().fleet.len(),1);
