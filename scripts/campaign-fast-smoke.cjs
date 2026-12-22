@@ -270,13 +270,13 @@ async function waitTurn(page,turn) {
   await phase("desktop campaign move and extract",async()=>{
    let checkpoint=performance.now();
    const mark=name=>{const now=performance.now();console.log(`[smoke] desktop / ${name}: ${((now-checkpoint)/1000).toFixed(1)}s`);checkpoint=now;};
-   // Normal desktop renderer, including visual effects and one animated
-   // movement. A smaller viewport reduces software-rendering work.
+   // Experiment: isolate software-rendering overhead with the existing lite
+   // renderer while retaining all desktop interaction and playback assertions.
    page=await browser.newPage({viewport:{width:1024,height:768},deviceScaleFactor:1});
    mark("browser page creation");
    const errors=watchErrors(page);
-   await page.goto(base+`/campaign.html?seed=${seed}&test=1&renderer=babylon`);
-   await page.waitForURL(`**/campaign-3d.html?seed=${seed}&test=1&renderer=babylon`);
+   await page.goto(base+`/campaign.html?seed=${seed}&test=1&renderer=babylon&lite=1`);
+   await page.waitForURL(`**/campaign-3d.html?seed=${seed}&test=1&renderer=babylon&lite=1`);
    await page.locator("#deployBtn").waitFor();
    assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
    await page.waitForFunction(()=>document.querySelector("#capitalInspection")?.dataset.model==="capital",null,{timeout});
