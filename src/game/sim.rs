@@ -405,6 +405,19 @@ impl SimState {
         state
     }
 
+    pub(crate) fn equipment_recovery_fixture<R:Rng>(&mut self,rng:&mut R) {
+        let pos=self.units.iter().find(|u|u.team_id==0).expect("fixture scout").pos;
+        self.loot.clear();
+        self.exits=vec![pos];
+        self.extraction_zones=vec![ExtractionZone{id:1,cells:vec![CellRef::from_coord(&pos)]}];
+        let container=self.spawn_loot_with_value(pos,30);
+        self.spawn_module(pos,ModuleCargo{kind:equipment::ModuleKind::ImprovedPropulsion,integrity:50,owned_id:None});
+        let item=self.loot.last_mut().unwrap();
+        item.container_id=container;item.kind=LootKind::SealedContainer;item.required=LootKind::SealedContainer.required();
+        self.initialize_starting_beliefs(rng);
+        self.update_contact_memory();
+    }
+
     pub(crate) fn identify_faction(&mut self,team:TeamId,owner:usize){
         if let Some(state)=self.teams.iter_mut().find(|t|t.view.id==team){
             let (name,color)=TEAM_PALETTE[owner%TEAM_PALETTE.len()].clone();
