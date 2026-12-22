@@ -907,33 +907,36 @@ fn footprint_requires_unique_cells_and_anchor() {
 #[test]
 fn extended_footprint_detours_and_execution_matches_preview() {
     let mut sim=make_test_state();
-    sim.units[0].footprint=footprint_at(&[(0,0),(0,1),(0,-1)]);
+    sim.units[0].archetype=AiArchetype::Dreadnaught;
+    sim.units[0].hull_dimensions=AiArchetype::Dreadnaught.hull_dimensions();
+    sim.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
     sim.units[0].heading=HexHeading::East;
-    sim.units[1].pos=CubeCoord::new(1,-2,1);
-    assert!(sim.is_occupied_by_unit(&CubeCoord::new(0,-1,1),None));
-    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(2,0)]};
+    sim.units[1].pos=CubeCoord::new(2,-2,0);
+    assert!(sim.is_occupied_by_unit(&CubeCoord::new(1,-1,0),None));
+    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(3,0)]};
     let preview=sim.preview_route(&request).unwrap();
     let steps=preview.legs[0].steps.as_ref().unwrap();
-    assert!(steps.len()>2);
+    assert!(steps.len()>3);
     let enemy=sim.units[1].pos;
     for step in steps {
-        let anchor=CubeCoord::new(step.cell.q,-step.cell.q-step.cell.r,step.cell.r);
-        assert!(sim.units[0].footprint.cells_at(anchor,step.heading.unwrap()).all(|p|p!=enemy&&sim.grid.in_bounds(&p)));
+        assert!(step.occupied_cells.as_ref().unwrap().iter().all(|p|{let c=CubeCoord::new(p.q,-p.q-p.r,p.r);c!=enemy&&sim.grid.in_bounds(&c)}));
     }
     let expected:Vec<_>=steps.iter().take(movement_steps(preview.movement_range)).map(|s|s.cell.id.clone()).collect();
     sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
     let mut events=Vec::new();
     sim.move_formations(&mut events);
-    let actual:Vec<_>=events.iter().filter_map(|e|match e {SimEvent::UnitMoved{unit_id:1,to,..}=>Some(to.id.clone()),_=>None}).collect();
+    let actual:Vec<_>=events.iter().filter_map(|e|match e {SimEvent::UnitMoved{unit_id:1,formation_motion:Some(m),..}=>Some(m.pivot_to.id.clone()),_=>None}).collect();
     assert_eq!(actual,expected);
     assert!(!sim.units[0].occupies(enemy));
-    assert_eq!(sim.units[0].occupied_cells().count(),3);
+    assert_eq!(sim.units[0].occupied_cells().count(),2);
 }
 
 #[test]
 fn remote_hull_cell_cannot_cross_map_boundary() {
     let mut sim=make_test_state();
-    sim.units[0].footprint=footprint_at(&[(0,0),(1,0),(-1,0)]);
+    sim.units[0].archetype=AiArchetype::Dreadnaught;
+    sim.units[0].hull_dimensions=AiArchetype::Dreadnaught.hull_dimensions();
+    sim.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
     let preview=sim.preview_route(&RouteRequest{unit_ids:vec![1],targets:vec![pack_id(5,0)]}).unwrap();
     assert!(preview.legs[0].steps.is_none());
 }
@@ -1052,17 +1055,20 @@ fn opposing_headings_share_exact_dreadnaught_occupancy(){
 #[test]
 fn turning_sweeps_intermediate_cells_and_hidden_obstacles_stop_execution(){
     let mut sim=make_test_state();
+    sim.units[0].archetype=AiArchetype::Dreadnaught;
+    sim.units[0].hull_dimensions=AiArchetype::Dreadnaught.hull_dimensions();
     sim.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
     sim.units[0].heading=HexHeading::East;
     sim.units[0].stats.scan_range=0;
     sim.units[1].pos=CubeCoord::new(1,0,-1); // intermediate SE axis for 120° turn
     let origin=sim.units[0].pos;
     let target=CubeCoord::new(0,1,-1);
-    let footprint=FormationFootprint::new(origin,[&sim.units[0]]);
+    let body=FormationBody::join(&sim.grid,&[&sim.units[0]],&HashSet::new()).unwrap();
     let actual=sim.movement_blockers(&[1],BlockerKnowledge::Actual);
-    let heading=FormationFootprint::step_pose(origin,target);
-    assert!(footprint.fits_pose(&sim.grid,target,heading,&actual));
-    assert!(!footprint.transition_fits(&sim.grid,origin,occupancy::INITIAL_POSE,target,heading,&actual));
+    let heading=HexHeading::from_step(&body.pose().anchor(),&target).unwrap();
+    let next=formation_body::BodyPose::at(target,heading);
+    assert!(body.fits(&sim.grid,next,&actual));
+    assert!(!body.transition_fits(&sim.grid,body.pose(),next,&actual));
     let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(target.x,target.z)]};
     let preview=sim.preview_route(&request).unwrap();
     assert_eq!(preview.legs[0].steps.as_ref().unwrap().len(),1);
