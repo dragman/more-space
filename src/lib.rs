@@ -127,6 +127,11 @@ pub fn init_capital_campaign_fixture() -> String {
 }
 
 #[wasm_bindgen]
+pub fn campaign_deploy_equipment_recovery_fixture()->String {
+    campaign_json(|c|c.deploy_equipment_recovery_fixture())
+}
+
+#[wasm_bindgen]
 pub fn campaign_deploy_all_in(seed: u64, escorts_json: &str) -> String {
     campaign_json(|c| {
         let ids: Vec<u32> = serde_json::from_str(escorts_json).map_err(|_| "invalid ship IDs")?;
