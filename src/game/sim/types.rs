@@ -293,9 +293,6 @@ pub enum SimEvent {
         // Present on all members of a formation executing a shared pivot phase.
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
-        formation_turn_after_move: Option<bool>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         formation_motion: Option<FormationMotion>,
     },
     Attack {

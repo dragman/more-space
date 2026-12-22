@@ -32,8 +32,6 @@ pub struct RouteStep {
     pub heading: Option<HexHeading>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub occupied_cells: Option<Vec<CellRef>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub turn_after_move: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -219,7 +217,7 @@ impl SimState {
                         let cells:Vec<_>=body.member_cells(pose).into_iter().flat_map(|(_,_,cells)|cells).collect();
                         let uncertain=cells.iter().any(|&p|!visible(p));
                         assert!(body.advance(&self.grid,pose,&occupied));
-                        RouteStep{cell:CellRef::from_coord(&pose.anchor()),uncertain,heading:Some(pose.heading),occupied_cells:Some(cells.iter().map(CellRef::from_coord).collect()),turn_after_move:None}
+                        RouteStep{cell:CellRef::from_coord(&pose.anchor()),uncertain,heading:Some(pose.heading),occupied_cells:Some(cells.iter().map(CellRef::from_coord).collect())}
                     }).collect())
                 };
                 failed|=steps.is_none();

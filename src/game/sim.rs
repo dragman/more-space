@@ -1557,7 +1557,7 @@ impl SimState {
                         let unit=self.units.iter_mut().find(|u|u.id==id).unwrap();
                         let from=unit.pos;let from_heading=unit.heading;
                         unit.pos=at;unit.heading=next.heading;
-                        events.push(SimEvent::UnitMoved{unit_id:id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&at),from_heading,to_heading:next.heading,movement_range:unit.stats.movement_range,formation_turn_after_move:Some(false),formation_motion:Some(motion.clone())});
+                        events.push(SimEvent::UnitMoved{unit_id:id,from:CellRef::from_coord(&from),to:CellRef::from_coord(&at),from_heading,to_heading:next.heading,movement_range:unit.stats.movement_range,formation_motion:Some(motion.clone())});
                     }
                 }
                 if advanced{

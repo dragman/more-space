@@ -162,21 +162,14 @@ impl SimState {
             // Losing hull overlap with the active zone interrupts the ship's
             // charge, even if it returns this turn.
             let left:std::collections::BTreeSet<_>=events.iter().filter_map(|e|match e {
-                SimEvent::UnitMoved{unit_id,from,to,from_heading,to_heading,formation_turn_after_move,..} if group.contains(unit_id) => {
+                SimEvent::UnitMoved{unit_id,from,to,from_heading,to_heading,..} if group.contains(unit_id) => {
                     let active=self.charges.get(unit_id).and_then(|c|c.zone)?;
                     let unit=self.units.iter().find(|u|u.id==*unit_id)?;
                     let origin=CubeCoord::new(from.q,-from.q-from.r,from.r);
                     let destination=CubeCoord::new(to.q,-to.q-to.r,to.r);
                     let mut previous=self.unit_zone_at_pose(unit,origin,*from_heading);
-                    let after=formation_turn_after_move==&Some(true);
-                    if after {
-                        let zone=self.unit_zone_at_pose(unit,destination,*from_heading);
-                        if previous==Some(active)&&zone!=Some(active){return Some(*unit_id);}
-                        previous=zone;
-                    }
-                    let pivot=if after{destination}else{origin};
                     for heading in occupancy::rotation_path(*from_heading,*to_heading).into_iter().skip(1){
-                        let zone=self.unit_zone_at_pose(unit,pivot,heading);
+                        let zone=self.unit_zone_at_pose(unit,origin,heading);
                         if previous==Some(active)&&zone!=Some(active){return Some(*unit_id);}
                         previous=zone;
                     }
@@ -293,7 +286,7 @@ mod tests {
         let from=state.units[1].pos;let to=CubeCoord::new(3,-3,0);
         state.units[1].pos=to;
         let mut events=vec![SimEvent::UnitMoved{unit_id:2,from:CellRef::from_coord(&from),
-            to:CellRef::from_coord(&to),from_heading:HexHeading::East,to_heading:HexHeading::East,movement_range:1,formation_turn_after_move:None,formation_motion:None}];
+            to:CellRef::from_coord(&to),from_heading:HexHeading::East,to_heading:HexHeading::East,movement_range:1,formation_motion:None}];
         state.resolve_charging(&mut rng,&mut events);
         assert_eq!(state.charges[&2].zone,None);
         assert_eq!(state.charges[&2].progress,1);
@@ -360,7 +353,7 @@ mod tests {
         state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![2],start:true}]);
         state.resolve_charging(&mut rng,&mut Vec::new());
         let moved=|from,to| SimEvent::UnitMoved{unit_id:2,from:CellRef::from_coord(&at(from)),
-            to:CellRef::from_coord(&at(to)),from_heading:HexHeading::East,to_heading:HexHeading::East,movement_range:1,formation_turn_after_move:None,formation_motion:None};
+            to:CellRef::from_coord(&at(to)),from_heading:HexHeading::East,to_heading:HexHeading::East,movement_range:1,formation_motion:None};
         state.units[0].pos=at(2);
         state.resolve_charging(&mut rng,&mut vec![moved(1,2)]);
         assert_eq!(state.charges[&2].zone,Some(1));
@@ -368,31 +361,6 @@ mod tests {
         state.resolve_charging(&mut rng,&mut vec![moved(2,3),moved(3,2)]);
         assert_eq!(state.charges[&2].zone,None);
         assert_eq!(state.charges[&2].progress,1);
-    }
-
-    #[test]
-    fn destination_turn_checks_charge_overlap_in_movement_order() {
-        let (mut state,mut rng)=fixture();
-        state.units.retain(|u|u.id==2);
-        let origin=CubeCoord::new(0,0,0);
-        let destination=CubeCoord::new(0,-1,1);
-        state.units[0].pos=origin;
-        state.units[0].set_hull_dimensions(AiArchetype::Dreadnaught.hull_dimensions());
-        state.units[0].heading=HexHeading::East;
-        state.extraction_groups=vec![vec![2]];
-        state.extraction_zones[0].cells=vec![CellRef::from_coord(&origin),CellRef::from_coord(&CubeCoord::new(0,-2,2))];
-        state.begin_extraction_turn(vec![ExtractionOrder{unit_ids:vec![2],start:true}]);
-        state.resolve_charging(&mut rng,&mut Vec::new());
-        assert_eq!(state.charges[&2].progress,1);
-        state.units[0].pos=destination;
-        state.units[0].heading=HexHeading::NorthEast;
-        assert_eq!(state.unit_zone_at(&state.units[0],destination),Some(1));
-        let moved=SimEvent::UnitMoved{unit_id:2,from:CellRef::from_coord(&origin),
-            to:CellRef::from_coord(&destination),from_heading:HexHeading::East,
-            to_heading:HexHeading::NorthEast,movement_range:1,formation_turn_after_move:Some(true),formation_motion:None};
-        state.resolve_charging(&mut rng,&mut vec![moved]);
-        assert_eq!(state.charges[&2].zone,None);
-        assert_eq!(state.charges[&2].progress,0);
     }
 
     #[test]

@@ -29,10 +29,11 @@ export function verifyCanonicalHeading(previous,resolved){
      // Native formation regressions validate the composite transition; the
      // individual displacement is not necessarily a single forward step.
      assert.ok(Object.hasOwn(directions,event.to_heading));
-     if(event.formation_turn_after_move==null){
-       assert.equal(event.to.q-event.from.q,dq);
-       assert.equal(event.to.r-event.from.r,dr);
-     }
+     const motion=event.formation_motion;
+     const from=motion?.pivot_from??event.from;
+     const to=motion?.pivot_to??event.to;
+     assert.equal(to.q-from.q,dq);
+     assert.equal(to.r-from.r,dr);
      poses.set(event.unit_id,{pos:event.to,heading:event.to_heading});
    }
    if(event.type==="attack"){
