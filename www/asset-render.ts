@@ -38,8 +38,6 @@ Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKi
    const ship=weapon?manifest.ships.scout:manifest.ships.dreadnought;
    const preference=stockPreview[id];
    const point=ship.hardpoints.find(p=>p.id===preference.hardpoint&&p.stock_component);
-   camera.alpha=preference.alpha;
-   camera.beta=preference.beta;
    if(!point)throw Error("Missing stock component "+id);
    const response=await fetch(weapon?scout:dreadnaught);
    if(!response.ok)throw Error("Stock asset fetch failed "+id);
@@ -59,6 +57,10 @@ Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKi
   let min=new Vector3(Infinity,Infinity,Infinity),max=new Vector3(-Infinity,-Infinity,-Infinity);
   for(const mesh of meshes){mesh.computeWorldMatrix(true);const b=mesh.getBoundingInfo().boundingBox;min=Vector3.Minimize(min,b.minimumWorld);max=Vector3.Maximize(max,b.maximumWorld);}
   camera.setTarget(min.add(max).scale(.5));
+  // setTarget can rebuild the orbit angles; apply presentation afterwards.
+  const view=id==="stock_weapon"||id==="stock_engine"?stockPreview[id]:{alpha:Math.PI/4,beta:Math.PI/3};
+  camera.alpha=view.alpha;
+  camera.beta=view.beta;
   const radius=max.subtract(min).length()/2;
   camera.radius=radius*4;const extent=radius*1.12;
   camera.orthoLeft=-extent;camera.orthoRight=extent;camera.orthoTop=extent;camera.orthoBottom=-extent;
