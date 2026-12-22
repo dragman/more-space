@@ -33,7 +33,7 @@ async function capitalPoseFixture(){
  const preview=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[capital.id],targets:[Number(target.id)]})));
  assert.equal(preview.legs[0].steps?.length,2);
  let reply;
- for(let turn=0;turn<2;turn++)reply=unwrap(wasm.campaign_submit_formed(1n,BigInt(turn),JSON.stringify({moves:[{unit_ids:[capital.id],to_cell_id:Number(target.id)}]})));
+ for(let turn=0;turn<2;turn++)reply=unwrap(wasm.campaign_submit_formed(BigInt(turn+1),BigInt(turn),JSON.stringify({moves:[{unit_ids:[capital.id],to_cell_id:Number(target.id)}]})));
  const moved=reply.resolved_turn?.units.find(u=>u.id===capital.id);
  assert.ok(moved);
  assert.notEqual(moved.heading,capital.heading);
