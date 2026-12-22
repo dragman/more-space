@@ -260,8 +260,6 @@ impl SimState {
         if ids.is_empty() || ids.len() != request.unit_ids.len() || members.len() != ids.len() {
             return Err("invalid route members");
         }
-        let positions: Vec<_> = members.iter().map(|u| u.pos).collect();
-        let origin = formation::anchor(&positions);
         let movement_range = members.iter().map(|u| u.stats.movement_range).min().unwrap_or(0);
         // An immobile member pins the entire group. Do not search or assemble
         // a new rigid pose; only a hold at the current pivot is reachable.
@@ -278,7 +276,7 @@ impl SimState {
         }
         let visible = |p: CubeCoord| self.is_directly_visible(team, p);
         let occupied = self.movement_blockers(&request.unit_ids, BlockerKnowledge::Preview(team));
-        if members.len()>1 {
+        {
             let mut body=self.body_for_members(&members,&occupied)?;
             let origin=body.pose().anchor();
             let mut legs=Vec::new();
@@ -297,31 +295,9 @@ impl SimState {
                 failed|=steps.is_none();
                 legs.push(RouteLeg{target:CellRef::from_coord(&target),steps});
             }
-            return Ok(RoutePreview{origin:CellRef::from_coord(&origin),movement_range,legs});
+            Ok(RoutePreview{origin:CellRef::from_coord(&origin),movement_range,legs})
         }
-        let footprint = FormationFootprint::new(origin, members.iter().copied());
-        let mut start = origin;
-        let mut pose=INITIAL_POSE;
-        let mut blocked = false;
-        let mut legs = Vec::new();
-        for &id in &request.targets {
-            let target = self.grid.cells[self.grid.cell_index(id).ok_or("invalid route target")?].coord;
-            let route=if blocked{None}else{pose_path(&self.grid,&footprint,&occupied,start,pose,target)};
-            let mut from=start;
-            let steps=route.map(|route|route.into_iter().map(|(anchor,next)|{
-                let after=footprint.transition_order(&self.grid,from,pose,anchor,next,&occupied).expect("validated route");
-                let uncertain=!footprint.transition_visible(from,pose,anchor,next,after,&visible);
-                from=anchor;pose=next;
-                RouteStep{cell:CellRef::from_coord(&anchor),uncertain,
-                    heading:footprint.is_extended().then(||HexHeading::ALL[next]),
-                    occupied_cells:footprint.is_extended().then(||footprint.cells_at(anchor,next).map(|p|CellRef::from_coord(&p)).collect()),
-                    turn_after_move:after.then_some(true)}
-            }).collect());
-            blocked |= steps.is_none();
-            legs.push(RouteLeg { target: CellRef::from_coord(&target), steps });
-            start = target;
-        }
-        Ok(RoutePreview { origin: CellRef::from_coord(&origin), movement_range, legs })
+
     }
 }
 
