@@ -120,7 +120,7 @@ async function combatFixture(){
   const q=u.pos.q-e.pos.q,r=u.pos.r-e.pos.r;
   return u.team_id===0&&u.hp>0&&q*q+q*r+r*r<=u.visible_radius*u.visible_radius;
  }));
- for(const seed of [247,...Array.from({length:80},(_,i)=>42+i)]){
+ for(const seed of new Set([92,247,...Array.from({length:80},(_,i)=>42+i)])){
   unwrap(wasm.init_campaign());
   let initial=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
   if(contacts(initial).length)continue;
@@ -133,7 +133,9 @@ async function combatFixture(){
   const salvageClicks=new Set(initial.loot.filter(l=>!l.claimed).map(l=>l.pos.id));
   const candidates=cells.filter(c=>distance(c,anchor)>=6&&distance(c,anchor)<=10&&!occupied.has(c.id)&&!salvageClicks.has(c.id))
    .sort((a,b)=>distance(a,nearest.pos)-distance(b,nearest.pos)||distance(a,anchor)-distance(b,anchor)||a.q-b.q||a.r-b.r);
-  if(seed===247){const old=cells.find(c=>c.id==="73014444058");if(old&&!salvageClicks.has(old.id)&&!occupied.has(old.id))candidates.unshift(old);}
+  // Prefer previously verified routes, but still validate against canonical rules.
+  const preferredId=seed===92?"193273528364":seed===247?"73014444058":null;
+  if(preferredId){const preferred=cells.find(c=>c.id===preferredId);if(preferred&&!salvageClicks.has(preferred.id)&&!occupied.has(preferred.id)){const index=candidates.findIndex(c=>c.id===preferredId);if(index>=0)candidates.splice(index,1);candidates.unshift(preferred);}}
   for(const target of candidates.slice(0,3)){
    unwrap(wasm.init_campaign());
    initial=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
@@ -268,15 +270,19 @@ async function waitTurn(page,turn) {
    await page.close();
   });
   await phase("desktop campaign move and extract",async()=>{
+   let checkpoint=performance.now();
+   const mark=name=>{const now=performance.now();console.log(`[smoke] desktop / ${name}: ${((now-checkpoint)/1000).toFixed(1)}s`);checkpoint=now;};
    // Normal desktop renderer, including visual effects and one animated
    // movement. A smaller viewport reduces software-rendering work.
    page=await browser.newPage({viewport:{width:1024,height:768},deviceScaleFactor:1});
+   mark("browser page creation");
    const errors=watchErrors(page);
    await page.goto(base+`/campaign.html?seed=${seed}&test=1&testFleet=1&renderer=babylon`);
    await page.waitForURL(`**/campaign-3d.html?seed=${seed}&test=1&testFleet=1&renderer=babylon`);
    await page.locator("#deployBtn").waitFor();
    assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
    await page.waitForFunction(()=>document.querySelector("#capitalInspection")?.dataset.model==="capital",null,{timeout});
+   mark("hangar load and capital inspection");
    assert.match(await page.locator("#fittingShip").innerText(),/Capital ship/);
    assert.equal(await page.locator("#allInBtn").isEnabled(),true);
    assert.equal(await page.locator('input[data-ship-id="3"]').count(),0,"capital ship cannot be selected as escort");
@@ -288,8 +294,10 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator('input[data-ship-id="1"]').isChecked(),true);
    assert.equal(await page.locator('input[data-ship-id="2"]').isChecked(),true);
    await page.locator('input[data-ship-id="2"]').uncheck();
+   mark("fitting interactions");
    await page.locator("#deployBtn").click();
    const canvas=await ready(page);
+   mark("deployment and scene readiness");
    assert.equal(await canvas.getAttribute("data-deployment-seed"),String(seed));
    assert.equal(JSON.parse(await canvas.getAttribute("data-test-models"))["1"],"scout");
    assert.equal(await page.locator("#unitList .fleet-row").count(),1);
@@ -298,9 +306,11 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator("#cargoGrid .cargo-cell").count(),4);
    await page.keyboard.press("Escape");
    assert.equal(await page.locator("#lootDialog").isVisible(),false);
+   mark("cargo dialog interactions");
    const target=await projectedTarget(page,"testExit");
    await page.mouse.click(target.x,target.y);
    await waitTurn(page,1);
+   mark("exit projection and movement playback");
    assert.equal(await canvas.getAttribute("data-mode"),"exploration");
    await page.locator("#modeBtn").click();
    assert.equal(await page.locator("#modeBtn").getAttribute("aria-label"),"Resume exploration");
@@ -317,13 +327,17 @@ async function waitTurn(page,turn) {
    assert.equal(await charging.count(),0);
    await page.locator("#chargeBtn").click();
    await charging.waitFor({state:"visible"});
+   mark("extraction queue and cancellation");
    await page.locator("#endTurn").click();
    await page.locator("#campaignPanel").waitFor({state:"visible"});
    assert.match(await page.locator("#campaignPanel h1").textContent(),/Expedition 1 settled/);
+   mark("extraction resolution and settlement");
    await page.locator("#returnHangarBtn").click();
    assert.match(await page.locator("#campaignContent").innerText(),/Expeditions: 1/);
    assert.deepEqual(errors,[]);
+   mark("return to hangar");
    await page.close();
+   mark("page close");
   });
   await phase("all-in capital deployment and permanent loss",async()=>{
    const fixture=await capitalPoseFixture();
