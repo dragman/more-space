@@ -156,7 +156,7 @@ struct Unit {
     hp: i32,
     inventory_used: u32,
     cargo:Vec<CargoItem>,
-    fitted_modules: Vec<ModuleCargo>,
+    fitted_modules: Vec<(String, ModuleCargo)>,
     module_cargo: Vec<ModuleCargo>,
     stats: UnitStats,
     active_scan_cd: u32,
@@ -691,32 +691,31 @@ impl SimState {
                 let mut stats = unit_stats_for(archetype, self.config.visible_radius);
                 let mut fitted = Vec::new();
                 if let Some(ship) = supplied {
-                    let b = equipment::bonuses(ship.modules.iter());
-                    fitted = ship.modules.iter().map(|m| ModuleCargo { kind: m.kind, integrity: m.integrity, owned_id: Some(m.id) }).collect();
+                    let b = equipment::bonuses(ship.modules.values());
+                    fitted = ship.modules.iter().map(|(key,m)| (key.clone(), ModuleCargo { kind: m.kind, integrity: m.integrity, owned_id: Some(m.id) })).collect();
                     stats.hp_max += b.hp;
                     stats.weapon_damage += b.damage;
                     stats.scan_range += b.scan;
                     stats.inventory_slots += b.cargo;
                 }
                 if supplied.is_none() {
-                    for kind in equipment::hardpoints(archetype).iter().filter_map(|p| p.stock_kind()) {
+                    for (point,kind) in equipment::hardpoints(archetype).iter().filter_map(|p| p.stock_kind().map(|k|(p,k))) {
                         stats.weapon_damage += kind.definition().damage;
-                        fitted.push(ModuleCargo { kind, integrity: 100, owned_id: None });
+                        fitted.push((point.key.to_owned(), ModuleCargo { kind, integrity: 100, owned_id: None }));
                     }
                 }
                 if self.module_salvage && supplied.is_none() && *team_id != 0 && rng.gen_bool(0.35) {
                     let def = CATALOGUE[rng.gen_range(0..CATALOGUE.len())];
-                    if fitted.iter().filter(|m| m.kind.definition().slot == def.slot).count()
-                        < equipment::hardpoints(archetype).iter().filter(|p| p.slot == def.slot).count() {
+                    if let Some(point) = equipment::hardpoints(archetype).iter().find(|p| p.slot == def.slot && !fitted.iter().any(|(key,_)| key == p.key)) {
                         let kind=def.kind;
                         let module = OwnedModule { id: 0, kind, integrity: 100 };
                         let b = equipment::bonuses(std::iter::once(&module));
                         stats.hp_max += b.hp; stats.weapon_damage += b.damage;
                         stats.scan_range += b.scan; stats.inventory_slots += b.cargo;
-                        fitted.push(ModuleCargo { kind, integrity: 100, owned_id: None });
+                        fitted.push((point.key.to_owned(), ModuleCargo { kind, integrity: 100, owned_id: None }));
                     }
                 }
-                stats.movement_range = equipment::movement_range(archetype, fitted.iter().map(|m| m.kind));
+                stats.movement_range = equipment::movement_range(archetype, fitted.iter().map(|(_,m)| m.kind));
                 let footprint = if campaign { Footprint::for_campaign_hull(archetype) } else { Footprint::default() };
                 if campaign {
                     let mut unit = self.make_unit(*team_id, archetype, anchor, stats);
@@ -1106,6 +1105,7 @@ impl SimState {
                     heading: unit.heading,
                     attack_range: weapon.range,
                     attack_damage: weapon.damage,
+                    loadout: unit.fitted_modules.iter().map(|(key,m)|(key.clone(),m.kind)).collect(),
                     movement_range: unit.stats.movement_range,
                     weapon_type: unit.stats.weapon,
                     inventory_slots: unit.stats.inventory_slots,
@@ -1630,7 +1630,7 @@ impl SimState {
     fn drop_destroyed_modules<R: Rng>(&mut self, rng: &mut R) {
         let mut drops = Vec::new();
         for unit in self.units.iter().filter(|u| u.hp <= 0) {
-            let mut modules:Vec<_>=unit.fitted_modules.iter().map(|m|(*m,false)).collect();
+            let mut modules:Vec<_>=unit.fitted_modules.iter().map(|(_,m)|(*m,false)).collect();
             if self.environment.is_some() {
                 let protected=matches!(unit.archetype,AiArchetype::Dreadnaught | AiArchetype::Capital);
                 let protected_start=unit.stats.inventory_slots.saturating_sub(2);

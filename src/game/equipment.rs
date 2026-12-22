@@ -84,7 +84,7 @@ impl ModuleCargo {
 pub(crate) struct DeploymentShip {
     pub archetype: AiArchetype,
     pub hp: i32,
-    pub modules: Vec<OwnedModule>,
+    pub modules: std::collections::BTreeMap<String, OwnedModule>,
 }
 
 #[derive(Debug, Clone, Copy, Default)]

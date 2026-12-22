@@ -410,7 +410,7 @@ impl Campaign {
         let ships: Vec<Ship> = ids.iter().map(|id| self.fleet.get(id).cloned().ok_or("unknown ship"))
             .collect::<Result<_, _>>()?;
         let deployed_value = ships.iter().map(Ship::value).sum();
-        let roster: Vec<_> = ships.iter().map(|s| DeploymentShip { archetype: s.archetype, hp: s.hp, modules: s.modules.values().cloned().collect() }).collect();
+        let roster: Vec<_> = ships.iter().map(|s| DeploymentShip { archetype: s.archetype, hp: s.hp, modules: s.modules.clone() }).collect();
         let groups:Vec<_>=ids.iter().map(|id|self.loadout_groups.get(id).copied().unwrap_or(1)).collect();
         let galaxy_seed = self.galaxy_seed.unwrap_or(seed);
         // Durable rivals rotate through available encounter slots. Dormant and
@@ -466,7 +466,7 @@ impl Campaign {
         if ids.is_empty() || ids.len() > MAX_FLEET || ids.iter().collect::<BTreeSet<_>>().len() != ids.len() { return Err("invalid shared roster"); }
         ids.iter().map(|id| {
             let s = self.fleet.get(id).ok_or("unknown ship")?;
-            Ok(DeploymentShip { archetype: s.archetype, hp: s.hp, modules: s.modules.values().cloned().collect() })
+            Ok(DeploymentShip { archetype: s.archetype, hp: s.hp, modules: s.modules.clone() })
         }).collect()
     }
     pub(crate) fn begin_shared(&mut self, seed: u64, team_id: u8, ids: &[u32], snapshot: &TurnLog) -> Result<(), &'static str> {
@@ -1018,6 +1018,9 @@ mod tests {
             let snap = c.deploy(42, &[1]).unwrap();
             let u = snap.units.iter().find(|u| u.team_id == 0).unwrap();
             assert_eq!(u.attack_damage, 4 - 2 * removed as i32);
+            assert_eq!(u.loadout.len(), 2 - removed);
+            assert_eq!(u.loadout.contains_key("weapon-negative-x"), removed == 0);
+            assert_eq!(u.loadout.contains_key("weapon-positive-x"), removed < 2);
             assert_eq!(u.attack_range, if removed == 2 { 0 } else { 2 });
         }
         let mut c = Campaign::default();

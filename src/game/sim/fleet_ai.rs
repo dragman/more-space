@@ -865,7 +865,7 @@ mod tests {
             let ship = DeploymentShip {
                 archetype: AiArchetype::Scout,
                 hp: 24,
-                modules: vec![],
+                modules: std::collections::BTreeMap::new(),
             };
             let a = vec![ship.clone(); n];
             let b = vec![ship; 2];
