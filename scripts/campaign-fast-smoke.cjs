@@ -120,7 +120,7 @@ async function combatFixture(){
   const q=u.pos.q-e.pos.q,r=u.pos.r-e.pos.r;
   return u.team_id===0&&u.hp>0&&q*q+q*r+r*r<=u.visible_radius*u.visible_radius;
  }));
- for(const seed of [247,...Array.from({length:80},(_,i)=>42+i)]){
+ for(const seed of new Set([92,247,...Array.from({length:80},(_,i)=>42+i)])){
   unwrap(wasm.init_campaign());
   let initial=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
   if(contacts(initial).length)continue;
@@ -133,7 +133,9 @@ async function combatFixture(){
   const salvageClicks=new Set(initial.loot.filter(l=>!l.claimed).map(l=>l.pos.id));
   const candidates=cells.filter(c=>distance(c,anchor)>=6&&distance(c,anchor)<=10&&!occupied.has(c.id)&&!salvageClicks.has(c.id))
    .sort((a,b)=>distance(a,nearest.pos)-distance(b,nearest.pos)||distance(a,anchor)-distance(b,anchor)||a.q-b.q||a.r-b.r);
-  if(seed===247){const old=cells.find(c=>c.id==="73014444058");if(old&&!salvageClicks.has(old.id)&&!occupied.has(old.id))candidates.unshift(old);}
+  // Prefer previously verified routes, but still validate against canonical rules.
+  const preferredId=seed===92?"193273528364":seed===247?"73014444058":null;
+  if(preferredId){const preferred=cells.find(c=>c.id===preferredId);if(preferred&&!salvageClicks.has(preferred.id)&&!occupied.has(preferred.id)){const index=candidates.findIndex(c=>c.id===preferredId);if(index>=0)candidates.splice(index,1);candidates.unshift(preferred);}}
   for(const target of candidates.slice(0,3)){
    unwrap(wasm.init_campaign());
    initial=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
