@@ -112,3 +112,60 @@ pub(crate) fn bonuses<'a>(modules: impl Iterator<Item = &'a OwnedModule>) -> Bon
     }
     b
 }
+
+
+// Physical mounts describe authored stock geometry, not upgrade bays or
+// additional combat capability. Existing fitting rules remain unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct PhysicalHardpoint {
+    pub key: &'static str,
+    pub slot: Slot,
+    pub stock_component: Option<&'static str>,
+}
+
+const SCOUT_PHYSICAL: [PhysicalHardpoint; 2] = [
+    PhysicalHardpoint { key: "weapon-negative-x", slot: Slot::Weapon, stock_component: Some("equipment-negative-x") },
+    PhysicalHardpoint { key: "weapon-positive-x", slot: Slot::Weapon, stock_component: Some("equipment-positive-x") },
+];
+const DREADNAUGHT_PHYSICAL: [PhysicalHardpoint; 6] = [
+    PhysicalHardpoint { key: "engine-negative-x", slot: Slot::Propulsion, stock_component: Some("engine-negative-x") },
+    PhysicalHardpoint { key: "engine-positive-x", slot: Slot::Propulsion, stock_component: Some("engine-positive-x") },
+    PhysicalHardpoint { key: "dorsal-positive-x", slot: Slot::Weapon, stock_component: None },
+    PhysicalHardpoint { key: "dorsal-negative-x", slot: Slot::Weapon, stock_component: None },
+    PhysicalHardpoint { key: "forward-positive-x", slot: Slot::Weapon, stock_component: None },
+    PhysicalHardpoint { key: "forward-negative-x", slot: Slot::Weapon, stock_component: None },
+];
+
+pub fn physical_hardpoints(hull: AiArchetype) -> &'static [PhysicalHardpoint] {
+    match hull {
+        AiArchetype::Scout => &SCOUT_PHYSICAL,
+        AiArchetype::Dreadnaught => &DREADNAUGHT_PHYSICAL,
+        AiArchetype::Capital => &[],
+    }
+}
+
+#[cfg(test)]
+mod physical_tests {
+    use super::*;
+    #[test]
+    fn physical_mounts_match_authored_manifest_without_changing_upgrade_rules() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!("../../www/assets/ships/mesh-components.json")).unwrap();
+        for (hull, name) in [(AiArchetype::Scout,"scout"),(AiArchetype::Dreadnaught,"dreadnought"),(AiArchetype::Capital,"capital")] {
+            let points = physical_hardpoints(hull);
+            let authored = manifest["ships"][name]["hardpoints"].as_array().unwrap();
+            assert_eq!(points.len(), authored.len());
+            let mut ids = std::collections::BTreeSet::new();
+            for point in points {
+                assert!(ids.insert(point.key));
+                let source = authored.iter().find(|p| p["id"].as_str() == Some(point.key)).unwrap();
+                assert_eq!(source["slot"].as_str(), Some(match point.slot {
+                    Slot::Weapon => "weapon", Slot::Propulsion => "engine", _ => panic!("unexpected physical slot"),
+                }));
+                assert_eq!(source["stock_component"].as_str(), point.stock_component);
+            }
+        }
+        assert!(!supports_slot(AiArchetype::Scout, Slot::Weapon));
+        assert_eq!(capacity(AiArchetype::Scout), 3);
+        assert_eq!(capacity(AiArchetype::Dreadnaught), 5);
+    }
+}
