@@ -3,6 +3,9 @@
 import { AbstractMesh, AssetContainer, LoadAssetContainerAsync, Scene, TransformNode, Vector3 } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
 import { KHR_materials_variants } from "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants";
+import { componentGlb } from "./ship-component-glb.mjs";
+import { captureComponentPaint, applyComponentPaint } from "./ship-component-materials.mjs";
+import manifest from "./assets/ships/mesh-components.json";
 import capitalUrl from "./assets/ships/capital.glb?url";
 import scoutUrl from "./assets/ships/scout.glb?url";
 import dreadnoughtUrl from "./assets/ships/dreadnought.glb?url";
@@ -12,31 +15,42 @@ import type { HullDimensions } from "./bindings/HullDimensions";
 
 // Orientation corrections belong to the authored assets, not tactical poses.
 const models={
-    scout:{url:scoutUrl,yaw:Math.PI},
-    dreadnaught:{url:dreadnoughtUrl,yaw:Math.PI},
-    capital:{url:capitalUrl,yaw:0},
+    scout:{url:scoutUrl,yaw:Math.PI,ship:manifest.ships.scout},
+    dreadnaught:{url:dreadnoughtUrl,yaw:Math.PI,ship:manifest.ships.dreadnought},
+    capital:{url:capitalUrl,yaw:0,ship:manifest.ships.capital},
 };
 type Hull=keyof typeof models;
 
 export class ShipModels {
-    private assets=new Map<Hull,AssetContainer>();
+    private assets=new Map<Hull,{asset:AssetContainer,paints:ReturnType<typeof captureComponentPaint>}>();
     private disposed=false;
     constructor(private scene:Scene) {}
     async load(includeCapital=true):Promise<number>{
-        await Promise.all(Object.entries(models).filter(([name])=>includeCapital||name!=="capital").map(async ([name,{url}])=>{
+        await Promise.all(Object.entries(models).filter(([name])=>includeCapital||name!=="capital").map(async ([name,{url,ship}])=>{
+            let asset:AssetContainer|undefined;
             try{
-                const asset=await LoadAssetContainerAsync(url,this.scene);
+                const response=await fetch(url);
+                if(!response.ok)throw new Error("Ship asset fetch failed: "+response.status);
+                const bytes=componentGlb(await response.arrayBuffer(),ship);
+                asset=await LoadAssetContainerAsync(bytes,this.scene,{pluginExtension:".glb"});
                 if(this.disposed||this.scene.isDisposed){asset.dispose();return;}
-                this.assets.set(name as Hull,asset);
+                const root=asset.rootNodes.find(n=>n instanceof TransformNode&&KHR_materials_variants.GetAvailableVariants(n).includes("Red")) as TransformNode;
+                if(!root)throw new Error("Missing faction variants");
+                const meshes=ship.components.map(c=>asset.meshes.find(m=>m.name===c.id));
+                if(meshes.some(m=>!m))throw new Error("Missing component mesh");
+                const paints=captureComponentPaint(root,meshes,KHR_materials_variants);
+                this.assets.set(name as Hull,{asset,paints});
             }catch(error){
+                asset?.dispose();
                 if(!this.disposed) console.warn("Ship model unavailable: "+name,error);
             }
         }));
         return this.assets.size;
     }
     attach(root:TransformNode,archetype:string,friendly:boolean,dimensions?:HullDimensions):boolean{
-        const asset=this.assets.get(archetype as Hull);
-        if(!asset||this.disposed)return false;
+        const model=this.assets.get(archetype as Hull);
+        if(!model||this.disposed)return false;
+        const {asset,paints}=model;
         const old=root.getChildren();
         const visual=new TransformNode(root.name+"-visual",this.scene);
         try{
@@ -44,15 +58,13 @@ export class ShipModels {
         for(const node of entries.rootNodes){
             node.parent=visual;
             if(!(node instanceof TransformNode))continue;
-            // Select explicitly for each cloned hull, including friendly ships.
-            const paint=friendly?"Blue":"Red";
-            for(const candidate of [node,...node.getDescendants(false)]){
-                if(candidate instanceof TransformNode&&KHR_materials_variants.GetAvailableVariants(candidate).includes(paint))
-                    KHR_materials_variants.SelectVariant(candidate,paint);
-            }
             if(node instanceof AbstractMesh)node.isPickable=false;
             for(const mesh of node.getChildMeshes(false))mesh.isPickable=false;
         }
+        const prefix=root.name+"-";
+        const meshes=visual.getChildMeshes(false).filter(m=>m.getTotalVertices()>0);
+        applyComponentPaint(meshes,friendly?"Blue":"Red",paints,m=>m.name.slice(prefix.length));
+        for(const mesh of meshes)mesh.metadata={...mesh.metadata,componentId:mesh.name.slice(prefix.length)};
         visual.rotation.y=models[archetype as Hull].yaw;
         if(dimensions){
             // Measure in corrected model space, before attaching to the tactical pose.
@@ -89,7 +101,7 @@ export class ShipModels {
     }
     dispose(){
         this.disposed=true;
-        for(const asset of this.assets.values())asset.dispose();
+        for(const {asset} of this.assets.values())asset.dispose();
         this.assets.clear();
     }
 }
