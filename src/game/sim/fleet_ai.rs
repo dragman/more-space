@@ -578,19 +578,19 @@ mod tests {
             0,
             AiArchetype::Scout,
             c(-10, 0),
-            unit_stats_for(AiArchetype::Scout, 4),
+            UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, 4) },
         );
         sim.spawn_unit(
             1,
             AiArchetype::Scout,
             c(0, 0),
-            unit_stats_for(AiArchetype::Scout, 4),
+            UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, 4) },
         );
         sim.spawn_unit(
             1,
             AiArchetype::Scout,
             c(0, 1),
-            unit_stats_for(AiArchetype::Scout, 4),
+            UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, 4) },
         );
         for knowledge in &mut sim.knowledge {
             for b in &mut knowledge.beliefs {
@@ -742,7 +742,7 @@ mod tests {
         sim.units[0].pos = c(3, 0);
         sim.units[0].hp = 5;
         let mut escort = unit_stats_for(AiArchetype::Dreadnaught, 4);
-        escort.bonus_damage = 10;
+        escort.weapon_damage = 15;
         sim.spawn_unit(0, AiArchetype::Dreadnaught, c(3, 1), escort);
         sim.plan_rival_turn(&mut rng, 1);
         assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Evade);
@@ -762,7 +762,7 @@ mod tests {
         let (mut sim, mut rng) = fixture(Role::Hunter);
         sim.units[0].pos = c(3, 0);
         sim.units[0].stats.weapon = WeaponType::Railgun;
-        sim.units[0].stats.bonus_damage = 10;
+        sim.units[0].stats.weapon_damage = 15;
         sim.plan_rival_turn(&mut rng, 1);
         assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Evade);
         let (mut sim, mut rng) = fixture(Role::Hunter);
