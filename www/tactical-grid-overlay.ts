@@ -10,6 +10,7 @@ const enemySignal=Color3.FromHexString("#EAB45F"),lootSignal=Color3.FromHexStrin
 export class TacticalGridOverlay {
     private layers:Mesh[]=[];
     private extraction:Mesh[]=[];
+    private boundary:Mesh[]=[];
     private occupancy:Mesh[]=[];
     private selection:Mesh[]=[];
     private perception:Mesh[]=[];
@@ -38,6 +39,24 @@ export class TacticalGridOverlay {
         if(!cells.length)return;
         const mesh=CreateGreasedLine(name,{points:cells.map(c=>this.ring(c,radius,y))},{color,width,useDash:dash,dashCount:12,dashRatio:.35},this.scene);
         mesh.isPickable=false;mesh.applyFog=false;target.push(mesh);
+    }
+    setClearance(cells:MovementCell[]){
+        this.clear(this.boundary);
+        this.fill("manoeuvre-clearance",cells,this.size*.98,.024,Color3.FromHexString("#A65359"),.15,0,this.boundary);
+    }
+    showMovementRange(cells:MovementCell[]){
+        if(!cells.length)return;
+        const edges=new Map<string,Vector3[]>();
+        const key=(v:Vector3)=>Math.round(v.x*10000)+","+Math.round(v.z*10000);
+        for(const cell of cells){
+            const ring=this.ring(cell,this.size,.19);
+            for(let i=0;i<6;i++){
+                const from=ring[i],to=ring[i+1],id=[key(from),key(to)].sort().join("|");
+                if(edges.has(id))edges.delete(id);else edges.set(id,[from,to]);
+            }
+        }
+        const mesh=CreateGreasedLine("movement-range",{points:[...edges.values()]},{color:Color3.FromHexString("#D4D99A"),width:.085},this.scene);
+        mesh.isPickable=false;mesh.applyFog=false;this.selection.push(mesh);
     }
     setExtractionZones(zones:readonly {id:number;cells:MovementCell[]}[]){
         this.clear(this.extraction);
@@ -175,5 +194,5 @@ export class TacticalGridOverlay {
     }
     movePerception(offset:Vector3){for(const mesh of this.perception)mesh.position.copyFrom(offset);}
     beginMovement(preservePerception=false){if(!preservePerception)this.clear(this.perception);this.clear(this.occupancy);this.clear(this.selection);}
-    clearAll(){this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
+    clearAll(){this.clear(this.boundary);this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
 }
