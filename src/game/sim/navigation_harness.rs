@@ -157,20 +157,20 @@ pub fn run_navigation(scenario:&str,seed:u64,max_turns:u32)->Result<Value,&'stat
         }
     }
     if scenario=="hidden-contact" {
-        // The obstacle must be in a swept intermediate pose, not a fixed
-        // offset from the old rear anchor. Keep the same 120-degree turn.
-        let origin=sim.units[0].pos;
+        let u=&sim.units[0];
+        let body=formation_body::FormationBody::join(&sim.grid,&[u],&HashSet::new()).unwrap();
+        let origin=body.pose().anchor();
         let d=rotate(c(0,-1),rotation);
         let target=c(origin.x+d.x,origin.z+d.z);
         orders[0].target=target;
-        let u=&sim.units[0];
         let heading=HexHeading::from_step(&origin,&target).unwrap();
-        let initial:HashSet<_>=u.occupied_cells().collect();
-        let dest:HashSet<_>=u.footprint.cells_at(target,heading).collect();
-        let blocker=occupancy::rotation_path(u.heading,heading).into_iter()
-            .flat_map(|h|u.footprint.cells_at(origin,h))
-            .find(|p|!initial.contains(p)&&!dest.contains(p))
-            .expect("intermediate turn cell");
+        let cells=|pose|body.member_cells(pose).into_iter().flat_map(|(_,_,cells)|cells).collect::<HashSet<_>>();
+        let initial=cells(body.pose());
+        let dest=cells(formation_body::BodyPose::at(target,heading));
+        let blocker=occupancy::rotation_path(body.pose().heading,heading).into_iter()
+            .flat_map(|h|cells(formation_body::BodyPose::at(origin,h)))
+            .filter(|p|!initial.contains(p)&&!dest.contains(p))
+            .min_by_key(|p|(p.x,p.z)).expect("intermediate turn cell");
         sim.units[1].pos=blocker;
     }
     for zone in &mut sim.extraction_zones {
@@ -552,6 +552,6 @@ fn navigation_traces_are_repeatable_and_safe_capital_breakaway() {
     sim.formation_moves = vec![FormationMove { unit_ids: vec![2],
         to_cell_id: pack_id(target.x, target.z) }];
     sim.move_formations(&mut Vec::new());
-    assert_eq!(sim.units.iter().find(|u| u.id == 2).unwrap().pos, target);
+    assert_eq!(sim.formation_bodies.get(&vec![2]).unwrap().pose().anchor(), target);
     assert_eq!(collisions(&sim.grid, &sim.units), 0);
 }

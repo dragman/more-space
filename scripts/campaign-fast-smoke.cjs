@@ -23,23 +23,23 @@ const distance = (a, b) => Math.max(Math.abs(a.q-b.q), Math.abs(a.r-b.r), Math.a
 async function capitalPoseFixture(){
  const wasm=await import("../pkg/more_space.js");
  const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
- for(let seed=42;seed<62;seed++){
-  unwrap(wasm.init_capital_campaign());
-  const initial=unwrap(wasm.campaign_deploy_all_in(BigInt(seed),"[]"));
-  const capital=initial.units.find(u=>u.team_id===0&&u.archetype==="capital");
-  const blocked=new Set(initial.loot.filter(l=>!l.claimed).map(l=>l.pos.id));
-  const candidates=JSON.parse(wasm.hex_window(0,0,initial.grid_radius)).cells.filter(c=>distance(c,capital.pos)===1&&!blocked.has(c.id)&&!initial.units.some(u=>(u.occupied_cells??[u.pos]).some(p=>p.id===c.id)));
-  for(const target of candidates){
-   unwrap(wasm.init_capital_campaign());
-   unwrap(wasm.campaign_deploy_all_in(BigInt(seed),"[]"));
-   const preview=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[capital.id],targets:[Number(target.id)]})));
-   if(preview.legs[0].steps?.length!==1)continue;
-   const reply=unwrap(wasm.campaign_submit_formed(1n,0n,JSON.stringify({moves:[{unit_ids:[capital.id],to_cell_id:Number(target.id)}]})));
-   const moved=reply.resolved_turn?.units.find(u=>u.id===capital.id);
-   if(moved&&moved.pos.id===target.id&&moved.heading!==capital.heading)return {seed,target:target.id,capital,moved};
-  }
- }
- throw Error("No one-turn capital translation and rotation fixture");
+ unwrap(wasm.init_capital_campaign());
+ const initial=unwrap(wasm.campaign_deploy_capital_pose_fixture());
+ const capital=initial.units.find(u=>u.team_id===0&&u.archetype==="capital");
+ const hold=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[capital.id],targets:[]})));
+ const target=JSON.parse(wasm.hex_window(0,0,initial.grid_radius)).cells.find(c=>c.q===hold.origin.q&&c.r===hold.origin.r+2);
+ assert.ok(target,"fixed exposed capital pivot destination");
+ // Intra-hull destinations are not yet pointer-orderable; use an exposed two-turn route.
+ const preview=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[capital.id],targets:[Number(target.id)]})));
+ assert.equal(preview.legs[0].steps?.length,2);
+ let reply;
+ for(let turn=0;turn<2;turn++)reply=unwrap(wasm.campaign_submit_formed(BigInt(turn+1),BigInt(turn),JSON.stringify({moves:[{unit_ids:[capital.id],to_cell_id:Number(target.id)}]})));
+ const moved=reply.resolved_turn?.units.find(u=>u.id===capital.id);
+ assert.ok(moved);
+ assert.notEqual(moved.heading,capital.heading);
+ const resolved=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[capital.id],targets:[]})));
+ assert.equal(resolved.origin.id,target.id);
+ return {seed:42,target:target.id,capital,moved};
 }
 async function assertCapitalPose(canvas,id,unit){
  assertHullBounds(JSON.parse(await canvas.getAttribute("data-test-model-bounds"))[id],unit.hull_dimensions);
@@ -209,6 +209,14 @@ async function waitTurn(page,turn) {
 (async()=>{
  fs.mkdirSync("browser-artifacts",{recursive:true});
  let browser,page;
+ const diagnostics=[];
+ async function tracedPage(options){
+  const p=await browser.newPage(options);
+  await p.context().tracing.start({screenshots:true,snapshots:true,sources:false});
+  p.on('console',m=>diagnostics.push({type:m.type(),text:m.text()}));
+  p.on('pageerror',e=>diagnostics.push({type:'pageerror',text:String(e)}));
+  return p;
+ }
  try {
   const seed=await phase("WASM fixture",extractionSeed);
   const combat=await phase("WASM combat fixture",combatFixture);
@@ -216,7 +224,7 @@ async function waitTurn(page,turn) {
   await phase("standalone preview boot",async()=>{
    // Still verify the old bookmark and real model loading. The complete
    // standalone replay, environments, and screenshots are the full suite.
-   page=await browser.newPage({viewport:{width:960,height:720},deviceScaleFactor:1});
+   page=await tracedPage({viewport:{width:960,height:720},deviceScaleFactor:1});
    const errors=watchErrors(page);
    await page.goto(base+"/sim.html?test=1&testFleet=1&lite=1");
    await page.waitForURL("**/experiment.html?test=1&testFleet=1&lite=1");
@@ -274,7 +282,7 @@ async function waitTurn(page,turn) {
    const mark=name=>{const now=performance.now();console.log(`[smoke] desktop / ${name}: ${((now-checkpoint)/1000).toFixed(1)}s`);checkpoint=now;};
    // Normal desktop renderer, including visual effects and one animated
    // movement. A smaller viewport reduces software-rendering work.
-   page=await browser.newPage({viewport:{width:1024,height:768},deviceScaleFactor:1});
+   page=await tracedPage({viewport:{width:1024,height:768},deviceScaleFactor:1});
    mark("browser page creation");
    const errors=watchErrors(page);
    await page.goto(base+`/campaign.html?seed=${seed}&test=1&testFleet=1&renderer=babylon`);
@@ -341,9 +349,9 @@ async function waitTurn(page,turn) {
   });
   await phase("all-in capital deployment and permanent loss",async()=>{
    const fixture=await capitalPoseFixture();
-   page=await browser.newPage({viewport:{width:960,height:720},deviceScaleFactor:1});
+   page=await tracedPage({viewport:{width:960,height:720},deviceScaleFactor:1});
    const errors=watchErrors(page);
-   await page.goto(base+`/campaign-3d.html?seed=${fixture.seed}&test=1&lite=1&testTargetCell=${fixture.target}`);
+   await page.goto(base+`/campaign-3d.html?seed=${fixture.seed}&test=1&lite=1&testCapitalPose=1&testTargetCell=${fixture.target}`);
    await page.locator("#allInBtn").waitFor();
    assert.equal(await page.locator('input[data-ship-id]').count(),0);
    assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
@@ -366,7 +374,7 @@ async function waitTurn(page,turn) {
    const destination=await projectedTarget(page,"testDestination");
    await page.mouse.click(destination.x,destination.y);
    if(await canvas.getAttribute("data-mode")==="tactical"){await waitOrder(page,fixture.target);await page.locator("#endTurn").click();}
-   await waitTurn(page,1);
+   await waitTurn(page,2);
    await assertCapitalPose(canvas,capitalId,fixture.moved);
    await page.screenshot({path:"browser-artifacts/capital-moved.png"});
    page.once("dialog",d=>d.accept());
@@ -378,7 +386,7 @@ async function waitTurn(page,turn) {
    await page.close();
   });
   await phase("continuous exploration until hostile contact",async()=>{
-   page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
+   page=await tracedPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
    const errors=watchErrors(page);
    await page.goto(base+`/campaign-3d.html?seed=${combat.seed}&test=1&testFleet=1&lite=1&testTargetCell=${combat.target}`);
    await page.locator("#deployBtn").tap();
@@ -401,7 +409,7 @@ async function waitTurn(page,turn) {
    await page.close();
   });
   await phase("mobile formation, combat playback and fleet controls",async()=>{
-   page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+   page=await tracedPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
    const errors=watchErrors(page);
    // The compact rival fleets now start well apart. A purposeful five-turn
    // approach to a hunter provides real combat without artificially close spawns.
@@ -485,7 +493,7 @@ async function waitTurn(page,turn) {
   });
   await phase("instant cargo mouse and touch drag",async()=>{
    const {seed,id,required,target}=await cargoFixture();
-   page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+   page=await tracedPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
    const errors=watchErrors(page);
    await page.goto(base+`/campaign-3d.html?seed=${seed}&test=1&testFleet=1&lite=1&testTargetCell=${target}`);
    await page.locator("#deployBtn").tap();
@@ -580,7 +588,14 @@ async function waitTurn(page,turn) {
  } catch(e) {
   // No success screenshots or arbitrary sleeps: only collect visual evidence
   // when a test fails, and bound how long capture can delay a failure.
-  if(page&&!page.isClosed()) await page.screenshot({path:"browser-artifacts/fast-smoke-failure.png",timeout:5000}).catch(()=>{});
+  fs.writeFileSync("browser-artifacts/fast-smoke-console.json",JSON.stringify(diagnostics,null,2));
+  if(page&&!page.isClosed()){
+   const state=await page.evaluate(()=>({url:location.href,scene:{...document.querySelector("#scene")?.dataset},status:document.body.innerText.slice(0,12000)})).catch(e=>({error:String(e)}));
+   fs.writeFileSync("browser-artifacts/fast-smoke-state.json",JSON.stringify(state,null,2));
+   console.error("[smoke] failure state",JSON.stringify(state));
+   await page.screenshot({path:"browser-artifacts/fast-smoke-failure.png",timeout:5000}).catch(()=>{});
+   await page.context().tracing.stop({path:"browser-artifacts/fast-smoke-trace.zip"}).catch(e=>console.error("Trace capture failed",e));
+  }
   throw e;
  } finally { if(browser) await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

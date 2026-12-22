@@ -127,6 +127,11 @@ pub fn init_capital_campaign_fixture() -> String {
 }
 
 #[wasm_bindgen]
+pub fn campaign_deploy_capital_pose_fixture()->String {
+    campaign_json(|c|c.deploy_capital_pose_fixture())
+}
+
+#[wasm_bindgen]
 pub fn campaign_deploy_combat_fixture()->String {
     campaign_json(|c|c.deploy_combat_fixture())
 }

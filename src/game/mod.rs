@@ -37,6 +37,7 @@ impl Game {
         Self {rng,sim}
     }
 
+    pub(crate) fn capital_pose_fixture(&mut self){self.sim.capital_pose_fixture(&mut self.rng);}
     pub(crate) fn combat_fixture(&mut self){self.sim.combat_fixture(&mut self.rng);}
 
     pub(crate) fn equipment_recovery_fixture(&mut self){self.sim.equipment_recovery_fixture(&mut self.rng);}

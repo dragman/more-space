@@ -255,11 +255,9 @@ impl SimState {
             .filter(|u| u.team_id != team && u.hp > 0 && visible(u.pos))
             .collect();
         let occupied = self.movement_blockers(&ids, BlockerKnowledge::FleetAi(team));
-        let body=if members.len()>1 {self.body_for_members(&members,&occupied).ok()} else {None};
+        let body=self.body_for_members(&members,&occupied).ok();
         let anchor=body.as_ref().map_or(centroid,|b|b.pose().anchor());
-        let footprint = FormationFootprint::new(anchor, members.iter().copied());
-        let fits = |p| if let Some(b)=&body {b.fits_any(&self.grid,p,&occupied)}
-            else {members.len()==1&&footprint.fits_any(&self.grid,p,&occupied)};
+        let fits = |p| body.as_ref().is_some_and(|b|b.fits_any(&self.grid,p,&occupied));
         let range = members
             .iter()
             .map(|u| u.stats.movement_range)
@@ -392,9 +390,6 @@ impl SimState {
             } else {
                 let reachable=if let Some(b)=&body {
                     self.rigid_extraction_targets(b,&members,&occupied,&valid,&safe)
-                } else if members.len()==1 {
-                    let ranked=self.ranked_extraction_targets(anchor,&members,&footprint,&occupied,&valid,&safe);
-                    self.reachable_extraction_targets(anchor,&members,&footprint,&occupied,ranked)
                 } else {Vec::new()};
                 let target=reachable.into_iter().next().unwrap_or(anchor);
                 goal_at(Goal::Extract, target)
