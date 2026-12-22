@@ -690,7 +690,6 @@ impl SimState {
                     stats.weapon_damage += b.damage;
                     stats.scan_range += b.scan;
                     stats.inventory_slots += b.cargo;
-                    stats.movement_range += b.movement;
                 }
                 if supplied.is_none() {
                     for kind in equipment::hardpoints(archetype).iter().filter_map(|p| p.stock_kind()) {
@@ -700,15 +699,17 @@ impl SimState {
                 }
                 if self.module_salvage && supplied.is_none() && *team_id != 0 && rng.gen_bool(0.35) {
                     let def = CATALOGUE[rng.gen_range(0..CATALOGUE.len())];
-                    if equipment::supports_slot(archetype,def.slot) {
+                    if fitted.iter().filter(|m| m.kind.definition().slot == def.slot).count()
+                        < equipment::hardpoints(archetype).iter().filter(|p| p.slot == def.slot).count() {
                         let kind=def.kind;
                         let module = OwnedModule { id: 0, kind, integrity: 100 };
                         let b = equipment::bonuses(std::iter::once(&module));
                         stats.hp_max += b.hp; stats.weapon_damage += b.damage;
-                        stats.scan_range += b.scan; stats.inventory_slots += b.cargo; stats.movement_range += b.movement;
+                        stats.scan_range += b.scan; stats.inventory_slots += b.cargo;
                         fitted.push(ModuleCargo { kind, integrity: 100, owned_id: None });
                     }
                 }
+                stats.movement_range = equipment::movement_range(archetype, fitted.iter().map(|m| m.kind));
                 let footprint = if campaign { Footprint::for_campaign_hull(archetype) } else { Footprint::default() };
                 if campaign {
                     let mut unit = self.make_unit(*team_id, archetype, anchor, stats);

@@ -20,17 +20,18 @@ pub struct ModuleDefinition {
     pub hp: i32,
     pub scan: u32,
     pub cargo: u32,
-    pub movement: u32,
+    pub mass: u32,
+    pub thrust: u32,
 }
 
 pub const CATALOGUE: [ModuleDefinition; 7] = [
-    ModuleDefinition { kind: ModuleKind::StockWeapon, slot: Slot::Weapon, price: 20, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, movement: 0 },
-    ModuleDefinition { kind: ModuleKind::StockEngine, slot: Slot::Propulsion, price: 20, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, movement: 0 },
-    ModuleDefinition { kind: ModuleKind::ImprovedWeapon, slot: Slot::Weapon, price: 80, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, movement: 0 },
-    ModuleDefinition { kind: ModuleKind::ReinforcedArmour, slot: Slot::Defence, price: 60, asset_key: "defence/reinforced", damage: 0, hp: 8, scan: 0, cargo: 0, movement: 0 },
-    ModuleDefinition { kind: ModuleKind::AdvancedSensors, slot: Slot::Sensors, price: 60, asset_key: "sensors/advanced", damage: 0, hp: 0, scan: 2, cargo: 0, movement: 0 },
-    ModuleDefinition { kind: ModuleKind::CargoExpansion, slot: Slot::Cargo, price: 40, asset_key: "cargo/expanded", damage: 0, hp: 0, scan: 0, cargo: 2, movement: 0 },
-    ModuleDefinition { kind: ModuleKind::ImprovedPropulsion, slot: Slot::Propulsion, price: 100, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, movement: 1 },
+    ModuleDefinition { kind: ModuleKind::StockWeapon, slot: Slot::Weapon, price: 20, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0 },
+    ModuleDefinition { kind: ModuleKind::StockEngine, slot: Slot::Propulsion, price: 20, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 50 },
+    ModuleDefinition { kind: ModuleKind::ImprovedWeapon, slot: Slot::Weapon, price: 80, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0 },
+    ModuleDefinition { kind: ModuleKind::ReinforcedArmour, slot: Slot::Defence, price: 60, asset_key: "defence/reinforced", damage: 0, hp: 8, scan: 0, cargo: 0, mass: 1, thrust: 0 },
+    ModuleDefinition { kind: ModuleKind::AdvancedSensors, slot: Slot::Sensors, price: 60, asset_key: "sensors/advanced", damage: 0, hp: 0, scan: 2, cargo: 0, mass: 1, thrust: 0 },
+    ModuleDefinition { kind: ModuleKind::CargoExpansion, slot: Slot::Cargo, price: 40, asset_key: "cargo/expanded", damage: 0, hp: 0, scan: 0, cargo: 2, mass: 1, thrust: 0 },
+    ModuleDefinition { kind: ModuleKind::ImprovedPropulsion, slot: Slot::Propulsion, price: 100, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 100 },
 ];
 
 impl Hardpoint {
@@ -88,7 +89,7 @@ pub(crate) struct DeploymentShip {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Bonuses {
-    pub damage: i32, pub hp: i32, pub scan: u32, pub cargo: u32, pub movement: u32,
+    pub damage: i32, pub hp: i32, pub scan: u32, pub cargo: u32,
 }
 
 pub(crate) fn bonuses<'a>(modules: impl Iterator<Item = &'a OwnedModule>) -> Bonuses {
@@ -96,11 +97,26 @@ pub(crate) fn bonuses<'a>(modules: impl Iterator<Item = &'a OwnedModule>) -> Bon
     for module in modules {
         let d = module.kind.definition();
         b.damage += d.damage; b.hp += d.hp; b.scan += d.scan;
-        b.cargo += d.cargo; b.movement += d.movement;
+        b.cargo += d.cargo;
     }
     b
 }
 
+
+/// Normalised mass and thrust; integral propulsion belongs to the bare hull.
+pub(crate) fn movement_range(hull: AiArchetype, modules: impl Iterator<Item = ModuleKind>) -> u32 {
+    let (mut mass, mut thrust) = match hull {
+        AiArchetype::Scout => (18, 40),
+        AiArchetype::Dreadnaught => (98, 0),
+        AiArchetype::Capital => (300, 300),
+    };
+    for kind in modules {
+        let d = kind.definition();
+        mass += d.mass;
+        thrust += d.thrust;
+    }
+    thrust / mass
+}
 
 // Named mounts are the sole fitting topology. Stock component metadata
 // identifies authored geometry; occupancy is owned by the campaign.

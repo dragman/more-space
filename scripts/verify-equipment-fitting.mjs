@@ -62,7 +62,7 @@ function recoverFixture(){
 }
 const {module,scoutMovementRange}=recoverFixture();
 const def=definition(catalogue,module.kind);
-assert.match(moduleBonuses(def),/\+1 movement/);
+assert.match(moduleBonuses(def),/\+100 thrust/);
 const scout=state().fleet.find(s=>s.id===1);
 assert.deepEqual(hullHardpoints(scout,catalogue).map(p=>p.key),["weapon-negative-x","weapon-positive-x","defence_core","sensor_mast","cargo_bay"]);
 assert.equal(fittingProblem(scout,module,catalogue,"weapon-negative-x"),"Incompatible hardpoint");
@@ -133,7 +133,7 @@ try{
  assert.equal(state().stash.length,2);
  assert.ok(state().stash.every(m=>m.kind==="stock_engine"));
  const deployed=unwrap(wasm.campaign_deploy_formed(598n,"[1,2]"));
- assert.equal(deployed.units.find(u=>u.id===2).movement_range,2);
+ assert.equal(deployed.units.find(u=>u.id===2).movement_range,1);
  assert.equal(deployed.units.find(u=>u.id===1).movement_range,scoutMovementRange);
  assert.equal(JSON.parse(wasm.campaign_unfit(2,"engine-positive-x")).ok,false,"cannot refit on expedition");
 }finally{if(previousDocument===undefined)delete globalThis.document;else globalThis.document=previousDocument;}

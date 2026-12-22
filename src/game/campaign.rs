@@ -968,6 +968,26 @@ mod tests {
     }
 
     #[test]
+    fn deployed_movement_follows_mass_and_thrust() {
+        for (removed, expected) in [(0, 1), (1, 0), (2, 0)] {
+            let mut c = Campaign::default();
+            for point in ["engine-negative-x", "engine-positive-x"].iter().take(removed) {
+                c.unfit(2, point).unwrap();
+            }
+            let snap = c.deploy(42, &[2]).unwrap();
+            assert_eq!(snap.units.iter().find(|u| u.team_id == 0).unwrap().movement_range, expected);
+        }
+        for (kinds, expected) in [
+            (vec![ModuleKind::ImprovedPropulsion], 1),
+            (vec![ModuleKind::StockEngine, ModuleKind::ImprovedPropulsion], 1),
+            (vec![ModuleKind::ImprovedPropulsion, ModuleKind::ImprovedPropulsion], 2),
+            (vec![ModuleKind::StockEngine, ModuleKind::StockEngine, ModuleKind::ReinforcedArmour], 0),
+        ] {
+            assert_eq!(equipment::movement_range(AiArchetype::Dreadnaught, kinds.into_iter()), expected);
+        }
+    }
+
+    #[test]
     fn deployed_weapon_damage_follows_loadout() {
         for removed in 0..=2 {
             let mut c = Campaign::default();

@@ -2,7 +2,7 @@
 // These checks explain invalid choices; campaign_fit validates again in Rust.
 export type OwnedModule={id:number;kind:string;integrity:number};
 export type FittingShip={id:number;archetype:string;hp:number;modules:Record<string,OwnedModule>};
-export type ModuleDefinition={kind:string;slot:string;price:number;damage:number;hp:number;scan:number;cargo:number;movement:number};
+export type ModuleDefinition={kind:string;slot:string;price:number;damage:number;hp:number;scan:number;cargo:number;mass:number;thrust:number};
 export type EquipmentCatalogue={modules:ModuleDefinition[];hardpoints:Record<string,{key:string;slot:string;stock_component:string|null}[]>};
 
 export const equipmentName=(key:string)=>key.replace(/[_-]/g," ").replace(/^./,c=>c.toUpperCase());
@@ -22,6 +22,6 @@ export function moduleRepairCost(module:OwnedModule,catalogue:EquipmentCatalogue
     return def?Math.ceil(def.price*(100-module.integrity)/200):null;
 }
 export function moduleBonuses(def:ModuleDefinition):string{
-    return [[def.damage,"damage"],[def.hp,"max hull"],[def.scan,"sensor range"],[def.cargo,"cargo cells"],[def.movement,"movement"]]
+    return [[def.damage,"damage"],[def.hp,"max hull"],[def.scan,"sensor range"],[def.cargo,"cargo cells"],[def.thrust,"thrust"],[def.mass,"mass"]]
         .filter(([value])=>Number(value)!==0).map(([value,label])=>(Number(value)>0?"+":"")+value+" "+label).join(" · ");
 }
