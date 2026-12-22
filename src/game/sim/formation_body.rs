@@ -72,6 +72,7 @@ pub(super) struct FormationBody {
 #[derive(Debug,Clone)]
 struct BodyGeometry {
     members:Vec<MemberGeometry>,
+    singleton_anchor:bool,
     // Relative external occupancy, shared by all previews of the same body.
     occupied_offsets:[Vec<CubeCoord>;6],
 }
@@ -119,7 +120,7 @@ impl FormationBody {
                 dimensions:u.hull_dimensions,
                 raster:Footprint::from_dimensions(u.hull_dimensions,CELL_STEP_TICKS),
             }).collect();
-            let mut body=Self{geometry:Arc::new(BodyGeometry{members:geometry,
+            let mut body=Self{geometry:Arc::new(BodyGeometry{members:geometry,singleton_anchor:sorted.len()==1,
                 occupied_offsets:Default::default()}),pose:BodyPose{position:origin,heading}};
             let mut occupied = HashSet::new();
             if body.physically_disjoint()&&body.member_cells(body.pose).iter().all(|(_,_,cells)|
@@ -143,6 +144,11 @@ impl FormationBody {
             hulls_disjoint(a.dimensions,b.dimensions,b.local.sub(a.local))))
     }
     pub(super) fn member_positions(&self,pose:BodyPose)->Vec<(u32,WorldTicks)>{
+        // A singleton uses its hull reference cell as the navigation anchor,
+        // including when reversing along an undirected hull axis.
+        if self.geometry.singleton_anchor {
+            return vec![(self.geometry.members[0].id,pose.position)];
+        }
         // Rotate physical centres around the virtual origin. Rebase each
         // member's hull reference cell onto its undirected occupied axis.
         self.geometry.members.iter().map(|m|(m.id,pose.position.add(m.local.rotated(turns(pose.heading))).sub(centre_offset(m.dimensions,pose.heading)))).collect()
@@ -465,12 +471,25 @@ fn singleton_body_preserves_initial_pose_and_checks_transitions() {
             let occupied:HashSet<_> = unit.footprint.cells_at(origin,heading).collect();
             assert_eq!(body.member_cells(body.pose())[0].2.iter().copied().collect::<HashSet<_>>(),occupied);
             assert!(FormationBody::join(&grid,&[&unit],&HashSet::from([origin])).is_err());
+            let legacy = super::FormationFootprint::new(origin,[&unit]);
             for target in grid.neighbors(&origin) {
                 let next = BodyPose::at(target,HexHeading::from_step(&origin,&target).unwrap());
                 assert!(body.transition_fits(&grid,body.pose(),next,&empty));
                 let mut moved = body.clone();
                 assert!(moved.advance(&grid,next,&empty));
                 assert_eq!(moved.pose(),next);
+                assert_eq!(moved.member_cells(next)[0].1,target);
+                let expected:HashSet<_> = unit.footprint.cells_at(target,next.heading).collect();
+                assert_eq!(moved.member_cells(next)[0].2.iter().copied().collect::<HashSet<_>>(),expected);
+                let next_index = heading_index(next.heading);
+                // Exhaust all single-cell blockers around the manoeuvre.
+                // Initial occupancy is excluded, as in live blocker construction.
+                for cell in Grid::new(6).cells.iter().map(|c|c.coord).filter(|p|!occupied.contains(p)) {
+                    let blocked = HashSet::from([cell]);
+                    assert_eq!(body.transition_fits(&grid,body.pose(),next,&blocked),
+                        legacy.transition_fits(&grid,origin,super::occupancy::INITIAL_POSE,target,next_index,&blocked),
+                        "{archetype:?} {heading:?} to {target:?}, blocker {cell:?}");
+                }
                 let blocker = moved.member_cells(next)[0].2[0];
                 assert!(!body.transition_fits(&grid,body.pose(),next,&HashSet::from([blocker])));
             }
