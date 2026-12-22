@@ -3,7 +3,7 @@ on:
   workflow_run:
     workflows: ["Browser campaign", "Hull evolution experiment"]
     types: [completed]
-    branches: [master, main, scout-hull-variants]
+    branches: [master, main, scout-hull-variants, feature/114-authored-stock-icons, 'asset-review/**']
   workflow_dispatch:
     inputs:
       verified_run_id:
@@ -26,9 +26,12 @@ jobs:
     if: >-
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event != 'pull_request' &&
-       ((github.event.workflow_run.name == 'Browser campaign' && (github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'main')) ||
-        (github.event.workflow_run.name == 'Hull evolution experiment' && (github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'scout-hull-variants'))) &&
+       ((github.event.workflow_run.event != 'pull_request' &&
+         ((github.event.workflow_run.name == 'Browser campaign' && (github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'main')) ||
+          (github.event.workflow_run.name == 'Hull evolution experiment' && (github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'scout-hull-variants')))) ||
+        (github.event.workflow_run.name == 'Browser campaign' &&
+         github.event.workflow_run.event == 'pull_request' &&
+         (github.event.workflow_run.head_branch == 'feature/114-authored-stock-icons' || startsWith(github.event.workflow_run.head_branch, 'asset-review/')))) &&
        github.event.workflow_run.head_repository.full_name == github.repository) ||
       (github.event_name == 'workflow_dispatch' &&
        (github.ref_name == 'master' || github.ref_name == 'main'))
@@ -44,8 +47,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID: ${{ github.event.workflow_run.id || inputs.verified_run_id }}
           SOURCE_WORKFLOW: ${{ github.event.workflow_run.name }}
+          SOURCE_EVENT: ${{ github.event.workflow_run.event }}
         run: |
-          if [[ "$SOURCE_WORKFLOW" == "Hull evolution experiment" ]]; then
+          if [[ "$SOURCE_WORKFLOW" == "Hull evolution experiment" || "$SOURCE_EVENT" == "pull_request" ]]; then
             RUN_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/browser-campaign.yml/runs?status=success&per_page=100" --jq '[.workflow_runs[] | select((.head_branch == "master" or .head_branch == "main") and .event != "pull_request")][0].id')
           fi
           [[ "$RUN_ID" =~ ^[0-9]+$ ]]
@@ -80,6 +84,64 @@ jobs:
               echo "::warning::No review artifact available"
             fi
           fi
+      - name: Checkout trusted gallery builder
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: gallery-tools
+          persist-credentials: false
+          sparse-checkout: scripts/build-asset-gallery.cjs
+          sparse-checkout-cone-mode: false
+      - name: Include latest successful experimental asset gallery
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          # Only same-repository PRs on explicitly permitted review branches.
+          # Never download or publish their built HTML, JS or game bundle.
+          CANDIDATES=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/browser-campaign.yml/runs?event=pull_request&status=success&per_page=100" --jq '[.workflow_runs[] | select(.head_repository.full_name == .repository.full_name and (.head_branch == "feature/114-authored-stock-icons" or (.head_branch | startswith("asset-review/")))) | {id, head_sha}] | .[] | [.id, .head_sha] | @tsv')
+          while IFS=$'\t' read -r REVIEW_RUN REVIEW_SHA; do
+            [[ "$REVIEW_RUN" =~ ^[0-9]+$ && "$REVIEW_SHA" =~ ^[0-9a-f]{40}$ ]] || continue
+            if ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REVIEW_RUN/artifacts?name=asset-gallery-review" --jq '.artifacts[] | select(.expired == false) | .id' | grep -q '[0-9]'; then
+              continue
+            fi
+            REVIEW=$(mktemp -d)
+            if ! gh run download "$REVIEW_RUN" --repo "$GITHUB_REPOSITORY" --name asset-gallery-review --dir "$REVIEW"; then
+              echo "::warning::Could not download review artifact for run $REVIEW_RUN"
+              continue
+            fi
+            STAGING=$(mktemp -d)
+            python3 - "$REVIEW" "$STAGING" <<'PY'
+          import pathlib, re, shutil, sys
+          source, staging = map(pathlib.Path, sys.argv[1:])
+          for kind in ("asset-previews", "generated-assets"):
+              target = staging / kind
+              target.mkdir()
+              for image in (source / kind).glob("*.png"):
+                  if (source / kind).is_symlink() or not re.fullmatch(r"[a-z0-9_-]+\.png", image.name) or image.is_symlink() or not image.is_file():
+                      raise ValueError(f"Invalid preview entry: {image}")
+                  with image.open("rb") as stream:
+                      if stream.read(8) != b"\x89PNG\r\n\x1a\n":
+                          raise ValueError(f"Invalid PNG: {image}")
+                  shutil.copyfile(image, target / image.name)
+          previews = {p.name for p in (staging / "asset-previews").iterdir()}
+          icons = {p.name for p in (staging / "generated-assets").iterdir()}
+          if not previews or previews != icons:
+              raise ValueError("Review preview and icon sets must match")
+          PY
+            (
+              cd "$STAGING"
+              mkdir -p dist/assets/inventory
+              cp generated-assets/*.png dist/assets/inventory/
+              GITHUB_SHA="PR head $REVIEW_SHA (run $REVIEW_RUN)" node "$GITHUB_WORKSPACE/gallery-tools/scripts/build-asset-gallery.cjs"
+            )
+            mkdir -p dist/research/assets
+            cp -r "$STAGING/dist/asset-gallery" "$STAGING/dist/assets" dist/research/assets/
+            echo "Published experimental asset gallery from $REVIEW_SHA (run $REVIEW_RUN)"
+            break
+          done <<< "$CANDIDATES"
       - name: Upload Pages artifact
         id: pages_artifact
         uses: actions/upload-pages-artifact@v3
