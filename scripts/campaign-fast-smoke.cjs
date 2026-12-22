@@ -27,11 +27,13 @@ async function capitalPoseFixture(){
  const initial=unwrap(wasm.campaign_deploy_capital_pose_fixture());
  const capital=initial.units.find(u=>u.team_id===0&&u.archetype==="capital");
  const hold=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[capital.id],targets:[]})));
- const target=JSON.parse(wasm.hex_window(0,0,initial.grid_radius)).cells.find(c=>c.q===hold.origin.q&&c.r===hold.origin.r+1);
- assert.ok(target,"fixed capital pivot destination");
+ const target=JSON.parse(wasm.hex_window(0,0,initial.grid_radius)).cells.find(c=>c.q===hold.origin.q&&c.r===hold.origin.r+2);
+ assert.ok(target,"fixed exposed capital pivot destination");
+ // Intra-hull destinations are not yet pointer-orderable; use an exposed two-turn route.
  const preview=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[capital.id],targets:[Number(target.id)]})));
- assert.equal(preview.legs[0].steps?.length,1);
- const reply=unwrap(wasm.campaign_submit_formed(1n,0n,JSON.stringify({moves:[{unit_ids:[capital.id],to_cell_id:Number(target.id)}]})));
+ assert.equal(preview.legs[0].steps?.length,2);
+ let reply;
+ for(let turn=0;turn<2;turn++)reply=unwrap(wasm.campaign_submit_formed(1n,BigInt(turn),JSON.stringify({moves:[{unit_ids:[capital.id],to_cell_id:Number(target.id)}]})));
  const moved=reply.resolved_turn?.units.find(u=>u.id===capital.id);
  assert.ok(moved);
  assert.notEqual(moved.heading,capital.heading);
@@ -372,7 +374,7 @@ async function waitTurn(page,turn) {
    const destination=await projectedTarget(page,"testDestination");
    await page.mouse.click(destination.x,destination.y);
    if(await canvas.getAttribute("data-mode")==="tactical"){await waitOrder(page,fixture.target);await page.locator("#endTurn").click();}
-   await waitTurn(page,1);
+   await waitTurn(page,2);
    await assertCapitalPose(canvas,capitalId,fixture.moved);
    await page.screenshot({path:"browser-artifacts/capital-moved.png"});
    page.once("dialog",d=>d.accept());
