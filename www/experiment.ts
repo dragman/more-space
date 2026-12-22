@@ -217,6 +217,8 @@ const legend=element("tacticalLegend");
 function updateSelectionHighlight(){
  const members=selectedUnits();
  tacticalOverlay.select(members.flatMap(u=>u.occupied_cells??[u.pos]));
+ const anchor=selectedAnchor(),range=selectedFormation()?.movement_range??Math.min(...members.map(u=>u.movement_range));
+ if(anchor&&members.length&&range>0)tacticalOverlay.showMovementRange(cells.filter(c=>orderable(c)&&distance(anchor,c)<=range));
  tacticalOverlay.showPerception(log,visible,byId,campaign&&!tactical?selectedAnchor():undefined,members);
  canvas.dataset.selected=String(members.some(u=>u.id===selected)?selected:(members[0]?.id??0));
  canvas.dataset.selectedCell=selectedAnchor()?.id??"";
@@ -234,6 +236,7 @@ function updateTacticalGrid(){
  if(legend){
   legend.replaceChildren();
   if(manoeuvreRadius>log.grid_radius){const label=document.createElement("span");label.textContent="⬡ Manoeuvre clearance";label.style.color="#A65359";legend.append(label);}
+  {const label=document.createElement("span");label.textContent="⬡ Move range / turn";label.style.color="#D4D99A";legend.append(label);}
   if(zones.length){const label=document.createElement("span");label.textContent="⬡ Extraction zone";label.style.color="#68E4E9";legend.append(label);}
   if(campaign){
    for(const [label,color] of [["Unidentified signal","#EAB45F"],["Possible salvage","#C9A2FA"],["Last known position","#829BB5"]]){
@@ -357,14 +360,8 @@ function showCombat(events:Log["events"]){
 }
 const loops=(locations:Cell[])=>locations.map(c=>{const center=world(c,.02);return Array.from({length:7},(_,i)=>{const a=Math.PI/6+i*Math.PI/3;return center.add(new Vector3(Math.cos(a)*HEX_SIZE,0,Math.sin(a)*HEX_SIZE));});});
 const makeGrid=(name:string,locations:Cell[],color:Color3,width:number)=>{if(!locations.length)return null;const m=CreateGreasedLine(name,{points:loops(locations)},{color,width},scene);m.isPickable=false;m.applyFog=true;return m;};
-// Persistent, non-pickable outline of the clearance band. Individual hull
-// cells are still selectable inside it, but it is not a destination surface.
-if(manoeuvreRadius>log.grid_radius){
- const rim=cells.filter(c=>Math.max(Math.abs(c.q),Math.abs(c.r),Math.abs(c.q+c.r))===log.grid_radius+1);
- makeGrid("manoeuvre-clearance",rim,new Color3(.42,.15,.18),.045);
- const outer=cells.filter(c=>Math.max(Math.abs(c.q),Math.abs(c.r),Math.abs(c.q+c.r))===manoeuvreRadius);
- makeGrid("manoeuvre-outer-limit",outer,new Color3(.30,.10,.13),.035);
-}
+// Dim filled clearance cells distinguish the non-destination band.
+if(manoeuvreRadius>log.grid_radius)tacticalOverlay.setClearance(cells.filter(c=>!orderable(c)));
 const coverageCells=(ids:ReadonlySet<string>)=>{
  if(!tactical)return [];
  const engaged=campaign?engagementZones(log,visible):[];
