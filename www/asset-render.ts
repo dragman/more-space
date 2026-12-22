@@ -12,7 +12,7 @@ import dreadnaught from "./assets/ships/dreadnought.glb?url";
 const assets = { scout, dreadnaught };
 // Inventory presentation is independent of the tactical model orientation.
 const stockPreview = {
- stock_weapon: { hardpoint: "weapon-positive-x", alpha: Math.PI/4, beta: Math.PI/3 },
+ stock_weapon: { hardpoint: "weapon-negative-x", alpha: Math.PI/4, beta: Math.PI/3 },
  stock_engine: { hardpoint: "engine-negative-x", alpha: -Math.PI/4, beta: Math.PI/3 },
 } as const;
 function orientAsset(scene: Scene, roots: readonly import("@babylonjs/core").Node[], hull: keyof typeof authoredYaw) {
