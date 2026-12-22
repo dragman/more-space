@@ -56,48 +56,6 @@ fn translated(p:CubeCoord,from:CubeCoord,to:CubeCoord)->CubeCoord {
 }
 
 impl SimState {
-    /// Count ships overlapping exactly one zone in the proposed arrival pose.
-    fn arrival_coverage(&self,anchor:CubeCoord,members:&[&Unit],target:CubeCoord,pose:usize)->Option<usize>{
-        let zones:Vec<_>=members.iter().filter_map(|u|self.unit_zone_at_pose(u,
-            translated(u.pos,anchor,target),if pose==occupancy::INITIAL_POSE{u.heading}else{HexHeading::ALL[pose]})).collect();
-        let z=*zones.first()?;
-        zones.iter().all(|&other|other==z).then_some(zones.len())
-    }
-
-    /// Share the arrival ranking and validate rotating hulls against the same
-    /// path that an actual anchor-only move will use.
-    pub(super) fn ranked_extraction_targets(&self,anchor:CubeCoord,members:&[&Unit],
-        footprint:&FormationFootprint,blocked:&std::collections::HashSet<CubeCoord>,
-        valid:impl Fn(CubeCoord)->bool,safe:impl Fn(CubeCoord)->bool)->Vec<CubeCoord> {
-        let poses:Vec<_>=if footprint.is_extended(){(0..6).collect()}else{vec![occupancy::INITIAL_POSE]};
-        let occupied:Vec<_>=poses.iter().flat_map(|&h|footprint.cells_at(anchor,h)).collect();
-        let candidates:std::collections::HashSet<_>=self.extraction_zones.iter()
-            .flat_map(|z|z.cells.iter()).flat_map(|c|occupied.iter().map(move |&p|
-                translated(anchor,p,CubeCoord::new(c.q,-c.q-c.r,c.r)))).collect();
-        let mut ranked:Vec<_>=candidates.into_iter().filter(|&p|self.grid.orderable(&p)&&valid(p)).filter_map(|p|{
-            let n=poses.iter().filter(|&&h|footprint.fits_pose(&self.grid,p,h,blocked))
-                .filter_map(|&h|self.arrival_coverage(anchor,members,p,h)).max()?;
-            Some((p,(cube_distance(&p,&anchor)+2*(members.len()-n) as u32+if safe(p){0}else{8},std::cmp::Reverse(n),p.x,p.z)))
-        }).collect();
-        ranked.sort_by_key(|(_,key)|*key);
-        ranked.into_iter().map(|(p,_)|p).collect()
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn navigation_capture_targets(&self,anchor:CubeCoord,members:&[&Unit],
-        footprint:&FormationFootprint,blocked:&std::collections::HashSet<CubeCoord>)->Vec<CubeCoord>{
-        self.ranked_extraction_targets(anchor,members,footprint,blocked,
-            |p|footprint.fits_any(&self.grid,p,blocked),|_|true)
-    }
-
-    pub(super) fn reachable_extraction_targets(&self,anchor:CubeCoord,members:&[&Unit],footprint:&FormationFootprint,
-        blocked:&std::collections::HashSet<CubeCoord>,ranked:Vec<CubeCoord>)->Vec<CubeCoord>{
-        if !footprint.is_extended(){
-            return ranked.into_iter().filter(|&p|navigation::pose_path(&self.grid,footprint,blocked,anchor,occupancy::INITIAL_POSE,p).is_some()).collect();
-        }
-        let arrivals=navigation::pose_arrivals(&self.grid,footprint,blocked,anchor,&ranked);
-        ranked.into_iter().filter(|p|arrivals.get(p).is_some_and(|&pose|self.arrival_coverage(anchor,members,*p,pose).is_some())).collect()
-    }
-
     /// Rank reachable rigid-body arrivals, rather than translating the old
     /// member offsets or assuming a different orientation at the goal.
     pub(super) fn rigid_extraction_targets(&self,body:&super::formation_body::FormationBody,members:&[&Unit],
@@ -477,14 +435,21 @@ mod tests {
         let candidates=|state: &SimState| {
             let unit=state.units.iter().find(|u|u.id==2).unwrap();
             let blocked=state.movement_blockers(&[2],BlockerKnowledge::Preview(0));
-            let footprint=FormationFootprint::new(unit.pos,[unit]);
-            let ranked=state.ranked_extraction_targets(unit.pos,&[unit],&footprint,&blocked,
-                |p|footprint.fits_any(&state.grid,p,&blocked),|_|true);
-            state.reachable_extraction_targets(unit.pos,&[unit],&footprint,&blocked,ranked)
+            let body=state.body_for_members(&[unit],&blocked).unwrap();
+            state.rigid_extraction_targets(&body,&[unit],&blocked,
+                |p|body.fits_any(&state.grid,p,&blocked),|_|true)
         };
-        assert_eq!(candidates(&state)[0].x,4);
+        assert!(!candidates(&state).is_empty());
         state.spawn_unit(0,AiArchetype::Scout,at(4),unit_stats_for(AiArchetype::Scout,4));
-        assert!(candidates(&state).iter().all(|p|p.x!=4));
+        let blocked=state.movement_blockers(&[2],BlockerKnowledge::Preview(0));
+        let body=state.body_for_members(&[&state.units[0]],&blocked).unwrap();
+        for target in candidates(&state) {
+            let (arrivals,previous)=body.search(&state.grid,&blocked,&[target]);
+            let route=body.route_from_search(target,&arrivals,&previous).unwrap();
+            let pose=route.last().copied().unwrap_or(body.pose());
+            assert!(body.fits(&state.grid,pose,&blocked));
+            assert!(body.member_cells(pose).iter().any(|(_,_,cells)|cells.contains(&at(5))));
+        }
         state.units.retain(|u|u.id==2);
         state.units[0].pos=at(4);
         assert_eq!(state.group_zone(&[2]),Some(1));

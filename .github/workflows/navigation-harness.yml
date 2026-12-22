@@ -84,10 +84,9 @@ jobs:
           import json, pathlib
           for line in pathlib.Path('navigation-artifacts/captured.jsonl').read_text().splitlines():
               r=json.loads(line)
-              out={k:{v:r[k][v] for v in ('candidate_endpoints','reachable_endpoints','initial_pose_fits','direct_steps','initial_out_of_bounds','physical_violations')} for k in ('known','actual','empty')}
+              out={k:{v:r[k].get(v) for v in ('joined','candidate_endpoints','reachable_endpoints','initial_anchor','initial_heading','reason')} for k in ('known','actual','empty')}
               out['individuals']=[(i['unit_id'],i['actual']['reachable_endpoints']) for i in r['individuals']]
               print("CAPTURE_REPLAY",json.dumps(out))
-              print("RIGID_BODY_CAPTURE",json.dumps({k:v["reachable_endpoints"] for k,v in r["rigid_body_prototype"].items()}))
           PY
       - uses: actions/upload-artifact@v4
         if: always()

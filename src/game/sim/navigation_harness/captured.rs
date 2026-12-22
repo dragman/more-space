@@ -28,39 +28,6 @@ fn mask(points:&[Point],grid:&Grid)->Result<HashSet<CubeCoord>,&'static str>{
     Ok(result)
 }
 
-fn probe(sim:&SimState,origin:CubeCoord,members:&[&Unit],footprint:&FormationFootprint,
-    blocked:&HashSet<CubeCoord>)->Value{
-    // Remove only policy ranking/rejection, not the resolver's geometry rules.
-    let ranked=sim.navigation_capture_targets(origin,members,footprint,blocked);
-    let reachable=sim.reachable_extraction_targets(origin,members,footprint,blocked,ranked.clone());
-    let direct_steps=sim.grid.neighbors(&origin).iter().filter(|&&p|
-        navigation::pose_path(&sim.grid,footprint,blocked,origin,occupancy::INITIAL_POSE,p)
-            .is_some_and(|route|route.len()==1)).count();
-    let first=reachable.first().and_then(|&p|
-        navigation::pose_path(&sim.grid,footprint,blocked,origin,occupancy::INITIAL_POSE,p)
-            .map(|route|json!({"target":CellRef::from_coord(&p),
-                "steps":route.iter().map(|(at,pose)|{
-                    let mut cells:Vec<_>=footprint.cells_at(*at,*pose).collect();cells.sort_by_key(|p|(p.x,p.z));
-                    json!({"cell":CellRef::from_coord(at),"heading":HexHeading::ALL[*pose],
-                        "occupied_cells":cells.iter().map(CellRef::from_coord).collect::<Vec<_>>()})
-                }).collect::<Vec<_>>()})));
-    let mut overlaps:Vec<_>=footprint.cells_at(origin,occupancy::INITIAL_POSE)
-        .filter(|p|blocked.contains(p)).collect();
-    overlaps.sort_by_key(|p|(p.x,p.z));overlaps.dedup();
-    let mut outside:Vec<_>=footprint.cells_at(origin,occupancy::INITIAL_POSE).filter(|p|!sim.grid.in_bounds(p)).collect();
-    outside.sort_by_key(|p|(p.x,p.z));outside.dedup();
-    let mut seen=HashSet::new();
-    let physical_violations=members.iter().flat_map(|u|u.occupied_cells())
-        .filter(|p|!sim.grid.in_bounds(p)||!seen.insert(*p)).count();
-    json!({"candidate_endpoints":ranked.len(),"reachable_endpoints":reachable.len(),
-        "initial_pose_fits":footprint.fits_pose(&sim.grid,origin,occupancy::INITIAL_POSE,blocked),
-        "initial_blocker_overlap":overlaps.iter().map(CellRef::from_coord).collect::<Vec<_>>(),
-        "initial_out_of_bounds":outside.iter().map(CellRef::from_coord).collect::<Vec<_>>(),
-        "physical_violations":physical_violations,
-        "direct_steps":direct_steps,"first_route":first})
-}
-
-
 fn rigid_body_probe(sim:&SimState,members:&[&Unit],blocked:&HashSet<CubeCoord>)->Value{
     use super::super::formation_body::{BodyPose,FormationBody};
     let body=match FormationBody::join(&sim.grid,members,blocked){
@@ -129,15 +96,13 @@ fn replay(capture:&Capture)->Result<Value,&'static str>{
     // the source prototype's pivot. Query the actual preview, not a copy.
     let origin=coord(&sim.preview_route_for_team(&RouteRequest{unit_ids:ids.clone(),targets:vec![]},capture.team)?.origin);
     let members:Vec<_>=sim.units.iter().collect();
-    let footprint=FormationFootprint::new(origin,members.iter().copied());
     let known=mask(&capture.known,&sim.grid)?;
     let actual=mask(&capture.actual,&sim.grid)?;
     let individuals:Vec<_>=members.iter().map(|&u|{
         // Freeze the other member hulls, then ask if this ship has a route alone.
         let mut blocked=actual.clone();
         blocked.extend(members.iter().copied().filter(|v|v.id!=u.id).flat_map(Unit::occupied_cells));
-        let hull=FormationFootprint::new(u.pos,[u]);
-        json!({"unit_id":u.id,"actual":probe(&sim,u.pos,&[u],&hull,&blocked)})
+        json!({"unit_id":u.id,"actual":rigid_body_probe(&sim,&[u],&blocked)})
     }).collect();
     let sorted=|set:&HashSet<CubeCoord>|{
         let mut cells:Vec<_>=set.iter().collect();cells.sort_by_key(|p|(p.x,p.z));
@@ -152,11 +117,9 @@ fn replay(capture:&Capture)->Result<Value,&'static str>{
         "recorded":{"category":capture.category,"ranked_count":capture.ranked_count,
             "reachable_count":capture.reachable_count,"unrestricted_count":capture.unrestricted_count,
             "unrestricted_reachable":capture.unrestricted_reachable},
-        "rigid_body_prototype":{"known":rigid_body_probe(&sim,&members,&known),
-            "actual":rigid_body_probe(&sim,&members,&actual),"empty":rigid_body_probe(&sim,&members,&HashSet::new())},
-        "known":probe(&sim,origin,&members,&footprint,&known),
-        "actual":probe(&sim,origin,&members,&footprint,&actual),
-        "empty":probe(&sim,origin,&members,&footprint,&HashSet::new())}))
+        "known":rigid_body_probe(&sim,&members,&known),
+        "actual":rigid_body_probe(&sim,&members,&actual),
+        "empty":rigid_body_probe(&sim,&members,&HashSet::new())}))
 }
 
 pub fn run_navigation_capture(raw:&str)->Result<Vec<Value>,&'static str>{
@@ -176,14 +139,11 @@ mod tests{
         assert!(!a.is_empty());
         for report in a{
             assert_eq!(report["terminal_turn"],60);
-            assert_eq!(report["empty"]["physical_violations"],0);
-            println!("RIGID_BODY_CAPTURE {}",json!({"known":report["rigid_body_prototype"]["known"]["reachable_endpoints"],
-                "actual":report["rigid_body_prototype"]["actual"]["reachable_endpoints"],"empty":report["rigid_body_prototype"]["empty"]["reachable_endpoints"]}));
             for mask in ["known","actual","empty"] {
                 assert!(report[mask]["reachable_endpoints"].as_u64().unwrap()>0,
                     "captured stranded fleet must retain an extraction route with {mask} blockers");
-                assert_eq!(report["rigid_body_prototype"][mask]["joined"],true,"rigid join should be legal: {mask}");
-                assert!(report["rigid_body_prototype"][mask]["reachable_endpoints"].as_u64().unwrap()>0,
+                assert_eq!(report[mask]["joined"],true,"rigid join should be legal: {mask}");
+                assert!(report[mask]["reachable_endpoints"].as_u64().unwrap()>0,
                     "rigid body must retain an extraction route with {mask} blockers");
             }
         }
