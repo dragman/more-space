@@ -160,7 +160,12 @@ export class CampaignUI {
             const name=element("strong",equipmentName(module.kind));lines.append(name);
             const detail=element("span",module.integrity+"% condition");detail.className="fitting-muted";lines.append(detail);
             if(def){const bonuses=element("span",moduleBonuses(def));bonuses.className="fitting-bonuses";lines.append(bonuses);}
-            return lines;
+            const row=element("div");row.className="fitting-module-preview";
+            const icon=element("img");icon.className="fitting-module-icon";icon.alt="";
+            icon.src=`${import.meta.env?.BASE_URL ?? "./"}assets/inventory/${module.kind}.png`;
+            icon.addEventListener("error",()=>icon.remove(),{once:true});
+            row.append(icon,lines);
+            return row;
         };
         if(ship){
             const header=element("div");header.className="fitting-header";

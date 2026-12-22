@@ -97,6 +97,8 @@ a{color:var(--accent)}
 .fitting-slot{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px;background:#0c1523;border:1px dashed #3b4c60;border-radius:6px;min-height:72px;color:var(--muted)}
 .fitting-slot.fitting-filled{border-style:solid;border-color:#467286;color:var(--text)}
 .fitting-slot button{margin-top:auto;width:100%}
+.fitting-module-preview{display:flex;align-items:center;gap:8px;min-width:0}
+.fitting-module-icon{width:56px;height:56px;object-fit:contain;flex:none}
 .fitting-module-text{display:grid;gap:3px;min-width:0}
 .fitting-module-text strong{font-size:13px;font-weight:650;color:var(--text)}
 .fitting-muted{font-size:11px;color:var(--muted)}.fitting-bonuses{font-size:12px;color:#a1e4d4}
