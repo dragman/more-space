@@ -98,7 +98,7 @@ impl FormationBody {
         Arc::make_mut(&mut self.geometry).occupied_offsets=offsets;
     }
     pub(super) fn join(grid:&Grid,members:&[&Unit],blocked:&HashSet<CubeCoord>)->Result<Self,&'static str>{
-        if members.len()<2{return Err("body requires multiple members");}
+        if members.is_empty(){return Err("body requires at least one member");}
         let mut sorted=members.to_vec();
         sorted.sort_by_key(|u|u.id);
         if sorted.windows(2).any(|p|p[0].id==p[1].id){return Err("duplicate member");}
@@ -109,7 +109,8 @@ impl FormationBody {
         // Stable ID only breaks the initial alignment preference.
         let base=heading_index(sorted[0].heading);
         // Nearest legal common orientation first.
-        for delta in [0usize,1,5,2,4,3] {
+        let alignments: &[usize] = if sorted.len()==1 { &[0] } else { &[0,1,5,2,4,3] };
+        for &delta in alignments {
             let heading=HexHeading::ALL[(base+delta)%6];
             let orientation=turns(heading);
             // Store physical centres relative to the virtual origin.
@@ -437,6 +438,42 @@ fn navigation_traces_are_repeatable_and_safe_large_deployment() {
                     "physical deployment hulls overlap at {heading:?}");
             }
             centres.push((dimensions, centre));
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn singleton_body_preserves_initial_pose_and_checks_transitions() {
+    use super::AiArchetype;
+    let grid = Grid::new(24);
+    let empty = HashSet::new();
+    let origin = CubeCoord::new(0,0,0);
+    assert!(FormationBody::join(&grid,&[],&empty).is_err());
+    for archetype in [AiArchetype::Scout,AiArchetype::Dreadnaught,AiArchetype::Capital] {
+        for heading in HexHeading::ALL {
+            let dimensions = archetype.hull_dimensions();
+            let unit = Unit {
+                id:1, team_id:0, archetype, pos:origin, hull_dimensions:dimensions,
+                footprint:Footprint::from_dimensions(dimensions,CELL_STEP_TICKS),
+                heading, hp:24, inventory_used:0, cargo:vec![], fitted_modules:vec![],
+                module_cargo:vec![], stats:super::unit_stats_for(archetype,4), active_scan_cd:0,
+            };
+            let body = FormationBody::join(&grid,&[&unit],&empty).unwrap();
+            assert_eq!(body.pose(),BodyPose::at(origin,heading));
+            assert!(body.matches_members(&[&unit]));
+            let occupied:HashSet<_> = unit.footprint.cells_at(origin,heading).collect();
+            assert_eq!(body.member_cells(body.pose())[0].2.iter().copied().collect::<HashSet<_>>(),occupied);
+            assert!(FormationBody::join(&grid,&[&unit],&HashSet::from([origin])).is_err());
+            for target in grid.neighbors(&origin) {
+                let next = BodyPose::at(target,HexHeading::from_step(&origin,&target).unwrap());
+                assert!(body.transition_fits(&grid,body.pose(),next,&empty));
+                let mut moved = body.clone();
+                assert!(moved.advance(&grid,next,&empty));
+                assert_eq!(moved.pose(),next);
+                let blocker = moved.member_cells(next)[0].2[0];
+                assert!(!body.transition_fits(&grid,body.pose(),next,&HashSet::from([blocker])));
+            }
         }
     }
 }
