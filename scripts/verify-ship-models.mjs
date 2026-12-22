@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {captureComponentPaint,applyComponentPaint} from "../www/ship-component-materials.mjs";
+import {componentGlb} from "../www/ship-component-glb.mjs";
 import {extractComponent} from "../www/ship-component-geometry.mjs";
 
 const variantExtension = "KHR_materials_variants";
@@ -197,3 +199,97 @@ for (const [name, ship] of Object.entries(manifest.ships)) {
   name==="scout"?["weapon","weapon"]:name==="dreadnought"?["engine","engine","weapon","weapon","weapon","weapon"]:[]);
  console.log(name, ids.size, "components;", ship.vertex_count, "vertices and", ship.triangle_count, "triangles accounted for;", ship.hardpoints.length, "hardpoints");
 }
+
+ // Load generated components with the actual Babylon glTF loader, not a
+ // second hand-written conversion. NullEngine checks geometry and materials.
+const {NullEngine,Scene,LoadAssetContainerAsync,Vector3}=await import("@babylonjs/core");
+await import("@babylonjs/loaders/glTF/index.js");
+const {KHR_materials_variants}=await import("@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants.js");
+const engine=new NullEngine();
+const scene=new Scene(engine);
+try {
+ for(const [name,ship] of Object.entries(manifest.ships)){
+  const source=fs.readFileSync(new URL("../www/assets/ships/"+ship.asset,import.meta.url));
+  const generated=componentGlb(source,ship);
+  const asset=await LoadAssetContainerAsync(generated,scene,{pluginExtension:".glb"});
+  try {
+   for(const component of ship.components){
+    const mesh=asset.meshes.find(m=>m.name===component.id);
+    assert.ok(mesh,name+" missing "+component.id);
+    assert.equal(mesh.getTotalVertices(),component.vertex_ranges.reduce((n,r)=>n+r[1],0));
+    assert.equal(mesh.getTotalIndices(),3*component.triangle_ranges.reduce((n,r)=>n+r[1],0));
+    assert.ok(mesh.material?.albedoTexture);
+   }
+   const root=asset.rootNodes.find(n=>KHR_materials_variants.GetAvailableVariants(n).includes("Red"));
+   assert.ok(root,name+" missing faction variants");
+   const blue=ship.components.map(c=>asset.meshes.find(m=>m.name===c.id).material);
+   KHR_materials_variants.SelectVariant(root,"Red");
+   for(const [i,c] of ship.components.entries()){
+    const red=asset.meshes.find(m=>m.name===c.id).material;
+    assert.notEqual(red,blue[i]);
+    assert.ok(red.albedoTexture);
+   }
+   KHR_materials_variants.SelectVariant(root,"Blue");
+   for(const [i,c] of ship.components.entries())assert.equal(asset.meshes.find(m=>m.name===c.id).material,blue[i]);
+   const paints=captureComponentPaint(root,ship.components.map(c=>asset.meshes.find(m=>m.name===c.id)),KHR_materials_variants);
+   // Compare every reconstructed world-space vertex against the stock mesh.
+   const stock=await LoadAssetContainerAsync(new Uint8Array(source),scene,{pluginExtension:".glb"});
+   try {
+    const original=stock.meshes.find(m=>m.getTotalVertices()===ship.vertex_count);
+    assert.ok(original);
+    const sourcePositions=original.getVerticesData("position");
+    original.computeWorldMatrix(true);
+    for(const component of ship.components){
+     const mesh=asset.meshes.find(m=>m.name===component.id);
+     mesh.computeWorldMatrix(true);
+     const positions=mesh.getVerticesData("position");
+     const vertices=component.vertex_ranges.flatMap(([start,count])=>Array.from({length:count},(_,i)=>start+i));
+     for(const [i,v] of vertices.entries()){
+      const actual=Vector3.TransformCoordinates(Vector3.FromArray(positions,i*3),mesh.getWorldMatrix());
+      const expected=Vector3.TransformCoordinates(Vector3.FromArray(sourcePositions,v*3),original.getWorldMatrix());
+      assert.ok(Vector3.Distance(actual,expected)<1e-5,component.id+" assembled position");
+     }
+    }
+    const a=asset.instantiateModelsToScene(n=>"a-"+n,false,{doNotInstantiate:true});
+    const b=asset.instantiateModelsToScene(n=>"b-"+n,false,{doNotInstantiate:true});
+    try {
+     const find=(entries,prefix,id)=>entries.rootNodes.flatMap(n=>[n,...n.getDescendants(false)]).find(n=>n.name===prefix+id);
+     const id=ship.components[0].id;
+     const first=find(a,"a-",id), second=find(b,"b-",id);
+     const sibling=find(a,"a-",ship.components[1].id);
+     assert.ok(first&&second&&sibling);
+     assert.equal(first.geometry,second.geometry);
+     const paint=(entries,prefix,colour)=>applyComponentPaint(
+      ship.components.map(c=>find(entries,prefix,c.id)),colour,paints,m=>m.name.slice(prefix.length));
+     paint(a,"a-","Red");
+     paint(b,"b-","Blue");
+     for(const [i,component] of ship.components.entries()){
+      const redMesh=find(a,"a-",component.id), blueMesh=find(b,"b-",component.id);
+      assert.equal(blueMesh.material,blue[i]);
+      assert.equal(redMesh.material,paints.get("Red").get(component.id));
+      assert.notEqual(redMesh.material,blueMesh.material);
+      assert.ok(redMesh.material?.albedoTexture);
+     }
+     paint(a,"a-","Blue");
+     for(const [i,component] of ship.components.entries()){
+      assert.equal(find(a,"a-",component.id).material,blue[i]);
+      assert.equal(find(b,"b-",component.id).material,blue[i]);
+     }
+     const saved=first.position.clone(), other=second.position.clone(), siblingPosition=sibling.getAbsolutePosition().clone();
+     first.position.x+=1;
+     first.rotate(Vector3.Up(),0.5);
+     first.setEnabled(false);
+     assert.ok(!first.isEnabled()&&second.isEnabled()&&sibling.isEnabled());
+     assert.ok(second.position.equals(other));
+     assert.ok(Vector3.Distance(sibling.getAbsolutePosition(),siblingPosition)<1e-6);
+     first.position.copyFrom(saved);
+     first.rotationQuaternion?.set(0,0,0,1);
+     first.rotation.setAll(0);
+     first.setEnabled(true);
+     assert.ok(first.isEnabled()&&first.position.equals(saved));
+    } finally {a.dispose();b.dispose();}
+   } finally {stock.dispose();}
+   console.log(name,"component meshes and faction variants loaded");
+  } finally {asset.dispose();}
+ }
+} finally {scene.dispose();engine.dispose();}
