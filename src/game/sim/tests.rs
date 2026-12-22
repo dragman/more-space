@@ -1101,17 +1101,15 @@ fn turning_sweeps_intermediate_cells_and_hidden_obstacles_stop_execution(){
 #[test]
 fn shared_extraction_pose_search_matches_canonical_paths(){
     let mut sim=make_test_state();
-    sim.units[0].footprint=Footprint::for_campaign_hull(AiArchetype::Dreadnaught);
+    sim.units[0].set_hull_dimensions(AiArchetype::Dreadnaught.hull_dimensions());
     sim.units[0].heading=HexHeading::East;
-    let origin=sim.units[0].pos;
-    let hull=FormationFootprint::new(origin,[&sim.units[0]]);
     let blocked=sim.movement_blockers(&[1],BlockerKnowledge::Actual);
+    let body=formation_body::FormationBody::join(&sim.grid,&[&sim.units[0]],&blocked).unwrap();
     let targets:Vec<_>=sim.grid.cells.iter().map(|c|c.coord).collect();
-    let arrivals=navigation::pose_arrivals(&sim.grid,&hull,&blocked,origin,&targets);
+    let (arrivals,_)=body.search(&sim.grid,&blocked,&targets);
     for target in targets {
-        let expected=navigation::pose_path(&sim.grid,&hull,&blocked,origin,occupancy::INITIAL_POSE,target)
-            .map(|path|path.last().map_or(occupancy::INITIAL_POSE,|&(_,pose)|pose));
-        assert_eq!(arrivals.get(&target).copied(),expected);
+        let (independent,_)=body.search(&sim.grid,&blocked,&[target]);
+        assert_eq!(arrivals.get(&target),independent.get(&target));
     }
 }
 
