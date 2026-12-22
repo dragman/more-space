@@ -948,6 +948,24 @@ mod tests {
     }
 
     #[test]
+    fn deployed_weapon_damage_follows_loadout() {
+        for removed in 0..=2 {
+            let mut c = Campaign::default();
+            for point in ["weapon-negative-x", "weapon-positive-x"].iter().take(removed) {
+                c.unfit(1, point).unwrap();
+            }
+            let snap = c.deploy(42, &[1]).unwrap();
+            let u = snap.units.iter().find(|u| u.team_id == 0).unwrap();
+            assert_eq!(u.attack_damage, 4 - 2 * removed as i32);
+            assert_eq!(u.attack_range, if removed == 2 { 0 } else { 2 });
+        }
+        let mut c = Campaign::default();
+        let snap = c.deploy(42, &[2]).unwrap();
+        let u = snap.units.iter().find(|u| u.team_id == 0).unwrap();
+        assert_eq!((u.attack_damage, u.attack_range), (0, 0));
+    }
+
+    #[test]
     fn equipment_ownership_compatibility_and_loss() {
         let mut c = Campaign::default();
         let gun = c.buy_module(ModuleKind::ImprovedWeapon).unwrap();
@@ -961,7 +979,7 @@ mod tests {
         let snap = c.deploy(42, &[2]).unwrap();
         let u = snap.units.iter().find(|u| u.team_id == 0).unwrap();
         assert_eq!(u.hp, 40);
-        assert_eq!(u.attack_damage, 7);
+        assert_eq!(u.attack_damage, 2);
         assert!(c.unfit(2, "dorsal-positive-x").is_err());
         let settlement = c.settle(true).unwrap();
         assert_eq!(settlement.equipment_lost_value, 180);

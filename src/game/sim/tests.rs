@@ -91,7 +91,7 @@ fn make_test_state() -> SimState {
         cargo:Vec::new(),
         fitted_modules: Vec::new(),
         module_cargo: Vec::new(),
-        stats: unit_stats_for(AiArchetype::Scout, sim.config.visible_radius),
+        stats: UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, sim.config.visible_radius) },
         active_scan_cd: 0,
     });
     sim.units.push(Unit {
@@ -107,7 +107,7 @@ fn make_test_state() -> SimState {
         cargo:Vec::new(),
         fitted_modules: Vec::new(),
         module_cargo: Vec::new(),
-        stats: unit_stats_for(AiArchetype::Scout, sim.config.visible_radius),
+        stats: UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, sim.config.visible_radius) },
         active_scan_cd: 0,
     });
     sim
@@ -1263,4 +1263,17 @@ fn surviving_formation_can_move_through_its_own_wreck() {
     assert_eq!(sim.formation_origin(&ids).unwrap().id,target.to_string());
     assert_eq!(sim.units.iter().find(|u|u.id==4).unwrap().pos,wreck);
     assert!(!sim.loot[0].claimed);
+}
+
+#[test]
+fn unarmed_units_do_not_fire_but_remain_targets() {
+    let mut sim = make_test_state();
+    sim.units[0].stats.weapon_damage = 0;
+    sim.units[1].pos = CubeCoord::new(1, -1, 0);
+    let mut rng = ChaCha8Rng::seed_from_u64(42);
+    let mut events = Vec::new();
+    sim.resolve_combat(&mut rng, &mut events);
+    assert!(!events.iter().any(|e| matches!(e, SimEvent::Attack { attacker_id: 1, .. })));
+    assert!(events.iter().any(|e| matches!(e, SimEvent::Attack { attacker_id: 2, target_id: 1, .. })));
+    assert_eq!(unit_stats_for(AiArchetype::Capital, 3).weapon_damage, 5);
 }
