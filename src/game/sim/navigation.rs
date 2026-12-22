@@ -57,32 +57,50 @@ pub(super) type Pose=(CubeCoord,usize);
 pub(super) fn search_poses_with(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:&[CubeCoord],
     fits_any:impl Fn(CubeCoord)->bool,transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)
     ->(HashMap<CubeCoord,usize>,HashMap<Pose,Pose>){
-    let mut remaining:HashSet<_>=targets.iter().copied()
-        .filter(|&p|p==origin||fits_any(p)).collect();
+    let (arrivals,previous,_)=traverse_poses(grid,origin,start_pose,Some(targets),None, fits_any,transition_fits);
+    (arrivals,previous)
+}
+
+/// Bounded traversal uses the same transitions and ordering as route search.
+/// Return every arrival heading and its minimum step cost, including the start.
+pub(super) fn reachable_poses_with(grid:&Grid,origin:CubeCoord,start_pose:usize,budget:u32,
+    transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)->HashMap<Pose,u32>{
+    traverse_poses(grid,origin,start_pose,None,Some(budget), |_|true,transition_fits).2
+}
+
+fn traverse_poses(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:Option<&[CubeCoord]>,budget:Option<u32>,
+    fits_any:impl Fn(CubeCoord)->bool,transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)
+    ->(HashMap<CubeCoord,usize>,HashMap<Pose,Pose>,HashMap<Pose,u32>){
+    let mut remaining=targets.map(|targets|targets.iter().copied()
+        .filter(|&p|p==origin||fits_any(p)).collect::<HashSet<_>>());
     let start=(origin,start_pose);
-    let mut visited=HashSet::from([start]);
+    let mut costs=HashMap::from([(start,0)]);
     let mut queue=std::collections::VecDeque::from([start]);
     let mut arrivals=HashMap::new();
     let mut previous=HashMap::new();
-    while !remaining.is_empty(){
+    while remaining.as_ref().is_none_or(|r|!r.is_empty()){
         let Some((current,pose))=queue.pop_front() else{break;};
-        if remaining.remove(&current){
-            arrivals.insert(current,pose);
-            if remaining.is_empty(){break;}
+        if let Some(remaining)=remaining.as_mut(){
+            if remaining.remove(&current){
+                arrivals.insert(current,pose);
+                if remaining.is_empty(){break;}
+            }
         }
+        let cost=costs[&(current,pose)];
+        if budget.is_some_and(|limit|cost>=limit){continue;}
         let mut neighbors=grid.neighbors(&current);
         neighbors.sort_by_key(|p|(p.x,p.z));
         for next in neighbors{
             let next_pose=heading_index(HexHeading::from_step(&current,&next).expect("adjacent body step"));
             let node=(next,next_pose);
-            if visited.contains(&node)
+            if costs.contains_key(&node)
                 ||!transition_fits(current,pose,next,next_pose){continue;}
-            visited.insert(node);
-            previous.insert(node,(current,pose));
+            costs.insert(node,cost+1);
+            if targets.is_some(){previous.insert(node,(current,pose));}
             queue.push_back(node);
         }
     }
-    (arrivals,previous)
+    (arrivals,previous,costs)
 }
 
 // Shared interaction planner. Reach is a property of the resolved group
