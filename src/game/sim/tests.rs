@@ -1372,9 +1372,10 @@ fn reachability_response_matches_route_budget_and_member_geometry() {
         assert!(pose.steps<=result.step_budget);
         let route=sim.preview_route(&RouteRequest{arrival_heading:None,unit_ids:vec![1],targets:vec![pack_id(pose.pivot.q,pose.pivot.r)]}).unwrap();
         assert!(route.legs[0].steps.as_ref().unwrap().len()<=pose.steps as usize);
-        assert_eq!(pose.members.len(),1);
-        assert_eq!(pose.members[0].unit_id,1);
-        assert!(!pose.members[0].occupied_cells.is_empty());
+        let members=&result.geometry.iter().find(|g|g.heading==pose.heading).unwrap().members;
+        assert_eq!(members.len(),1);
+        assert_eq!(members[0].unit_id,1);
+        assert!(!members[0].occupied_cells.is_empty());
     }
     for destination in &result.destinations {
         assert!(!destination.pose_indices.is_empty());
@@ -1383,12 +1384,12 @@ fn reachability_response_matches_route_budget_and_member_geometry() {
             let pose=&result.poses[index as usize];
             assert!(pose.steps>0 && pose.steps>=last);
             last=pose.steps;
-            assert!(pose.members.iter().any(|m|m.occupied_cells.iter().any(|c|c.id==destination.cell.id)));
+            assert!(result.geometry.iter().find(|g|g.heading==pose.heading).unwrap().members.iter().any(|m|m.occupied_cells.iter().any(|c|pose.pivot.q+c.q==destination.cell.q&&pose.pivot.r+c.r==destination.cell.r)));
         }
     }
     for (index,pose) in result.poses.iter().enumerate().filter(|(_,p)|p.steps>0) {
-        for cell in pose.members.iter().flat_map(|m|m.occupied_cells.iter()) {
-            assert!(result.destinations.iter().any(|d|d.cell.id==cell.id&&d.pose_indices.contains(&(index as u32))));
+        for cell in result.geometry.iter().find(|g|g.heading==pose.heading).unwrap().members.iter().flat_map(|m|m.occupied_cells.iter()) {
+            assert!(result.destinations.iter().any(|d|d.cell.q==pose.pivot.q+cell.q&&d.cell.r==pose.pivot.r+cell.r&&d.pose_indices.contains(&(index as u32))));
         }
     }
     sim.units[0].stats.movement_range=0;
@@ -1475,7 +1476,7 @@ fn visible_planning_extends_reachability_without_changing_turn_budget() {
 
 
 #[test]
-fn compact_reachability_preserves_canonical_geometry() {
+fn normalised_reachability_matches_body_geometry() {
     for archetype in [AiArchetype::Scout,AiArchetype::Dreadnaught,AiArchetype::Capital] {
         let mut sim=make_test_state();
         sim.units.retain(|u|u.id==1);
@@ -1484,25 +1485,20 @@ fn compact_reachability_preserves_canonical_geometry() {
         sim.units[0].stats.movement_range=2;
         sim.units[0].stats.scan_range=5;
         let request=ReachabilityRequest{unit_ids:vec![1]};
-        let full=sim.preview_reachability_with_horizon(&request,0,true).unwrap();
-        let compact=sim.preview_reachability_with_horizon(&request,0,true).unwrap().into_compact();
-        assert_eq!(full.poses.len(),compact.poses.len());
-        assert_eq!(serde_json::to_value(&full.destinations).unwrap(),serde_json::to_value(&compact.destinations).unwrap());
-        for (a,b) in std::iter::once(&full.origin).chain(full.poses.iter())
-            .zip(std::iter::once(&compact.origin).chain(compact.poses.iter())) {
-            assert_eq!(a.pivot.id,b.pivot.id);
-            assert_eq!(a.heading,b.heading);
-            assert_eq!(a.steps,b.steps);
-            assert_eq!(a.uncertain,b.uncertain);
-            let g=compact.geometry.iter().find(|g|g.heading==b.heading).unwrap();
-            assert_eq!(a.members.len(),g.members.len());
-            for (m,n) in a.members.iter().zip(g.members.iter()) {
-                assert_eq!(m.unit_id,n.unit_id);
-                assert_eq!((m.cell.q,m.cell.r),(b.pivot.q+n.cell.q,b.pivot.r+n.cell.r));
-                assert_eq!(m.occupied_cells.iter().map(|c|(c.q,c.r)).collect::<Vec<_>>(),
-                    n.occupied_cells.iter().map(|c|(b.pivot.q+c.q,b.pivot.r+c.r)).collect::<Vec<_>>());
+        let result=sim.preview_reachability_with_horizon(&request,0,true).unwrap();
+        let blocked=sim.movement_blockers(&[1],BlockerKnowledge::Preview(0));
+        let body=sim.body_for_members(&[&sim.units[0]],&blocked).unwrap();
+        for pose in std::iter::once(&result.origin).chain(result.poses.iter()) {
+            let pivot=CubeCoord::new(pose.pivot.q,-pose.pivot.q-pose.pivot.r,pose.pivot.r);
+            let actual=body.member_cells(super::formation_body::BodyPose::at(pivot,pose.heading));
+            let g=result.geometry.iter().find(|g|g.heading==pose.heading).unwrap();
+            assert_eq!(actual.len(),g.members.len());
+            for ((id,at,cells),m) in actual.iter().zip(&g.members) {
+                assert_eq!(*id,m.unit_id);
+                assert_eq!((at.x,at.z),(pivot.x+m.cell.q,pivot.z+m.cell.r));
+                assert_eq!(cells.iter().map(|c|(c.x,c.z)).collect::<Vec<_>>(),
+                    m.occupied_cells.iter().map(|c|(pivot.x+c.q,pivot.z+c.r)).collect::<Vec<_>>());
             }
         }
-        assert!(serde_json::to_vec(&compact).unwrap().len()<serde_json::to_vec(&full).unwrap().len());
     }
 }
