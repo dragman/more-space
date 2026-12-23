@@ -91,6 +91,68 @@ pub struct ReachabilityPreview {
     pub destinations: Vec<FootprintDestination>,
 }
 
+// Geometry is invariant under translation for each arrival heading.
+// Offsets are axial coordinates relative to the canonical body pivot.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct AxialOffset {
+    pub q: i32,
+    pub r: i32,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct ReachableMemberGeometry {
+    pub unit_id: u32,
+    pub cell: AxialOffset,
+    pub occupied_cells: Vec<AxialOffset>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct ReachableHeadingGeometry {
+    pub heading: HexHeading,
+    pub members: Vec<ReachableMemberGeometry>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct CompactReachablePose {
+    pub pivot: CellRef,
+    pub heading: HexHeading,
+    pub steps: u32,
+    pub uncertain: bool,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct CompactReachabilityPreview {
+    pub origin: CompactReachablePose,
+    pub movement_range: u32,
+    pub step_budget: u32,
+    pub geometry: Vec<ReachableHeadingGeometry>,
+    pub poses: Vec<CompactReachablePose>,
+    pub destinations: Vec<FootprintDestination>,
+}
+
+impl ReachabilityPreview {
+    pub(crate) fn into_compact(self)->CompactReachabilityPreview {
+        let mut geometry=Vec::new();
+        for heading in HexHeading::ALL {
+            if let Some(pose)=std::iter::once(&self.origin).chain(self.poses.iter()).find(|p|p.heading==heading) {
+                let offset=|c:&CellRef|AxialOffset{q:c.q-pose.pivot.q,r:c.r-pose.pivot.r};
+                geometry.push(ReachableHeadingGeometry{heading,members:pose.members.iter().map(|m|
+                    ReachableMemberGeometry{unit_id:m.unit_id,cell:offset(&m.cell),
+                        occupied_cells:m.occupied_cells.iter().map(offset).collect()}).collect()});
+            }
+        }
+        let compact=|p:ReachablePose|CompactReachablePose{pivot:p.pivot,heading:p.heading,steps:p.steps,uncertain:p.uncertain};
+        CompactReachabilityPreview{origin:compact(self.origin),movement_range:self.movement_range,
+            step_budget:self.step_budget,geometry,poses:self.poses.into_iter().map(compact).collect(),
+            destinations:self.destinations}
+    }
+}
+
 // Index moving poses by their final occupied cells. Keep the pose geometry
 // in one place and rank candidates deterministically for hover selection.
 fn footprint_destinations(poses:&[ReachablePose],heading:HexHeading)->Vec<FootprintDestination>{
