@@ -80,8 +80,8 @@ assert.equal(fittingProblem({...dread,modules:{"engine-negative-x":module}},modu
 // including fit/remove/repair and the independent recipient selector.
 class Node {
  constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.events={};this.classList={add(){}};this.textContent="";}
- append(...nodes){this.children.push(...nodes);}
- replaceChildren(...nodes){this.children=nodes;}
+ append(...nodes){for(const node of nodes){if(!node)throw new TypeError("Missing DOM node");if(node.parentNode){const siblings=node.parentNode.children;const index=siblings.indexOf(node);if(index>=0)siblings.splice(index,1);}node.parentNode=this;this.children.push(node);}}
+ replaceChildren(...nodes){for(const child of this.children)child.parentNode=null;this.children=[];this.append(...nodes);}
  setAttribute(key,value){this[key]=value;}
  addEventListener(key,callback){this.events[key]=callback;}
  focus(){}
@@ -95,7 +95,7 @@ const root=new Node("root");root.append(panel,app);
 const previousDocument=globalThis.document;
 globalThis.document={getElementById:id=>find(root,n=>n.id===id),createElement:tag=>new Node(tag),createTextNode:text=>({textContent:text})};
 try{
- const inspectionStub=url("export class CapitalInspection { constructor(){ this.canvas=document.createElement(\"canvas\"); } show(){} reset(){} dispose(){} }");
+ const inspectionStub=url("export class CapitalInspection { constructor(){ this.canvas=document.createElement(\"canvas\"); this.markers=document.createElement(\"div\"); } show(){} showFleet(){} focus(){} reset(){} dispose(){} }");
  const source=compile("campaign-ui").replace('"../pkg/more_space.js"',JSON.stringify(new URL("../pkg/more_space.js",import.meta.url).href)).replace('"./equipment-fitting"',JSON.stringify(fittingUrl)).replace('"./capital-inspection"',JSON.stringify(inspectionStub));
  const {CampaignUI}=await import(url(source));
  const ui=new CampaignUI(()=>{},()=>{});

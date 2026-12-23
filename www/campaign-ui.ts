@@ -36,6 +36,7 @@ export class CampaignUI {
     private catalogue=JSON.parse(equipment_catalogue()) as EquipmentCatalogue;
     private fittingShipId:number|undefined;
     private inspection:CapitalInspection|null=null;
+    private hangarDrawerOpen=false;
     private selected=new Set<number>();
     private before:State|null=null;
     private seed=BigInt(Date.now());
@@ -146,6 +147,20 @@ export class CampaignUI {
         for(const h of this.hulls.hulls.filter(h=>h.purchasable))actions.append(button(`Buy ${h.archetype} (${h.price} CR)`,()=>this.safely(()=>{const id=unwrap<number>(campaign_buy(h.archetype));this.selected.add(id);this.hangar();}),s.credits<h.price||s.fleet.length>=this.hulls.max_fleet));
         this.content.append(actions);
         this.renderFitting(s);
+        // Keep the existing controls and selectors, but give the scene priority.
+        const drawer=element("details");drawer.className="hangar-drawer";
+        drawer.open=this.hangarDrawerOpen||typeof location==="undefined"||new URLSearchParams(location.search).get("test")==="1";
+        drawer.addEventListener("toggle",()=>{this.hangarDrawerOpen=drawer.open;});
+        drawer.append(element("summary","Fleet & equipment"));
+        const drawerBody=element("div");drawerBody.className="hangar-drawer-body";
+        const toolbar=element("div");toolbar.className="hangar-toolbar";
+        toolbar.append(deploy,allIn);
+        drawerBody.append(details);
+        for(const child of Array.from(this.content.children)){
+            if(child!==account&&child!==bridge)drawerBody.append(child);
+        }
+        drawer.append(drawerBody);
+        this.content.append(toolbar,drawer);
     }
     private renderFitting(state:State):void {
         const section=element("section");section.className="fitting-panel";
