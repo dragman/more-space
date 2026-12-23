@@ -9,6 +9,19 @@ const {describeCanonicalEnvironment}=await import(env);
 const {deploymentEnvironment,reconcileOrders,orderSegments,campaignMessages}=await import(url(compile("campaign-presentation").replace('"./environment-descriptor"',JSON.stringify(env))));
 wasm.initSync({module:fs.readFileSync(new URL("../pkg/more_space_bg.wasm",import.meta.url))});
 const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,JSON.stringify(r));return r.value;};
+// Fixed capital fixture exercises the public reachability interface without a seed search.
+{
+ unwrap(wasm.init_capital_campaign_fixture());
+ const log=unwrap(wasm.campaign_deploy_capital_pose_fixture());
+ const capital=log.units.find(u=>u.team_id===0);
+ const request=JSON.stringify({unit_ids:[capital.id]});
+ const reach=unwrap(wasm.campaign_preview_reachability(request));
+ assert.deepEqual(reach,unwrap(wasm.campaign_preview_reachability(request)));
+ assert.ok(reach.poses.some(p=>p.steps>0));
+ assert.ok(reach.poses.every(p=>p.steps<=reach.step_budget));
+ assert.equal(reach.origin.members[0].unit_id,capital.id);
+ assert.equal(JSON.parse(wasm.campaign_preview_reachability('{"unit_ids":[]}')).ok,false);
+}
 // Occupancy changes can shift combat outcomes for a fixed deployment seed.
 // Find a real damaged return deterministically; never pass the repair check
 // by accepting an undamaged ship or bypassing the campaign.
