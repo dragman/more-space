@@ -214,9 +214,32 @@ edgeButton.innerHTML='<span class="selection-edge-arrow" aria-hidden="true">➤<
 document.body.append(edgeButton);
 edgeButton.onclick=()=>focusSelection();
 const legend=element("tacticalLegend");
+let reachabilityCache:{snapshot:Log;key:string;response:ReturnType<CampaignUI["previewReachability"]>|null}|undefined;
+let displayedReachability:typeof reachabilityCache;
+function updateMovementRange(members:readonly Unit[]){
+ if(!campaign||playback||!members.length){
+  tacticalOverlay.showMovementRange([]);displayedReachability=undefined;reachabilityCache=undefined;return;
+ }
+ const ids=members.map(u=>u.id).sort((a,b)=>a-b),key=ids.join(",");
+ if(reachabilityCache?.snapshot!==log||reachabilityCache.key!==key){
+  let response:ReturnType<CampaignUI["previewReachability"]>|null=null;
+  try{response=campaign.previewReachability(ids);}catch{/* Selection may not form a legal body. */}
+  reachabilityCache={snapshot:log,key,response};
+ }
+ if(displayedReachability===reachabilityCache)return;
+ displayedReachability=reachabilityCache;
+ const cells=new Map<string,Cell>();
+ const response=reachabilityCache.response;
+ if(response?.poses.some(p=>p.steps>0)){
+  for(const pose of response.poses)for(const member of pose.members)
+   for(const cell of member.occupied_cells)cells.set(cell.id,cell);
+ }
+ tacticalOverlay.showMovementRange([...cells.values()]);
+}
 function updateSelectionHighlight(){
  const members=selectedUnits();
  tacticalOverlay.select(members.flatMap(u=>u.occupied_cells??[u.pos]));
+ updateMovementRange(members);
  tacticalOverlay.showPerception(log,visible,byId,campaign&&!tactical?selectedAnchor():undefined,members);
  canvas.dataset.selected=String(members.some(u=>u.id===selected)?selected:(members[0]?.id??0));
  canvas.dataset.selectedCell=selectedAnchor()?.id??"";
@@ -233,6 +256,7 @@ function updateTacticalGrid(){
  if(params.has("test"))canvas.dataset.testOccupancy=JSON.stringify(data.occupancy.map(o=>({id:o.unitId,team:o.teamId,cell:o.cell.id})));
  if(legend){
   legend.replaceChildren();
+  if(campaign){const label=document.createElement("span");label.textContent="⬡ Move range / turn";label.style.color="#D4D99A";legend.append(label);}
   if(manoeuvreRadius>log.grid_radius){const label=document.createElement("span");label.textContent="⬡ Manoeuvre clearance";label.style.color="#A65359";legend.append(label);}
   if(zones.length){const label=document.createElement("span");label.textContent="⬡ Extraction zone";label.style.color="#68E4E9";legend.append(label);}
   if(campaign){
@@ -1128,6 +1152,7 @@ function advanceTurn(){
   mark(undefined);
   playback={resolved,before:log,oldRoutes:groupOrders.values(),wasExploring:!tactical,openingOrders,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS),combat,combatUnits,combatVisible};
   if(!campaign)orders.clear();updateOrders();movementOverlay.setTrails([]);
+  displayedReachability=undefined;reachabilityCache=undefined;
   tacticalOverlay.beginMovement(playback.wasExploring);disable("focusSelection",true);
    if(params.has("test")&&playback.wasExploring&&plannedRoutes.length){
     const previous=JSON.parse(canvas.dataset.testTravelOverlays??"[]");
