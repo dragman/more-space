@@ -1,7 +1,8 @@
 import { cellDistance, movementSteps } from "./spatial";
 import type { MovementCell, MovementUnit } from "./movement-trails";
 export type FormationView={id:number;unit_ids:number[];anchor:MovementCell;movement_range:number};
-export type FormationMove={unit_ids:number[];to_cell_id:number};
+type Heading=import("./bindings/HexHeading").HexHeading;
+export type FormationMove={unit_ids:number[];to_cell_id:number;arrival_heading?:Heading};
 export type ExtractionOrder={unit_ids:number[];start:boolean};
 // Match canonical Rust: prefer the anchor zone, then canonical zone order.
 // Outside members may participate in a partially overlapping formation.
@@ -24,7 +25,7 @@ export function routeSummary(route:RoutePreview){
  }
  return {steps,turns,uncertain,blocked:false};
 }
-export type GroupQueue={unitIds:number[];targets:string[]};
+export type GroupQueue={unitIds:number[];targets:string[];arrivalHeading?:Heading};
 const same=(a:readonly number[],b:readonly number[])=>a.length===b.length&&a.every(id=>b.includes(id));
 export const groupKey=(ids:readonly number[])=>[...ids].sort((a,b)=>a-b).join(",");
 export function findFormation(ids:readonly number[],formations:readonly FormationView[]){return formations.find(f=>same(ids,f.unit_ids));}
@@ -53,25 +54,27 @@ export class FormationOrders {
    if(!group.unitIds.some(id=>ids.includes(id)))continue;
    this.groups.delete(key);
    const rest=group.unitIds.filter(id=>!ids.includes(id));
-   if(rest.length)this.groups.set(groupKey(rest),{unitIds:rest,targets:[...group.targets]});
+   if(rest.length&&!group.arrivalHeading)this.groups.set(groupKey(rest),{unitIds:rest,targets:[...group.targets]});
   }
  }
- issue(ids:readonly number[],target:string,append:boolean){
+ issue(ids:readonly number[],target:string,append:boolean,arrivalHeading?:Heading){
   if(!ids.length)return;
   const queued=this.get(ids),previous=queued?[...queued.targets]:[];
+  if(append&&queued?.arrivalHeading)return;
   this.cancel(ids);
-  if(!append&&previous.length===1&&previous[0]===target)return;
+  if(!append&&previous.length===1&&previous[0]===target&&queued?.arrivalHeading===arrivalHeading)return;
   const targets=append?(previous.at(-1)===target?previous:[...previous,target]):[target];
-  const unitIds=[...ids].sort((a,b)=>a-b);this.groups.set(groupKey(unitIds),{unitIds,targets});
+  const unitIds=[...ids].sort((a,b)=>a-b);this.groups.set(groupKey(unitIds),{unitIds,targets,arrivalHeading});
  }
- commands():FormationMove[]{return this.values().map(g=>({unit_ids:g.unitIds,to_cell_id:Number(g.targets[0])}));}
- reconcile(units:readonly MovementUnit[],formations:readonly FormationView[]){
+ commands():FormationMove[]{return this.values().map(g=>({unit_ids:g.unitIds,to_cell_id:Number(g.targets[0]),...(g.arrivalHeading?{arrival_heading:g.arrivalHeading}:{})}));}
+ reconcile(units:readonly (MovementUnit&{heading?:Heading})[],formations:readonly FormationView[]){
   const live=new Set(units.filter(u=>u.hp>0&&u.team_id===0).map(u=>u.id)),old=this.values();this.groups.clear();
   for(const group of old){
    const ids=group.unitIds.filter(id=>live.has(id));if(!ids.length)continue;
+   if(group.arrivalHeading&&ids.length!==group.unitIds.length)continue;
    const targets=[...group.targets],anchor=groupAnchor(ids,units,formations);
-   while(targets.length&&targets[0]===anchor?.id)targets.shift();
-   if(targets.length)this.groups.set(groupKey(ids),{unitIds:ids,targets});
+   while(targets.length&&targets[0]===anchor?.id&&(!group.arrivalHeading||units.filter(u=>ids.includes(u.id)).every(u=>u.heading===group.arrivalHeading)))targets.shift();
+   if(targets.length)this.groups.set(groupKey(ids),{unitIds:ids,targets,arrivalHeading:group.arrivalHeading});
   }
  }
  segments(units:readonly MovementUnit[],formations:readonly FormationView[],cells:ReadonlyMap<string,MovementCell>){
