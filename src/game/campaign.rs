@@ -553,7 +553,7 @@ impl Campaign {
             Some((RejectReason::RevisionMismatch,None))
         } else {
             orders.iter().find_map(|order|{
-                let request=super::sim::RouteRequest{unit_ids:order.unit_ids.clone(),targets:vec![order.to_cell_id]};
+                let request=super::sim::RouteRequest{arrival_heading:order.arrival_heading,unit_ids:order.unit_ids.clone(),targets:vec![order.to_cell_id]};
                 match game.preview_route(&request) {
                     Ok(route) if route.legs.first().is_some_and(|leg|leg.steps.is_some())=>None,
                     Ok(route) if route.movement_range==0=>Some((RejectReason::InvalidIntent,Some("formation has no movement capacity".to_string()))),
@@ -667,7 +667,7 @@ impl Campaign {
             if !seen.insert(id){return Err("duplicate unit order");}
             let unit=snapshot.units.iter().find(|u|u.id==id&&u.team_id==0).ok_or("unknown agent unit")?;
             if target.is_some_and(|cell|cell.to_string()!=unit.pos.id) {
-                orders.moves.push(FormationMove{unit_ids:vec![id],to_cell_id:target.unwrap()});
+                orders.moves.push(FormationMove{arrival_heading:None,unit_ids:vec![id],to_cell_id:target.unwrap()});
             } else if self.active.as_ref().and_then(|a|a.game.as_ref()).and_then(|g|g.extraction_zone(&[id])).is_some() {
                 orders.extraction.push(super::formation::ExtractionOrder{unit_ids:vec![id],start:true});
             }
@@ -884,15 +884,15 @@ mod tests {
         assert!(c.set_loadout_group(1,2).is_err());
         let unit=own[0].id;
         let rev=c.revision().unwrap();
-        let order=FormationMove{unit_ids:vec![unit],to_cell_id:own[0].pos.id.parse().unwrap()};
+        let order=FormationMove{arrival_heading:None,unit_ids:vec![unit],to_cell_id:own[0].pos.id.parse().unwrap()};
         assert!(c.submit_formed(1,rev,vec![order.clone(),order.clone()]).is_err());
         assert_eq!(c.revision().unwrap(),rev);
-        assert!(matches!(c.submit_formed(2,rev,vec![FormationMove{unit_ids:vec![unit],to_cell_id:u64::MAX}]).unwrap(),CommandReply::Rejected(_)));
+        assert!(matches!(c.submit_formed(2,rev,vec![FormationMove{arrival_heading:None,unit_ids:vec![unit],to_cell_id:u64::MAX}]).unwrap(),CommandReply::Rejected(_)));
         assert_eq!(c.deployment_status().unwrap()["formations"],status["formations"]);
         // A non-reference cell occupied by another friendly hull is a known
         // blocker. Reject atomically, including membership, revision and turn.
         let nose=b.iter().find(|p|p.id!=own[1].pos.id).unwrap();
-        let blocked=FormationMove{unit_ids:vec![unit],to_cell_id:nose.id.parse().unwrap()};
+        let blocked=FormationMove{arrival_heading:None,unit_ids:vec![unit],to_cell_id:nose.id.parse().unwrap()};
         let reply=c.submit_formed(4,rev,vec![blocked.clone()]).unwrap();
         assert!(matches!(reply,CommandReply::Rejected(RejectedReply{reason:RejectReason::InvalidIntent,..})));
         assert_eq!(c.revision().unwrap(),rev);
@@ -1017,11 +1017,11 @@ mod tests {
         let target=snap.extraction_zones[0].cells[0].id.parse().unwrap();
         let status=c.deployment_status().unwrap();
         assert_eq!(status["formations"][0]["movement_range"],0);
-        let reply=c.submit_formed(1,0,vec![FormationMove{unit_ids:ids,to_cell_id:target}]).unwrap();
+        let reply=c.submit_formed(1,0,vec![FormationMove{arrival_heading:None,unit_ids:ids,to_cell_id:target}]).unwrap();
         assert!(matches!(reply,CommandReply::Rejected(RejectedReply{reason:RejectReason::InvalidIntent,..})));
         assert_eq!(c.revision().unwrap(),0);
         assert_eq!(c.deployment_status().unwrap(),status);
-        let reply=c.submit_formed(2,0,vec![FormationMove{unit_ids:vec![scout.id],to_cell_id:scout.pos.id.parse().unwrap()}]).unwrap();
+        let reply=c.submit_formed(2,0,vec![FormationMove{arrival_heading:None,unit_ids:vec![scout.id],to_cell_id:scout.pos.id.parse().unwrap()}]).unwrap();
         assert!(matches!(reply,CommandReply::Accepted(_)));
         assert_eq!(c.deployment_status().unwrap()["formations"].as_array().unwrap().len(),2);
     }
