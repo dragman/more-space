@@ -1472,3 +1472,37 @@ fn visible_planning_extends_reachability_without_changing_turn_budget() {
         assert_eq!(route.legs[0].steps.as_ref().unwrap().len(),pose.steps as usize);
     }
 }
+
+
+#[test]
+fn compact_reachability_preserves_canonical_geometry() {
+    for archetype in [AiArchetype::Scout,AiArchetype::Dreadnaught,AiArchetype::Capital] {
+        let mut sim=make_test_state();
+        sim.units.retain(|u|u.id==1);
+        sim.units[0].archetype=archetype;
+        sim.units[0].hull_dimensions=archetype.hull_dimensions();
+        sim.units[0].stats.movement_range=2;
+        sim.units[0].stats.scan_range=5;
+        let request=ReachabilityRequest{unit_ids:vec![1]};
+        let full=sim.preview_reachability_with_horizon(&request,0,true).unwrap();
+        let compact=sim.preview_reachability_with_horizon(&request,0,true).unwrap().into_compact();
+        assert_eq!(full.poses.len(),compact.poses.len());
+        assert_eq!(serde_json::to_value(&full.destinations).unwrap(),serde_json::to_value(&compact.destinations).unwrap());
+        for (a,b) in std::iter::once(&full.origin).chain(full.poses.iter())
+            .zip(std::iter::once(&compact.origin).chain(compact.poses.iter())) {
+            assert_eq!(a.pivot.id,b.pivot.id);
+            assert_eq!(a.heading,b.heading);
+            assert_eq!(a.steps,b.steps);
+            assert_eq!(a.uncertain,b.uncertain);
+            let g=compact.geometry.iter().find(|g|g.heading==b.heading).unwrap();
+            assert_eq!(a.members.len(),g.members.len());
+            for (m,n) in a.members.iter().zip(g.members.iter()) {
+                assert_eq!(m.unit_id,n.unit_id);
+                assert_eq!((m.cell.q,m.cell.r),(b.pivot.q+n.cell.q,b.pivot.r+n.cell.r));
+                assert_eq!(m.occupied_cells.iter().map(|c|(c.q,c.r)).collect::<Vec<_>>(),
+                    n.occupied_cells.iter().map(|c|(b.pivot.q+c.q,b.pivot.r+c.r)).collect::<Vec<_>>());
+            }
+        }
+        assert!(serde_json::to_vec(&compact).unwrap().len()<serde_json::to_vec(&full).unwrap().len());
+    }
+}
