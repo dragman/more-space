@@ -1431,3 +1431,22 @@ fn reachability_is_independent_of_hidden_enemy_positions() {
     let clear=sim.preview_reachability(&request).unwrap();
     assert!(clear.poses.iter().any(|p|p.pivot.id==near_id));
 }
+
+#[test]
+fn explicit_arrival_heading_is_used_by_movement_resolution() {
+    let mut sim=make_test_state();
+    sim.units.retain(|u|u.id==1);
+    sim.units[0].stats.movement_range=4;
+    let result=sim.preview_reachability(&ReachabilityRequest{unit_ids:vec![1]}).unwrap();
+    let pose=result.poses.iter().find(|p|p.steps>0 && result.poses.iter().any(|other|other.pivot.id==p.pivot.id && other.heading!=p.heading && other.steps<p.steps)).expect("alternative arrival heading");
+    let target=pack_id(pose.pivot.q,pose.pivot.r);
+    let heading=pose.heading;
+    let route=sim.preview_route(&RouteRequest{arrival_heading:Some(heading),unit_ids:vec![1],targets:vec![target]}).unwrap();
+    let steps=route.legs[0].steps.as_ref().unwrap();
+    assert_eq!(steps.len(),pose.steps as usize);
+    assert_eq!(steps.last().unwrap().heading,Some(heading));
+    sim.formation_moves=vec![FormationMove{arrival_heading:Some(heading),unit_ids:vec![1],to_cell_id:target}];
+    sim.move_formations(&mut Vec::new());
+    assert_eq!(sim.units[0].heading,heading);
+    assert_eq!(sim.formation_origin(&[1]).unwrap().id,target.to_string());
+}
