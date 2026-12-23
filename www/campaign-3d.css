@@ -177,3 +177,8 @@ body[data-native-campaign] .hangar-drawer{pointer-events:auto;background:#101a2a
 body[data-native-campaign] .hangar-drawer summary{cursor:pointer;padding:10px;text-align:center;font-weight:600}
 body[data-native-campaign] .hangar-drawer-body{max-height:48dvh;overflow:auto;padding:8px 12px}
 body[data-native-campaign] .hangar-toolbar #allInBtn{background:#481f27;border-color:#c3606a;color:#ffd0d0}
+
+.hangar-hardpoints{position:fixed;inset:0;pointer-events:none;z-index:1}
+.hangar-hardpoint{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;width:44px;height:44px;padding:0;border-radius:50%;background:#102132cc;border-color:#69c6e8;color:#bcefff}
+.hangar-hardpoint[aria-pressed=true]{background:#21647d;border-color:white}
+.hangar-toolbar,.hangar-drawer,.campaign-header{position:relative;z-index:2}
