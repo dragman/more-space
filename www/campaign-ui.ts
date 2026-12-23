@@ -103,7 +103,7 @@ export class CampaignUI {
         const fallback=element("p","3D inspection unavailable on this device.");fallback.className="inspection-fallback";
         try{
             if(!this.inspection)this.inspection=new CapitalInspection();
-            viewport.append(this.inspection.canvas);
+            viewport.append(this.inspection.canvas,this.inspection.markers);
             this.inspection.show("capital",capital.modules);
             this.inspection.showFleet(escorts);
             this.inspection.focus(inspected.id===capital.id?null:inspected.id);
