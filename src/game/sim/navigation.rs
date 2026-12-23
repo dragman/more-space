@@ -263,6 +263,11 @@ impl SimState {
 
     pub(super) fn preview_reachability_for_team(&self,request:&ReachabilityRequest,team:super::TeamId)
         ->Result<ReachabilityPreview,&'static str>{
+        self.preview_reachability_with_horizon(request,team,false)
+    }
+
+    pub(super) fn preview_reachability_with_horizon(&self,request:&ReachabilityRequest,team:super::TeamId,visible_planning:bool)
+        ->Result<ReachabilityPreview,&'static str>{
         let ids:HashSet<_>=request.unit_ids.iter().copied().collect();
         let members:Vec<_>=self.units.iter().filter(|u|ids.contains(&u.id)&&u.team_id==team&&u.hp>0).collect();
         if ids.is_empty()||ids.len()!=request.unit_ids.len()||members.len()!=ids.len(){
@@ -282,10 +287,18 @@ impl SimState {
                 }).collect()}
         };
         let origin=describe(body.pose(),0);
-        let mut reachable:Vec<_>=body.reachable_poses(&self.grid,&blocked,step_budget).into_iter()
+        // Keep the movement budget independent of the planning horizon. Allow
+        // a turn of detour beyond the furthest visible orderable pivot.
+        let horizon=if visible_planning&&step_budget>0 {
+            self.grid.cells.iter().filter(|c|self.is_directly_visible(team,c.coord))
+                .map(|c|cube_distance(&body.pose().anchor(),&c.coord))
+                .max().unwrap_or(0).saturating_add(step_budget).max(step_budget)
+        } else {step_budget};
+        let mut reachable:Vec<_>=body.reachable_poses(&self.grid,&blocked,horizon).into_iter()
             .filter(|((p,_),_)|self.grid.orderable(p)).collect();
         reachable.sort_by_key(|((p,h),cost)|(*cost,p.x,p.z,*h));
-        let poses:Vec<_>=reachable.into_iter().map(|((p,h),cost)|describe(BodyPose::at(p,HexHeading::ALL[h]),cost)).collect();
+        let poses:Vec<_>=reachable.into_iter().map(|((p,h),cost)|describe(BodyPose::at(p,HexHeading::ALL[h]),cost))
+            .filter(|p|p.steps<=step_budget||!p.uncertain).collect();
         let destinations=footprint_destinations(&poses,origin.heading);
         Ok(ReachabilityPreview{origin,movement_range,step_budget,poses,destinations})
     }
