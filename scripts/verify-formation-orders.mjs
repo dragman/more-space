@@ -52,3 +52,16 @@ assert.equal(extractionGroupZone([hull,{pos:cell(0,1)}],zones),1);
 assert.equal(extractionGroupZone([hull,{pos:cell(5,0)}],zones),undefined);
 assert.equal(extractionGroupZone([{pos:cell(5,0),occupied_cells:[cell(2,0),cell(5,0)]}],zones),2);
 console.log("Extraction eligibility: body overlap, singleton fallback and formation zone consistency");
+
+const exact=new FormationOrders();
+exact.issue([1],target.id,false,"east");
+assert.deepEqual(exact.commands(),[{unit_ids:[1],to_cell_id:Number(target.id),arrival_heading:"east"}]);
+exact.reconcile([{...units[0],pos:target,heading:"west"}],[]);
+assert.equal(exact.commands().length,1);
+exact.issue([1],target.id,false,"west");
+assert.equal(exact.commands()[0].arrival_heading,"west");
+exact.reconcile([{...units[0],pos:target,heading:"west"}],[]);
+assert.equal(exact.commands().length,0);
+exact.issue([1,2],target.id,false,"east");
+exact.cancel([2]);
+assert.equal(exact.commands().length,0);
