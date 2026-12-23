@@ -1384,3 +1384,34 @@ fn reachability_response_matches_route_budget_and_member_geometry() {
     assert!(sim.preview_reachability(&ReachabilityRequest{unit_ids:vec![1,1]}).is_err());
     assert!(sim.preview_reachability(&ReachabilityRequest{unit_ids:vec![99]}).is_err());
 }
+
+#[test]
+fn reachability_is_independent_of_hidden_enemy_positions() {
+    let mut sim=make_test_state();
+    sim.units[0].stats.movement_range=2;
+    sim.units[0].stats.scan_range=0;
+    let request=ReachabilityRequest{unit_ids:vec![1]};
+    let near=CubeCoord::new(1,-1,0);
+    let far=CubeCoord::new(5,-5,0);
+    let near_id=pack_id(near.x,near.z).to_string();
+    sim.units[1].pos=far;
+    assert!(!sim.is_directly_visible(0,far));
+    let baseline=sim.preview_reachability(&request).unwrap();
+    assert!(baseline.poses.iter().any(|p|p.pivot.id==near_id));
+    sim.units[1].pos=near;
+    assert!(!sim.is_directly_visible(0,near));
+    assert!(sim.movement_blockers(&[1],BlockerKnowledge::Actual).contains(&near));
+    assert_eq!(serde_json::to_value(&baseline).unwrap(),
+        serde_json::to_value(sim.preview_reachability(&request).unwrap()).unwrap(),
+        "hidden enemy occupancy must not change any reachability response field");
+
+    // Compare again with identical sensor coverage, now sufficient to see
+    // the nearby enemy. A visible blocker must actually remove poses.
+    sim.units[0].stats.scan_range=5;
+    assert!(sim.is_directly_visible(0,near));
+    let blocked=sim.preview_reachability(&request).unwrap();
+    assert!(!blocked.poses.iter().any(|p|p.pivot.id==near_id));
+    sim.units[1].pos=far;
+    let clear=sim.preview_reachability(&request).unwrap();
+    assert!(clear.poses.iter().any(|p|p.pivot.id==near_id));
+}

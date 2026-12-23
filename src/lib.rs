@@ -197,6 +197,14 @@ pub fn campaign_cargo_action(expected_revision:u64,action_json:&str)->String{
 }
 
 #[wasm_bindgen]
+pub fn campaign_preview_reachability(request_json:&str)->String{
+    campaign_json(|c|{
+        let request=serde_json::from_str::<game::sim::ReachabilityRequest>(request_json).map_err(|_|"invalid reachability request")?;
+        c.preview_reachability(&request)
+    })
+}
+
+#[wasm_bindgen]
 pub fn campaign_preview_route(request_json:&str)->String{
     campaign_json(|c|{
         let request=serde_json::from_str::<game::sim::RouteRequest>(request_json).map_err(|_|"invalid route request")?;

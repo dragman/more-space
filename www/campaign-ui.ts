@@ -1,10 +1,11 @@
 import {
     init_capital_campaign, init_capital_campaign_fixture, campaign_deploy_capital_pose_fixture, campaign_deploy_all_in, campaign_state, campaign_deploy_formed, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
     campaign_repair, campaign_buy, campaign_hull_catalogue, equipment_catalogue,
-    campaign_deployment_status, campaign_revision, campaign_preview_route, campaign_preview_salvage_approach, campaign_cargo_action,
+    campaign_deployment_status, campaign_revision, campaign_preview_route, campaign_preview_reachability, campaign_preview_salvage_approach, campaign_cargo_action,
     campaign_fit, campaign_unfit, campaign_repair_module
 } from "../pkg/more_space.js";
 import { CapitalInspection } from "./capital-inspection";
+import type { ReachabilityPreview } from "./bindings/ReachabilityPreview";
 import type { TurnLog } from "./bindings/TurnLog";
 import type { ExtractionOrder, LootOrder, CargoAction, FormationMove, FormationView, GroupQueue, RoutePreview, SalvageApproach } from "./formation-orders";
 import type { CommandReply } from "./bindings/CommandReply";
@@ -216,6 +217,9 @@ export class CampaignUI {
             stash.append(card);
         }
         section.append(stash);this.content.append(section);
+    }
+    previewReachability(ids:readonly number[]):ReachabilityPreview {
+        return unwrap<ReachabilityPreview>(campaign_preview_reachability(JSON.stringify({unit_ids:ids})));
     }
     previewRoute(group:GroupQueue):RoutePreview {
         return unwrap<RoutePreview>(campaign_preview_route(JSON.stringify({unit_ids:group.unitIds,targets:group.targets.map(Number)})));

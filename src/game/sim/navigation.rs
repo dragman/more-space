@@ -5,6 +5,7 @@ use super::{BlockerKnowledge, CellRef, CubeCoord, Grid, HexHeading, SimState, Un
 use super::formation_body::{BodyPose,FormationBody};
 use super::occupancy::heading_index;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Deserialize)]
@@ -53,14 +54,16 @@ pub struct ReachabilityRequest {
     pub unit_ids: Vec<u32>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
 pub struct ReachableMember {
     pub unit_id: u32,
     pub cell: CellRef,
     pub occupied_cells: Vec<CellRef>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
 pub struct ReachablePose {
     pub pivot: CellRef,
     pub heading: HexHeading,
@@ -69,7 +72,8 @@ pub struct ReachablePose {
     pub members: Vec<ReachableMember>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
 pub struct ReachabilityPreview {
     pub origin: ReachablePose,
     pub movement_range: u32,
