@@ -25,7 +25,6 @@ export class CapitalInspection {
         this.canvas.setAttribute("aria-label","3D ship inspection: drag to orbit, scroll or pinch to zoom");
         this.canvas.tabIndex=0;
         this.engine=new Engine(this.canvas,true,{stencil:true});
-        this.engine.setHardwareScalingLevel(Math.max(1,window.devicePixelRatio/1.5));
         this.scene=new Scene(this.engine);
         this.scene.clearColor=new Color4(.012,.022,.055,1);
         const hyperspace=MeshBuilder.CreateSphere("hyperspace",{diameter:240,segments:32},this.scene);
