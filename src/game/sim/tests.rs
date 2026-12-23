@@ -1372,9 +1372,10 @@ fn reachability_response_matches_route_budget_and_member_geometry() {
         assert!(pose.steps<=result.step_budget);
         let route=sim.preview_route(&RouteRequest{arrival_heading:None,unit_ids:vec![1],targets:vec![pack_id(pose.pivot.q,pose.pivot.r)]}).unwrap();
         assert!(route.legs[0].steps.as_ref().unwrap().len()<=pose.steps as usize);
-        assert_eq!(pose.members.len(),1);
-        assert_eq!(pose.members[0].unit_id,1);
-        assert!(!pose.members[0].occupied_cells.is_empty());
+        let members=&result.geometry.iter().find(|g|g.heading==pose.heading).unwrap().members;
+        assert_eq!(members.len(),1);
+        assert_eq!(members[0].unit_id,1);
+        assert!(!members[0].occupied_cells.is_empty());
     }
     for destination in &result.destinations {
         assert!(!destination.pose_indices.is_empty());
@@ -1383,12 +1384,12 @@ fn reachability_response_matches_route_budget_and_member_geometry() {
             let pose=&result.poses[index as usize];
             assert!(pose.steps>0 && pose.steps>=last);
             last=pose.steps;
-            assert!(pose.members.iter().any(|m|m.occupied_cells.iter().any(|c|c.id==destination.cell.id)));
+            assert!(result.geometry.iter().find(|g|g.heading==pose.heading).unwrap().members.iter().any(|m|m.occupied_cells.iter().any(|c|pose.pivot.q+c.q==destination.cell.q&&pose.pivot.r+c.r==destination.cell.r)));
         }
     }
     for (index,pose) in result.poses.iter().enumerate().filter(|(_,p)|p.steps>0) {
-        for cell in pose.members.iter().flat_map(|m|m.occupied_cells.iter()) {
-            assert!(result.destinations.iter().any(|d|d.cell.id==cell.id&&d.pose_indices.contains(&(index as u32))));
+        for cell in result.geometry.iter().find(|g|g.heading==pose.heading).unwrap().members.iter().flat_map(|m|m.occupied_cells.iter()) {
+            assert!(result.destinations.iter().any(|d|d.cell.q==pose.pivot.q+cell.q&&d.cell.r==pose.pivot.r+cell.r&&d.pose_indices.contains(&(index as u32))));
         }
     }
     sim.units[0].stats.movement_range=0;
@@ -1470,5 +1471,85 @@ fn visible_planning_extends_reachability_without_changing_turn_budget() {
         let route=sim.preview_route(&RouteRequest{arrival_heading:Some(pose.heading),unit_ids:vec![1],
             targets:vec![pack_id(pose.pivot.q,pose.pivot.r)]}).unwrap();
         assert_eq!(route.legs[0].steps.as_ref().unwrap().len(),pose.steps as usize);
+    }
+}
+
+
+#[test]
+fn normalised_reachability_matches_body_geometry() {
+    for archetype in [AiArchetype::Scout,AiArchetype::Dreadnaught,AiArchetype::Capital] {
+        let mut sim=make_test_state();
+        sim.units.retain(|u|u.id==1);
+        sim.units[0].archetype=archetype;
+        sim.units[0].hull_dimensions=archetype.hull_dimensions();
+        sim.units[0].stats.movement_range=2;
+        sim.units[0].stats.scan_range=5;
+        let request=ReachabilityRequest{unit_ids:vec![1]};
+        let result=sim.preview_reachability_with_horizon(&request,0,true).unwrap();
+        let blocked=sim.movement_blockers(&[1],BlockerKnowledge::Preview(0));
+        let body=sim.body_for_members(&[&sim.units[0]],&blocked).unwrap();
+        for pose in std::iter::once(&result.origin).chain(result.poses.iter()) {
+            let pivot=CubeCoord::new(pose.pivot.q,-pose.pivot.q-pose.pivot.r,pose.pivot.r);
+            let actual=body.member_cells(super::formation_body::BodyPose::at(pivot,pose.heading));
+            let g=result.geometry.iter().find(|g|g.heading==pose.heading).unwrap();
+            assert_eq!(actual.len(),g.members.len());
+            for ((id,at,cells),m) in actual.iter().zip(&g.members) {
+                assert_eq!(*id,m.unit_id);
+                assert_eq!((at.x,at.z),(pivot.x+m.cell.q,pivot.z+m.cell.r));
+                assert_eq!(cells.iter().map(|c|(c.x,c.z)).collect::<Vec<_>>(),
+                    m.occupied_cells.iter().map(|c|(pivot.x+c.q,pivot.z+c.r)).collect::<Vec<_>>());
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "informational native release benchmark"]
+fn benchmark_visible_planning() {
+    use std::time::Instant;
+    for (name, hulls) in [
+        ("scout", vec![AiArchetype::Scout]),
+        ("capital", vec![AiArchetype::Capital]),
+        ("mixed", vec![AiArchetype::Capital,AiArchetype::Dreadnaught,AiArchetype::Scout,AiArchetype::Scout]),
+    ] {
+        for radius in [24,48,96] {
+            for scan in [4,8,16] {
+                let mut sim=make_test_state();
+                sim.grid=Grid::new(radius);
+                sim.units.retain(|u|u.id==1);
+                let template=sim.units[0].clone();
+                sim.units.clear();
+                for (i,&archetype) in hulls.iter().enumerate() {
+                    let mut unit=template.clone();
+                    unit.id=i as u32+1;
+                    unit.archetype=archetype;
+                    unit.hull_dimensions=archetype.hull_dimensions();
+                    unit.pos=CubeCoord::new(0,-(i as i32)*5,(i as i32)*5);
+                    unit.stats.movement_range=if name=="scout"{3}else{1};
+                    unit.stats.scan_range=scan;
+                    sim.units.push(unit);
+                }
+                let request=ReachabilityRequest{unit_ids:sim.units.iter().map(|u|u.id).collect()};
+                for extended in [false,true] {
+                    let mut compute=Vec::new();
+                    let mut serialise=Vec::new();
+                    let (mut bytes,mut poses,mut destinations)=(0,0,0);
+                    for _ in 0..7 {
+                        let start=Instant::now();
+                        let result=sim.preview_reachability_with_horizon(&request,0,extended).expect("benchmark body");
+                        compute.push(start.elapsed().as_nanos());
+                        poses=result.poses.len();
+                        destinations=result.destinations.len();
+                        let start=Instant::now();
+                        let json=serde_json::to_vec(&result).unwrap();
+                        serialise.push(start.elapsed().as_nanos());
+                        bytes=json.len();
+                        std::hint::black_box(json);
+                    }
+                    compute.sort_unstable();serialise.sort_unstable();
+                    println!("VISIBLE_BENCH {name} radius={radius} scan={scan} extended={extended} poses={poses} destinations={destinations} bytes={bytes} compute_us={:.3} serialise_us={:.3}",compute[3] as f64/1000.0,serialise[3] as f64/1000.0);
+                }
+            }
+        }
     }
 }

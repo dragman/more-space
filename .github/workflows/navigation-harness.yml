@@ -43,6 +43,11 @@ jobs:
           cargo test stranded_capture_replay_is_deterministic -- --nocapture
       - name: Build canonical native resolver
         run: cargo build --release --bin playtest
+      - name: Measure visible planning (research branch only)
+        if: github.head_ref == 'feature/normalised-reachability'
+        run: |
+          mkdir -p navigation-artifacts
+          cargo test --release --lib benchmark_visible_planning -- --ignored --nocapture | tee navigation-artifacts/visible-planning.txt
       - name: Run matched scenarios and verify repeatability
         run: |
           mkdir -p navigation-artifacts

@@ -58,10 +58,33 @@ pub struct ReachabilityRequest {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, export_to = "../www/bindings/")]
-pub struct ReachableMember {
-    pub unit_id: u32,
+pub struct FootprintDestination {
     pub cell: CellRef,
-    pub occupied_cells: Vec<CellRef>,
+    pub pose_indices: Vec<u32>,
+}
+
+// Geometry is invariant under translation for each arrival heading.
+// Offsets are axial coordinates relative to the canonical body pivot.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct AxialOffset {
+    pub q: i32,
+    pub r: i32,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct ReachableMemberGeometry {
+    pub unit_id: u32,
+    pub cell: AxialOffset,
+    pub occupied_cells: Vec<AxialOffset>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct ReachableHeadingGeometry {
+    pub heading: HexHeading,
+    pub members: Vec<ReachableMemberGeometry>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -71,14 +94,6 @@ pub struct ReachablePose {
     pub heading: HexHeading,
     pub steps: u32,
     pub uncertain: bool,
-    pub members: Vec<ReachableMember>,
-}
-
-#[derive(Debug, Serialize, TS)]
-#[ts(export, export_to = "../www/bindings/")]
-pub struct FootprintDestination {
-    pub cell: CellRef,
-    pub pose_indices: Vec<u32>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -87,17 +102,19 @@ pub struct ReachabilityPreview {
     pub origin: ReachablePose,
     pub movement_range: u32,
     pub step_budget: u32,
+    pub geometry: Vec<ReachableHeadingGeometry>,
     pub poses: Vec<ReachablePose>,
     pub destinations: Vec<FootprintDestination>,
 }
 
 // Index moving poses by their final occupied cells. Keep the pose geometry
 // in one place and rank candidates deterministically for hover selection.
-fn footprint_destinations(poses:&[ReachablePose],heading:HexHeading)->Vec<FootprintDestination>{
+fn footprint_destinations(poses:&[ReachablePose],geometry:&[ReachableHeadingGeometry],heading:HexHeading)->Vec<FootprintDestination>{
     let mut cells=std::collections::BTreeMap::<(i32,i32),(CellRef,Vec<u32>)>::new();
     for (index,pose) in poses.iter().enumerate().filter(|(_,p)|p.steps>0){
-        for cell in pose.members.iter().flat_map(|m|m.occupied_cells.iter()){
-            let (_,indices)=cells.entry((cell.q,cell.r)).or_insert_with(||(cell.clone(),Vec::new()));
+        for offset in geometry[heading_index(pose.heading)].members.iter().flat_map(|m|m.occupied_cells.iter()){
+            let q=pose.pivot.q+offset.q;let r=pose.pivot.r+offset.r;
+            let (_,indices)=cells.entry((q,r)).or_insert_with(||(CellRef::from_coord(&CubeCoord::new(q,-q-r,r)),Vec::new()));
             if indices.last()!=Some(&(index as u32)){indices.push(index as u32);}
         }
     }
@@ -277,14 +294,18 @@ impl SimState {
         let step_budget=if movement_range==0 {0} else {super::movement_steps(movement_range) as u32};
         let blocked=self.movement_blockers(&request.unit_ids,BlockerKnowledge::Preview(team));
         let body=self.body_for_members(&members,&blocked)?;
+        let geometry:Vec<_>=HexHeading::ALL.into_iter().map(|heading|{
+            let pivot=body.pose().anchor();
+            let offset=|c:CubeCoord|AxialOffset{q:c.x-pivot.x,r:c.z-pivot.z};
+            ReachableHeadingGeometry{heading,members:body.member_cells(BodyPose::at(pivot,heading)).into_iter()
+                .map(|(unit_id,at,cells)|ReachableMemberGeometry{unit_id,cell:offset(at),
+                    occupied_cells:cells.into_iter().map(offset).collect()}).collect()}
+        }).collect();
         let describe=|pose:BodyPose,steps:u32|{
-            let cells=body.member_cells(pose);
-            let uncertain=cells.iter().any(|(_,_,cells)|cells.iter().any(|&p|!self.is_directly_visible(team,p)));
-            ReachablePose{pivot:CellRef::from_coord(&pose.anchor()),heading:pose.heading,steps,uncertain,
-                members:cells.into_iter().map(|(unit_id,at,cells)|ReachableMember{
-                    unit_id,cell:CellRef::from_coord(&at),
-                    occupied_cells:cells.iter().map(CellRef::from_coord).collect()
-                }).collect()}
+            let pivot=pose.anchor();
+            let uncertain=geometry[heading_index(pose.heading)].members.iter().flat_map(|m|m.occupied_cells.iter())
+                .any(|c|{let q=pivot.x+c.q;let r=pivot.z+c.r;!self.is_directly_visible(team,CubeCoord::new(q,-q-r,r))});
+            ReachablePose{pivot:CellRef::from_coord(&pivot),heading:pose.heading,steps,uncertain}
         };
         let origin=describe(body.pose(),0);
         // Keep the movement budget independent of the planning horizon. Allow
@@ -299,8 +320,8 @@ impl SimState {
         reachable.sort_by_key(|((p,h),cost)|(*cost,p.x,p.z,*h));
         let poses:Vec<_>=reachable.into_iter().map(|((p,h),cost)|describe(BodyPose::at(p,HexHeading::ALL[h]),cost))
             .filter(|p|p.steps<=step_budget||!p.uncertain).collect();
-        let destinations=footprint_destinations(&poses,origin.heading);
-        Ok(ReachabilityPreview{origin,movement_range,step_budget,poses,destinations})
+        let destinations=footprint_destinations(&poses,&geometry,origin.heading);
+        Ok(ReachabilityPreview{origin,movement_range,step_budget,geometry,poses,destinations})
     }
 
     pub(crate) fn preview_salvage_approach(&self,request:&SalvageApproachRequest)->Result<Option<SalvageApproach>,&'static str>{
