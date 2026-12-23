@@ -199,23 +199,37 @@ impl FormationBody {
     /// discrete 60-degree poses only; continuous external sweeps must be
     /// validated before enabling live campaign resolution.
     pub(super) fn transition_fits(&self,grid:&Grid,from:BodyPose,to:BodyPose,blocked:&HashSet<CubeCoord>)->bool{
+        Self::transition_fits_with(from,to,|pose|self.fits(grid,pose,blocked))
+    }
+    fn transition_fits_with(from:BodyPose,to:BodyPose,fits:impl Fn(BodyPose)->bool)->bool{
         if HexHeading::from_step(&from.anchor(),&to.anchor())!=Some(to.heading){return false;}
         rotation_path(from.heading,to.heading).into_iter().all(|heading|
-            self.fits(grid,BodyPose{position:from.position,heading},blocked))
-            &&self.fits(grid,to,blocked)
+            fits(BodyPose{position:from.position,heading}))
+            &&fits(to)
     }
-    // Same deterministic pose search as the live resolver, with a different
-    // geometry adapter. A route refers only to body poses, never member paths.
+    // Search-local only: blockers and body geometry are immutable for the
+    // lifetime of this predicate. Single-cell bodies avoid hash overhead.
+    fn search_fits<'a>(&'a self,grid:&'a Grid,blocked:&'a HashSet<CubeCoord>)->impl Fn(BodyPose)->bool+'a {
+        let cache=std::cell::RefCell::new(std::collections::HashMap::new());
+        let memoise=self.geometry.occupied_offsets.iter().any(|cells|cells.len()>1);
+        move |pose|{
+            if !memoise{return self.fits(grid,pose,blocked);}
+            *cache.borrow_mut().entry((pose.anchor(),heading_index(pose.heading)))
+                .or_insert_with(||self.fits(grid,pose,blocked))
+        }
+    }
     pub(super) fn search(&self,grid:&Grid,blocked:&HashSet<CubeCoord>,targets:&[CubeCoord])
         ->(std::collections::HashMap<CubeCoord,usize>,std::collections::HashMap<super::navigation::Pose,super::navigation::Pose>){
+        let fits=self.search_fits(grid,blocked);
         super::navigation::search_poses_with(grid,self.pose.anchor(),heading_index(self.pose.heading),targets,
-            |p|self.fits_any(grid,p,blocked),
-            |a,h,b,k|self.transition_fits(grid,BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),blocked))
+            |p|HexHeading::ALL.into_iter().any(|h|fits(BodyPose::at(p,h))),
+            |a,h,b,k|Self::transition_fits_with(BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),&fits))
     }
     pub(super) fn reachable_poses(&self,grid:&Grid,blocked:&HashSet<CubeCoord>,budget:u32)
         ->std::collections::HashMap<super::navigation::Pose,u32>{
+        let fits=self.search_fits(grid,blocked);
         super::navigation::reachable_poses_with(grid,self.pose.anchor(),heading_index(self.pose.heading),budget,
-            |a,h,b,k|self.transition_fits(grid,BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),blocked))
+            |a,h,b,k|Self::transition_fits_with(BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),&fits))
     }
     pub(super) fn route_from_search(&self,target:CubeCoord,arrivals:&std::collections::HashMap<CubeCoord,usize>,
         previous:&std::collections::HashMap<super::navigation::Pose,super::navigation::Pose>)->Option<Vec<BodyPose>>{
@@ -512,6 +526,13 @@ fn singleton_body_preserves_initial_pose_and_checks_transitions() {
             let reachable=body.reachable_poses(&grid,&empty,2);
             assert!(reachable.values().all(|&cost|cost<=2));
             assert_eq!(reachable,body.reachable_poses(&grid,&empty,2));
+            let uncached=super::navigation::reachable_poses_with(&grid,pivot,heading_index(heading),2,
+                |a,h,b,k|body.transition_fits(&grid,BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),&empty));
+            assert_eq!(reachable,uncached);
+            let blockers=HashSet::from([CubeCoord::new(pivot.x+3,pivot.y-3,pivot.z)]);
+            let uncached=super::navigation::reachable_poses_with(&grid,pivot,heading_index(heading),4,
+                |a,h,b,k|body.transition_fits(&grid,BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),&blockers));
+            assert_eq!(body.reachable_poses(&grid,&blockers,4),uncached);
             for (&(target,_),&cost) in &reachable {
                 let (arrivals,previous)=body.search(&grid,&empty,&[target]);
                 let route=body.route_from_search(target,&arrivals,&previous).unwrap();
