@@ -5,7 +5,7 @@ import { hullCentre } from "./spatial";
 import type { MovementCell, MovementUnit } from "./movement-trails";
 import type { PlannedRoute } from "./formation-orders";
 
-export const MOVE_STEP_MS = 250;
+export const MOVE_STEP_MS = 500;
 export const COVERAGE_FADE_MS = 180;
 export type MovementStep = {
     type: "unit_moved"; unit_id: number; from: MovementCell; to: MovementCell;
