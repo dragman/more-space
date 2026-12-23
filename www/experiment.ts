@@ -59,14 +59,12 @@ const capitalShipId=campaign?.deployment?.capital_ship_id;
 const visualLoadout=(unit:Unit)=>unit.loadout===undefined?undefined:Object.fromEntries(Object.entries(unit.loadout).filter(([,kind])=>kind!==undefined).map(([key,kind])=>[key,{kind:kind!}]));
 const visualHull=(unit:Unit)=>capitalShipId!==undefined&&deploymentNames.get(unit.id)===capitalShipId
  ? "capital" : unit.archetype;
-let queueMode=false;
 let extractionOrders:ExtractionOrder[]=[];
 let lootOrders:LootOrder[]=[];
 type LootApproach={unitIds:number[];unitId:number;containerId:number;cellId:string;failedTarget?:string};
 let lootApproaches:LootApproach[]=[];
 let lootNotice="";
 hover.textContent="";
-document.getElementById("queueBtn")?.setAttribute("aria-pressed","false");
 const element=(id:string)=>document.getElementById(id);
 const setText=(id:string,text:string)=>{const e=element(id);if(e)e.textContent=text;};
 const disable=(id:string,value:boolean)=>{const e=element(id) as HTMLButtonElement|null;if(e)e.disabled=value;};
@@ -222,9 +220,13 @@ function clearBodyGhost(){
  for(const root of ghostRoots)root.dispose(false,false);
  ghostRoots=[];ghostMaterial?.dispose();ghostMaterial=undefined;ghostPoseIndex=undefined;
 }
+function destinationPoseIndex(cell:Cell|undefined){
+ if(!cell||playback||!orderable(cell)||friendlyAtCell(cell.id)|| (visible.has(cell.id)&&log.loot.some(l=>!l.claimed&&l.pos.id===cell.id)))return undefined;
+ return reachabilityCache?.response?.destinations.find(d=>d.cell.id===cell.id)?.pose_indices[0];
+}
 function showBodyGhost(cell:Cell|undefined){
  const response=reachabilityCache?.response;
- const index=cell&&!playback&&!friendlyAtCell(cell.id)?response?.destinations.find(d=>d.cell.id===cell.id)?.pose_indices[0]:undefined;
+ const index=destinationPoseIndex(cell);
  if(index===ghostPoseIndex)return;
  clearBodyGhost();
  if(index===undefined||!response)return;
@@ -334,7 +336,7 @@ function updateOrders(){
  if(chosen!==undefined)canvas.dataset.order=chosen;else delete canvas.dataset.order;
  button("endTurn").disabled=playback!==null||!friendly().length||(!campaign&&queued.length===0)||Boolean(campaign?.deployment?.ready);
  disable("holdBtn",!!playback||!(campaign?selectedIds.some(id=>!!groupOrders.forUnit(id)):orders.has(selected)));
- disable("queueBtn",!!playback||!friendly().length);disable("multiSelect",!!playback);
+ disable("multiSelect",!!playback);
  disable("abandonBtn",!!playback);
  if(campaign){
   const touched=extractionGroupZone(selectedUnits(),zones);
@@ -564,24 +566,28 @@ function cancelLootApproaches(ids:readonly number[]){
  for(const a of cancelled)groupOrders.cancel(a.unitIds);
  lootApproaches=lootApproaches.filter(a=>!cancelled.includes(a));
 }
-function issueDestination(c:Cell,append:boolean){
+function issueDestination(c:Cell){
  clearDrill(true);lastActivation=undefined;
  if(!selectedIds.length)return;
  if(campaign&&!orderable(c)){status.textContent="Manoeuvre clearance · select a destination inside the boundary";return;}
  if(campaign){
-  const current=groupOrders.get(selectedIds)?.targets??[];
-  const cancelling=!append&&current.length===1&&current[0]===c.id;
+  const queued=groupOrders.get(selectedIds);
+  const index=destinationPoseIndex(c);
+  const pose=index===undefined?undefined:reachabilityCache?.response?.poses[index];
+  const target=pose?.pivot.id??c.id,arrivalHeading=pose?.heading;
+  const current=queued?.targets??[];
+  const cancelling=current.length===1&&current[0]===target&&queued?.arrivalHeading===arrivalHeading;
   if(!cancelling){
-   const targets=append?(current.at(-1)===c.id?current:[...current,c.id]):[c.id];
+   const targets=[target];
    try{
-    const preview=campaign.previewRoute({unitIds:[...selectedIds],targets});
+    const preview=campaign.previewRoute({unitIds:[...selectedIds],targets,arrivalHeading});
     if(routeSummary(preview).blocked){status.textContent="Destination unreachable";return;}
    }catch{status.textContent="Destination unreachable";return;}
   }
   cancelLootApproaches(selectedIds);
   lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));
   extractionOrders=extractionOrders.filter(o=>!o.start||!o.unit_ids.some(id=>selectedIds.includes(id))||groupKey(o.unit_ids)===groupKey(selectedIds));
-  groupOrders.issue(selectedIds,c.id,append);multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
+  groupOrders.issue(selectedIds,target,false,arrivalHeading);multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
  else {const queue=orders.get(selected)??[];if(queue.length===1&&queue[0]===c.id)orders.delete(selected);else orders.set(selected,[c.id]);}
  updateOrders();selectionStatus();
 }
@@ -911,7 +917,7 @@ canvas.addEventListener("pointerup",e=>{
  if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
  if(Math.hypot(start.x-e.clientX,start.y-e.clientY)<6){
   const cell=pick(e.clientX,e.clientY),u=cell&&friendlyAtCell(cell.id);
-  if(u)toggleMember(u.id);else if(cell&&!queueSalvage(cell))issueDestination(cell,true);return;
+  if(u)toggleMember(u.id);else if(cell&&!queueSalvage(cell))issueDestination(cell);return;
  }
  const rect=canvas.getBoundingClientRect(),left=Math.min(start.x,e.clientX),right=Math.max(start.x,e.clientX),top=Math.min(start.y,e.clientY),bottom=Math.max(start.y,e.clientY);
  const ids=friendly().filter(u=>{
@@ -984,7 +990,7 @@ canvas.addEventListener("pointerup",e=>{
  // Any canonical occupied tile selects its ship, even in waypoint mode.
  if(u){if(multiSelect||e.shiftKey)toggleMember(u.id);else activateShip(u.id);return;}
  if(queueSalvage(c))return;
- issueDestination(c,queueMode||e.shiftKey);
+ issueDestination(c);
 },{signal});
 const cameraKeys=new Set<string>();
 const movementKeys=new Set(["w","a","s","d","q","e"]);
@@ -1027,7 +1033,7 @@ if(element("multiSelect"))button("multiSelect").onclick=()=>{clearDrill();multiS
 if(element("scout"))button("scout").onclick=()=>focus(1);
 if(element("dread"))button("dread").onclick=()=>focus(2);
 if(element("holdBtn"))button("holdBtn").onclick=()=>{if(!playback)cancelSelectionOrders();};
-if(element("queueBtn"))button("queueBtn").onclick=()=>{if(!playback){queueMode=!queueMode;button("queueBtn").setAttribute("aria-pressed",String(queueMode));}};
+
 if(element("fleetToggleBtn"))button("fleetToggleBtn").onclick=()=>setFleetOpen(!!fleetPanel?.hidden);
 if(campaign)setFleetOpen(false);
 button("overview").onclick=()=>{cam.target.set(0,0,0);cam.radius=campaign?maxZoom:100;};
@@ -1154,7 +1160,7 @@ function advanceTurn(){
  clearAuto();
  if(campaign){
   const blocked=groupOrders.values().filter(g=>{
-   try{return campaign.previewRoute({unitIds:g.unitIds,targets:g.targets.slice(0,1)}).legs[0]?.steps==null;}
+   try{return campaign.previewRoute({unitIds:g.unitIds,targets:g.targets.slice(0,1),arrivalHeading:g.arrivalHeading}).legs[0]?.steps==null;}
    catch{return true;}
   });
   if(blocked.length){
@@ -1376,7 +1382,7 @@ engine.runRenderLoop(()=>{
 window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
  clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();activityHud?.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
- for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","queueBtn","chargeBtn","cancelChargeBtn","fleetToggleBtn","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
+ for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","chargeBtn","cancelChargeBtn","fleetToggleBtn","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
 async function boot(){

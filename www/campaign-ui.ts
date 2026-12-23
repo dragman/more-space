@@ -222,7 +222,7 @@ export class CampaignUI {
         return unwrap<ReachabilityPreview>(campaign_preview_reachability(JSON.stringify({unit_ids:ids})));
     }
     previewRoute(group:GroupQueue):RoutePreview {
-        return unwrap<RoutePreview>(campaign_preview_route(JSON.stringify({unit_ids:group.unitIds,targets:group.targets.map(Number)})));
+        return unwrap<RoutePreview>(campaign_preview_route(JSON.stringify({unit_ids:group.unitIds,targets:group.targets.map(Number),arrival_heading:group.arrivalHeading})));
     }
     previewSalvageApproach(ids:number[],target:string):SalvageApproach|null {
         return unwrap<SalvageApproach|null>(campaign_preview_salvage_approach(JSON.stringify({unit_ids:ids,target_cell_id:Number(target)})));
