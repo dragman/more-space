@@ -1376,9 +1376,25 @@ fn reachability_response_matches_route_budget_and_member_geometry() {
         assert_eq!(pose.members[0].unit_id,1);
         assert!(!pose.members[0].occupied_cells.is_empty());
     }
+    for destination in &result.destinations {
+        assert!(!destination.pose_indices.is_empty());
+        let mut last=0;
+        for &index in &destination.pose_indices {
+            let pose=&result.poses[index as usize];
+            assert!(pose.steps>0 && pose.steps>=last);
+            last=pose.steps;
+            assert!(pose.members.iter().any(|m|m.occupied_cells.iter().any(|c|c.id==destination.cell.id)));
+        }
+    }
+    for (index,pose) in result.poses.iter().enumerate().filter(|(_,p)|p.steps>0) {
+        for cell in pose.members.iter().flat_map(|m|m.occupied_cells.iter()) {
+            assert!(result.destinations.iter().any(|d|d.cell.id==cell.id&&d.pose_indices.contains(&(index as u32))));
+        }
+    }
     sim.units[0].stats.movement_range=0;
     let hold=sim.preview_reachability(&request).unwrap();
     assert_eq!(hold.step_budget,0);
+    assert!(hold.destinations.is_empty());
     assert_eq!(hold.poses.len(),1);
     assert_eq!(hold.poses[0].pivot.id,hold.origin.pivot.id);
     assert!(sim.preview_reachability(&ReachabilityRequest{unit_ids:vec![1,1]}).is_err());
