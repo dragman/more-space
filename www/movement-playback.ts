@@ -5,7 +5,7 @@ import { hullCentre } from "./spatial";
 import type { MovementCell, MovementUnit } from "./movement-trails";
 import type { PlannedRoute } from "./formation-orders";
 
-export const MOVE_STEP_MS = 250;
+export const MOVE_STEP_MS = 500;
 export const COVERAGE_FADE_MS = 180;
 export type MovementStep = {
     type: "unit_moved"; unit_id: number; from: MovementCell; to: MovementCell;
@@ -72,8 +72,8 @@ export function movementDuration(tracks: readonly MovementTrack[], stepMs=MOVE_S
 // these parameters. Scouts can settle their heading earlier; larger ships
 // carry a broader arc and take longer to reorient.
 export const MOTION_STYLE = {
-    scout: { curve: 1.25, corner: .75, turn: .2, pace: 1, bank: .55 },
-    dreadnaught: { curve: 1.85, corner: 1, turn: 0, pace: 1.55, bank: .28 },
+    scout: { curve: 1.25, corner: .75, turn: .2, pace: 1, bank: .25 },
+    dreadnaught: { curve: 1.85, corner: 1, turn: 0, pace: 1.55, bank: .12 },
 } as const;
 
 type Vec = { x:number; z:number };
@@ -231,7 +231,25 @@ function sampleFlight(track:MovementTrack,elapsedMs:number,stepMs:number,cruisin
         const t=Math.max(0,elapsedMs)/trackDuration(track,stepMs);
         return sampleCurve({...track,steps:[endToEnd]},0,Math.min(1,t),cruising,stepMs);
     }
-    return sampleCurve(track,segment.index,segment.fraction,cruising,stepMs);
+    const {index,fraction}=segment;
+    const sample=sampleCurve(track,index,fraction,cruising,stepMs);
+    // Crossfade the bank across moving joins, using equal time windows
+    // on both sides even when the segment durations differ.
+    const duration=movementStepDuration(track,index,stepMs);
+    for(const left of [index-1,index]){
+        if(left<0||left+1>=track.steps.length)continue;
+        if(length(chord(track.steps[left]))<1e-9||length(chord(track.steps[left+1]))<1e-9)continue;
+        const before=movementStepDuration(track,left,stepMs);
+        const after=movementStepDuration(track,left+1,stepMs);
+        const window=.22*Math.min(before,after);
+        const offset=index===left?(fraction-1)*duration:fraction*duration;
+        if(Math.abs(offset)>window)continue;
+        const a=sampleCurve(track,left,1-window/before,cruising,stepMs).bank;
+        const b=sampleCurve(track,left+1,window/after,cruising,stepMs).bank;
+        const weight=smooth((offset+window)/(2*window));
+        return {...sample,bank:a+(b-a)*weight};
+    }
+    return sample;
 }
 
 // Both samplers return the visual hull centre, never the simulation anchor.

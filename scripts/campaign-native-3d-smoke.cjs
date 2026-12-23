@@ -91,6 +91,8 @@ async function shortExtractionSeed(){
   assert.ok(Number.isFinite(duration)&&duration>0);
   assert.equal(duration,Math.max(...times.map(t=>t.duration)),"playback waits for the longest ship animation");
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="1"&&document.querySelector("#scene").dataset.playing==="false",null,{timeout:45000});
+  // The playback contract is covered above; skip animation for the remaining lifecycle checks.
+  await page.emulateMedia({reducedMotion:"reduce"});
   assert.equal(await page.locator("#settleBtn").isVisible(),false);
   assert.equal(await page.locator("#chargeBtn").isEnabled(),true);
   await page.locator("#chargeBtn").click();
