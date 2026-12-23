@@ -1363,11 +1363,11 @@ fn reachability_response_matches_route_budget_and_member_geometry() {
     sim.units.retain(|u|u.team_id==0);
     sim.units[0].stats.movement_range=2;
     let request=ReachabilityRequest{unit_ids:vec![1]};
-    let result=sim.preview_reachability(&request).unwrap();
+    let result=sim.preview_reachability_with_horizon(&request,0,false).unwrap();
     assert_eq!(result.step_budget,movement_steps(2) as u32);
     assert!(result.poses.iter().any(|p|p.steps>0));
     assert_eq!(serde_json::to_value(&result).unwrap(),
-        serde_json::to_value(sim.preview_reachability(&request).unwrap()).unwrap());
+        serde_json::to_value(sim.preview_reachability_with_horizon(&request,0,false).unwrap()).unwrap());
     for pose in &result.poses {
         assert!(pose.steps<=result.step_budget);
         let route=sim.preview_route(&RouteRequest{arrival_heading:None,unit_ids:vec![1],targets:vec![pack_id(pose.pivot.q,pose.pivot.r)]}).unwrap();
@@ -1393,7 +1393,7 @@ fn reachability_response_matches_route_budget_and_member_geometry() {
         }
     }
     sim.units[0].stats.movement_range=0;
-    let hold=sim.preview_reachability(&request).unwrap();
+    let hold=sim.preview_reachability_with_horizon(&request,0,false).unwrap();
     assert_eq!(hold.step_budget,0);
     assert!(hold.destinations.is_empty());
     assert_eq!(hold.poses.len(),1);
@@ -1413,23 +1413,23 @@ fn reachability_is_independent_of_hidden_enemy_positions() {
     let near_id=pack_id(near.x,near.z).to_string();
     sim.units[1].pos=far;
     assert!(!sim.is_directly_visible(0,far));
-    let baseline=sim.preview_reachability(&request).unwrap();
+    let baseline=sim.preview_reachability_with_horizon(&request,0,false).unwrap();
     assert!(baseline.poses.iter().any(|p|p.pivot.id==near_id));
     sim.units[1].pos=near;
     assert!(!sim.is_directly_visible(0,near));
     assert!(sim.movement_blockers(&[1],BlockerKnowledge::Actual).contains(&near));
     assert_eq!(serde_json::to_value(&baseline).unwrap(),
-        serde_json::to_value(sim.preview_reachability(&request).unwrap()).unwrap(),
+        serde_json::to_value(sim.preview_reachability_with_horizon(&request,0,false).unwrap()).unwrap(),
         "hidden enemy occupancy must not change any reachability response field");
 
     // Compare again with identical sensor coverage, now sufficient to see
     // the nearby enemy. A visible blocker must actually remove poses.
     sim.units[0].stats.scan_range=5;
     assert!(sim.is_directly_visible(0,near));
-    let blocked=sim.preview_reachability(&request).unwrap();
+    let blocked=sim.preview_reachability_with_horizon(&request,0,false).unwrap();
     assert!(!blocked.poses.iter().any(|p|p.pivot.id==near_id));
     sim.units[1].pos=far;
-    let clear=sim.preview_reachability(&request).unwrap();
+    let clear=sim.preview_reachability_with_horizon(&request,0,false).unwrap();
     assert!(clear.poses.iter().any(|p|p.pivot.id==near_id));
 }
 
@@ -1460,7 +1460,7 @@ fn visible_planning_extends_reachability_without_changing_turn_budget() {
     sim.units[0].stats.movement_range=1;
     sim.units[0].stats.scan_range=5;
     let request=ReachabilityRequest{unit_ids:vec![1]};
-    let immediate=sim.preview_reachability(&request).unwrap();
+    let immediate=sim.preview_reachability_with_horizon(&request,0,false).unwrap();
     let extended=sim.preview_reachability_with_horizon(&request,0,true).unwrap();
     assert_eq!(immediate.step_budget,extended.step_budget);
     assert!(extended.poses.iter().any(|p|p.steps>extended.step_budget));
