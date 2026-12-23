@@ -19,7 +19,10 @@ const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,JSON.stringify(r))
  assert.deepEqual(reach,unwrap(wasm.campaign_preview_reachability(request)));
  assert.ok(reach.poses.some(p=>p.steps>0));
  assert.ok(reach.poses.every(p=>p.steps<=reach.step_budget));
- assert.equal(reach.origin.members[0].unit_id,capital.id);
+ const geometry=reach.geometry.find(g=>g.heading===reach.origin.heading);
+ assert.equal(geometry.members[0].unit_id,capital.id);
+ assert.deepEqual(geometry.members[0].occupied_cells.map(c=>[c.q+reach.origin.pivot.q,c.r+reach.origin.pivot.r]).sort(),
+  capital.occupied_cells.map(c=>[c.q,c.r]).sort());
  assert.equal(JSON.parse(wasm.campaign_preview_reachability('{"unit_ids":[]}')).ok,false);
 }
 // Occupancy changes can shift combat outcomes for a fixed deployment seed.
