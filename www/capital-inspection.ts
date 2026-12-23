@@ -1,6 +1,6 @@
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
-import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, MeshBuilder, Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, MeshBuilder, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import { ShipModels, type VisualLoadout } from "./ship-models";
 
 export class CapitalInspection {
@@ -15,6 +15,11 @@ export class CapitalInspection {
     private archetype="";
     private loadout?:VisualLoadout;
     private loadoutKey:string|undefined;
+    private escorts: {id:number;archetype:string;modules:VisualLoadout}[]=[];
+    private escortRoots:TransformNode[]=[];
+    private escortKey="";
+    private focusedId:number|null=null;
+    private flight?:{from:Vector3;to:Vector3;radius:number;endRadius:number;elapsed:number};
     constructor() {
         this.canvas.id="capitalInspection";
         this.canvas.setAttribute("aria-label","3D ship inspection: drag to orbit, scroll or pinch to zoom");
@@ -22,7 +27,51 @@ export class CapitalInspection {
         this.engine=new Engine(this.canvas,true,{stencil:true});
         this.engine.setHardwareScalingLevel(Math.max(1,window.devicePixelRatio/1.5));
         this.scene=new Scene(this.engine);
-        this.scene.clearColor=new Color4(.025,.045,.065,1);
+        this.scene.clearColor=new Color4(.012,.022,.055,1);
+        const hyperspace=MeshBuilder.CreateSphere("hyperspace",{diameter:240,segments:32},this.scene);
+        hyperspace.isPickable=false;
+        const warp=new ShaderMaterial("warp",this.scene,{
+            vertexSource:`
+                precision highp float;
+                attribute vec3 position;
+                uniform mat4 worldViewProjection;
+                varying vec3 direction;
+                void main(){direction=position;gl_Position=worldViewProjection*vec4(position,1.0);}
+            `,
+            fragmentSource:`
+                precision highp float;
+                varying vec3 direction;
+                uniform float time;
+                float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+                float noise(vec3 p){
+                    vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
+                    return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),
+                                   mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+                               mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),
+                                   mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
+                }
+                void main(){
+                    vec3 d=normalize(direction);
+                    vec3 p=d*vec3(70.0,70.0,3.0);
+                    float a=noise(p+vec3(0,0,time*5.0));
+                    float b=noise(p*2.1+vec3(0,0,time*9.0));
+                    float streak=pow(a,12.0)*2.8+pow(b,17.0)*4.0;
+                    float haze=noise(d*vec3(5.0,5.0,1.0)+vec3(0,0,time*.35));
+                    vec3 colour=vec3(.012,.018,.065)+haze*vec3(.035,.065,.17);
+                    colour+=streak*vec3(.38,.75,1.0);
+                    gl_FragColor=vec4(colour,1.0);
+                }
+            `
+        },{attributes:["position"],uniforms:["worldViewProjection","time"]});
+        warp.backFaceCulling=false;warp.disableDepthWrite=true;
+        hyperspace.material=warp;hyperspace.infiniteDistance=true;hyperspace.renderingGroupId=0;
+        let warpTime=0;
+        const animateWarp=!matchMedia("(prefers-reduced-motion: reduce)").matches&&new URLSearchParams(location.search).get("test")!=="1";
+        warp.setFloat("time",0);
+        this.scene.onBeforeRenderObservable.add(()=>{
+            if(animateWarp)warpTime+=Math.min(this.engine.getDeltaTime(),50)/1000;
+            warp.setFloat("time",warpTime);
+        });
         this.camera=new ArcRotateCamera("inspection",Math.PI*.72,Math.PI*.34,7,Vector3.Zero(),this.scene);
         this.camera.lowerBetaLimit=.12;this.camera.upperBetaLimit=Math.PI-.12;
         this.camera.panningSensibility=0;this.camera.wheelDeltaPercentage=.09;
@@ -35,8 +84,8 @@ export class CapitalInspection {
         this.models=new ShipModels(this.scene);
         this.resizeObserver=new ResizeObserver(()=>{if(!this.disposed)this.engine.resize();});
         this.resizeObserver.observe(this.canvas);
-        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected)this.scene.render();});
-        void this.models.load().then(()=>{if(!this.disposed)this.show(this.archetype,this.loadout,true);});
+        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){this.advanceCamera();this.scene.render();}});
+        void this.models.load().then(()=>{if(!this.disposed){this.show(this.archetype,this.loadout,true);this.renderEscorts();this.updateModelMarker();}});
     }
     show(archetype:string,loadout?:VisualLoadout,force=false) {
         const key=JSON.stringify(loadout);
@@ -46,7 +95,7 @@ export class CapitalInspection {
         this.loadoutKey=key;
         this.archetype=archetype;
         for(const child of this.root.getChildren())child.dispose();
-        this.root.scaling.setAll(archetype==="capital"?4:1);
+        this.root.scaling.setAll(archetype==="capital"?6:1);
         const loaded=this.models.attach(this.root,archetype,true,undefined,loadout);
         this.canvas.dataset.model=loaded?archetype:"placeholder";
         if(!loaded){
@@ -56,10 +105,60 @@ export class CapitalInspection {
             const material=new StandardMaterial("inspection-fallback",this.scene);
             material.diffuseColor=new Color3(.38,.50,.62);keel.material=material;
         }
-        if(!force&&changedHull)this.reset();
+        if(!force&&changedHull){this.reset();this.renderEscorts();}
+    }
+    showFleet(escorts:{id:number;archetype:string;modules:VisualLoadout}[]){
+        const key=JSON.stringify(escorts);
+        if(key===this.escortKey)return;
+        this.escortKey=key;this.escorts=escorts;this.renderEscorts();this.updateModelMarker();
+    }
+    private renderEscorts(){
+        for(const root of this.escortRoots)root.dispose();
+        this.escortRoots=[];
+        if(this.archetype!=="capital")return;
+        this.escorts.forEach((ship,i)=>{
+            const root=new TransformNode("escort-"+ship.id,this.scene);
+            const side=i%2===0?-1:1;
+            const rank=Math.floor(i/2);
+            root.position.set(side*(9+rank*3),-1.5,5+rank*5);
+            root.scaling.setAll(ship.archetype==="scout"?.7:1);
+            if(this.models.attach(root,ship.archetype,true,undefined,ship.modules))this.escortRoots.push(root);
+            else root.dispose();
+        });
+    }
+    focus(id:number|null){
+        if(this.focusedId===id)return;
+        this.focusedId=id;this.updateModelMarker();this.flyToFocus();
+    }
+    private updateModelMarker(){
+        if(this.focusedId===null){this.canvas.dataset.model=this.root.metadata?.shipModel??"placeholder";return;}
+        const ship=this.escorts.find(s=>s.id===this.focusedId);
+        this.canvas.dataset.model=this.escortRoots.some(r=>r.name==="escort-"+this.focusedId)?ship!.archetype:"placeholder";
+    }
+    private flyToFocus(){
+        const i=this.escorts.findIndex(s=>s.id===this.focusedId);
+        const rank=Math.floor(i/2);
+        const target=i<0?Vector3.Zero():new Vector3((i%2===0?-1:1)*(9+rank*3),-1.5,5+rank*5);
+        const radius=i<0?42:this.escorts[i].archetype==="scout"?3:7;
+        this.camera.lowerRadiusLimit=2;this.camera.upperRadiusLimit=84;
+        this.camera.inertialRadiusOffset=0;
+        if(matchMedia("(prefers-reduced-motion: reduce)").matches||new URLSearchParams(location.search).get("test")==="1"){
+            this.flight=undefined;this.camera.target.copyFrom(target);this.camera.radius=radius;return;
+        }
+        this.flight={from:this.camera.target.clone(),to:target,radius:this.camera.radius,endRadius:radius,elapsed:0};
+    }
+    private advanceCamera(){
+        const f=this.flight;if(!f)return;
+        f.elapsed+=Math.min(this.engine.getDeltaTime(),50);
+        const t=Math.min(1,f.elapsed/700),e=t*t*(3-2*t);
+        this.camera.target.copyFrom(Vector3.Lerp(f.from,f.to,e));
+        this.camera.radius=f.radius+(f.endRadius-f.radius)*e;
+        if(t===1)this.flight=undefined;
     }
     reset(){
-        const scale=this.archetype==="capital"?4:1;
+        if(this.archetype==="capital"&&this.focusedId!==null){this.flyToFocus();return;}
+        this.flight=undefined;
+        const scale=this.archetype==="capital"?6:1;
         this.camera.setTarget(Vector3.Zero());
         this.camera.alpha=Math.PI*.72;
         this.camera.beta=Math.PI*.34;

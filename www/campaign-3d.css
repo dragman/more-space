@@ -156,3 +156,12 @@ body[data-native-campaign] #modeBtn{min-width:44px;width:44px;font-size:20px;lin
 .capital-controls #allInBtn:hover{background:#662a33;border-color:#ff9d9d}
 .fleet-card details summary{cursor:pointer;color:var(--muted);padding:6px}
 @media(max-width:680px){#campaignPanel{padding:12px}#campaignPanel .capital-bridge{grid-template-columns:1fr}.capital-viewport,#capitalInspection{min-height:235px;height:235px}.capital-controls{padding:12px;gap:6px}.capital-controls #deployBtn,.capital-controls #allInBtn{min-height:42px}}
+
+/* Hangar: the existing inspection canvas fills the viewport behind the controls.
+   Keep the original layout space for orbit input and the no-WebGL fallback. */
+body[data-native-campaign] #campaignPanel{position:relative;isolation:isolate}
+body[data-native-campaign] .capital-viewport:has(#capitalInspection){position:static;border-color:transparent;background:none;overflow:visible;pointer-events:none}
+body[data-native-campaign] #capitalInspection{position:fixed;inset:0;width:100vw;height:100dvh;min-height:0;z-index:-1;pointer-events:auto}
+body[data-native-campaign] .capital-viewport:has(#capitalInspection) .inspection-caption{position:relative;inset:auto;pointer-events:none}
+body[data-native-campaign] .capital-controls,body[data-native-campaign] #campaignPanel .fleet-card,body[data-native-campaign] #campaignPanel .fitting-panel{background:#101a2ae6}
+body[data-native-campaign] #campaignPanel .campaign-header,body[data-native-campaign] #campaignPanel .hangar-account,body[data-native-campaign] #campaignMessage{ text-shadow:0 1px 4px #000}
