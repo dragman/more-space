@@ -225,6 +225,15 @@ impl FormationBody {
             |p|HexHeading::ALL.into_iter().any(|h|fits(BodyPose::at(p,h))),
             |a,h,b,k|Self::transition_fits_with(BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),&fits))
     }
+    pub(super) fn route_to_pose(&self,grid:&Grid,blocked:&HashSet<CubeCoord>,target:BodyPose)->Option<Vec<BodyPose>>{
+        let fits=self.search_fits(grid,blocked);
+        if !grid.orderable(&target.anchor())||!fits(target){return None;}
+        super::navigation::search_exact_pose_with(grid,
+            (self.pose.anchor(),heading_index(self.pose.heading)),
+            (target.anchor(),heading_index(target.heading)),
+            |a,h,b,k|Self::transition_fits_with(BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),&fits))
+            .map(|route|route.into_iter().map(|(p,h)|BodyPose::at(p,HexHeading::ALL[h])).collect())
+    }
     pub(super) fn reachable_poses(&self,grid:&Grid,blocked:&HashSet<CubeCoord>,budget:u32)
         ->std::collections::HashMap<super::navigation::Pose,u32>{
         let fits=self.search_fits(grid,blocked);
@@ -533,7 +542,15 @@ fn singleton_body_preserves_initial_pose_and_checks_transitions() {
             let uncached=super::navigation::reachable_poses_with(&grid,pivot,heading_index(heading),4,
                 |a,h,b,k|body.transition_fits(&grid,BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),&blockers));
             assert_eq!(body.reachable_poses(&grid,&blockers,4),uncached);
-            for (&(target,_),&cost) in &reachable {
+            for (&(target,h),&cost) in &reachable {
+                if grid.orderable(&target){
+                    let goal=BodyPose::at(target,HexHeading::ALL[h]);
+                    let exact=body.route_to_pose(&grid,&empty,goal).unwrap();
+                    assert_eq!(exact.len(),cost as usize);
+                    assert_eq!(exact.last().copied().unwrap_or(body.pose()).heading,goal.heading);
+                    assert_eq!(exact.last().copied().unwrap_or(body.pose()).anchor(),target);
+                    assert!(body.route_to_pose(&grid,&HashSet::from([body.member_cells(goal)[0].2[0]]),goal).is_none());
+                }
                 let (arrivals,previous)=body.search(&grid,&empty,&[target]);
                 let route=body.route_from_search(target,&arrivals,&previous).unwrap();
                 assert!(route.len()<=cost as usize);

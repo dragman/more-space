@@ -118,7 +118,7 @@ pub(super) type Pose=(CubeCoord,usize);
 pub(super) fn search_poses_with(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:&[CubeCoord],
     fits_any:impl Fn(CubeCoord)->bool,transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)
     ->(HashMap<CubeCoord,usize>,HashMap<Pose,Pose>){
-    let (arrivals,previous,_)=traverse_poses(grid,origin,start_pose,Some(targets),None, fits_any,transition_fits);
+    let (arrivals,previous,_)=traverse_poses(grid,origin,start_pose,Some(targets),None,None, fits_any,transition_fits);
     (arrivals,previous)
 }
 
@@ -126,10 +126,26 @@ pub(super) fn search_poses_with(grid:&Grid,origin:CubeCoord,start_pose:usize,tar
 /// Return every arrival heading and its minimum step cost, including the start.
 pub(super) fn reachable_poses_with(grid:&Grid,origin:CubeCoord,start_pose:usize,budget:u32,
     transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)->HashMap<Pose,u32>{
-    traverse_poses(grid,origin,start_pose,None,Some(budget), |_|true,transition_fits).2
+    traverse_poses(grid,origin,start_pose,None,None,Some(budget), |_|true,transition_fits).2
 }
 
-fn traverse_poses(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:Option<&[CubeCoord]>,budget:Option<u32>,
+/// Find a route to one exact arrival pose, using the same traversal as
+/// ordinary routing and bounded reachability.
+pub(super) fn search_exact_pose_with(grid:&Grid,origin:Pose,target:Pose,
+    transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)->Option<Vec<Pose>>{
+    let (_,previous,costs)=traverse_poses(grid,origin.0,origin.1,None,Some(target),None, |_|true,transition_fits);
+    if !costs.contains_key(&target){return None;}
+    let mut node=target;
+    let mut route=Vec::new();
+    while node!=origin{
+        route.push(node);
+        node=*previous.get(&node)?;
+    }
+    route.reverse();
+    Some(route)
+}
+
+fn traverse_poses(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:Option<&[CubeCoord]>,exact:Option<Pose>,budget:Option<u32>,
     fits_any:impl Fn(CubeCoord)->bool,transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)
     ->(HashMap<CubeCoord,usize>,HashMap<Pose,Pose>,HashMap<Pose,u32>){
     let mut remaining=targets.map(|targets|targets.iter().copied()
@@ -141,6 +157,7 @@ fn traverse_poses(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:Option<&[
     let mut previous=HashMap::new();
     while remaining.as_ref().is_none_or(|r|!r.is_empty()){
         let Some((current,pose))=queue.pop_front() else{break;};
+        if exact==Some((current,pose)){break;}
         if let Some(remaining)=remaining.as_mut(){
             if remaining.remove(&current){
                 arrivals.insert(current,pose);
@@ -157,7 +174,7 @@ fn traverse_poses(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:Option<&[
             if costs.contains_key(&node)
                 ||!transition_fits(current,pose,next,next_pose){continue;}
             costs.insert(node,cost+1);
-            if targets.is_some(){previous.insert(node,(current,pose));}
+            if targets.is_some()||exact.is_some(){previous.insert(node,(current,pose));}
             queue.push_back(node);
         }
     }
