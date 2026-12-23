@@ -13,6 +13,7 @@ export class TacticalGridOverlay {
     private occupancy:Mesh[]=[];
     private selection:Mesh[]=[];
     private perception:Mesh[]=[];
+    private movementRange:Mesh[]=[];
     constructor(private scene:Scene,private world:ToWorld,private size:number){}
     private clear(items:Mesh[]){for(const mesh of items)mesh.dispose(false,true);items.length=0;}
     private ring(c:MovementCell,radius:number,y:number,offset=0){
@@ -173,7 +174,22 @@ export class TacticalGridOverlay {
         const mesh=CreateGreasedLine("formation-selection",{points:[...edges.values()]},{color:Color3.FromHexString("#D9F8FF"),width:.16},this.scene);
         mesh.isPickable=false;mesh.applyFog=false;this.selection.push(mesh);
     }
+    showMovementRange(cells:readonly MovementCell[]){
+        this.clear(this.movementRange);
+        const edges=new Map<string,Vector3[]>();
+        const key=(v:Vector3)=>Math.round(v.x*10000)+","+Math.round(v.z*10000);
+        for(const cell of cells){
+            const ring=this.ring(cell,this.size,.19);
+            for(let i=0;i<6;i++){
+                const from=ring[i],to=ring[i+1],id=[key(from),key(to)].sort().join("|");
+                if(edges.has(id))edges.delete(id);else edges.set(id,[from,to]);
+            }
+        }
+        if(!edges.size)return;
+        const mesh=CreateGreasedLine("movement-range",{points:[...edges.values()]},{color:Color3.FromHexString("#D4D99A"),width:.085},this.scene);
+        mesh.isPickable=false;mesh.applyFog=false;this.movementRange.push(mesh);
+    }
     movePerception(offset:Vector3){for(const mesh of this.perception)mesh.position.copyFrom(offset);}
-    beginMovement(preservePerception=false){if(!preservePerception)this.clear(this.perception);this.clear(this.occupancy);this.clear(this.selection);}
+    beginMovement(preservePerception=false){if(!preservePerception)this.clear(this.perception);this.clear(this.occupancy);this.clear(this.selection);this.clear(this.movementRange);}
     clearAll(){this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
 }
