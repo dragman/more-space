@@ -1502,3 +1502,54 @@ fn normalised_reachability_matches_body_geometry() {
         }
     }
 }
+
+#[test]
+#[ignore = "informational native release benchmark"]
+fn benchmark_visible_planning() {
+    use std::time::Instant;
+    for (name, hulls) in [
+        ("scout", vec![AiArchetype::Scout]),
+        ("capital", vec![AiArchetype::Capital]),
+        ("mixed", vec![AiArchetype::Capital,AiArchetype::Dreadnaught,AiArchetype::Scout,AiArchetype::Scout]),
+    ] {
+        for radius in [24,48,96] {
+            for scan in [4,8,16] {
+                let mut sim=make_test_state();
+                sim.grid=Grid::new(radius);
+                sim.units.retain(|u|u.id==1);
+                let template=sim.units[0].clone();
+                sim.units.clear();
+                for (i,&archetype) in hulls.iter().enumerate() {
+                    let mut unit=template.clone();
+                    unit.id=i as u32+1;
+                    unit.archetype=archetype;
+                    unit.hull_dimensions=archetype.hull_dimensions();
+                    unit.pos=CubeCoord::new(0,-(i as i32)*5,(i as i32)*5);
+                    unit.stats.movement_range=if name=="scout"{3}else{1};
+                    unit.stats.scan_range=scan;
+                    sim.units.push(unit);
+                }
+                let request=ReachabilityRequest{unit_ids:sim.units.iter().map(|u|u.id).collect()};
+                for extended in [false,true] {
+                    let mut compute=Vec::new();
+                    let mut serialise=Vec::new();
+                    let (mut bytes,mut poses,mut destinations)=(0,0,0);
+                    for _ in 0..7 {
+                        let start=Instant::now();
+                        let result=sim.preview_reachability_with_horizon(&request,0,extended).expect("benchmark body");
+                        compute.push(start.elapsed().as_nanos());
+                        poses=result.poses.len();
+                        destinations=result.destinations.len();
+                        let start=Instant::now();
+                        let json=serde_json::to_vec(&result).unwrap();
+                        serialise.push(start.elapsed().as_nanos());
+                        bytes=json.len();
+                        std::hint::black_box(json);
+                    }
+                    compute.sort_unstable();serialise.sort_unstable();
+                    println!("VISIBLE_BENCH {name} radius={radius} scan={scan} extended={extended} poses={poses} destinations={destinations} bytes={bytes} compute_us={:.3} serialise_us={:.3}",compute[3] as f64/1000.0,serialise[3] as f64/1000.0);
+                }
+            }
+        }
+    }
+}
