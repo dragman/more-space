@@ -18,6 +18,8 @@ export class CapitalInspection {
     private escorts: {id:number;archetype:string;modules:VisualLoadout}[]=[];
     private escortRoots:TransformNode[]=[];
     private escortKey="";
+    private focusedId:number|null=null;
+    private flight?:{from:Vector3;to:Vector3;radius:number;endRadius:number;elapsed:number};
     constructor() {
         this.canvas.id="capitalInspection";
         this.canvas.setAttribute("aria-label","3D ship inspection: drag to orbit, scroll or pinch to zoom");
@@ -51,8 +53,8 @@ export class CapitalInspection {
         this.models=new ShipModels(this.scene);
         this.resizeObserver=new ResizeObserver(()=>{if(!this.disposed)this.engine.resize();});
         this.resizeObserver.observe(this.canvas);
-        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected)this.scene.render();});
-        void this.models.load().then(()=>{if(!this.disposed){this.show(this.archetype,this.loadout,true);this.renderEscorts();}});
+        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){this.advanceCamera();this.scene.render();}});
+        void this.models.load().then(()=>{if(!this.disposed){this.show(this.archetype,this.loadout,true);this.renderEscorts();this.updateModelMarker();}});
     }
     show(archetype:string,loadout?:VisualLoadout,force=false) {
         const key=JSON.stringify(loadout);
@@ -77,7 +79,7 @@ export class CapitalInspection {
     showFleet(escorts:{id:number;archetype:string;modules:VisualLoadout}[]){
         const key=JSON.stringify(escorts);
         if(key===this.escortKey)return;
-        this.escortKey=key;this.escorts=escorts;this.renderEscorts();
+        this.escortKey=key;this.escorts=escorts;this.renderEscorts();this.updateModelMarker();
     }
     private renderEscorts(){
         for(const root of this.escortRoots)root.dispose();
@@ -93,7 +95,38 @@ export class CapitalInspection {
             else root.dispose();
         });
     }
+    focus(id:number|null){
+        if(this.focusedId===id)return;
+        this.focusedId=id;this.updateModelMarker();this.flyToFocus();
+    }
+    private updateModelMarker(){
+        if(this.focusedId===null){this.canvas.dataset.model=this.root.metadata?.shipModel??"placeholder";return;}
+        const ship=this.escorts.find(s=>s.id===this.focusedId);
+        this.canvas.dataset.model=this.escortRoots.some(r=>r.name==="escort-"+this.focusedId)?ship!.archetype:"placeholder";
+    }
+    private flyToFocus(){
+        const i=this.escorts.findIndex(s=>s.id===this.focusedId);
+        const rank=Math.floor(i/2);
+        const target=i<0?Vector3.Zero():new Vector3((i%2===0?-1:1)*(9+rank*3),-1.5,5+rank*5);
+        const radius=i<0?42:this.escorts[i].archetype==="scout"?3:7;
+        this.camera.lowerRadiusLimit=2;this.camera.upperRadiusLimit=84;
+        this.camera.inertialRadiusOffset=0;
+        if(matchMedia("(prefers-reduced-motion: reduce)").matches||new URLSearchParams(location.search).get("test")==="1"){
+            this.flight=undefined;this.camera.target.copyFrom(target);this.camera.radius=radius;return;
+        }
+        this.flight={from:this.camera.target.clone(),to:target,radius:this.camera.radius,endRadius:radius,elapsed:0};
+    }
+    private advanceCamera(){
+        const f=this.flight;if(!f)return;
+        f.elapsed+=Math.min(this.engine.getDeltaTime(),50);
+        const t=Math.min(1,f.elapsed/700),e=t*t*(3-2*t);
+        this.camera.target.copyFrom(Vector3.Lerp(f.from,f.to,e));
+        this.camera.radius=f.radius+(f.endRadius-f.radius)*e;
+        if(t===1)this.flight=undefined;
+    }
     reset(){
+        if(this.archetype==="capital"&&this.focusedId!==null){this.flyToFocus();return;}
+        this.flight=undefined;
         const scale=this.archetype==="capital"?6:1;
         this.camera.setTarget(Vector3.Zero());
         this.camera.alpha=Math.PI*.72;
