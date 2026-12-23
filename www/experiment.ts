@@ -216,6 +216,8 @@ let reachabilityCache:{snapshot:Log;key:string;response:ReturnType<CampaignUI["p
 let ghostRoots:TransformNode[]=[];
 let ghostMaterial:StandardMaterial|undefined;
 let ghostPoseIndex:number|undefined;
+let pendingTouchDestination:string|undefined;
+function clearTouchDestination(){pendingTouchDestination=undefined;delete canvas.dataset.pendingDestination;clearBodyGhost();}
 function clearBodyGhost(){
  for(const root of ghostRoots)root.dispose(false,false);
  ghostRoots=[];ghostMaterial?.dispose();ghostMaterial=undefined;ghostPoseIndex=undefined;
@@ -259,7 +261,7 @@ function updateMovementRange(members:readonly Unit[]){
   reachabilityCache={snapshot:log,key,response};
  }
  if(displayedReachability===reachabilityCache)return;
- clearBodyGhost();displayedReachability=reachabilityCache;
+ clearTouchDestination();displayedReachability=reachabilityCache;
  const cells=new Map<string,Cell>();
  const response=reachabilityCache.response;
  if(response?.poses.some(p=>p.steps>0)){
@@ -521,6 +523,7 @@ function invalidateTestTargets(){
 }
 function selectMembers(ids:readonly number[],primary?:number){
  if(playback)return;
+ clearTouchDestination();
  selectedIds=[...new Set(ids)].filter(id=>friendly().some(u=>u.id===id));
  selected=primary!==undefined&&selectedIds.includes(primary)?primary:selectedIds[0]??0;
  invalidateTestTargets();
@@ -889,11 +892,12 @@ if(element("modeBtn"))button("modeBtn").onclick=()=>{
  if(playback)return;
  if(!tactical){setTactical("Manual control");return;}
  if(engagementShips(log,visible).length){modeReason="Hostiles within tactical range";updateMode();return;}
- tactical=false;modeReason="";refreshModeGrid();
+ clearTouchDestination();tactical=false;modeReason="";refreshModeGrid();
  const readyLoot=progressLootApproaches(true);updateOrders();
  if(readyLoot)openLootPanel(readyLoot.cellId,readyLoot.unitId);
 };
 function cancelSelectionOrders(){
+ clearTouchDestination();
  if(campaign){cancelLootApproaches(selectedIds);groupOrders.cancel(selectedIds);lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));}else orders.delete(selected);
  updateOrders();selectionStatus();
 }
@@ -980,7 +984,7 @@ if(cameraPointers){
  };
 }
 canvas.addEventListener("pointermove",e=>{if(e.pointerType!=="touch")mark(pick(e.clientX,e.clientY));},{signal});
-canvas.addEventListener("pointerleave",()=>mark(undefined),{signal});
+canvas.addEventListener("pointerleave",e=>{if(e.pointerType!=="touch")mark(undefined);},{signal});
 canvas.addEventListener("pointerup",e=>{
  pointers.delete(e.pointerId);
  if(multiTouch){if(!pointers.size)multiTouch=false;down=undefined;return;}
@@ -988,8 +992,19 @@ canvas.addEventListener("pointerup",e=>{
  down=undefined;if(playback)return;const c=pick(e.clientX,e.clientY);if(!c)return;
  const u=friendlyAtCell(c.id);
  // Any canonical occupied tile selects its ship, even in waypoint mode.
- if(u){if(multiSelect||e.shiftKey)toggleMember(u.id);else activateShip(u.id);return;}
+ if(u){clearTouchDestination();if(multiSelect||e.shiftKey)toggleMember(u.id);else activateShip(u.id);return;}
+ if(visible.has(c.id)&&log.loot.some(l=>!l.claimed&&l.pos.id===c.id))clearTouchDestination();
  if(queueSalvage(c))return;
+ if(campaign&&tactical&&e.pointerType==="touch"&&selectedIds.length&&orderable(c)){
+  if(pendingTouchDestination!==c.id){
+   clearTouchDestination();
+   pendingTouchDestination=c.id;canvas.dataset.pendingDestination=c.id;
+   mark(c);
+   status.textContent="Tap destination again to confirm movement";
+   return;
+  }
+ }
+ clearTouchDestination();
  issueDestination(c);
 },{signal});
 const cameraKeys=new Set<string>();
@@ -1155,6 +1170,7 @@ button("endTurn").onclick=()=>{
  advanceTurn();
 };
 function advanceTurn(){
+ clearTouchDestination();
  if(playback||lootDialog?.open)return;
  if(campaign&&!tactical){const ready=progressLootApproaches(true);if(ready){updateOrders();openLootPanel(ready.cellId,ready.unitId);return;}}
  clearAuto();
