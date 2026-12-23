@@ -275,7 +275,7 @@ pub(super) fn approaches(grid:&Grid,members:&[&Unit],body:Option<&FormationBody>
 
 impl SimState {
     pub(crate) fn preview_reachability(&self,request:&ReachabilityRequest)->Result<ReachabilityPreview,&'static str>{
-        self.preview_reachability_for_team(request,0)
+        self.preview_reachability_with_horizon(request,0,true)
     }
 
     pub(super) fn preview_reachability_for_team(&self,request:&ReachabilityRequest,team:super::TeamId)

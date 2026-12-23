@@ -28,9 +28,13 @@ async function capitalPoseFixture(){
  const capital=initial.units.find(u=>u.team_id===0&&u.archetype==="capital");
  const reach=unwrap(wasm.campaign_preview_reachability(JSON.stringify({unit_ids:[capital.id]})));
  const occupied=new Set(capital.occupied_cells.map(c=>c.id));
- const destination=reach.destinations.find(d=>!occupied.has(d.cell.id)&&reach.poses[d.pose_indices[0]].heading!==capital.heading);
+ const candidate=d=>d.pose_indices.find(i=>!reach.poses[i].uncertain);
+ const destination=reach.destinations.find(d=>{
+  const i=candidate(d);
+  return !occupied.has(d.cell.id)&&i!==undefined&&reach.poses[i].steps<=reach.step_budget&&reach.poses[i].heading!==capital.heading;
+ });
  assert.ok(destination,"exposed reachable capital footprint with changed heading");
- const target=destination.cell,pose=reach.poses[destination.pose_indices[0]];
+ const target=destination.cell,pose=reach.poses[candidate(destination)];
  const reply=unwrap(wasm.campaign_submit_formed(1n,0n,JSON.stringify({moves:[{unit_ids:[capital.id],to_cell_id:Number(pose.pivot.id),arrival_heading:pose.heading}]})));
  const moved=reply.resolved_turn?.units.find(u=>u.id===capital.id);
  assert.ok(moved);
