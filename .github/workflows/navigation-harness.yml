@@ -41,6 +41,10 @@ jobs:
           cat navigation-artifacts/manoeuvres.jsonl.disband.jsonl >> navigation-artifacts/manoeuvres.jsonl
           rm navigation-artifacts/manoeuvres.jsonl.disband.jsonl
           cargo test stranded_capture_replay_is_deterministic -- --nocapture
+      - name: Benchmark sparse exclusion masks (informational)
+        run: |
+          set -o pipefail
+          cargo test --release --lib benchmark_sparse_exclusion_masks -- --ignored --nocapture | tee navigation-artifacts/exclusion-benchmark.txt
       - name: Build canonical native resolver
         run: cargo build --release --bin playtest
       - name: Run matched scenarios and verify repeatability
