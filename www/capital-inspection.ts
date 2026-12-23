@@ -15,6 +15,9 @@ export class CapitalInspection {
     private archetype="";
     private loadout?:VisualLoadout;
     private loadoutKey:string|undefined;
+    private escorts: {id:number;archetype:string;modules:VisualLoadout}[]=[];
+    private escortRoots:TransformNode[]=[];
+    private escortKey="";
     constructor() {
         this.canvas.id="capitalInspection";
         this.canvas.setAttribute("aria-label","3D ship inspection: drag to orbit, scroll or pinch to zoom");
@@ -49,7 +52,7 @@ export class CapitalInspection {
         this.resizeObserver=new ResizeObserver(()=>{if(!this.disposed)this.engine.resize();});
         this.resizeObserver.observe(this.canvas);
         this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected)this.scene.render();});
-        void this.models.load().then(()=>{if(!this.disposed)this.show(this.archetype,this.loadout,true);});
+        void this.models.load().then(()=>{if(!this.disposed){this.show(this.archetype,this.loadout,true);this.renderEscorts();}});
     }
     show(archetype:string,loadout?:VisualLoadout,force=false) {
         const key=JSON.stringify(loadout);
@@ -59,7 +62,7 @@ export class CapitalInspection {
         this.loadoutKey=key;
         this.archetype=archetype;
         for(const child of this.root.getChildren())child.dispose();
-        this.root.scaling.setAll(archetype==="capital"?4:1);
+        this.root.scaling.setAll(archetype==="capital"?6:1);
         const loaded=this.models.attach(this.root,archetype,true,undefined,loadout);
         this.canvas.dataset.model=loaded?archetype:"placeholder";
         if(!loaded){
@@ -69,10 +72,29 @@ export class CapitalInspection {
             const material=new StandardMaterial("inspection-fallback",this.scene);
             material.diffuseColor=new Color3(.38,.50,.62);keel.material=material;
         }
-        if(!force&&changedHull)this.reset();
+        if(!force&&changedHull){this.reset();this.renderEscorts();}
+    }
+    showFleet(escorts:{id:number;archetype:string;modules:VisualLoadout}[]){
+        const key=JSON.stringify(escorts);
+        if(key===this.escortKey)return;
+        this.escortKey=key;this.escorts=escorts;this.renderEscorts();
+    }
+    private renderEscorts(){
+        for(const root of this.escortRoots)root.dispose();
+        this.escortRoots=[];
+        if(this.archetype!=="capital")return;
+        this.escorts.forEach((ship,i)=>{
+            const root=new TransformNode("escort-"+ship.id,this.scene);
+            const side=i%2===0?-1:1;
+            const rank=Math.floor(i/2);
+            root.position.set(side*(9+rank*3),-1.5,5+rank*5);
+            root.scaling.setAll(ship.archetype==="scout"?.7:1);
+            if(this.models.attach(root,ship.archetype,true,undefined,ship.modules))this.escortRoots.push(root);
+            else root.dispose();
+        });
     }
     reset(){
-        const scale=this.archetype==="capital"?4:1;
+        const scale=this.archetype==="capital"?6:1;
         this.camera.setTarget(Vector3.Zero());
         this.camera.alpha=Math.PI*.72;
         this.camera.beta=Math.PI*.34;
