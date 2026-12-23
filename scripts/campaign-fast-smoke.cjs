@@ -213,7 +213,8 @@ async function waitTurn(page,turn) {
  let browser,page;
  const diagnostics=[];
  async function tracedPage(options){
-  const p=await browser.newPage(options);
+  // Functional smoke tests skip animation unless explicitly opted in.
+  const p=await browser.newPage({reducedMotion:"reduce",...options});
   await p.context().tracing.start({screenshots:true,snapshots:true,sources:false});
   p.on('console',m=>diagnostics.push({type:m.type(),text:m.text()}));
   p.on('pageerror',e=>diagnostics.push({type:'pageerror',text:String(e)}));
