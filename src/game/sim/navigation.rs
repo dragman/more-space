@@ -74,11 +74,39 @@ pub struct ReachablePose {
 
 #[derive(Debug, Serialize, TS)]
 #[ts(export, export_to = "../www/bindings/")]
+pub struct FootprintDestination {
+    pub cell: CellRef,
+    pub pose_indices: Vec<u32>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
 pub struct ReachabilityPreview {
     pub origin: ReachablePose,
     pub movement_range: u32,
     pub step_budget: u32,
     pub poses: Vec<ReachablePose>,
+    pub destinations: Vec<FootprintDestination>,
+}
+
+// Index moving poses by their final occupied cells. Keep the pose geometry
+// in one place and rank candidates deterministically for hover selection.
+fn footprint_destinations(poses:&[ReachablePose],heading:HexHeading)->Vec<FootprintDestination>{
+    let mut cells=std::collections::BTreeMap::<(i32,i32),(CellRef,Vec<u32>)>::new();
+    for (index,pose) in poses.iter().enumerate().filter(|(_,p)|p.steps>0){
+        for cell in pose.members.iter().flat_map(|m|m.occupied_cells.iter()){
+            let (_,indices)=cells.entry((cell.q,cell.r)).or_insert_with(||(cell.clone(),Vec::new()));
+            if indices.last()!=Some(&(index as u32)){indices.push(index as u32);}
+        }
+    }
+    cells.into_values().map(|(cell,mut pose_indices)|{
+        pose_indices.sort_by_key(|&index|{
+            let p=&poses[index as usize];
+            let delta=heading_index(p.heading).abs_diff(heading_index(heading));
+            (p.steps,delta.min(6-delta),index)
+        });
+        FootprintDestination{cell,pose_indices}
+    }).collect()
 }
 
 /// A deterministic shortest-path traversal of (anchor, arrival heading).
@@ -238,8 +266,9 @@ impl SimState {
         let mut reachable:Vec<_>=body.reachable_poses(&self.grid,&blocked,step_budget).into_iter()
             .filter(|((p,_),_)|self.grid.orderable(p)).collect();
         reachable.sort_by_key(|((p,h),cost)|(*cost,p.x,p.z,*h));
-        let poses=reachable.into_iter().map(|((p,h),cost)|describe(BodyPose::at(p,HexHeading::ALL[h]),cost)).collect();
-        Ok(ReachabilityPreview{origin,movement_range,step_budget,poses})
+        let poses:Vec<_>=reachable.into_iter().map(|((p,h),cost)|describe(BodyPose::at(p,HexHeading::ALL[h]),cost)).collect();
+        let destinations=footprint_destinations(&poses,origin.heading);
+        Ok(ReachabilityPreview{origin,movement_range,step_budget,poses,destinations})
     }
 
     pub(crate) fn preview_salvage_approach(&self,request:&SalvageApproachRequest)->Result<Option<SalvageApproach>,&'static str>{
