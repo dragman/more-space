@@ -612,7 +612,7 @@ fn benchmark_sparse_exclusion_masks() {
                 for repeat in 0..5 {
                     for offset in 0..5 {
                         let variant=(repeat+offset)%5;
-                        let mut cache=std::collections::HashMap::new();
+                        let cache=std::cell::RefCell::new(std::collections::HashMap::new());
                         let start=Instant::now();
                         let result=if variant==0 {
                             body.reachable_poses(&grid,&blocked,budget)
@@ -620,9 +620,9 @@ fn benchmark_sparse_exclusion_masks() {
                             super::navigation::reachable_poses_with(&grid,body.pose.anchor(),heading_index(body.pose.heading),budget,
                                 |a,h,b,k|{
                                     let from=BodyPose::at(a,HexHeading::ALL[h]);let to=BodyPose::at(b,HexHeading::ALL[k]);
-                                    let mut fits=|pose:BodyPose| match variant {
+                                    let fits=|pose:BodyPose| match variant {
                                         1=>extent_fits(pose),
-                                        2|3=>*cache.entry((pose.anchor(),heading_index(pose.heading))).or_insert_with(||
+                                        2|3=>*cache.borrow_mut().entry((pose.anchor(),heading_index(pose.heading))).or_insert_with(||
                                             if variant==2 {body.fits(&grid,pose,&blocked)} else {extent_fits(pose)}),
                                         _=>fast(pose),
                                     };
