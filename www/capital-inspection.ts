@@ -1,6 +1,6 @@
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
-import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, MeshBuilder, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Matrix, MeshBuilder, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import { ShipModels, type VisualLoadout } from "./ship-models";
 
 export class CapitalInspection {
@@ -19,8 +19,12 @@ export class CapitalInspection {
     private escortRoots:TransformNode[]=[];
     private escortKey="";
     private focusedId:number|null=null;
+    readonly markers=document.createElement('div');
+    private markerButtons=new Map<string,HTMLButtonElement>();
+    private selectedMount:string|null=null;
     private flight?:{from:Vector3;to:Vector3;radius:number;endRadius:number;elapsed:number};
     constructor() {
+        this.markers.className="hangar-hardpoints";
         this.canvas.id="capitalInspection";
         this.canvas.setAttribute("aria-label","3D ship inspection: drag to orbit, scroll or pinch to zoom");
         this.canvas.tabIndex=0;
@@ -83,7 +87,7 @@ export class CapitalInspection {
         this.models=new ShipModels(this.scene);
         this.resizeObserver=new ResizeObserver(()=>{if(!this.disposed)this.engine.resize();});
         this.resizeObserver.observe(this.canvas);
-        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){this.advanceCamera();this.scene.render();}});
+        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){this.advanceCamera();this.scene.render();this.updateMarkers();}});
         void this.models.load().then(()=>{if(!this.disposed){this.show(this.archetype,this.loadout,true);this.renderEscorts();this.updateModelMarker();}});
     }
     show(archetype:string,loadout?:VisualLoadout,force=false) {
@@ -125,9 +129,35 @@ export class CapitalInspection {
             else root.dispose();
         });
     }
+    private updateMarkers(){
+        const root=this.focusedId===null?this.root:this.escortRoots.find(r=>r.name==="escort-"+this.focusedId);
+        const loadout=this.focusedId===null?this.loadout:this.escorts.find(s=>s.id===this.focusedId)?.modules;
+        const anchors=root?.getChildTransformNodes(false).filter(n=>n.metadata?.inspectionHardpoint)??[];
+        const keys=new Set<string>();
+        const rect=this.canvas.getBoundingClientRect();
+        for(const anchor of anchors){
+            const id:string=anchor.metadata.inspectionHardpoint;keys.add(id);
+            let button=this.markerButtons.get(id);
+            if(!button){
+                button=document.createElement("button");button.type="button";button.className="hangar-hardpoint";
+                button.dataset.hardpoint=id;
+                button.onclick=()=>{this.selectedMount=id;};
+                this.markers.append(button);this.markerButtons.set(id,button);
+            }
+            const occupied=!!loadout?.[id];
+            button.textContent=occupied?"●":"＋";
+            button.setAttribute("aria-label",id+" · "+(occupied?"Fitted":"Empty"));
+            button.setAttribute("aria-pressed",String(this.selectedMount===id));
+            anchor.computeWorldMatrix(true);
+            const projected=Vector3.Project(anchor.getAbsolutePosition(),Matrix.Identity(),this.scene.getTransformMatrix(),this.camera.viewport.toGlobal(rect.width,rect.height));
+            button.hidden=projected.z<0||projected.z>1||projected.x<0||projected.x>rect.width||projected.y<0||projected.y>rect.height;
+            button.style.left=(rect.left+projected.x)+"px";button.style.top=(rect.top+projected.y)+"px";
+        }
+        for(const [id,button] of this.markerButtons)if(!keys.has(id)){button.remove();this.markerButtons.delete(id);}
+    }
     focus(id:number|null){
         if(this.focusedId===id)return;
-        this.focusedId=id;this.updateModelMarker();this.flyToFocus();
+        this.focusedId=id;this.selectedMount=null;this.updateModelMarker();this.flyToFocus();
     }
     private updateModelMarker(){
         if(this.focusedId===null){this.canvas.dataset.model=this.root.metadata?.shipModel??"placeholder";return;}
@@ -165,5 +195,5 @@ export class CapitalInspection {
         this.camera.upperRadiusLimit=14*scale;
         this.camera.radius=(this.archetype==="scout"?4.2:7)*scale;
     }
-    dispose(){if(this.disposed)return;this.disposed=true;this.resizeObserver.disconnect();this.engine.stopRenderLoop();this.camera.detachControl();this.root.dispose();this.models.dispose();this.scene.dispose();this.engine.dispose();}
+    dispose(){if(this.disposed)return;this.disposed=true;this.markers.remove();this.resizeObserver.disconnect();this.engine.stopRenderLoop();this.camera.detachControl();this.root.dispose();this.models.dispose();this.scene.dispose();this.engine.dispose();}
 }
