@@ -62,11 +62,16 @@ export class CapitalInspection {
                 }
                 void main(){
                     vec3 d=normalize(direction);
-                    vec3 p=d*vec3(70.0,70.0,3.0);
-                    float a=noise(p+vec3(0,0,time*5.0));
-                    float b=noise(p*2.1+vec3(0,0,time*9.0));
-                    float streak=pow(a,12.0)*2.8+pow(b,17.0)*4.0;
-                    float haze=noise(d*vec3(5.0,5.0,1.0)+vec3(0,0,time*.35));
+                    // Sample a cylindrical tunnel aligned with the fleet's -Z travel axis.
+                    float radial=max(length(d.xy),0.015);
+                    vec2 around=d.xy/radial;
+                    float axial=d.z/radial;
+                    // Dense circumferential noise, stretched heavily along the tunnel.
+                    vec3 p=vec3(around*95.0,axial*0.22+time*1.8);
+                    float a=noise(p);
+                    float b=noise(vec3(around*190.0,axial*0.38+time*3.1));
+                    float streak=(pow(a,10.0)*3.4+pow(b,15.0)*4.5)*smoothstep(0.015,0.09,radial);
+                    float haze=noise(vec3(around*5.0,axial*0.08+time*.25));
                     vec3 colour=vec3(.012,.018,.065)+haze*vec3(.035,.065,.17);
                     colour+=streak*vec3(.38,.75,1.0);
                     gl_FragColor=vec4(colour,1.0);
