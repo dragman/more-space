@@ -98,7 +98,9 @@ export class ShipModels {
             for(const point of ship.hardpoints){
                 const fitted=loadout[point.id];
                 if(point.stock_component){
-                    meshes.find(m=>m.name===prefix+point.stock_component)?.setEnabled(!!fitted);
+                    const stock=meshes.find(m=>m.name===prefix+point.stock_component);
+                    stock?.setEnabled(!!fitted);
+                    if(stock&&fitted)stock.metadata={...stock.metadata,fittedHardpoint:point.id};
                 }else if(fitted && point.slot==="weapon"){
                     const parent=meshes.find(m=>m.name===prefix+point.parent_component);
                     if(!parent)throw new Error("Missing hardpoint parent");
@@ -110,6 +112,7 @@ export class ShipModels {
                     equipment.rotation.y=Math.PI/2;
                     equipment.scaling.setAll(.4);
                     equipment.metadata={hardpointId:point.id};
+                    for(const mesh of equipment.getChildMeshes(false))mesh.metadata={...mesh.metadata,fittedHardpoint:point.id};
                 }
             }
         }
