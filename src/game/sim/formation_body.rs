@@ -542,3 +542,72 @@ fn centroid_pivot_is_translation_invariant_and_deterministic() {
     assert_eq!(nearest_centroid_cell(&shifted),nearest_centroid_cell(&points).add(delta));
     assert_eq!(nearest_centroid_cell(&[points[1],points[0]]),nearest_centroid_cell(&points));
 }
+
+#[cfg(test)]
+#[test]
+#[ignore = "informational release-mode benchmark"]
+fn benchmark_sparse_exclusion_masks() {
+    use std::{hint::black_box,time::Instant};
+    use super::AiArchetype;
+    let mut grid=Grid::new(48);
+    grid.enable_manoeuvre_clearance();
+    let empty=HashSet::new();
+    for hulls in [vec![AiArchetype::Scout],vec![AiArchetype::Capital],
+        vec![AiArchetype::Capital,AiArchetype::Dreadnaught,AiArchetype::Scout,AiArchetype::Scout]] {
+        let dimensions:Vec<_>=hulls.iter().enumerate().map(|(i,h)|(i as u32+1,h.hull_dimensions())).collect();
+        let layout=deployment_layout(&dimensions,HexHeading::East,48).unwrap();
+        let units:Vec<_>=layout.iter().map(|&(id,pos)|{
+            let archetype=hulls[id as usize-1];
+            let hull_dimensions=archetype.hull_dimensions();
+            Unit{id,team_id:0,archetype,pos,hull_dimensions,
+                footprint:Footprint::from_dimensions(hull_dimensions,CELL_STEP_TICKS),
+                heading:HexHeading::East,hp:24,inventory_used:0,cargo:vec![],fitted_modules:vec![],
+                module_cargo:vec![],stats:super::unit_stats_for(archetype,4),active_scan_cd:0}
+        }).collect();
+        let body=FormationBody::join(&grid,&units.iter().collect::<Vec<_>>(),&empty).unwrap();
+        let offsets=&body.geometry.occupied_offsets;
+        let radius=grid.clearance_radius as i32;
+        let extents:[[(i32,i32);3];6]=std::array::from_fn(|h|std::array::from_fn(|axis|{
+            let values=offsets[h].iter().map(|p|[p.x,p.y,p.z][axis]);
+            (values.clone().min().unwrap(),values.max().unwrap())
+        }));
+        let probes:Vec<_>=(-radius..=radius).flat_map(|q|(-radius..=radius).filter_map(move |r|{
+            let p=CubeCoord::new(q,-q-r,r);
+            (p.distance_from_origin()<=radius as u32).then_some(p)
+        })).flat_map(|p|HexHeading::ALL.map(|h|BodyPose::at(p,h))).collect();
+        for count in [0,12,60,240] {
+            let blocked:HashSet<_>=grid.cells.iter().map(|c|c.coord)
+                .filter(|p|p.distance_from_origin()>8)
+                .step_by(23).take(count).collect();
+            let start=Instant::now();
+            let masks:[HashSet<CubeCoord>;6]=std::array::from_fn(|h|blocked.iter().flat_map(|b|
+                offsets[h].iter().map(move |o|CubeCoord::new(b.x-o.x,b.y-o.y,b.z-o.z))).collect());
+            let build=start.elapsed();
+            let fast=|pose:BodyPose|{
+                let p=pose.anchor();let h=heading_index(pose.heading);
+                [p.x,p.y,p.z].into_iter().zip(extents[h]).all(|(v,(lo,hi))|v+lo>=-radius&&v+hi<=radius)
+                    &&!masks[h].contains(&p)
+            };
+            for &p in &probes {assert_eq!(body.fits(&grid,p,&blocked),fast(p));}
+            for budget in [2,8,24] {
+                let start=Instant::now();
+                let baseline=body.reachable_poses(&grid,&blocked,budget);
+                let direct=start.elapsed();
+                let start=Instant::now();
+                let alternative=super::navigation::reachable_poses_with(&grid,body.pose.anchor(),heading_index(body.pose.heading),budget,
+                    |a,h,b,k|{
+                        let from=BodyPose::at(a,HexHeading::ALL[h]);let to=BodyPose::at(b,HexHeading::ALL[k]);
+                        HexHeading::from_step(&a,&b)==Some(to.heading)
+                            &&rotation_path(from.heading,to.heading).into_iter().all(|heading|fast(BodyPose{position:from.position,heading}))
+                            &&fast(to)
+                    });
+                let indexed=start.elapsed();
+                assert_eq!(baseline,alternative);
+                black_box(&alternative);
+                println!("EXCLUSION members={} footprint={} blockers={} mask_entries={} budget={} poses={} build_us={} direct_us={} indexed_us={}",
+                    units.len(),offsets[0].len(),blocked.len(),masks.iter().map(HashSet::len).sum::<usize>(),budget,baseline.len(),
+                    build.as_micros(),direct.as_micros(),indexed.as_micros());
+            }
+        }
+    }
+}
