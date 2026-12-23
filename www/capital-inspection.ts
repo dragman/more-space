@@ -1,12 +1,16 @@
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
-import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Matrix, MeshBuilder, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, HighlightLayer, Mesh, Matrix, MeshBuilder, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import { ShipModels, type VisualLoadout } from "./ship-models";
 
 export class CapitalInspection {
     readonly canvas=document.createElement("canvas");
     private engine:Engine;
     private scene:Scene;
+    private highlight:HighlightLayer;
+    private highlighted=new Set<Mesh>();
+    private pulseTime=0;
+    private animateHighlights=false;
     private camera:ArcRotateCamera;
     private models:ShipModels;
     private root:TransformNode;
@@ -30,6 +34,9 @@ export class CapitalInspection {
         this.canvas.tabIndex=0;
         this.engine=new Engine(this.canvas,true,{stencil:true});
         this.scene=new Scene(this.engine);
+        this.highlight=new HighlightLayer("fitted-hardpoints",this.scene);
+        this.highlight.innerGlow=false;
+        this.animateHighlights=!matchMedia("(prefers-reduced-motion: reduce)").matches&&new URLSearchParams(location.search).get("test")!=="1";
         this.scene.clearColor=new Color4(.012,.022,.055,1);
         const hyperspace=MeshBuilder.CreateSphere("hyperspace",{diameter:240,segments:32},this.scene);
         hyperspace.isPickable=false;
@@ -87,7 +94,7 @@ export class CapitalInspection {
         this.models=new ShipModels(this.scene);
         this.resizeObserver=new ResizeObserver(()=>{if(!this.disposed)this.engine.resize();});
         this.resizeObserver.observe(this.canvas);
-        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){this.advanceCamera();this.scene.render();this.updateMarkers();}});
+        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){this.advanceCamera();this.updateHighlights();this.scene.render();this.updateMarkers();}});
         void this.models.load().then(()=>{if(!this.disposed){this.show(this.archetype,this.loadout,true);this.renderEscorts();this.updateModelMarker();}});
     }
     show(archetype:string,loadout?:VisualLoadout,force=false) {
@@ -128,6 +135,18 @@ export class CapitalInspection {
             if(this.models.attach(root,ship.archetype,true,undefined,ship.modules))this.escortRoots.push(root);
             else root.dispose();
         });
+    }
+    private updateHighlights(){
+        const root=this.focusedId===null?this.root:this.escortRoots.find(r=>r.name==="escort-"+this.focusedId);
+        const meshes=new Set((root?.getChildMeshes(false)??[]).filter((m):m is Mesh=>m instanceof Mesh&&!!m.metadata?.fittedHardpoint&&m.isEnabled()));
+        for(const mesh of this.highlighted)if(!meshes.has(mesh)){this.highlight.removeMesh(mesh);this.highlighted.delete(mesh);}
+        if(this.animateHighlights)this.pulseTime+=Math.min(this.engine.getDeltaTime(),50)/1000;
+        const pulse=this.animateHighlights?.65+.25*Math.sin(this.pulseTime*Math.PI):.75;
+        this.highlight.blurHorizontalSize=pulse;
+        this.highlight.blurVerticalSize=pulse;
+        for(const mesh of meshes){
+            if(!this.highlighted.has(mesh)){this.highlight.addMesh(mesh,new Color3(.25,.75,1));this.highlighted.add(mesh);}
+        }
     }
     private updateMarkers(){
         const root=this.focusedId===null?this.root:this.escortRoots.find(r=>r.name==="escort-"+this.focusedId);
@@ -195,5 +214,5 @@ export class CapitalInspection {
         this.camera.upperRadiusLimit=14*scale;
         this.camera.radius=(this.archetype==="scout"?4.2:7)*scale;
     }
-    dispose(){if(this.disposed)return;this.disposed=true;this.markers.remove();this.resizeObserver.disconnect();this.engine.stopRenderLoop();this.camera.detachControl();this.root.dispose();this.models.dispose();this.scene.dispose();this.engine.dispose();}
+    dispose(){if(this.disposed)return;this.disposed=true;this.markers.remove();this.resizeObserver.disconnect();this.engine.stopRenderLoop();this.camera.detachControl();this.highlight.dispose();this.root.dispose();this.models.dispose();this.scene.dispose();this.engine.dispose();}
 }
