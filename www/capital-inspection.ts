@@ -1,12 +1,16 @@
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
-import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Matrix, MeshBuilder, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, HighlightLayer, Mesh, Matrix, MeshBuilder, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import { ShipModels, type VisualLoadout } from "./ship-models";
 
 export class CapitalInspection {
     readonly canvas=document.createElement("canvas");
     private engine:Engine;
     private scene:Scene;
+    private highlight:HighlightLayer;
+    private highlighted=new Set<Mesh>();
+    private pulseTime=0;
+    private animateHighlights=false;
     private camera:ArcRotateCamera;
     private models:ShipModels;
     private root:TransformNode;
@@ -30,6 +34,9 @@ export class CapitalInspection {
         this.canvas.tabIndex=0;
         this.engine=new Engine(this.canvas,true,{stencil:true});
         this.scene=new Scene(this.engine);
+        this.highlight=new HighlightLayer("fitted-hardpoints",this.scene);
+        this.highlight.innerGlow=false;
+        this.animateHighlights=!matchMedia("(prefers-reduced-motion: reduce)").matches&&new URLSearchParams(location.search).get("test")!=="1";
         this.scene.clearColor=new Color4(.012,.022,.055,1);
         const hyperspace=MeshBuilder.CreateSphere("hyperspace",{diameter:240,segments:32},this.scene);
         hyperspace.isPickable=false;
@@ -55,11 +62,16 @@ export class CapitalInspection {
                 }
                 void main(){
                     vec3 d=normalize(direction);
-                    vec3 p=d*vec3(70.0,70.0,3.0);
-                    float a=noise(p+vec3(0,0,time*5.0));
-                    float b=noise(p*2.1+vec3(0,0,time*9.0));
-                    float streak=pow(a,12.0)*2.8+pow(b,17.0)*4.0;
-                    float haze=noise(d*vec3(5.0,5.0,1.0)+vec3(0,0,time*.35));
+                    // Sample a cylindrical tunnel aligned with the fleet's -Z travel axis.
+                    float radial=max(length(d.xy),0.015);
+                    vec2 around=d.xy/radial;
+                    float axial=d.z/radial;
+                    // Dense circumferential noise, stretched heavily along the tunnel.
+                    vec3 p=vec3(around*95.0,axial*0.22+time*1.8);
+                    float a=noise(p);
+                    float b=noise(vec3(around*190.0,axial*0.38+time*3.1));
+                    float streak=(pow(a,10.0)*3.4+pow(b,15.0)*4.5)*smoothstep(0.015,0.09,radial);
+                    float haze=noise(vec3(around*5.0,axial*0.08+time*.25));
                     vec3 colour=vec3(.012,.018,.065)+haze*vec3(.035,.065,.17);
                     colour+=streak*vec3(.38,.75,1.0);
                     gl_FragColor=vec4(colour,1.0);
@@ -87,7 +99,7 @@ export class CapitalInspection {
         this.models=new ShipModels(this.scene);
         this.resizeObserver=new ResizeObserver(()=>{if(!this.disposed)this.engine.resize();});
         this.resizeObserver.observe(this.canvas);
-        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){this.advanceCamera();this.scene.render();this.updateMarkers();}});
+        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){this.advanceCamera();this.updateHighlights();this.scene.render();this.updateMarkers();}});
         void this.models.load().then(()=>{if(!this.disposed){this.show(this.archetype,this.loadout,true);this.renderEscorts();this.updateModelMarker();}});
     }
     show(archetype:string,loadout?:VisualLoadout,force=false) {
@@ -128,6 +140,18 @@ export class CapitalInspection {
             if(this.models.attach(root,ship.archetype,true,undefined,ship.modules))this.escortRoots.push(root);
             else root.dispose();
         });
+    }
+    private updateHighlights(){
+        const root=this.focusedId===null?this.root:this.escortRoots.find(r=>r.name==="escort-"+this.focusedId);
+        const meshes=new Set((root?.getChildMeshes(false)??[]).filter((m):m is Mesh=>m instanceof Mesh&&!!m.metadata?.fittedHardpoint&&m.isEnabled()));
+        for(const mesh of this.highlighted)if(!meshes.has(mesh)){this.highlight.removeMesh(mesh);this.highlighted.delete(mesh);}
+        if(this.animateHighlights)this.pulseTime+=Math.min(this.engine.getDeltaTime(),50)/1000;
+        const pulse=this.animateHighlights?.65+.25*Math.sin(this.pulseTime*Math.PI):.75;
+        this.highlight.blurHorizontalSize=pulse;
+        this.highlight.blurVerticalSize=pulse;
+        for(const mesh of meshes){
+            if(!this.highlighted.has(mesh)){this.highlight.addMesh(mesh,new Color3(.25,.75,1));this.highlighted.add(mesh);}
+        }
     }
     private updateMarkers(){
         const root=this.focusedId===null?this.root:this.escortRoots.find(r=>r.name==="escort-"+this.focusedId);
@@ -195,5 +219,5 @@ export class CapitalInspection {
         this.camera.upperRadiusLimit=14*scale;
         this.camera.radius=(this.archetype==="scout"?4.2:7)*scale;
     }
-    dispose(){if(this.disposed)return;this.disposed=true;this.markers.remove();this.resizeObserver.disconnect();this.engine.stopRenderLoop();this.camera.detachControl();this.root.dispose();this.models.dispose();this.scene.dispose();this.engine.dispose();}
+    dispose(){if(this.disposed)return;this.disposed=true;this.markers.remove();this.resizeObserver.disconnect();this.engine.stopRenderLoop();this.camera.detachControl();this.highlight.dispose();this.root.dispose();this.models.dispose();this.scene.dispose();this.engine.dispose();}
 }

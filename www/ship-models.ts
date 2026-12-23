@@ -98,7 +98,9 @@ export class ShipModels {
             for(const point of ship.hardpoints){
                 const fitted=loadout[point.id];
                 if(point.stock_component){
-                    meshes.find(m=>m.name===prefix+point.stock_component)?.setEnabled(!!fitted);
+                    const stock=meshes.find(m=>m.name===prefix+point.stock_component);
+                    stock?.setEnabled(!!fitted);
+                    if(stock&&fitted)stock.metadata={...stock.metadata,fittedHardpoint:point.id};
                 }else if(fitted && point.slot==="weapon"){
                     const parent=meshes.find(m=>m.name===prefix+point.parent_component);
                     if(!parent)throw new Error("Missing hardpoint parent");
@@ -110,6 +112,7 @@ export class ShipModels {
                     equipment.rotation.y=Math.PI/2;
                     equipment.scaling.setAll(.4);
                     equipment.metadata={hardpointId:point.id};
+                    for(const mesh of equipment.getChildMeshes(false))mesh.metadata={...mesh.metadata,fittedHardpoint:point.id};
                 }
             }
         }
@@ -117,10 +120,11 @@ export class ShipModels {
         for(const point of models[archetype as Hull].ship.hardpoints){
             const parent=meshes.find(m=>m.name===prefix+point.parent_component);
             const component=models[archetype as Hull].ship.components.find(c=>c.id===point.parent_component);
-            if(!parent||!component)continue;
+            if(point.parent_component&&(!parent||!component))continue;
             const anchor=new TransformNode(root.name+"-mount-"+point.id,this.scene);
-            anchor.parent=parent;
-            anchor.position.copyFrom(Vector3.FromArray(point.position).subtract(Vector3.FromArray(component.pivot)));
+            anchor.parent=parent??visual;
+            anchor.position.copyFrom(Vector3.FromArray(point.position));
+            if(component)anchor.position.subtractInPlace(Vector3.FromArray(component.pivot));
             anchor.metadata={inspectionHardpoint:point.id};
         }
         visual.parent=root;
