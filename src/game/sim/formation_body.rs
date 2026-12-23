@@ -526,6 +526,13 @@ fn singleton_body_preserves_initial_pose_and_checks_transitions() {
             let reachable=body.reachable_poses(&grid,&empty,2);
             assert!(reachable.values().all(|&cost|cost<=2));
             assert_eq!(reachable,body.reachable_poses(&grid,&empty,2));
+            let uncached=super::navigation::reachable_poses_with(&grid,pivot,heading_index(heading),2,
+                |a,h,b,k|body.transition_fits(&grid,BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),&empty));
+            assert_eq!(reachable,uncached);
+            let blockers=HashSet::from([CubeCoord::new(pivot.x+3,pivot.y-3,pivot.z)]);
+            let uncached=super::navigation::reachable_poses_with(&grid,pivot,heading_index(heading),4,
+                |a,h,b,k|body.transition_fits(&grid,BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),&blockers));
+            assert_eq!(body.reachable_poses(&grid,&blockers,4),uncached);
             for (&(target,_),&cost) in &reachable {
                 let (arrivals,previous)=body.search(&grid,&empty,&[target]);
                 let route=body.route_from_search(target,&arrivals,&previous).unwrap();
