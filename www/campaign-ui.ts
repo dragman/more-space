@@ -104,6 +104,7 @@ export class CampaignUI {
             if(!this.inspection)this.inspection=new CapitalInspection();
             viewport.append(this.inspection.canvas);
             this.inspection.show(inspected.id===capital.id?"capital":inspected.archetype,inspected.modules);
+            this.inspection.showFleet(escorts);
         }catch(e){this.closeInspection();viewport.append(fallback);}
         const caption=element("div");caption.className="inspection-caption";
         caption.append(element("strong",inspected.id===capital.id?"Capital ship · #"+capital.id:equipmentName(inspected.archetype)+" · #"+inspected.id));
