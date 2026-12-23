@@ -18,7 +18,11 @@ const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,JSON.stringify(r))
  const reach=unwrap(wasm.campaign_preview_reachability(request));
  assert.deepEqual(reach,unwrap(wasm.campaign_preview_reachability(request)));
  assert.ok(reach.poses.some(p=>p.steps>0));
- assert.ok(reach.poses.every(p=>p.steps<=reach.step_budget));
+ assert.ok(reach.poses.some(p=>p.steps>reach.step_budget));
+ assert.ok(reach.poses.filter(p=>p.steps>reach.step_budget).every(p=>!p.uncertain));
+ const far=reach.poses.find(p=>p.steps>reach.step_budget);
+ const route=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:[capital.id],targets:[Number(far.pivot.id)],arrival_heading:far.heading})));
+ assert.equal(route.legs[0].steps.length,far.steps);
  const geometry=reach.geometry.find(g=>g.heading===reach.origin.heading);
  assert.equal(geometry.members[0].unit_id,capital.id);
  assert.deepEqual(geometry.members[0].occupied_cells.map(c=>[c.q+reach.origin.pivot.q,c.r+reach.origin.pivot.r]).sort(),
