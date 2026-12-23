@@ -22,7 +22,20 @@ export class CapitalInspection {
         this.engine=new Engine(this.canvas,true,{stencil:true});
         this.engine.setHardwareScalingLevel(Math.max(1,window.devicePixelRatio/1.5));
         this.scene=new Scene(this.engine);
-        this.scene.clearColor=new Color4(.025,.045,.065,1);
+        this.scene.clearColor=new Color4(.012,.022,.055,1);
+        // Distant, deterministic streaks aligned with the fleet's travel axis.
+        // Static initially: no additional animation loop or simulation coupling.
+        const streaks:Vector3[][]=[];
+        for(let i=0;i<480;i++){
+            const y=1-2*(i+.5)/480;
+            const angle=i*Math.PI*(3-Math.sqrt(5));
+            const radial=Math.sqrt(1-y*y);
+            const start=new Vector3(Math.cos(angle)*radial,y,Math.sin(angle)*radial).scale(100);
+            streaks.push([start,start.add(new Vector3(0,0,2+(i%7)*.8))]);
+        }
+        const hyperspace=MeshBuilder.CreateLineSystem("hyperspace-streaks",{lines:streaks},this.scene);
+        hyperspace.color=new Color3(.32,.55,.88);
+        hyperspace.isPickable=false;
         this.camera=new ArcRotateCamera("inspection",Math.PI*.72,Math.PI*.34,7,Vector3.Zero(),this.scene);
         this.camera.lowerBetaLimit=.12;this.camera.upperBetaLimit=Math.PI-.12;
         this.camera.panningSensibility=0;this.camera.wheelDeltaPercentage=.09;
