@@ -215,10 +215,40 @@ document.body.append(edgeButton);
 edgeButton.onclick=()=>focusSelection();
 const legend=element("tacticalLegend");
 let reachabilityCache:{snapshot:Log;key:string;response:ReturnType<CampaignUI["previewReachability"]>|null}|undefined;
+let ghostRoots:TransformNode[]=[];
+let ghostMaterial:StandardMaterial|undefined;
+let ghostPoseIndex:number|undefined;
+function clearBodyGhost(){
+ for(const root of ghostRoots)root.dispose(false,false);
+ ghostRoots=[];ghostMaterial?.dispose();ghostMaterial=undefined;ghostPoseIndex=undefined;
+}
+function showBodyGhost(cell:Cell|undefined){
+ const response=reachabilityCache?.response;
+ const index=cell&&!playback&&!friendlyAtCell(cell.id)?response?.destinations.find(d=>d.cell.id===cell.id)?.pose_indices[0]:undefined;
+ if(index===ghostPoseIndex)return;
+ clearBodyGhost();
+ if(index===undefined||!response)return;
+ const pose=response.poses[index];
+ ghostPoseIndex=index;
+ ghostMaterial=new StandardMaterial("body-ghost-material",scene);
+ ghostMaterial.disableLighting=true;
+ ghostMaterial.emissiveColor=Color3.FromHexString("#D4D99A");
+ ghostMaterial.alpha=.32;ghostMaterial.disableDepthWrite=true;
+ for(const member of pose.members){
+  const source=units.get(member.unit_id),unit=log.units.find(u=>u.id===member.unit_id);
+  if(!source||!unit)continue;
+  const root=source.clone("body-ghost-"+member.unit_id,null);
+  if(!root)continue;
+  root.position.copyFrom(world(hullCentre(member.cell,unit.hull_dimensions.length,headingYaw(pose.heading)),.35));
+  root.rotation.set(0,headingYaw(pose.heading),0);
+  for(const mesh of root.getChildMeshes(false)){mesh.isPickable=false;mesh.material=ghostMaterial;mesh.applyFog=false;}
+  ghostRoots.push(root);
+ }
+}
 let displayedReachability:typeof reachabilityCache;
 function updateMovementRange(members:readonly Unit[]){
  if(!campaign||playback||!members.length){
-  tacticalOverlay.showMovementRange([]);displayedReachability=undefined;reachabilityCache=undefined;return;
+  clearBodyGhost();tacticalOverlay.showMovementRange([]);displayedReachability=undefined;reachabilityCache=undefined;return;
  }
  const ids=members.map(u=>u.id).sort((a,b)=>a-b),key=ids.join(",");
  if(reachabilityCache?.snapshot!==log||reachabilityCache.key!==key){
@@ -227,7 +257,7 @@ function updateMovementRange(members:readonly Unit[]){
   reachabilityCache={snapshot:log,key,response};
  }
  if(displayedReachability===reachabilityCache)return;
- displayedReachability=reachabilityCache;
+ clearBodyGhost();displayedReachability=reachabilityCache;
  const cells=new Map<string,Cell>();
  const response=reachabilityCache.response;
  if(response?.poses.some(p=>p.steps>0)){
@@ -468,6 +498,7 @@ function pick(x:number,y:number):Cell|undefined{
 }
 function mark(c:Cell|undefined){
  if(playback&&c)return;
+ showBodyGhost(c);
  const id=c?.id??"";if(id===lastHover)return;lastHover=id;
  planningGrid?.dispose(false,true);planningGrid=null;highlight?.dispose(false,true);highlight=null;
  if(!c){hover.textContent="";return;}
@@ -1152,7 +1183,7 @@ function advanceTurn(){
   mark(undefined);
   playback={resolved,before:log,oldRoutes:groupOrders.values(),wasExploring:!tactical,openingOrders,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS),combat,combatUnits,combatVisible};
   if(!campaign)orders.clear();updateOrders();movementOverlay.setTrails([]);
-  displayedReachability=undefined;reachabilityCache=undefined;
+  clearBodyGhost();displayedReachability=undefined;reachabilityCache=undefined;
   tacticalOverlay.beginMovement(playback.wasExploring);disable("focusSelection",true);
    if(params.has("test")&&playback.wasExploring&&plannedRoutes.length){
     const previous=JSON.parse(canvas.dataset.testTravelOverlays??"[]");
@@ -1344,7 +1375,7 @@ engine.runRenderLoop(()=>{
 });
 window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
- clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();activityHud?.dispose();combatEffects.dispose();audio.dispose();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
+ clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();activityHud?.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
  for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","queueBtn","chargeBtn","cancelChargeBtn","fleetToggleBtn","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
