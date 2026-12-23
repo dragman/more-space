@@ -111,7 +111,7 @@ impl AiArchetype {
 
 // Clockwise six-direction facing on the pointy-top axial grid. North is
 // positive r's Z projection; East is positive q's X projection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, serde::Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../www/bindings/")]
 pub enum HexHeading {
