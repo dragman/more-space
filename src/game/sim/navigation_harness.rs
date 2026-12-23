@@ -76,7 +76,7 @@ fn spacings(units:&[Unit],orders:&[Order])->Vec<i64> {
 
 fn preview(sim:&SimState,order:&Order)->RoutePreview {
     let team=sim.units.iter().find(|u|u.id==order.ids[0]).unwrap().team_id;
-    sim.preview_route_for_team(&RouteRequest{unit_ids:order.ids.clone(),
+    sim.preview_route_for_team(&RouteRequest{arrival_heading:None,unit_ids:order.ids.clone(),
         targets:vec![pack_id(order.target.x,order.target.z)]},team).expect("valid fixture")
 }
 fn arrived(sim:&SimState,order:&Order,route:&RoutePreview)->bool {
@@ -196,7 +196,7 @@ pub fn run_navigation(scenario:&str,seed:u64,max_turns:u32)->Result<Value,&'stat
         }
         if arrival_turn.iter().all(Option::is_some){break;}
         sim.formation_moves=orders.iter().enumerate().filter(|(i,_)|arrival_turn[*i].is_none())
-            .map(|(_,o)|FormationMove{unit_ids:o.ids.clone(),to_cell_id:pack_id(o.target.x,o.target.z)}).collect();
+            .map(|(_,o)|FormationMove{arrival_heading:None,unit_ids:o.ids.clone(),to_cell_id:pack_id(o.target.x,o.target.z)}).collect();
         let mut replay=sim.units.clone();
         let mut events=Vec::new();
         sim.move_formations(&mut events);
@@ -299,7 +299,7 @@ mod tests{
                         let length=plan.legs[0].steps.as_ref().map(Vec::len);
                         if length.is_none(){*counts.entry("no_route").or_default()+=1;}
                         if length.is_some_and(|n|n>1){*counts.entry("detour").or_default()+=1;}
-                        sim.formation_moves=vec![FormationMove{unit_ids:order.ids.clone(),to_cell_id:pack_id(target.x,target.z)}];
+                        sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:order.ids.clone(),to_cell_id:pack_id(target.x,target.z)}];
                         let mut events=Vec::new();
                         sim.move_formations(&mut events);
                         let movement:Vec<_>=events.iter().filter_map(|event|match event {
@@ -492,7 +492,7 @@ fn navigation_traces_are_repeatable_and_safe_mixed_dimensions_live() {
         let order = Order { ids: ids.clone(), target, extraction: false };
         let plan = preview(&sim, &order);
         assert_eq!(plan.legs[0].steps.as_ref().map(Vec::len), Some(1));
-        sim.formation_moves = vec![FormationMove { unit_ids: ids.clone(),
+        sim.formation_moves = vec![FormationMove{arrival_heading:None,unit_ids: ids.clone(),
             to_cell_id: pack_id(target.x, target.z) }];
         let mut events = Vec::new();
         sim.move_formations(&mut events);
@@ -538,7 +538,7 @@ fn navigation_traces_are_repeatable_and_safe_capital_breakaway() {
     for delta in [c(1,0), c(0,1)] {
         let origin = sim.formation_bodies.get(&ids).map(|b| b.pose().anchor()).unwrap_or(origin);
         let target = c(origin.x + delta.x, origin.z + delta.z);
-        sim.formation_moves = vec![FormationMove { unit_ids: ids.clone(),
+        sim.formation_moves = vec![FormationMove{arrival_heading:None,unit_ids: ids.clone(),
             to_cell_id: pack_id(target.x, target.z) }];
         sim.move_formations(&mut Vec::new());
         assert_eq!(sim.formation_bodies.get(&ids).unwrap().pose().anchor(), target);
@@ -549,7 +549,7 @@ fn navigation_traces_are_repeatable_and_safe_capital_breakaway() {
         let plan = preview(&sim, &Order { ids: vec![2], target, extraction: false });
         plan.legs.first().and_then(|leg| leg.steps.as_ref()).is_some_and(|steps| steps.len() == 1)
     }).expect("dread can break away in open space");
-    sim.formation_moves = vec![FormationMove { unit_ids: vec![2],
+    sim.formation_moves = vec![FormationMove{arrival_heading:None,unit_ids: vec![2],
         to_cell_id: pack_id(target.x, target.z) }];
     sim.move_formations(&mut Vec::new());
     assert_eq!(sim.formation_bodies.get(&vec![2]).unwrap().pose().anchor(), target);
