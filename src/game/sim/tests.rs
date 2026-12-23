@@ -1370,7 +1370,7 @@ fn reachability_response_matches_route_budget_and_member_geometry() {
         serde_json::to_value(sim.preview_reachability(&request).unwrap()).unwrap());
     for pose in &result.poses {
         assert!(pose.steps<=result.step_budget);
-        let route=sim.preview_route(&RouteRequest{unit_ids:vec![1],targets:vec![pose.pivot.id]}).unwrap();
+        let route=sim.preview_route(&RouteRequest{unit_ids:vec![1],targets:vec![pack_id(pose.pivot.q,pose.pivot.r)]}).unwrap();
         assert!(route.legs[0].steps.as_ref().unwrap().len()<=pose.steps as usize);
         assert_eq!(pose.members.len(),1);
         assert_eq!(pose.members[0].unit_id,1);
