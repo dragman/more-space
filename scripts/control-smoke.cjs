@@ -38,14 +38,12 @@ const mobile=process.argv.includes("--mobile");
    try{await page.mouse.click(nose.x,nose.y);}finally{await page.keyboard.up("Shift");}
    assert.deepEqual(await selected(),[1,2]);
    assert.equal(await orderCount(),0);
-   // Queue mode must not reinterpret an occupied friendly tile as a waypoint.
-   await page.locator("#queueBtn").click();
+   // Ordinary clicks on occupied friendly tiles select rather than order movement.
    await page.mouse.click(nose.x,nose.y);
    await page.waitForFunction(()=>JSON.parse(document.querySelector("#scene").dataset.selectedUnits).join(",")==="2",null,{timeout:5000});
    assert.equal(await orderCount(),0);
    assert.equal(await canvas.getAttribute("data-turn"),turn);
-   await page.locator("#queueBtn").click();
-   console.log("Footprint tile selection in Shift and waypoint modes passed");
+   console.log("Footprint tile selection with ordinary and Shift clicks passed");
    await canvas.focus();await page.mouse.move(x,y);
    for(const delta of [120,-120]){const b=await state();await page.mouse.wheel(0,delta);await changed(b,2,Math.sign(delta));}
    for(const [key,index] of [["d",3],["q",0]]){const b=await state();await page.keyboard.down(key);try{await changed(b,index);}finally{await page.keyboard.up(key);}}
