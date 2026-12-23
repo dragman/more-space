@@ -21,7 +21,7 @@ pub(crate) mod navigation_harness;
 mod occupancy;
 mod formation_body;
 use occupancy::{BlockerKnowledge, Footprint};
-pub use navigation::{RouteRequest, RoutePreview, SalvageApproachRequest, SalvageApproach};
+pub use navigation::{ReachabilityRequest, ReachabilityPreview, RouteRequest, RoutePreview, SalvageApproachRequest, SalvageApproach};
 pub use extraction::ExtractionStatus;
 pub(crate) use extraction::DestinationMemory;
 pub use types::*;

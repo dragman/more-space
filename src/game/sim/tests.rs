@@ -1356,3 +1356,31 @@ fn unarmed_units_do_not_fire_but_remain_targets() {
     assert!(events.iter().any(|e| matches!(e, SimEvent::Attack { attacker_id: 2, target_id: 1, .. })));
     assert_eq!(unit_stats_for(AiArchetype::Capital, 3).weapon_damage, 5);
 }
+
+#[test]
+fn reachability_response_matches_route_budget_and_member_geometry() {
+    let mut sim=make_test_state();
+    sim.units.retain(|u|u.team_id==0);
+    sim.units[0].stats.movement_range=2;
+    let request=ReachabilityRequest{unit_ids:vec![1]};
+    let result=sim.preview_reachability(&request).unwrap();
+    assert_eq!(result.step_budget,movement_steps(2) as u32);
+    assert!(result.poses.iter().any(|p|p.steps>0));
+    assert_eq!(serde_json::to_value(&result).unwrap(),
+        serde_json::to_value(sim.preview_reachability(&request).unwrap()).unwrap());
+    for pose in &result.poses {
+        assert!(pose.steps<=result.step_budget);
+        let route=sim.preview_route(&RouteRequest{unit_ids:vec![1],targets:vec![pack_id(pose.pivot.q,pose.pivot.r)]}).unwrap();
+        assert!(route.legs[0].steps.as_ref().unwrap().len()<=pose.steps as usize);
+        assert_eq!(pose.members.len(),1);
+        assert_eq!(pose.members[0].unit_id,1);
+        assert!(!pose.members[0].occupied_cells.is_empty());
+    }
+    sim.units[0].stats.movement_range=0;
+    let hold=sim.preview_reachability(&request).unwrap();
+    assert_eq!(hold.step_budget,0);
+    assert_eq!(hold.poses.len(),1);
+    assert_eq!(hold.poses[0].pivot.id,hold.origin.pivot.id);
+    assert!(sim.preview_reachability(&ReachabilityRequest{unit_ids:vec![1,1]}).is_err());
+    assert!(sim.preview_reachability(&ReachabilityRequest{unit_ids:vec![99]}).is_err());
+}

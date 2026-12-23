@@ -48,6 +48,35 @@ pub struct RoutePreview {
     pub legs: Vec<RouteLeg>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ReachabilityRequest {
+    pub unit_ids: Vec<u32>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ReachableMember {
+    pub unit_id: u32,
+    pub cell: CellRef,
+    pub occupied_cells: Vec<CellRef>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ReachablePose {
+    pub pivot: CellRef,
+    pub heading: HexHeading,
+    pub steps: u32,
+    pub uncertain: bool,
+    pub members: Vec<ReachableMember>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ReachabilityPreview {
+    pub origin: ReachablePose,
+    pub movement_range: u32,
+    pub step_budget: u32,
+    pub poses: Vec<ReachablePose>,
+}
+
 /// A deterministic shortest-path traversal of (anchor, arrival heading).
 /// All steps cost the same. Target-independent ordering lets extraction
 /// evaluate multiple destinations with the same traversal that movement uses.
@@ -177,6 +206,38 @@ pub(super) fn approaches(grid:&Grid,members:&[&Unit],body:Option<&FormationBody>
 }
 
 impl SimState {
+    pub(crate) fn preview_reachability(&self,request:&ReachabilityRequest)->Result<ReachabilityPreview,&'static str>{
+        self.preview_reachability_for_team(request,0)
+    }
+
+    pub(super) fn preview_reachability_for_team(&self,request:&ReachabilityRequest,team:super::TeamId)
+        ->Result<ReachabilityPreview,&'static str>{
+        let ids:HashSet<_>=request.unit_ids.iter().copied().collect();
+        let members:Vec<_>=self.units.iter().filter(|u|ids.contains(&u.id)&&u.team_id==team&&u.hp>0).collect();
+        if ids.is_empty()||ids.len()!=request.unit_ids.len()||members.len()!=ids.len(){
+            return Err("invalid route members");
+        }
+        let movement_range=members.iter().map(|u|u.stats.movement_range).min().unwrap_or(0);
+        let step_budget=if movement_range==0 {0} else {super::movement_steps(movement_range) as u32};
+        let blocked=self.movement_blockers(&request.unit_ids,BlockerKnowledge::Preview(team));
+        let body=self.body_for_members(&members,&blocked)?;
+        let describe=|pose:BodyPose,steps:u32|{
+            let cells=body.member_cells(pose);
+            let uncertain=cells.iter().any(|(_,_,cells)|cells.iter().any(|&p|!self.is_directly_visible(team,p)));
+            ReachablePose{pivot:CellRef::from_coord(&pose.anchor()),heading:pose.heading,steps,uncertain,
+                members:cells.into_iter().map(|(unit_id,at,cells)|ReachableMember{
+                    unit_id,cell:CellRef::from_coord(&at),
+                    occupied_cells:cells.iter().map(CellRef::from_coord).collect()
+                }).collect()}
+        };
+        let origin=describe(body.pose(),0);
+        let mut reachable:Vec<_>=body.reachable_poses(&self.grid,&blocked,step_budget).into_iter()
+            .filter(|((p,_),_)|self.grid.orderable(p)).collect();
+        reachable.sort_by_key(|((p,h),cost)|(*cost,p.x,p.z,*h));
+        let poses=reachable.into_iter().map(|((p,h),cost)|describe(BodyPose::at(p,HexHeading::ALL[h]),cost)).collect();
+        Ok(ReachabilityPreview{origin,movement_range,step_budget,poses})
+    }
+
     pub(crate) fn preview_salvage_approach(&self,request:&SalvageApproachRequest)->Result<Option<SalvageApproach>,&'static str>{
         let ids:HashSet<_>=request.unit_ids.iter().copied().collect();
         let members:Vec<_>=self.units.iter().filter(|u|ids.contains(&u.id)&&u.team_id==0&&u.hp>0).collect();
