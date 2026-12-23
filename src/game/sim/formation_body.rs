@@ -549,9 +549,10 @@ fn centroid_pivot_is_translation_invariant_and_deterministic() {
 fn benchmark_sparse_exclusion_masks() {
     use std::{hint::black_box,time::Instant};
     use super::AiArchetype;
-    let mut grid=Grid::new(48);
-    grid.enable_manoeuvre_clearance();
     let empty=HashSet::new();
+    for map_radius in [24,48,96] {
+    let mut grid=Grid::new(map_radius);
+    grid.enable_manoeuvre_clearance();
     for hulls in [vec![AiArchetype::Scout],vec![AiArchetype::Capital],
         vec![AiArchetype::Capital,AiArchetype::Dreadnaught,AiArchetype::Scout,AiArchetype::Scout]] {
         let dimensions:Vec<_>=hulls.iter().enumerate().map(|(i,h)|(i as u32+1,h.hull_dimensions())).collect();
@@ -575,10 +576,18 @@ fn benchmark_sparse_exclusion_masks() {
             let p=CubeCoord::new(q,-q-r,r);
             (p.distance_from_origin()<=radius as u32).then_some(p)
         })).flat_map(|p|HexHeading::ALL.map(|h|BodyPose::at(p,h))).collect();
-        for count in [0,12,60,240] {
-            let blocked:HashSet<_>=grid.cells.iter().map(|c|c.coord)
-                .filter(|p|p.distance_from_origin()>8)
-                .step_by(23).take(count).collect();
+        for density_per_mille in [0,1,5,20] {
+            let count=grid.cells.len()*density_per_mille/1000;
+            let mut candidates:Vec<_>=grid.cells.iter().map(|c|c.coord)
+                .filter(|p|p.distance_from_origin()>8).collect();
+            // Deterministic spatial mixing, independent of grid iteration order.
+            candidates.sort_by_key(|p|{
+                let key=crate::hex::pack_id(p.x,p.z);
+                let z=(key^(key>>30)).wrapping_mul(0xbf58476d1ce4e5b9);
+                let z=(z^(z>>27)).wrapping_mul(0x94d049bb133111eb);
+                (z^(z>>31),key)
+            });
+            let blocked:HashSet<_>=candidates.into_iter().take(count).collect();
             let start=Instant::now();
             let masks:[HashSet<CubeCoord>;6]=std::array::from_fn(|h|blocked.iter().flat_map(|b|
                 offsets[h].iter().map(move |o|CubeCoord::new(b.x-o.x,b.y-o.y,b.z-o.z))).collect());
@@ -604,10 +613,11 @@ fn benchmark_sparse_exclusion_masks() {
                 let indexed=start.elapsed();
                 assert_eq!(baseline,alternative);
                 black_box(&alternative);
-                println!("EXCLUSION members={} footprint={} blockers={} mask_entries={} budget={} poses={} build_us={} direct_us={} indexed_us={}",
-                    units.len(),offsets[0].len(),blocked.len(),masks.iter().map(HashSet::len).sum::<usize>(),budget,baseline.len(),
+                println!("EXCLUSION radius={} map_cells={} density_per_mille={} members={} footprint={} blockers={} mask_entries={} budget={} poses={} build_us={} direct_us={} indexed_us={}",
+                    map_radius,grid.cells.len(),density_per_mille,units.len(),offsets[0].len(),blocked.len(),masks.iter().map(HashSet::len).sum::<usize>(),budget,baseline.len(),
                     build.as_micros(),direct.as_micros(),indexed.as_micros());
             }
         }
     }
+}
 }
