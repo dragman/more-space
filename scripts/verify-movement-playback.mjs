@@ -297,3 +297,22 @@ for(let i=0;i<6;i++){
  near(last.q-first.q,end.q);near(last.r-first.r,end.r);
 }
 console.log("Opposing headings preserve two-cell hull centre and translation distance");
+
+// A genuine corner should retain bank through the shared waypoint rather
+// than level out and immediately roll back into the same turn.
+for(const archetype of ["scout","dreadnaught"]){
+ const start=cell(0,0),join=cell(1,0),end=cell(2,-1);
+ const multi={unitId:1,archetype,steps:[
+   {...first,from:start,to:join,from_heading:"east",to_heading:"east"},
+   {...second,from:join,to:end,from_heading:"east",to_heading:"east"}
+ ]};
+ const boundary=movementStepDuration(multi,0),duration=movementDuration([multi]);
+ const roll=t=>sampleShipMotion(multi,t).roll;
+ near(roll(0),0);
+ near(roll(duration),0);
+ assert.ok(Math.abs(roll(boundary))>.01,"retain bank through a genuine corner");
+ near(roll(boundary-.01),roll(boundary+.01),.001);
+ const limit=archetype==="scout"?.25:.12;
+ for(let i=0;i<=200;i++)assert.ok(Math.abs(roll(duration*i/200))<=limit+1e-8);
+}
+console.log("Banking remains continuous through a genuine corner");
