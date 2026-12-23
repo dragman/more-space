@@ -222,9 +222,13 @@ function clearBodyGhost(){
  for(const root of ghostRoots)root.dispose(false,false);
  ghostRoots=[];ghostMaterial?.dispose();ghostMaterial=undefined;ghostPoseIndex=undefined;
 }
+function destinationPoseIndex(cell:Cell|undefined){
+ if(!cell||playback||!orderable(cell)||friendlyAtCell(cell.id)||queueMode|| (visible.has(cell.id)&&log.loot.some(l=>!l.claimed&&l.pos.id===cell.id)))return undefined;
+ return reachabilityCache?.response?.destinations.find(d=>d.cell.id===cell.id)?.pose_indices[0];
+}
 function showBodyGhost(cell:Cell|undefined){
  const response=reachabilityCache?.response;
- const index=cell&&!playback&&!friendlyAtCell(cell.id)?response?.destinations.find(d=>d.cell.id===cell.id)?.pose_indices[0]:undefined;
+ const index=destinationPoseIndex(cell);
  if(index===ghostPoseIndex)return;
  clearBodyGhost();
  if(index===undefined||!response)return;
@@ -569,19 +573,24 @@ function issueDestination(c:Cell,append:boolean){
  if(!selectedIds.length)return;
  if(campaign&&!orderable(c)){status.textContent="Manoeuvre clearance · select a destination inside the boundary";return;}
  if(campaign){
-  const current=groupOrders.get(selectedIds)?.targets??[];
-  const cancelling=!append&&current.length===1&&current[0]===c.id;
+  const queued=groupOrders.get(selectedIds);
+  if(append&&queued?.arrivalHeading){status.textContent="Finish or cancel the pose order before adding waypoints";return;}
+  const index=append?undefined:destinationPoseIndex(c);
+  const pose=index===undefined?undefined:reachabilityCache?.response?.poses[index];
+  const target=pose?.pivot.id??c.id,arrivalHeading=pose?.heading;
+  const current=queued?.targets??[];
+  const cancelling=!append&&current.length===1&&current[0]===target&&queued?.arrivalHeading===arrivalHeading;
   if(!cancelling){
-   const targets=append?(current.at(-1)===c.id?current:[...current,c.id]):[c.id];
+   const targets=append?(current.at(-1)===target?current:[...current,target]):[target];
    try{
-    const preview=campaign.previewRoute({unitIds:[...selectedIds],targets});
+    const preview=campaign.previewRoute({unitIds:[...selectedIds],targets,arrivalHeading});
     if(routeSummary(preview).blocked){status.textContent="Destination unreachable";return;}
    }catch{status.textContent="Destination unreachable";return;}
   }
   cancelLootApproaches(selectedIds);
   lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));
   extractionOrders=extractionOrders.filter(o=>!o.start||!o.unit_ids.some(id=>selectedIds.includes(id))||groupKey(o.unit_ids)===groupKey(selectedIds));
-  groupOrders.issue(selectedIds,c.id,append);multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
+  groupOrders.issue(selectedIds,target,append,arrivalHeading);multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
  else {const queue=orders.get(selected)??[];if(queue.length===1&&queue[0]===c.id)orders.delete(selected);else orders.set(selected,[c.id]);}
  updateOrders();selectionStatus();
 }
@@ -1027,7 +1036,7 @@ if(element("multiSelect"))button("multiSelect").onclick=()=>{clearDrill();multiS
 if(element("scout"))button("scout").onclick=()=>focus(1);
 if(element("dread"))button("dread").onclick=()=>focus(2);
 if(element("holdBtn"))button("holdBtn").onclick=()=>{if(!playback)cancelSelectionOrders();};
-if(element("queueBtn"))button("queueBtn").onclick=()=>{if(!playback){queueMode=!queueMode;button("queueBtn").setAttribute("aria-pressed",String(queueMode));}};
+if(element("queueBtn"))button("queueBtn").onclick=()=>{if(!playback){queueMode=!queueMode;clearBodyGhost();button("queueBtn").setAttribute("aria-pressed",String(queueMode));}};
 if(element("fleetToggleBtn"))button("fleetToggleBtn").onclick=()=>setFleetOpen(!!fleetPanel?.hidden);
 if(campaign)setFleetOpen(false);
 button("overview").onclick=()=>{cam.target.set(0,0,0);cam.radius=campaign?maxZoom:100;};
@@ -1154,7 +1163,7 @@ function advanceTurn(){
  clearAuto();
  if(campaign){
   const blocked=groupOrders.values().filter(g=>{
-   try{return campaign.previewRoute({unitIds:g.unitIds,targets:g.targets.slice(0,1)}).legs[0]?.steps==null;}
+   try{return campaign.previewRoute({unitIds:g.unitIds,targets:g.targets.slice(0,1),arrivalHeading:g.arrivalHeading}).legs[0]?.steps==null;}
    catch{return true;}
   });
   if(blocked.length){
