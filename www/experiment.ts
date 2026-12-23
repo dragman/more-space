@@ -223,8 +223,9 @@ function clearBodyGhost(){
  ghostRoots=[];ghostMaterial?.dispose();ghostMaterial=undefined;ghostPoseIndex=undefined;
 }
 function destinationPoseIndex(cell:Cell|undefined){
- if(!cell||playback||!orderable(cell)||friendlyAtCell(cell.id)|| (visible.has(cell.id)&&log.loot.some(l=>!l.claimed&&l.pos.id===cell.id)))return undefined;
- return reachabilityCache?.response?.destinations.find(d=>d.cell.id===cell.id)?.pose_indices[0];
+ if(!cell||playback||!orderable(cell)||!visible.has(cell.id)||friendlyAtCell(cell.id)|| (visible.has(cell.id)&&log.loot.some(l=>!l.claimed&&l.pos.id===cell.id)))return undefined;
+ const response=reachabilityCache?.response;
+ return response?.destinations.find(d=>d.cell.id===cell.id)?.pose_indices.find(i=>!response.poses[i].uncertain);
 }
 function showBodyGhost(cell:Cell|undefined){
  const response=reachabilityCache?.response;
@@ -250,9 +251,9 @@ function showBodyGhost(cell:Cell|undefined){
  }
 }
 let displayedReachability:typeof reachabilityCache;
-function updateMovementRange(members:readonly Unit[]){
+function updateReachability(members:readonly Unit[]){
  if(!campaign||playback||!members.length){
-  clearBodyGhost();tacticalOverlay.showMovementRange([]);displayedReachability=undefined;reachabilityCache=undefined;return;
+  clearBodyGhost();displayedReachability=undefined;reachabilityCache=undefined;return;
  }
  const ids=members.map(u=>u.id).sort((a,b)=>a-b),key=ids.join(",");
  if(reachabilityCache?.snapshot!==log||reachabilityCache.key!==key){
@@ -262,22 +263,12 @@ function updateMovementRange(members:readonly Unit[]){
  }
  if(displayedReachability===reachabilityCache)return;
  clearTouchDestination();displayedReachability=reachabilityCache;
- const cells=new Map<string,Cell>();
- const response=reachabilityCache.response;
- if(response?.poses.some(p=>p.steps>0)){
-  for(const destination of response.destinations)
-   if(destination.pose_indices.some(i=>response.poses[i].steps<=response.step_budget))cells.set(destination.cell.id,destination.cell);
-  const origin=response.origin;
-  const geometry=response.geometry.find(g=>g.heading===origin.heading)!;
-  const originCells=new Set(geometry.members.flatMap(m=>m.occupied_cells.map(c=>`${origin.pivot.q+c.q},${origin.pivot.r+c.r}`)));
-  for(const cell of byId.values())if(originCells.has(`${cell.q},${cell.r}`))cells.set(cell.id,cell);
- }
- tacticalOverlay.showMovementRange([...cells.values()]);
+
 }
 function updateSelectionHighlight(){
  const members=selectedUnits();
  tacticalOverlay.select(members.flatMap(u=>u.occupied_cells??[u.pos]));
- updateMovementRange(members);
+ updateReachability(members);
  tacticalOverlay.showPerception(log,visible,byId,campaign&&!tactical?selectedAnchor():undefined,members);
  canvas.dataset.selected=String(members.some(u=>u.id===selected)?selected:(members[0]?.id??0));
  canvas.dataset.selectedCell=selectedAnchor()?.id??"";
@@ -294,7 +285,6 @@ function updateTacticalGrid(){
  if(params.has("test"))canvas.dataset.testOccupancy=JSON.stringify(data.occupancy.map(o=>({id:o.unitId,team:o.teamId,cell:o.cell.id})));
  if(legend){
   legend.replaceChildren();
-  if(campaign){const label=document.createElement("span");label.textContent="⬡ Move range / turn";label.style.color="#D4D99A";legend.append(label);}
   if(manoeuvreRadius>log.grid_radius){const label=document.createElement("span");label.textContent="⬡ Manoeuvre clearance";label.style.color="#A65359";legend.append(label);}
   if(zones.length){const label=document.createElement("span");label.textContent="⬡ Extraction zone";label.style.color="#68E4E9";legend.append(label);}
   if(campaign){
