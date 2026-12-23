@@ -149,7 +149,7 @@ export class CampaignUI {
         this.renderFitting(s);
         // Keep the existing controls and selectors, but give the scene priority.
         const drawer=element("details");drawer.className="hangar-drawer";
-        drawer.open=this.hangarDrawerOpen||new URLSearchParams(location.search).get("test")==="1";
+        drawer.open=this.hangarDrawerOpen||typeof location==="undefined"||new URLSearchParams(location.search).get("test")==="1";
         drawer.addEventListener("toggle",()=>{this.hangarDrawerOpen=drawer.open;});
         drawer.append(element("summary","Fleet & equipment"));
         const drawerBody=element("div");drawerBody.className="hangar-drawer-body";
