@@ -10,6 +10,8 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Deserialize)]
 pub struct RouteRequest {
+    #[serde(default)]
+    pub arrival_heading: Option<HexHeading>,
     pub unit_ids: Vec<u32>,
     pub targets: Vec<u64>,
 }
@@ -320,13 +322,14 @@ impl SimState {
         let movement_range = members.iter().map(|u| u.stats.movement_range).min().unwrap_or(0);
         // An immobile member pins the entire group. Do not search or assemble
         // a new rigid pose; only a hold at the current pivot is reachable.
+        if request.arrival_heading.is_some() && request.targets.len()!=1 {return Err("exact pose requires one target");}
         if movement_range==0 {
             let origin=self.formation_origin(&request.unit_ids).ok_or("invalid route members")?;
             let mut blocked=false;
             let mut legs=Vec::new();
             for &id in &request.targets {
                 let target=CellRef::from_coord(&self.grid.cells[self.grid.cell_index(id).ok_or("invalid route target")?].coord);
-                blocked|=target.id!=origin.id;
+                blocked|=target.id!=origin.id||request.arrival_heading.is_some();
                 legs.push(RouteLeg{target,steps:(!blocked).then(Vec::new)});
             }
             return Ok(RoutePreview{origin,movement_range,legs});
@@ -341,8 +344,13 @@ impl SimState {
             for &id in &request.targets {
                 let target=self.grid.cells[self.grid.cell_index(id).ok_or("invalid route target")?].coord;
                 let steps=if failed {None} else {
-                    let (arrivals,previous)=body.search(&self.grid,&occupied,&[target]);
-                    body.route_from_search(target,&arrivals,&previous).map(|route|route.into_iter().map(|pose|{
+                    let route=if let Some(heading)=request.arrival_heading {
+                        body.route_to_pose(&self.grid,&occupied,BodyPose::at(target,heading))
+                    } else {
+                        let (arrivals,previous)=body.search(&self.grid,&occupied,&[target]);
+                        body.route_from_search(target,&arrivals,&previous)
+                    };
+                    route.map(|route|route.into_iter().map(|pose|{
                         let cells:Vec<_>=body.member_cells(pose).into_iter().flat_map(|(_,_,cells)|cells).collect();
                         let uncertain=cells.iter().any(|&p|!visible(p));
                         assert!(body.advance(&self.grid,pose,&occupied));

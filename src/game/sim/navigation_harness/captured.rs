@@ -94,7 +94,7 @@ fn replay(capture:&Capture)->Result<Value,&'static str>{
     sim.extraction_groups=vec![ids.clone()];
     // Origin is the canonical anchor for this implementation, not necessarily
     // the source prototype's pivot. Query the actual preview, not a copy.
-    let origin=coord(&sim.preview_route_for_team(&RouteRequest{unit_ids:ids.clone(),targets:vec![]},capture.team)?.origin);
+    let origin=coord(&sim.preview_route_for_team(&RouteRequest{arrival_heading:None,unit_ids:ids.clone(),targets:vec![]},capture.team)?.origin);
     let members:Vec<_>=sim.units.iter().collect();
     let known=mask(&capture.known,&sim.grid)?;
     let actual=mask(&capture.actual,&sim.grid)?;

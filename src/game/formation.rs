@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct FormationMove {
+    #[serde(default)]
+    pub arrival_heading: Option<super::sim::HexHeading>,
     pub unit_ids: Vec<u32>,
     pub to_cell_id: u64,
 }

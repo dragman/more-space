@@ -1522,7 +1522,7 @@ impl SimState {
         // cannot silently alter the route shown for later ones.
         let plans:Vec<_>=orders.iter().map(|order|{
             let team=self.units.iter().find(|u|order.unit_ids.contains(&u.id))?.team_id;
-            self.preview_route_for_team(&RouteRequest{unit_ids:order.unit_ids.clone(),targets:vec![order.to_cell_id]},team).ok()
+            self.preview_route_for_team(&RouteRequest{arrival_heading:order.arrival_heading,unit_ids:order.unit_ids.clone(),targets:vec![order.to_cell_id]},team).ok()
         }).collect();
         for (order,plan) in orders.into_iter().zip(plans) {
             let Some(target_idx)=self.grid.cell_index(order.to_cell_id) else {continue;};
@@ -1577,7 +1577,7 @@ impl SimState {
         for unit in &self.units {
             if unit.hp>0 && !already_ordered.contains(&unit.id) {
                 if let Some(UnitIntent::Move{to_cell_id,..})=self.action_for_unit(unit.team_id,unit.id) {
-                    self.formation_moves.push(FormationMove{unit_ids:vec![unit.id],to_cell_id});
+                    self.formation_moves.push(FormationMove{arrival_heading:None,unit_ids:vec![unit.id],to_cell_id});
                 }
             }
         }

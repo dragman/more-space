@@ -405,9 +405,9 @@ fn formation_translation_is_atomic_and_uses_slowest_members_speed() {
     sim.units[1].pos=CubeCoord::new(4,-4,0);
     // The anchor is at q=0 (centroid tie); aiming it at q=2 puts the
     // front ship at q=3, clear of the contact at q=4.
-    sim.formation_moves=vec![FormationMove{unit_ids:vec![1,3],to_cell_id:pack_id(2,0)}];
+    sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:vec![1,3],to_cell_id:pack_id(2,0)}];
     let body=super::formation_body::FormationBody::join(&sim.grid,&[&sim.units[0],&sim.units[2]],&sim.movement_blockers(&[1,3],BlockerKnowledge::Actual)).unwrap();
-    let preview=sim.preview_route(&RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(2,0)]}).unwrap();
+    let preview=sim.preview_route(&RouteRequest{arrival_heading:None,unit_ids:vec![1,3],targets:vec![pack_id(2,0)]}).unwrap();
     let steps=preview.legs[0].steps.as_ref().unwrap();
     assert!(steps.len()>1);
     let step=&steps[0];
@@ -420,7 +420,7 @@ fn formation_translation_is_atomic_and_uses_slowest_members_speed() {
     assert_eq!(events.iter().filter(|e|matches!(e,SimEvent::UnitMoved{..})).count(),2);
     // The pivot destination is occupied; neither member may move.
     sim.units[1].pos=CubeCoord::new(2,-2,0);
-    let blocked=sim.preview_route(&RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(2,0)]}).unwrap();
+    let blocked=sim.preview_route(&RouteRequest{arrival_heading:None,unit_ids:vec![1,3],targets:vec![pack_id(2,0)]}).unwrap();
     assert!(blocked.legs[0].steps.is_none());
     events.clear();sim.move_formations(&mut events);
     assert_eq!(sim.units[0].pos,CubeCoord::new(1,-1,0));
@@ -439,19 +439,19 @@ fn immobile_formation_cannot_move_but_detached_scout_can() {
     let ids=vec![1,3];
     let origin=sim.formation_origin(&ids).unwrap().id.parse().unwrap();
     let destination=pack_id(-1,0);
-    let preview=sim.preview_route(&RouteRequest{unit_ids:ids.clone(),targets:vec![origin,destination,origin]}).unwrap();
+    let preview=sim.preview_route(&RouteRequest{arrival_heading:None,unit_ids:ids.clone(),targets:vec![origin,destination,origin]}).unwrap();
     assert_eq!(preview.movement_range,0);
     assert!(preview.legs[0].steps.as_ref().unwrap().is_empty());
     assert!(preview.legs[1].steps.is_none());
     assert!(preview.legs[2].steps.is_none());
     let initial:Vec<_>=sim.units.iter().map(|u|(u.pos,u.heading)).collect();
-    sim.formation_moves=vec![FormationMove{unit_ids:ids,to_cell_id:destination}];
+    sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:ids,to_cell_id:destination}];
     let mut events=Vec::new();
     sim.move_formations(&mut events);
     assert_eq!(initial,sim.units.iter().map(|u|(u.pos,u.heading)).collect::<Vec<_>>());
     assert!(!events.iter().any(|e|matches!(e,SimEvent::UnitMoved{..})));
 
-    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:destination}];
+    sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:vec![1],to_cell_id:destination}];
     sim.move_formations(&mut events);
     assert_eq!(sim.units[0].pos,CubeCoord::new(-1,1,0));
     assert_eq!((sim.units[2].pos,sim.units[2].heading),initial[2]);
@@ -492,7 +492,7 @@ fn formation_detours_around_intermediate_contact_without_splitting() {
     sim.units.push(second);
     let contact=CubeCoord::new(2,-2,0);
     sim.units[1].pos=contact;
-    let request=RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(3,0)]};
+    let request=RouteRequest{arrival_heading:None,unit_ids:vec![1,3],targets:vec![pack_id(3,0)]};
     let preview=sim.preview_route(&request).unwrap();
     let steps=preview.legs[0].steps.as_ref().unwrap();
     assert!(steps.len()>3);
@@ -504,7 +504,7 @@ fn formation_detours_around_intermediate_contact_without_splitting() {
     let expected_heading=steps[0].heading.unwrap();
     let body=super::formation_body::FormationBody::join(&sim.grid,&[&sim.units[0],&sim.units[2]],&sim.movement_blockers(&[1,3],BlockerKnowledge::Actual)).unwrap();
     let expected_members=body.member_cells(super::formation_body::BodyPose::at(CubeCoord::new(expected.q,-expected.q-expected.r,expected.r),expected_heading));
-    sim.formation_moves=vec![FormationMove{unit_ids:vec![1,3],to_cell_id:request.targets[0]}];
+    sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:vec![1,3],to_cell_id:request.targets[0]}];
     let mut events=Vec::new();
     sim.move_formations(&mut events);
     assert_eq!((sim.units[0].pos.x,sim.units[0].pos.z),(expected.q,expected.r));
@@ -517,13 +517,13 @@ fn formation_detours_around_intermediate_contact_without_splitting() {
 fn campaign_singleton_follows_preview_around_contact() {
     let mut sim=make_test_state();
     sim.units[1].pos=CubeCoord::new(1,-1,0);
-    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(2,0),pack_id(3,0)]};
+    let request=RouteRequest{arrival_heading:None,unit_ids:vec![1],targets:vec![pack_id(2,0),pack_id(3,0)]};
     let preview=sim.preview_route(&request).unwrap();
     let steps=preview.legs[0].steps.as_ref().unwrap();
     assert_eq!(steps.len(),3);
     assert_eq!(preview.legs[1].steps.as_ref().unwrap().len(),1);
     let expected:Vec<_>=steps.iter().take(preview.movement_range as usize).map(|s|s.cell.id.clone()).collect();
-    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
+    sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:vec![1],to_cell_id:request.targets[0]}];
     let mut events=Vec::new();
     sim.move_formations(&mut events);
     let actual:Vec<_>=events.iter().filter_map(|e|match e {SimEvent::UnitMoved{unit_id:1,to,..}=>Some(to.id.clone()),_=>None}).collect();
@@ -534,12 +534,12 @@ fn hidden_contact_does_not_leak_into_route_preview() {
     let mut sim=make_test_state();
     let target=CubeCoord::new(5,-5,0);
     sim.units[1].pos=target;
-    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(5,0)]};
+    let request=RouteRequest{arrival_heading:None,unit_ids:vec![1],targets:vec![pack_id(5,0)]};
     let preview=sim.preview_route(&request).unwrap();
     assert!(preview.legs[0].steps.as_ref().unwrap().last().unwrap().uncertain);
     sim.units[1].pos=CubeCoord::new(-5,5,0);
     assert_eq!(serde_json::to_value(preview).unwrap(),serde_json::to_value(sim.preview_route(&request).unwrap()).unwrap());
-    assert!(sim.preview_route(&RouteRequest{unit_ids:vec![2],targets:vec![pack_id(0,0)]}).is_err());
+    assert!(sim.preview_route(&RouteRequest{arrival_heading:None,unit_ids:vec![2],targets:vec![pack_id(0,0)]}).is_err());
 }
 
 #[test]
@@ -643,7 +643,7 @@ fn all_campaign_salvage_is_passable_without_automatic_collection() {
         sim.spawn_loot_with_value(middle,32);
         sim.spawn_loot_with_value(goal,42);
         for node in &mut sim.loot {node.kind=kind;node.required=kind.required();}
-        let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(goal.x,goal.z)]};
+        let request=RouteRequest{arrival_heading:None,unit_ids:vec![1],targets:vec![pack_id(goal.x,goal.z)]};
         let before=serde_json::to_value(sim.preview_route(&request).unwrap()).unwrap();
         let steps=sim.preview_route(&request).unwrap().legs.remove(0).steps.unwrap();
         assert_eq!(steps.len(),2);
@@ -654,7 +654,7 @@ fn all_campaign_salvage_is_passable_without_automatic_collection() {
         }
         sim.loot[0].progress=sim.loot[0].required;
         assert_eq!(before,serde_json::to_value(sim.preview_route(&request).unwrap()).unwrap());
-        sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
+        sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:vec![1],to_cell_id:request.targets[0]}];
         let mut events=Vec::new();
         sim.move_formations(&mut events);
         sim.resolve_deliberate_loot(&mut events);
@@ -671,11 +671,11 @@ fn hidden_salvage_does_not_change_preview_or_execution() {
     sim.units.truncate(1);
     sim.units[0].stats.scan_range=0;
     let target=CubeCoord::new(1,-1,0);
-    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(1,0)]};
+    let request=RouteRequest{arrival_heading:None,unit_ids:vec![1],targets:vec![pack_id(1,0)]};
     let before=serde_json::to_value(sim.preview_route(&request).unwrap()).unwrap();
     sim.spawn_loot_with_value(target,32);
     assert_eq!(before,serde_json::to_value(sim.preview_route(&request).unwrap()).unwrap());
-    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
+    sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:vec![1],to_cell_id:request.targets[0]}];
     sim.move_formations(&mut Vec::new());
     assert_eq!(sim.units[0].pos,target);
 }
@@ -733,10 +733,10 @@ fn campaign_blocked_route_does_not_collect_unreached_salvage() {
     sim.units[1].pos = CubeCoord::new(1, -1, 0);
     let goal = CubeCoord::new(2, -2, 0);
     let loot = sim.spawn_loot_with_value(goal, 55);
-    let request = RouteRequest { unit_ids: vec![1], targets: vec![pack_id(goal.x,goal.z)] };
+    let request = RouteRequest{arrival_heading:None,unit_ids: vec![1], targets: vec![pack_id(goal.x,goal.z)] };
     let preview = sim.preview_route(&request).unwrap();
     assert_eq!(preview.legs[0].steps.as_ref().unwrap().len(),2);
-    sim.formation_moves = vec![FormationMove { unit_ids: vec![1], to_cell_id: request.targets[0] }];
+    sim.formation_moves = vec![FormationMove{arrival_heading:None,unit_ids: vec![1], to_cell_id: request.targets[0] }];
     let mut events = Vec::new();
     sim.move_formations(&mut events);
     assert_eq!(sim.units[0].pos,CubeCoord::new(0,0,0));
@@ -913,7 +913,7 @@ fn extended_footprint_detours_and_execution_matches_preview() {
     sim.units[0].heading=HexHeading::East;
     sim.units[1].pos=CubeCoord::new(2,-2,0);
     assert!(sim.is_occupied_by_unit(&CubeCoord::new(1,-1,0),None));
-    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(3,0)]};
+    let request=RouteRequest{arrival_heading:None,unit_ids:vec![1],targets:vec![pack_id(3,0)]};
     let preview=sim.preview_route(&request).unwrap();
     let steps=preview.legs[0].steps.as_ref().unwrap();
     assert!(steps.len()>3);
@@ -922,7 +922,7 @@ fn extended_footprint_detours_and_execution_matches_preview() {
         assert!(step.occupied_cells.as_ref().unwrap().iter().all(|p|{let c=CubeCoord::new(p.q,-p.q-p.r,p.r);c!=enemy&&sim.grid.in_bounds(&c)}));
     }
     let expected:Vec<_>=steps.iter().take(movement_steps(preview.movement_range)).map(|s|s.cell.id.clone()).collect();
-    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
+    sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:vec![1],to_cell_id:request.targets[0]}];
     let mut events=Vec::new();
     sim.move_formations(&mut events);
     let actual:Vec<_>=events.iter().filter_map(|e|match e {SimEvent::UnitMoved{unit_id:1,formation_motion:Some(m),..}=>Some(m.pivot_to.id.clone()),_=>None}).collect();
@@ -970,12 +970,12 @@ fn hidden_body_blocks_execution_without_leaking_into_preview() {
     sim.units[1].heading=HexHeading::East;
     let target=CubeCoord::new(1,-1,0);
     assert!(sim.units[1].occupies(target));
-    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(1,0)]};
+    let request=RouteRequest{arrival_heading:None,unit_ids:vec![1],targets:vec![pack_id(1,0)]};
     let preview=sim.preview_route(&request).unwrap();
     let steps=preview.legs[0].steps.as_ref().unwrap();
     assert_eq!(steps.len(),1);
     assert!(steps[0].uncertain);
-    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
+    sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:vec![1],to_cell_id:request.targets[0]}];
     let mut events=Vec::new();
     sim.move_formations(&mut events);
     assert_eq!(sim.units[0].pos,CubeCoord::new(0,0,0));
@@ -991,7 +991,7 @@ fn rigid_formation_rejects_overlapping_physical_hulls() {
     sim.units[0].footprint=Footprint::for_campaign_hull(sim.units[0].archetype);
     sim.units[0].heading=HexHeading::East;
     sim.units.push(second);
-    assert!(sim.preview_route(&RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(1,0)]}).is_err());
+    assert!(sim.preview_route(&RouteRequest{arrival_heading:None,unit_ids:vec![1,3],targets:vec![pack_id(1,0)]}).is_err());
 }
 
 #[test]
@@ -1048,9 +1048,9 @@ fn campaign_dreadnaught_rotates_its_footprint_with_movement() {
     sim.units[0].heading=HexHeading::East;
     sim.units[0].stats=unit_stats_for(AiArchetype::Dreadnaught,3);
     let dest=CubeCoord::new(0,-1,1);
-    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(dest.x,dest.z)]};
+    let request=RouteRequest{arrival_heading:None,unit_ids:vec![1],targets:vec![pack_id(dest.x,dest.z)]};
     assert_eq!(sim.preview_route(&request).unwrap().legs[0].steps.as_ref().unwrap().len(),1);
-    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
+    sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:vec![1],to_cell_id:request.targets[0]}];
     let mut events=Vec::new();
     sim.move_formations(&mut events);
     assert_eq!(sim.units[0].pos,dest);
@@ -1089,10 +1089,10 @@ fn turning_sweeps_intermediate_cells_and_hidden_obstacles_stop_execution(){
     let next=formation_body::BodyPose::at(target,heading);
     assert!(body.fits(&sim.grid,next,&actual));
     assert!(!body.transition_fits(&sim.grid,body.pose(),next,&actual));
-    let request=RouteRequest{unit_ids:vec![1],targets:vec![pack_id(target.x,target.z)]};
+    let request=RouteRequest{arrival_heading:None,unit_ids:vec![1],targets:vec![pack_id(target.x,target.z)]};
     let preview=sim.preview_route(&request).unwrap();
     assert_eq!(preview.legs[0].steps.as_ref().unwrap().len(),1);
-    sim.formation_moves=vec![FormationMove{unit_ids:vec![1],to_cell_id:request.targets[0]}];
+    sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:vec![1],to_cell_id:request.targets[0]}];
     sim.move_formations(&mut Vec::new());
     assert_eq!(sim.units[0].pos,origin);
     assert_eq!(sim.units[0].heading,HexHeading::East);
@@ -1202,7 +1202,7 @@ fn formation_rotates_around_shared_pivot_and_detours_when_blocked(){
     let mut obstructed=body.clone();
     assert!(!obstructed.advance(&sim.grid,next,&blocked));
     assert_eq!(obstructed.pose(),body.pose());
-    let request=RouteRequest{unit_ids:vec![1,3],targets:vec![pack_id(target.x,target.z)]};
+    let request=RouteRequest{arrival_heading:None,unit_ids:vec![1,3],targets:vec![pack_id(target.x,target.z)]};
     let route=sim.preview_route(&request).unwrap();
     let steps=route.legs[0].steps.as_ref().unwrap();
     assert!(steps.len()>1);
@@ -1287,11 +1287,11 @@ fn rigid_body_keeps_virtual_origin_between_live_turns_and_attrition() {
     let mut signature=None;
     for (dq,dr) in directions {
         let target=pack_id(origin.q+dq,origin.r+dr);
-        let preview=sim.preview_route(&RouteRequest{unit_ids:ids.clone(),targets:vec![target]}).unwrap();
+        let preview=sim.preview_route(&RouteRequest{arrival_heading:None,unit_ids:ids.clone(),targets:vec![target]}).unwrap();
         assert_eq!(preview.origin.id,origin.id);
         let steps=preview.legs[0].steps.as_ref().unwrap();
         assert_eq!(steps.len(),1);
-        sim.formation_moves=vec![FormationMove{unit_ids:ids.clone(),to_cell_id:target}];
+        sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:ids.clone(),to_cell_id:target}];
         sim.move_formations(&mut Vec::new());
         let body=&sim.formation_bodies[&ids];
         let separation=body.separation_signature(body.pose());
@@ -1335,9 +1335,9 @@ fn surviving_formation_can_move_through_its_own_wreck() {
     sim.retain_live_bodies();
     let ids=vec![2,3,4,5];
     let target=pack_id(-1,0);
-    let preview=sim.preview_route(&RouteRequest{unit_ids:ids.clone(),targets:vec![target]}).unwrap();
+    let preview=sim.preview_route(&RouteRequest{arrival_heading:None,unit_ids:ids.clone(),targets:vec![target]}).unwrap();
     assert_eq!(preview.legs[0].steps.as_ref().unwrap().len(),1);
-    sim.formation_moves=vec![FormationMove{unit_ids:ids.clone(),to_cell_id:target}];
+    sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:ids.clone(),to_cell_id:target}];
     sim.move_formations(&mut Vec::new());
     assert_eq!(sim.formation_origin(&ids).unwrap().id,target.to_string());
     assert_eq!(sim.units.iter().find(|u|u.id==4).unwrap().pos,wreck);
@@ -1370,7 +1370,7 @@ fn reachability_response_matches_route_budget_and_member_geometry() {
         serde_json::to_value(sim.preview_reachability(&request).unwrap()).unwrap());
     for pose in &result.poses {
         assert!(pose.steps<=result.step_budget);
-        let route=sim.preview_route(&RouteRequest{unit_ids:vec![1],targets:vec![pack_id(pose.pivot.q,pose.pivot.r)]}).unwrap();
+        let route=sim.preview_route(&RouteRequest{arrival_heading:None,unit_ids:vec![1],targets:vec![pack_id(pose.pivot.q,pose.pivot.r)]}).unwrap();
         assert!(route.legs[0].steps.as_ref().unwrap().len()<=pose.steps as usize);
         assert_eq!(pose.members.len(),1);
         assert_eq!(pose.members[0].unit_id,1);
@@ -1430,4 +1430,23 @@ fn reachability_is_independent_of_hidden_enemy_positions() {
     sim.units[1].pos=far;
     let clear=sim.preview_reachability(&request).unwrap();
     assert!(clear.poses.iter().any(|p|p.pivot.id==near_id));
+}
+
+#[test]
+fn explicit_arrival_heading_is_used_by_movement_resolution() {
+    let mut sim=make_test_state();
+    sim.units.retain(|u|u.id==1);
+    sim.units[0].stats.movement_range=4;
+    let result=sim.preview_reachability(&ReachabilityRequest{unit_ids:vec![1]}).unwrap();
+    let pose=result.poses.iter().find(|p|p.steps>0 && result.poses.iter().any(|other|other.pivot.id==p.pivot.id && other.heading!=p.heading && other.steps<p.steps)).expect("alternative arrival heading");
+    let target=pack_id(pose.pivot.q,pose.pivot.r);
+    let heading=pose.heading;
+    let route=sim.preview_route(&RouteRequest{arrival_heading:Some(heading),unit_ids:vec![1],targets:vec![target]}).unwrap();
+    let steps=route.legs[0].steps.as_ref().unwrap();
+    assert_eq!(steps.len(),pose.steps as usize);
+    assert_eq!(steps.last().unwrap().heading,Some(heading));
+    sim.formation_moves=vec![FormationMove{arrival_heading:Some(heading),unit_ids:vec![1],to_cell_id:target}];
+    sim.move_formations(&mut Vec::new());
+    assert_eq!(sim.units[0].heading,heading);
+    assert_eq!(sim.formation_origin(&[1]).unwrap().id,target.to_string());
 }

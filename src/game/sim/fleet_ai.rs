@@ -558,8 +558,7 @@ impl SimState {
             self.loot_orders.push(order);
         }
         if !charge && target != anchor {
-            self.formation_moves.push(FormationMove {
-                unit_ids: ids.clone(),
+            self.formation_moves.push(FormationMove{arrival_heading:None,unit_ids: ids.clone(),
                 to_cell_id: pack_id(target.x, target.z),
             });
         }
@@ -984,7 +983,7 @@ mod tests {
         sim.plan_rival_turn(&mut rng,1);
         let goal=sim.rival_fleets[&1].goal.unwrap();
         assert_eq!(goal.kind,Goal::Extract);
-        let route=sim.preview_route_for_team(&RouteRequest{unit_ids:vec![2,3],targets:vec![pack_id(goal.target.x,goal.target.z)]},1).unwrap();
+        let route=sim.preview_route_for_team(&RouteRequest{arrival_heading:None,unit_ids:vec![2,3],targets:vec![pack_id(goal.target.x,goal.target.z)]},1).unwrap();
         let arrival=route.legs[0].steps.as_ref().unwrap().last().unwrap();
         assert!(arrival.occupied_cells.as_ref().unwrap().iter().any(|p|p.q==8&&p.r==0),"chosen endpoint really overlaps the zone");
         sim.formation_moves.clear();

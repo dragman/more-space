@@ -224,7 +224,7 @@ fn navigation_traces_are_repeatable_and_safe_disband_singleton() {
     // Order a forward translation of the virtual body, not of its first hull.
     let origin=sim.formation_origin(&[1,2]).unwrap();
     let target=c(origin.q+1,origin.r);
-    sim.formation_moves=vec![FormationMove{unit_ids:vec![1,2],to_cell_id:pack_id(target.x,target.z)}];
+    sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:vec![1,2],to_cell_id:pack_id(target.x,target.z)}];
     sim.move_formations(&mut Vec::new());
     assert_eq!(sim.units[0].pos,c(1,0));
     assert_eq!(sim.units[1].pos,c(1,2));
@@ -232,7 +232,7 @@ fn navigation_traces_are_repeatable_and_safe_disband_singleton() {
     let grouped=[Hull::of(&sim.units[0]),Hull::of(&sim.units[1])];
     let old_heading=sim.units[1].heading;
     // Disband in the harness by replacing the group order with a singleton.
-    sim.formation_moves=vec![FormationMove{unit_ids:vec![2],to_cell_id:pack_id(1,3)}];
+    sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:vec![2],to_cell_id:pack_id(1,3)}];
     sim.move_formations(&mut Vec::new());
     assert_eq!((sim.units[0].pos,sim.units[0].heading),stationary);
     assert_eq!(sim.units[1].pos,c(1,3));
@@ -279,13 +279,13 @@ fn map_edge_clearance_keeps_orders_inside_and_allows_rigid_turns() {
         let pose=BodyPose::at(target,heading);
         assert!(body.transition_fits(&sim.grid,body.pose(),pose,&blocked));
     }
-    let request=RouteRequest{unit_ids:vec![1,2],targets:vec![pack_id(9,0)]};
+    let request=RouteRequest{arrival_heading:None,unit_ids:vec![1,2],targets:vec![pack_id(9,0)]};
     assert!(sim.preview_route(&request).is_err());
     let order=Order{ids:vec![1,2],target:c(6,1),extraction:false};
     let before=spacings(&sim.units,&[order.clone()]);
     let plan=preview(&sim,&order);
     assert!(plan.legs[0].steps.as_ref().is_some_and(|steps|!steps.is_empty()));
-    sim.formation_moves=vec![FormationMove{unit_ids:order.ids.clone(),to_cell_id:pack_id(6,1)}];
+    sim.formation_moves=vec![FormationMove{arrival_heading:None,unit_ids:order.ids.clone(),to_cell_id:pack_id(6,1)}];
     sim.move_formations(&mut Vec::new());
     assert_eq!(before,spacings(&sim.units,&[order]));
     assert!(sim.units.iter().flat_map(Unit::occupied_cells).all(|p|sim.grid.in_bounds(&p)));
