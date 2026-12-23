@@ -113,6 +113,16 @@ export class ShipModels {
                 }
             }
         }
+        // Keep authored mount positions available even when equipment is absent.
+        for(const point of models[archetype as Hull].ship.hardpoints){
+            const parent=meshes.find(m=>m.name===prefix+point.parent_component);
+            const component=models[archetype as Hull].ship.components.find(c=>c.id===point.parent_component);
+            if(!parent||!component)continue;
+            const anchor=new TransformNode(root.name+"-mount-"+point.id,this.scene);
+            anchor.parent=parent;
+            anchor.position.copyFrom(Vector3.FromArray(point.position).subtract(Vector3.FromArray(component.pivot)));
+            anchor.metadata={inspectionHardpoint:point.id};
+        }
         visual.parent=root;
         for(const node of old)node.dispose();
         root.metadata={shipModel:archetype};
