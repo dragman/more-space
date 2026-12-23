@@ -1450,3 +1450,25 @@ fn explicit_arrival_heading_is_used_by_movement_resolution() {
     assert_eq!(sim.units[0].heading,heading);
     assert_eq!(sim.formation_origin(&[1]).unwrap().id,target.to_string());
 }
+
+
+#[test]
+fn visible_planning_extends_reachability_without_changing_turn_budget() {
+    let mut sim=make_test_state();
+    sim.units.retain(|u|u.id==1);
+    sim.units[0].stats.movement_range=1;
+    sim.units[0].stats.scan_range=5;
+    let request=ReachabilityRequest{unit_ids:vec![1]};
+    let immediate=sim.preview_reachability(&request).unwrap();
+    let extended=sim.preview_reachability_with_horizon(&request,0,true).unwrap();
+    assert_eq!(immediate.step_budget,extended.step_budget);
+    assert!(extended.poses.iter().any(|p|p.steps>extended.step_budget));
+    assert!(extended.poses.iter().filter(|p|p.steps>extended.step_budget).all(|p|!p.uncertain));
+    assert_eq!(serde_json::to_value(&immediate.poses).unwrap(),
+        serde_json::to_value(extended.poses.iter().filter(|p|p.steps<=extended.step_budget).collect::<Vec<_>>()).unwrap());
+    for pose in extended.poses.iter().filter(|p|p.steps>extended.step_budget) {
+        let route=sim.preview_route(&RouteRequest{arrival_heading:Some(pose.heading),unit_ids:vec![1],
+            targets:vec![pack_id(pose.pivot.q,pose.pivot.r)]}).unwrap();
+        assert_eq!(route.legs[0].steps.as_ref().unwrap().len(),pose.steps as usize);
+    }
+}
