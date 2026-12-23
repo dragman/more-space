@@ -238,12 +238,12 @@ function showBodyGhost(cell:Cell|undefined){
  ghostMaterial.disableLighting=true;
  ghostMaterial.emissiveColor=Color3.FromHexString("#D4D99A");
  ghostMaterial.alpha=.32;ghostMaterial.disableDepthWrite=true;
- for(const member of pose.members){
+ for(const member of response.geometry.find(g=>g.heading===pose.heading)!.members){
   const source=units.get(member.unit_id),unit=log.units.find(u=>u.id===member.unit_id);
   if(!source||!unit)continue;
   const root=source.clone("body-ghost-"+member.unit_id,null);
   if(!root)continue;
-  root.position.copyFrom(world(hullCentre(member.cell,unit.hull_dimensions.length,headingYaw(pose.heading)),.35));
+  root.position.copyFrom(world(hullCentre({q:pose.pivot.q+member.cell.q,r:pose.pivot.r+member.cell.r},unit.hull_dimensions.length,headingYaw(pose.heading)),.35));
   root.rotation.set(0,headingYaw(pose.heading),0);
   for(const mesh of root.getChildMeshes(false)){mesh.isPickable=false;mesh.material=ghostMaterial;mesh.applyFog=false;}
   ghostRoots.push(root);
@@ -265,8 +265,12 @@ function updateMovementRange(members:readonly Unit[]){
  const cells=new Map<string,Cell>();
  const response=reachabilityCache.response;
  if(response?.poses.some(p=>p.steps>0)){
-  for(const pose of response.poses)for(const member of pose.members)
-   for(const cell of member.occupied_cells)cells.set(cell.id,cell);
+  for(const destination of response.destinations)
+   if(destination.pose_indices.some(i=>response.poses[i].steps<=response.step_budget))cells.set(destination.cell.id,destination.cell);
+  const origin=response.origin;
+  const geometry=response.geometry.find(g=>g.heading===origin.heading)!;
+  const originCells=new Set(geometry.members.flatMap(m=>m.occupied_cells.map(c=>`${origin.pivot.q+c.q},${origin.pivot.r+c.r}`)));
+  for(const cell of byId.values())if(originCells.has(`${cell.q},${cell.r}`))cells.set(cell.id,cell);
  }
  tacticalOverlay.showMovementRange([...cells.values()]);
 }
