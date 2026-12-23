@@ -592,30 +592,55 @@ fn benchmark_sparse_exclusion_masks() {
             let masks:[HashSet<CubeCoord>;6]=std::array::from_fn(|h|blocked.iter().flat_map(|b|
                 offsets[h].iter().map(move |o|CubeCoord::new(b.x-o.x,b.y-o.y,b.z-o.z))).collect());
             let build=start.elapsed();
+            let bounds=|p:CubeCoord,h:usize| [p.x,p.y,p.z].into_iter().zip(extents[h])
+                .all(|(v,(lo,hi))|v+lo>=-radius&&v+hi<=radius);
+            let extent_fits=|pose:BodyPose|{
+                let p=pose.anchor();let h=heading_index(pose.heading);
+                bounds(p,h)&&offsets[h].iter().all(|o|!blocked.contains(&CubeCoord::new(p.x+o.x,p.y+o.y,p.z+o.z)))
+            };
             let fast=|pose:BodyPose|{
                 let p=pose.anchor();let h=heading_index(pose.heading);
-                [p.x,p.y,p.z].into_iter().zip(extents[h]).all(|(v,(lo,hi))|v+lo>=-radius&&v+hi<=radius)
-                    &&!masks[h].contains(&p)
+                bounds(p,h)&&!masks[h].contains(&p)
             };
-            for &p in &probes {assert_eq!(body.fits(&grid,p,&blocked),fast(p));}
+            for &p in &probes {
+                assert_eq!(body.fits(&grid,p,&blocked),fast(p));
+                assert_eq!(body.fits(&grid,p,&blocked),extent_fits(p));
+            }
             for budget in [2,8,24] {
-                let start=Instant::now();
                 let baseline=body.reachable_poses(&grid,&blocked,budget);
-                let direct=start.elapsed();
-                let start=Instant::now();
-                let alternative=super::navigation::reachable_poses_with(&grid,body.pose.anchor(),heading_index(body.pose.heading),budget,
-                    |a,h,b,k|{
-                        let from=BodyPose::at(a,HexHeading::ALL[h]);let to=BodyPose::at(b,HexHeading::ALL[k]);
-                        HexHeading::from_step(&a,&b)==Some(to.heading)
-                            &&rotation_path(from.heading,to.heading).into_iter().all(|heading|fast(BodyPose{position:from.position,heading}))
-                            &&fast(to)
-                    });
-                let indexed=start.elapsed();
-                assert_eq!(baseline,alternative);
-                black_box(&alternative);
-                println!("EXCLUSION radius={} map_cells={} density_per_mille={} members={} footprint={} blockers={} mask_entries={} budget={} poses={} build_us={} direct_us={} indexed_us={}",
+                let mut samples=[[0u128;5];5];
+                for repeat in 0..5 {
+                    for offset in 0..5 {
+                        let variant=(repeat+offset)%5;
+                        let mut cache=std::collections::HashMap::new();
+                        let start=Instant::now();
+                        let result=if variant==0 {
+                            body.reachable_poses(&grid,&blocked,budget)
+                        } else {
+                            super::navigation::reachable_poses_with(&grid,body.pose.anchor(),heading_index(body.pose.heading),budget,
+                                |a,h,b,k|{
+                                    let from=BodyPose::at(a,HexHeading::ALL[h]);let to=BodyPose::at(b,HexHeading::ALL[k]);
+                                    let mut fits=|pose:BodyPose| match variant {
+                                        1=>extent_fits(pose),
+                                        2|3=>*cache.entry((pose.anchor(),heading_index(pose.heading))).or_insert_with(||
+                                            if variant==2 {body.fits(&grid,pose,&blocked)} else {extent_fits(pose)}),
+                                        _=>fast(pose),
+                                    };
+                                    // Preserve the production transition check order for every variant.
+                                    HexHeading::from_step(&a,&b)==Some(to.heading)
+                                        &&rotation_path(from.heading,to.heading).into_iter().all(|heading|fits(BodyPose{position:from.position,heading}))
+                                        &&fits(to)
+                                })
+                        };
+                        samples[variant][repeat]=start.elapsed().as_nanos();
+                        assert_eq!(baseline,result);
+                        black_box(&result);
+                    }
+                }
+                for sample in &mut samples {sample.sort_unstable();}
+                println!("EXCLUSION radius={} map_cells={} density_per_mille={} members={} footprint={} blockers={} mask_entries={} budget={} poses={} build_us={} direct_ns={} extent_ns={} lazy_ns={} extent_lazy_ns={} indexed_ns={}",
                     map_radius,grid.cells.len(),density_per_mille,units.len(),offsets[0].len(),blocked.len(),masks.iter().map(HashSet::len).sum::<usize>(),budget,baseline.len(),
-                    build.as_micros(),direct.as_micros(),indexed.as_micros());
+                    build.as_micros(),samples[0][2],samples[1][2],samples[2][2],samples[3][2],samples[4][2]);
             }
         }
     }
