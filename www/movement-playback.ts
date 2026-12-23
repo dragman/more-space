@@ -72,8 +72,8 @@ export function movementDuration(tracks: readonly MovementTrack[], stepMs=MOVE_S
 // these parameters. Scouts can settle their heading earlier; larger ships
 // carry a broader arc and take longer to reorient.
 export const MOTION_STYLE = {
-    scout: { curve: 1.25, corner: .75, turn: .2, pace: 1, bank: .55 },
-    dreadnaught: { curve: 1.85, corner: 1, turn: 0, pace: 1.55, bank: .28 },
+    scout: { curve: 1.25, corner: .75, turn: .2, pace: 1, bank: .25 },
+    dreadnaught: { curve: 1.85, corner: 1, turn: 0, pace: 1.55, bank: .12 },
 } as const;
 
 type Vec = { x:number; z:number };
