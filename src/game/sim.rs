@@ -428,6 +428,28 @@ impl SimState {
         self.update_contact_memory();
     }
 
+    pub(crate) fn contact_fixture<R:Rng>(&mut self,rng:&mut R) {
+        self.loot.clear();
+        let scout=self.units.iter().find(|u|u.team_id==0).expect("fixture scout");
+        let origin=scout.pos;
+        let range=scout.stats.scan_range;
+        let enemy=self.units.iter().find(|u|u.team_id!=0).expect("fixture rival");
+        let id=enemy.id;
+        let blocked=self.movement_blockers(&[id],BlockerKnowledge::Actual);
+        let pos=self.grid.cells.iter().map(|c|c.coord)
+            .filter(|p|self.sensor_distance(&origin,p)>f64::from(range+scout.stats.movement_range)
+                &&enemy.footprint.fits(&self.grid,*p,enemy.heading,&blocked))
+            .min_by_key(|p|(cube_distance(&origin,p),p.x,p.z)).expect("fixture unseen rival");
+        self.units.iter_mut().find(|u|u.id==id).unwrap().pos=pos;
+        for unit in &mut self.units {
+            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;}
+        }
+        self.formation_bodies.clear();
+        self.last_contacts.clear();
+        self.initialize_starting_beliefs(rng);
+        self.update_contact_memory();
+    }
+
     pub(crate) fn extraction_fixture<R:Rng>(&mut self,rng:&mut R) {
         self.loot.clear();
         let scout=self.units.iter().find(|u|u.team_id==0).expect("fixture scout");
