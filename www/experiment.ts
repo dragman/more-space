@@ -1275,13 +1275,15 @@ void shipModels.load(initial.units.some(unit=>visualHull(unit)==="capital")).the
 let ready=false;
 let arrivalStarted=false;
 let arrivalStart=0;
-const arrivals=new Map<TransformNode,{end:Vector3;offset:Vector3;disc:Mesh;material:ShaderMaterial;clipped:{mesh:AbstractMesh;original:Material;temporary:Material}[]}>();
+const arrivals=new Map<TransformNode,{end:Vector3;offset:Vector3;disc:Mesh;material:ShaderMaterial;delay:number;duration:number;clipped:{mesh:AbstractMesh;original:Material;temporary:Material}[]}>();
 function tickArrival(now:number){
  if(!campaign||reducedMotion||params.has("test"))return;
  if(!arrivalStarted){
   if(!modelsSettled||!scene.isReady())return;
   arrivalStarted=true;arrivalStart=now;
-  for(const unit of initial.units.filter(u=>u.team_id===0&&u.hp>0)){
+  const arriving=initial.units.filter(u=>u.team_id===0&&u.hp>0);
+  const escorts=arriving.filter(u=>visualHull(u)!=="capital");
+  for(const unit of [...escorts,...arriving.filter(u=>visualHull(u)==="capital")]){
    const root=units.get(unit.id);if(!root)continue;
    const yaw=headingYaw(unit.heading);
    const forward=new Vector3(Math.sin(yaw),0,Math.cos(yaw));
@@ -1323,23 +1325,29 @@ function tickArrival(now:number){
     mesh.material=temporary;
     clipped.push({mesh,original,temporary});
    }
-   arrivals.set(root,{end,offset,disc,material,clipped});
-   if(!lensPosition)lensPosition=centre;
+   const capital=visualHull(unit)==="capital";
+   const delay=capital?(escorts.length?1000+(escorts.length-1)*120+400:0):escorts.indexOf(unit)*120;
+   const duration=capital?1200:650;
+   root.position.copyFrom(end.add(offset));root.setEnabled(false);disc.setEnabled(false);
+   arrivals.set(root,{end,offset,disc,material,clipped,delay,duration});
   }
  }
- const elapsed=now-arrivalStart;
- const scale=Math.max(0,Math.min(1,elapsed/150,(1000-elapsed)/200));
- lensScale=params.has("lens")?scale:0;
- const t=Math.max(0,Math.min(1,(elapsed-150)/650));
+ lensScale=0;
  for(const [root,a] of arrivals){
-  if(!root.isDisposed())root.position.copyFrom(a.end.add(a.offset.scale((1-t)*(1-t))));
+  const elapsed=now-arrivalStart-a.delay;
+  if(elapsed<0)continue;
+  const total=150+a.duration+200;
+  const scale=Math.max(0,Math.min(1,elapsed/150,(total-elapsed)/200));
+  const t=Math.max(0,Math.min(1,(elapsed-150)/a.duration));
+  if(!root.isDisposed()){root.setEnabled(true);root.position.copyFrom(a.end.add(a.offset.scale((1-t)*(1-t))));}
+  a.disc.setEnabled(true);
   a.disc.scaling.setAll(Math.max(.001,scale));a.material.setFloat("time",elapsed/1000);
-  if(elapsed>=1000){
+  if(params.has("lens")&&scale>lensScale){lensPosition=a.disc.position; lensScale=scale;}
+  if(elapsed>=total){
    for(const {mesh,original,temporary} of a.clipped){if(!mesh.isDisposed())mesh.material=original;temporary.dispose(false,false);}
-   a.disc.dispose();a.material.dispose();
+   a.disc.dispose();a.material.dispose();arrivals.delete(root);
   }
  }
- if(elapsed>=1000)arrivals.clear();
 }
 
 // Test-only observation of consecutive actual render frames. Compare unchanged
