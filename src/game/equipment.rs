@@ -169,7 +169,7 @@ pub(crate) struct FittedWeapon {
 
 pub(crate) fn fitted_weapons<'a>(
     hull: AiArchetype,
-    modules: impl Iterator<Item = (&'a str, ModuleKind)>,
+    modules: impl Iterator<Item = (&'a str, ModuleKind)> + 'a,
 ) -> impl Iterator<Item = FittedWeapon> + 'a {
     modules.filter_map(move |(key, kind)| {
         let point = hardpoints(hull).iter().find(|p| p.key == key && p.slot == Slot::Weapon)?;
