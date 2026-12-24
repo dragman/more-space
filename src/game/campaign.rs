@@ -406,6 +406,9 @@ impl Campaign {
         let capital=self.capital_ship_id.ok_or("no capital ship")?;
         self.deploy_roster(42,&[capital],Some("capital_pose"))
     }
+    pub fn deploy_extraction_fixture(&mut self)->Result<TurnLog,&'static str>{
+        self.deploy_roster(42,&[1],Some("extraction"))
+    }
     pub fn deploy_credit_stacking_fixture(&mut self)->Result<TurnLog,&'static str>{
         self.deploy_roster(42,&[1,2],Some("credit_stacking"))
     }
@@ -453,6 +456,7 @@ impl Campaign {
         }
         let mut game=Game::new_formed_with_radius(seed,galaxy_seed,&rosters,Some(&groups),self.module_salvage,&doctrines,Some(rosters.len()),if fixture.is_none(){Some(48)}else{None});
         if fixture==Some("equipment") {game.equipment_recovery_fixture();}
+        if fixture==Some("extraction") {game.extraction_fixture();}
         if fixture==Some("credit_stacking") {game.credit_stacking_fixture();}
         if fixture==Some("combat") {game.combat_fixture();}
         if fixture==Some("capital_pose") {game.capital_pose_fixture();}
