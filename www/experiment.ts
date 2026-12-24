@@ -2,7 +2,7 @@ import { WORLD_UNIT_TO_SCENE, HEX_SIZE, hullCentre, axialToWorld, worldToAxial, 
 import { createSalvageMaterials } from "./assets/procedural/materials";
 import { buildSalvage } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
-import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
+import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Material, AbstractMesh, PostProcess, Effect, ShaderMaterial, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 import { ArcRotateCameraPointersInput } from "@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
 import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe } from "../pkg/more_space.js";
@@ -125,6 +125,50 @@ const selectedLabel=()=>selectedIds.length>1?(selectedFormation()?"Formation "+s
 
 const coverage=(snapshot:Log)=>new Set(cells.filter(c=>snapshot.units.some(u=>u.hp>0&&u.team_id===0&&(snapshot.environment?withinSensorRange(c,u.pos,u.visible_radius):travelDistance(c,u.pos)<=u.visible_radius))).map(c=>c.id));
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
+let lensPosition:Vector3|undefined;
+let lensScale=0;
+ // Arrival lens enabled by default; retain an explicit opt-out for comparison.
+ const arrivalLensEnabled=!!campaign&&!reducedMotion&&!params.has("test")&&params.get("lens")!=="0";
+ let arrivalLens:PostProcess|undefined;
+ if(arrivalLensEnabled){
+  Effect.ShadersStore["expeditionLensFragmentShader"]=`
+   precision highp float;
+   varying vec2 vUV;
+   uniform sampler2D textureSampler;
+   uniform vec2 centre;
+   uniform float aspect;
+   uniform float radius;
+   uniform float strength;
+   uniform float chroma;
+   void main(){
+    if(radius<=0.0001){gl_FragColor=texture2D(textureSampler,vUV);return;}
+    vec2 p=(vUV-centre)*vec2(aspect,1.0);
+    float d=length(p);
+    float n=d/max(radius,0.0001);
+    vec2 dir=p/max(d,0.0001)/vec2(aspect,1.0);
+    float band=exp(-pow((n-1.0)*2.8,2.0));
+    float shift=radius*strength*band;
+    float split=radius*chroma*exp(-pow((n-1.0)*5.0,2.0));
+    vec2 uv=vUV-dir*shift;
+    vec3 rgb=vec3(texture2D(textureSampler,clamp(uv+dir*split,0.0,1.0)).r,
+                  texture2D(textureSampler,clamp(uv,0.0,1.0)).g,
+                  texture2D(textureSampler,clamp(uv-dir*split,0.0,1.0)).b);
+    gl_FragColor=vec4(rgb,1.0);
+   }`;
+  const lens=arrivalLens=new PostProcess("expedition-lens","expeditionLens",["centre","aspect","radius","strength","chroma"],null,1,cam);
+  lens.onApply=effect=>{
+   const position=lensPosition??Vector3.Zero();
+   const w=engine.getRenderWidth(),h=engine.getRenderHeight();
+   const point=Vector3.Project(position,Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(w,h));
+   const edge=Vector3.Project(position.add(cam.getDirection(Axis.X).scale(3)),Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(w,h));
+   effect.setFloat2("centre",point.x/w,1-point.y/h);
+   effect.setFloat("aspect",w/h);
+   effect.setFloat("radius",lensPosition&&point.z>=0&&point.z<=1?lensScale*Math.hypot(edge.x-point.x,edge.y-point.y)/h:0);
+   effect.setFloat("strength",lensPosition&&lensScale>0&&point.z>=0&&point.z<=1?.5:0);
+   effect.setFloat("chroma",lensPosition&&lensScale>0&&point.z>=0&&point.z<=1?.04:0);
+  };
+ }
+
 type GridFade={common:Mesh|null;leaving:Mesh|null;entering:Mesh|null;start:number};
 type Playback={resolved:Log;before:Log;oldRoutes:ReturnType<FormationOrders["values"]>;wasExploring:boolean;openingOrders:LootOrder[];activities:UnitActivity[];previousUnits:Unit[];beforeVisible:Set<string>;afterVisible:Set<string>;tracks:MovementTrack[];start:number;duration:number;combat:CombatPlan;combatUnits:Unit[];combatVisible:Set<string>;combatStart?:number;reconciled?:boolean;fade?:GridFade};
 let playback:Playback|null=null;
@@ -1231,6 +1275,84 @@ void shipModels.load(initial.units.some(unit=>visualHull(unit)==="capital")).the
  modelsSettled=true;
 });
 let ready=false;
+let arrivalStarted=false;
+let arrivalStart=0;
+const arrivals=new Map<TransformNode,{end:Vector3;offset:Vector3;disc:Mesh;material:ShaderMaterial;delay:number;duration:number;clipped:{mesh:AbstractMesh;original:Material;temporary:Material}[]}>();
+function tickArrival(now:number){
+ if(!campaign||reducedMotion||params.has("test"))return;
+ if(!arrivalStarted){
+  if(!modelsSettled||!scene.isReady())return;
+  arrivalStarted=true;arrivalStart=now;
+  const arriving=initial.units.filter(u=>u.team_id===0&&u.hp>0);
+  const escorts=arriving.filter(u=>visualHull(u)!=="capital");
+  for(const unit of [...escorts,...arriving.filter(u=>visualHull(u)==="capital")]){
+   const root=units.get(unit.id);if(!root)continue;
+   const yaw=headingYaw(unit.heading);
+   const forward=new Vector3(Math.sin(yaw),0,Math.cos(yaw));
+   const end=root.position.clone();
+   const bounds=root.getHierarchyBoundingVectors(true);
+   const extent=bounds.max.subtract(bounds.min);
+   const length=Math.max(unit.hull_dimensions.length*WORLD_UNIT_TO_SCENE,extent.length());
+   const offset=forward.scale(-length*1.6);
+   const centre=end.add(offset.scale(.5));
+   const radius=Math.max(unit.hull_dimensions.width*WORLD_UNIT_TO_SCENE,extent.y)*.8;
+   const disc=MeshBuilder.CreateDisc("arrival-aperture-"+unit.id,{radius,tessellation:64},scene);
+   disc.position.copyFrom(centre);disc.rotation.y=yaw;disc.isPickable=false;
+   const material=new ShaderMaterial("arrival-warp-"+unit.id,scene,{
+    vertexSource:`precision highp float;
+     attribute vec3 position;attribute vec2 uv;
+     uniform mat4 worldViewProjection;varying vec2 vUV;
+     void main(){vUV=uv;gl_Position=worldViewProjection*vec4(position,1.0);}`,
+    fragmentSource:`precision highp float;
+     varying vec2 vUV;uniform float time;
+     void main(){
+      vec2 p=vUV*2.0-1.0;float r=length(p);
+      float angle=atan(p.y,p.x);
+      float streak=pow(max(0.0,sin(angle*83.0+sin(angle*19.0)*4.0)),12.0);
+      float wave=0.5+0.5*sin(r*28.0+time*18.0+angle*3.0);
+      vec3 colour=vec3(.012,.018,.065)+vec3(.38,.75,1.0)*streak*wave*r;
+      colour+=vec3(.3,.65,1.0)*exp(-pow((r-.96)*35.0,2.0));
+      gl_FragColor=vec4(colour,1.0);
+     }`
+   },{attributes:["position","uv"],uniforms:["worldViewProjection","time"]});
+   material.backFaceCulling=false;disc.material=material;disc.scaling.setAll(.001);
+   // Babylon clips the positive half-space: retain the forward side only.
+   const plane=Plane.FromPositionAndNormal(centre,forward.scale(-1));
+   const clipped:{mesh:AbstractMesh;original:Material;temporary:Material}[]=[];
+   for(const mesh of root.getChildMeshes(false)){
+    const original=mesh.material;if(!original)continue;
+    const temporary=original.clone("arrival-clip-"+mesh.uniqueId);
+    if(!temporary)continue;
+    temporary.clipPlane=plane;
+    mesh.material=temporary;
+    clipped.push({mesh,original,temporary});
+   }
+   const capital=visualHull(unit)==="capital";
+   const delay=capital?(escorts.length?1000+(escorts.length-1)*120+400:0):escorts.indexOf(unit)*120;
+   const duration=capital?1200:650;
+   root.position.copyFrom(end.add(offset));root.setEnabled(false);disc.setEnabled(false);
+   arrivals.set(root,{end,offset,disc,material,clipped,delay,duration});
+  }
+ }
+ lensScale=0;
+ for(const [root,a] of arrivals){
+  const elapsed=now-arrivalStart-a.delay;
+  if(elapsed<0)continue;
+  const total=150+a.duration+200;
+  const scale=Math.max(0,Math.min(1,elapsed/150,(total-elapsed)/200));
+  const t=Math.max(0,Math.min(1,(elapsed-150)/a.duration));
+  if(!root.isDisposed()){root.setEnabled(true);root.position.copyFrom(a.end.add(a.offset.scale((1-t)*(1-t))));}
+  a.disc.setEnabled(true);
+  a.disc.scaling.setAll(Math.max(.001,scale));a.material.setFloat("time",elapsed/1000);
+  if(arrivalLensEnabled&&scale>lensScale){lensPosition=a.disc.position; lensScale=scale;}
+  if(elapsed>=total){
+   for(const {mesh,original,temporary} of a.clipped){if(!mesh.isDisposed())mesh.material=original;temporary.dispose(false,false);}
+   a.disc.dispose();a.material.dispose();arrivals.delete(root);
+  }
+ }
+ if(arrivals.size===0&&arrivalLens){arrivalLens.dispose(cam);arrivalLens=undefined;lensPosition=undefined;}
+}
+
 // Test-only observation of consecutive actual render frames. Compare unchanged
 // visual states, not merely snapshots at the beginning/end of playback.
 type VisualFrameEntry={identity:string;shown:boolean;state:string};
@@ -1287,6 +1409,7 @@ engine.runRenderLoop(()=>{
   if(progress>=1)gridRevealStart=undefined;
  }
  if(!reducedMotion)for(const {root} of cargoVisuals.values()){root.rotation.x=performance.now()*.00016;root.rotation.y=.32;}
+ tickArrival(performance.now());
  scene.render();
  if(params.has("test"))observePersistentVisuals();
  audio.updateCamera(cam.radius);
