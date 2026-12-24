@@ -219,7 +219,7 @@ impl FormationBody {
         }
     }
     pub(super) fn search(&self,grid:&Grid,blocked:&HashSet<CubeCoord>,targets:&[CubeCoord])
-        ->(std::collections::HashMap<CubeCoord,usize>,std::collections::HashMap<super::navigation::Pose,super::navigation::Pose>){
+        ->(std::collections::HashMap<CubeCoord,usize>,super::navigation::PoseMap<super::navigation::Pose>){
         let fits=self.search_fits(grid,blocked);
         super::navigation::search_poses_with(grid,self.pose.anchor(),heading_index(self.pose.heading),targets,
             |p|HexHeading::ALL.into_iter().any(|h|fits(BodyPose::at(p,h))),
@@ -235,13 +235,13 @@ impl FormationBody {
             .map(|route|route.into_iter().map(|(p,h)|BodyPose::at(p,HexHeading::ALL[h])).collect())
     }
     pub(super) fn reachable_poses(&self,grid:&Grid,blocked:&HashSet<CubeCoord>,budget:u32)
-        ->std::collections::HashMap<super::navigation::Pose,u32>{
+        ->super::navigation::PoseMap<u32>{
         let fits=self.search_fits(grid,blocked);
         super::navigation::reachable_poses_with(grid,self.pose.anchor(),heading_index(self.pose.heading),budget,
             |a,h,b,k|Self::transition_fits_with(BodyPose::at(a,HexHeading::ALL[h]),BodyPose::at(b,HexHeading::ALL[k]),&fits))
     }
     pub(super) fn route_from_search(&self,target:CubeCoord,arrivals:&std::collections::HashMap<CubeCoord,usize>,
-        previous:&std::collections::HashMap<super::navigation::Pose,super::navigation::Pose>)->Option<Vec<BodyPose>>{
+        previous:&super::navigation::PoseMap<super::navigation::Pose>)->Option<Vec<BodyPose>>{
         let mut node=(target,*arrivals.get(&target)?);
         let start=(self.pose.anchor(),heading_index(self.pose.heading));
         let mut route=Vec::new();
@@ -531,7 +531,7 @@ fn singleton_body_preserves_initial_pose_and_checks_transitions() {
             assert!(FormationBody::join(&grid,&[&unit],&HashSet::from([origin])).is_err());
             let pivot=body.pose().anchor();
             let start=(pivot,heading_index(heading));
-            assert_eq!(body.reachable_poses(&grid,&empty,0),std::collections::HashMap::from([(start,0)]));
+            assert_eq!(body.reachable_poses(&grid,&empty,0),[(start,0)].into_iter().collect::<super::navigation::PoseMap<_>>());
             let reachable=body.reachable_poses(&grid,&empty,2);
             assert!(reachable.values().all(|&cost|cost<=2));
             assert_eq!(reachable,body.reachable_poses(&grid,&empty,2));

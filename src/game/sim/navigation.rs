@@ -132,11 +132,12 @@ fn footprint_destinations(poses:&[ReachablePose],geometry:&[ReachableHeadingGeom
 /// All steps cost the same. Target-independent ordering lets extraction
 /// evaluate multiple destinations with the same traversal that movement uses.
 pub(super) type Pose=(CubeCoord,usize);
+pub(super) type PoseMap<V> = rustc_hash::FxHashMap<Pose,V>;
 // The search depends on a geometry adapter, not a particular footprint.
 // Keep ordering and travel-heading semantics identical for the live resolver.
 pub(super) fn search_poses_with(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:&[CubeCoord],
     fits_any:impl Fn(CubeCoord)->bool,transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)
-    ->(HashMap<CubeCoord,usize>,HashMap<Pose,Pose>){
+    ->(HashMap<CubeCoord,usize>,PoseMap<Pose>){
     let (arrivals,previous,_)=traverse_poses(grid,origin,start_pose,Some(targets),None,None, fits_any,transition_fits);
     (arrivals,previous)
 }
@@ -144,7 +145,7 @@ pub(super) fn search_poses_with(grid:&Grid,origin:CubeCoord,start_pose:usize,tar
 /// Bounded traversal uses the same transitions and ordering as route search.
 /// Return every arrival heading and its minimum step cost, including the start.
 pub(super) fn reachable_poses_with(grid:&Grid,origin:CubeCoord,start_pose:usize,budget:u32,
-    transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)->HashMap<Pose,u32>{
+    transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)->PoseMap<u32>{
     traverse_poses(grid,origin,start_pose,None,None,Some(budget), |_|true,transition_fits).2
 }
 
@@ -166,14 +167,15 @@ pub(super) fn search_exact_pose_with(grid:&Grid,origin:Pose,target:Pose,
 
 fn traverse_poses(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:Option<&[CubeCoord]>,exact:Option<Pose>,budget:Option<u32>,
     fits_any:impl Fn(CubeCoord)->bool,transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)
-    ->(HashMap<CubeCoord,usize>,HashMap<Pose,Pose>,HashMap<Pose,u32>){
+    ->(HashMap<CubeCoord,usize>,PoseMap<Pose>,PoseMap<u32>){
     let mut remaining=targets.map(|targets|targets.iter().copied()
         .filter(|&p|p==origin||fits_any(p)).collect::<HashSet<_>>());
     let start=(origin,start_pose);
-    let mut costs=HashMap::from([(start,0)]);
+    let mut costs=PoseMap::default();
+    costs.insert(start,0);
     let mut queue=std::collections::VecDeque::from([start]);
     let mut arrivals=HashMap::new();
-    let mut previous=HashMap::new();
+    let mut previous=PoseMap::default();
     while remaining.as_ref().is_none_or(|r|!r.is_empty()){
         let Some((current,pose))=queue.pop_front() else{break;};
         if exact==Some((current,pose)){break;}

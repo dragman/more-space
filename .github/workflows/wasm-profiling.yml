@@ -1,0 +1,43 @@
+name: WASM profiling build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  profiling:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm-profiling
+      - name: Install wasm-pack
+        run: curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+      - name: Build release WASM with function names
+        run: |
+          cat >> Cargo.toml <<'EOF'
+
+          [package.metadata.wasm-pack.profile.profiling.wasm-bindgen]
+          demangle-name-section = true
+          dwarf-debug-info = true
+
+          [package.metadata.wasm-pack.profile.profiling]
+          wasm-opt = ["-Os", "-g"]
+          EOF
+          wasm-pack build --profiling --target web --out-dir pkg-profiling --out-name more_space
+      - name: Verify WASM name section
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const module = new WebAssembly.Module(readFileSync('pkg-profiling/more_space_bg.wasm'));
+          if (!WebAssembly.Module.customSections(module, 'name').length) {
+            throw new Error('Profiling WASM has no name section');
+          }
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-profiling
+          path: pkg-profiling/
+          if-no-files-found: error
+          retention-days: 7
