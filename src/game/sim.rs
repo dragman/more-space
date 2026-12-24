@@ -428,6 +428,23 @@ impl SimState {
         self.update_contact_memory();
     }
 
+    pub(crate) fn extraction_fixture<R:Rng>(&mut self,rng:&mut R) {
+        self.loot.clear();
+        let scout=self.units.iter().find(|u|u.team_id==0).expect("fixture scout");
+        let origin=scout.pos;
+        let blocked=self.movement_blockers(&[scout.id],BlockerKnowledge::Actual);
+        let target=self.grid.cells.iter().map(|c|c.coord)
+            .filter(|p|cube_distance(&origin,p)==1&&scout.footprint.fits(&self.grid,*p,scout.heading,&blocked))
+            .min_by_key(|p|(p.x,p.z)).expect("fixture extraction cell");
+        self.exits=vec![target];
+        self.extraction_zones=vec![ExtractionZone{id:1,cells:vec![CellRef::from_coord(&target)]}];
+        for unit in &mut self.units {
+            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;}
+        }
+        self.initialize_starting_beliefs(rng);
+        self.update_contact_memory();
+    }
+
     pub(crate) fn credit_stacking_fixture<R:Rng>(&mut self,rng:&mut R) {
         self.loot.clear();
         let scout=self.units.iter().find(|u|u.team_id==0&&u.id==1).expect("fixture scout");
