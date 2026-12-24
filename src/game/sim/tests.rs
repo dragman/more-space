@@ -20,6 +20,14 @@ fn test_config() -> SimConfig {
     }
 }
 
+fn arm_test_scout(unit: &mut Unit, heading: HexHeading) {
+    unit.heading = heading;
+    unit.fitted_modules = equipment::hardpoints(AiArchetype::Scout).iter()
+        .filter_map(|point| point.stock_kind().map(|kind| (point.key.to_string(),
+            ModuleCargo { kind, integrity: 100, owned_id: None }))).collect();
+    unit.stats.weapon_damage = 4;
+}
+
 fn make_test_state() -> SimState {
     let mut rng = ChaCha8Rng::seed_from_u64(11);
     let mut sim = SimState::new(&mut rng, test_config());
@@ -378,6 +386,7 @@ fn hold_preserves_heading_and_attack_event_carries_authoritative_pose() {
     let mut sim = make_test_state();
     let mut rng = ChaCha8Rng::seed_from_u64(42);
     sim.units[1].pos = CubeCoord::new(1, -1, 0);
+    arm_test_scout(&mut sim.units[0], HexHeading::East);
     let initial = sim.units[0].heading;
     let mut events = Vec::new();
     sim.move_units(&mut rng, &mut events);
@@ -477,6 +486,7 @@ fn immobile_ship_rejects_move_but_can_interact_locally() {
     assert_eq!(near.unit_id,1);
     assert!(near.target.is_none());
     assert!(sim.preview_salvage_approach(&SalvageApproachRequest{unit_ids:vec![1],target_cell_id:pack_id(-2,0)}).unwrap().is_none());
+    arm_test_scout(&mut sim.units[0], HexHeading::East);
     let mut events=Vec::new();
     sim.resolve_combat(&mut rng,&mut events);
     assert!(events.iter().any(|e|matches!(e,SimEvent::Attack{attacker_id:1,..})));
@@ -1345,10 +1355,26 @@ fn surviving_formation_can_move_through_its_own_wreck() {
 }
 
 #[test]
+fn fitted_scout_fires_each_weapon_only_into_forward_arc() {
+    let mut sim = make_test_state();
+    arm_test_scout(&mut sim.units[0], HexHeading::West);
+    sim.units[1].pos = CubeCoord::new(1,-1,0);
+    sim.units[1].stats.weapon_damage = 0;
+    let mut rng = ChaCha8Rng::seed_from_u64(42);
+    let mut events = Vec::new();
+    sim.resolve_combat(&mut rng, &mut events);
+    assert!(events.is_empty());
+    sim.units[0].heading = HexHeading::East;
+    sim.resolve_combat(&mut rng, &mut events);
+    assert_eq!(events.iter().filter(|e| matches!(e, SimEvent::Attack { attacker_id: 1, base_damage: 2, .. })).count(), 2);
+}
+
+#[test]
 fn unarmed_units_do_not_fire_but_remain_targets() {
     let mut sim = make_test_state();
     sim.units[0].stats.weapon_damage = 0;
     sim.units[1].pos = CubeCoord::new(1, -1, 0);
+    arm_test_scout(&mut sim.units[1], HexHeading::West);
     let mut rng = ChaCha8Rng::seed_from_u64(42);
     let mut events = Vec::new();
     sim.resolve_combat(&mut rng, &mut events);
