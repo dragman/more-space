@@ -389,11 +389,27 @@ impl SimState {
         let body=self.body_for_members(&members,&occupied).ok();
         let anchor=fleet_reference(&members,body.as_ref());
         if body.is_none() {
-            // Independent movement planning will handle this state separately.
-            // Never use the strategic reference as a rigid movement pivot.
+            // Recover cohesion through ordinary singleton movement orders.
+            // Keep the reference ship stationary and retain the shared objective.
+            let reference=members.iter().min_by_key(|u|u.id).unwrap();
+            let mut orders=Vec::new();
+            for &u in &members {
+                if u.id==reference.id {continue;}
+                let blocked=self.movement_blockers(&[u.id],BlockerKnowledge::FleetAi(team));
+                let Ok(single)=self.body_for_members(&[u],&blocked) else {continue;};
+                let origin=single.pose().anchor();
+                let destination=navigation::approach(&self.grid,&[u],Some(&single),&blocked,
+                    reference.pos,1,|p|self.grid.orderable(&p)&&single.fits_any(&self.grid,p,&blocked))
+                    .map(|(_,p)|p);
+                if let Some(p)=destination.filter(|&p|p!=origin) {
+                    orders.push(FormationMove{arrival_heading:None,unit_ids:vec![u.id],
+                        to_cell_id:pack_id(p.x,p.z)});
+                }
+            }
             let meta=ids.iter().map(|&id|(id,IntentMeta{
-                intent_kind:DecisionIntent::Wander,reason:"fleet has no legal body pose".into(),target:None
+                intent_kind:DecisionIntent::Wander,reason:"fleet regrouping".into(),target:Some(anchor)
             })).collect();
+            self.formation_moves.extend(orders);
             return (holds,meta);
         }
         let fits = |p| body.as_ref().is_some_and(|b|b.fits_any(&self.grid,p,&occupied));
