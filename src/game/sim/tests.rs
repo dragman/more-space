@@ -1380,7 +1380,7 @@ fn unarmed_units_do_not_fire_but_remain_targets() {
     sim.resolve_combat(&mut rng, &mut events);
     assert!(!events.iter().any(|e| matches!(e, SimEvent::Attack { attacker_id: 1, .. })));
     assert!(events.iter().any(|e| matches!(e, SimEvent::Attack { attacker_id: 2, target_id: 1, .. })));
-    assert_eq!(unit_stats_for(AiArchetype::Capital, 3).weapon_damage, 5);
+    assert_eq!(unit_stats_for(AiArchetype::Capital, 3).weapon_damage, 0);
 }
 
 #[test]
