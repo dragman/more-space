@@ -1,13 +1,12 @@
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
-import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, HighlightLayer, Mesh, Matrix, MeshBuilder, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Mesh, Matrix, MeshBuilder, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import { ShipModels, type VisualLoadout } from "./ship-models";
 
 export class CapitalInspection {
     readonly canvas=document.createElement("canvas");
     private engine:Engine;
     private scene:Scene;
-    private highlight:HighlightLayer;
     private highlighted=new Set<Mesh>();
     private pulseTime=0;
     private animateHighlights=false;
@@ -34,8 +33,6 @@ export class CapitalInspection {
         this.canvas.tabIndex=0;
         this.engine=new Engine(this.canvas,true,{stencil:true});
         this.scene=new Scene(this.engine);
-        this.highlight=new HighlightLayer("fitted-hardpoints",this.scene,{mainTextureRatio:1,blurTextureSizeRatio:0.5});
-        this.highlight.innerGlow=false;
         this.animateHighlights=!matchMedia("(prefers-reduced-motion: reduce)").matches&&new URLSearchParams(location.search).get("test")!=="1";
         this.scene.clearColor=new Color4(.012,.022,.055,1);
         const hyperspace=MeshBuilder.CreateSphere("hyperspace",{diameter:240,segments:32},this.scene);
@@ -141,22 +138,31 @@ export class CapitalInspection {
             else root.dispose();
         });
     }
+    private hardpointsVisible(root:TransformNode|undefined):boolean{
+        if(!root||this.flight)return false;
+        const bounds=root.getHierarchyBoundingVectors(true);
+        const size=bounds.max.subtract(bounds.min).length();
+        const centre=bounds.min.add(bounds.max).scale(.5);
+        const distance=Vector3.Distance(this.camera.position,centre);
+        return Number.isFinite(size)&&size/(Math.max(distance,.01)*2*Math.tan(this.camera.fov/2))>=.4;
+    }
     private updateHighlights(){
         const root=this.focusedId===null?this.root:this.escortRoots.find(r=>r.name==="escort-"+this.focusedId);
-        const meshes=new Set((root?.getChildMeshes(false)??[]).filter((m):m is Mesh=>m instanceof Mesh&&!!m.metadata?.fittedHardpoint&&m.isEnabled()));
-        for(const mesh of this.highlighted)if(!meshes.has(mesh)){this.highlight.removeMesh(mesh);this.highlighted.delete(mesh);}
+        const meshes=new Set((this.hardpointsVisible(root)?root?.getChildMeshes(false)??[]:[]).filter((m):m is Mesh=>m instanceof Mesh&&!!m.metadata?.fittedHardpoint&&m.isEnabled()));
+        for(const mesh of this.highlighted)if(!meshes.has(mesh)){if(!mesh.isDisposed())mesh.renderOutline=false;this.highlighted.delete(mesh);}
         if(this.animateHighlights)this.pulseTime+=Math.min(this.engine.getDeltaTime(),50)/1000;
-        const pulse=this.animateHighlights?3.5+1.5*Math.sin(this.pulseTime*Math.PI):3.5;
-        this.highlight.blurHorizontalSize=pulse;
-        this.highlight.blurVerticalSize=pulse;
+        const pulse=this.animateHighlights?.8+.2*Math.sin(this.pulseTime*Math.PI):1;
         for(const mesh of meshes){
-            if(!this.highlighted.has(mesh)){this.highlight.addMesh(mesh,new Color3(.55,1,1));this.highlighted.add(mesh);}
+            mesh.renderOutline=true;
+            mesh.outlineWidth=.025;
+            mesh.outlineColor.set(.3*pulse,.95*pulse,pulse);
+            this.highlighted.add(mesh);
         }
     }
     private updateMarkers(){
         const root=this.focusedId===null?this.root:this.escortRoots.find(r=>r.name==="escort-"+this.focusedId);
         const loadout=this.focusedId===null?this.loadout:this.escorts.find(s=>s.id===this.focusedId)?.modules;
-        const anchors=root?.getChildTransformNodes(false).filter(n=>n.metadata?.inspectionHardpoint)??[];
+        const anchors=this.hardpointsVisible(root)?root?.getChildTransformNodes(false).filter(n=>n.metadata?.inspectionHardpoint)??[]:[];
         const keys=new Set<string>();
         const rect=this.canvas.getBoundingClientRect();
         for(const anchor of anchors){
@@ -219,5 +225,5 @@ export class CapitalInspection {
         this.camera.upperRadiusLimit=14*scale;
         this.camera.radius=(this.archetype==="scout"?4.2:7)*scale;
     }
-    dispose(){if(this.disposed)return;this.disposed=true;this.markers.remove();this.resizeObserver.disconnect();this.engine.stopRenderLoop();this.camera.detachControl();this.highlight.dispose();this.root.dispose();this.models.dispose();this.scene.dispose();this.engine.dispose();}
+    dispose(){if(this.disposed)return;this.disposed=true;this.markers.remove();this.resizeObserver.disconnect();this.engine.stopRenderLoop();this.camera.detachControl();this.root.dispose();this.models.dispose();this.scene.dispose();this.engine.dispose();}
 }
