@@ -589,6 +589,34 @@ impl SimState {
                         })
                     }).collect::<Vec<_>>());
             }
+            // A dispersed fleet outside firing range still needs to close on
+            // its observed contact using each ship's own navigation geometry.
+            if body.is_none() && independent_orders.is_none() {
+                let mut orders=Vec::new();
+                for &u in &members {
+                    if u.weapon_profile().damage<=0 {continue;}
+                    let blocked=self.movement_blockers(&[u.id],BlockerKnowledge::FleetAi(team));
+                    let Ok(single)=self.body_for_members(&[u],&blocked) else {continue;};
+                    let origin=single.pose().anchor();
+                    // Choose a reachable pose that actually closes distance,
+                    // including when already inside nominal range but facing away.
+                    let distance=cube_distance(&u.pos,&enemy.pos);
+                    let best=single.reachable_poses(&self.grid,&blocked,movement_steps(u.stats.movement_range) as u32)
+                        .into_iter().filter_map(|((p,h),cost)|{
+                            if cost==0 || p==origin || !self.grid.orderable(&p) {return None;}
+                            let heading=HexHeading::ALL[h];
+                            let cells=single.member_cells(super::formation_body::BodyPose::at(p,heading));
+                            let at=cells.first()?.1;
+                            let d=cube_distance(&at,&enemy.pos);
+                            (d<distance).then_some((d,cost,p.x,p.z,h,p))
+                        }).min_by_key(|&(d,cost,x,z,h,_)|(d,cost,x,z,h));
+                    if let Some((_,_,_,_,h,p))=best {
+                        orders.push(FormationMove{arrival_heading:Some(HexHeading::ALL[h]),
+                            unit_ids:vec![u.id],to_cell_id:pack_id(p.x,p.z)});
+                    }
+                }
+                independent_orders=Some(orders);
+            }
             let target=if independent_orders.is_some() {anchor} else if let Some((p,h,cost,_))=best {
                 if cost>0 {arrival_heading=Some(HexHeading::ALL[h]);}
                 p
