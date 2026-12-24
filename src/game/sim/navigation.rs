@@ -164,13 +164,25 @@ pub(super) fn search_exact_pose_with(grid:&Grid,origin:Pose,target:Pose,
     Some(route)
 }
 
+fn pose_index((p,heading):Pose,radius:usize)->usize {
+    let side=2*radius+1;
+    let x=(p.x+radius as i32) as usize;
+    let z=(p.z+radius as i32) as usize;
+    (x*side+z)*6+heading
+}
+
 fn traverse_poses(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:Option<&[CubeCoord]>,exact:Option<Pose>,budget:Option<u32>,
     fits_any:impl Fn(CubeCoord)->bool,transition_fits:impl Fn(CubeCoord,usize,CubeCoord,usize)->bool)
     ->(HashMap<CubeCoord,usize>,HashMap<Pose,Pose>,HashMap<Pose,u32>){
     let mut remaining=targets.map(|targets|targets.iter().copied()
         .filter(|&p|p==origin||fits_any(p)).collect::<HashSet<_>>());
     let start=(origin,start_pose);
-    let mut costs=HashMap::from([(start,0)]);
+    let radius=grid.clearance_radius.max(origin.distance_from_origin()) as usize;
+    let side=2*radius+1;
+    let mut costs=vec![u32::MAX;side*side*6];
+    let index=|p:Pose|pose_index(p,radius);
+    costs[index(start)]=0;
+    let mut reached=if budget.is_some(){vec![start]}else{Vec::new()};
     let mut queue=std::collections::VecDeque::from([start]);
     let mut arrivals=HashMap::new();
     let mut previous=HashMap::new();
@@ -183,19 +195,23 @@ fn traverse_poses(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:Option<&[
                 if remaining.is_empty(){break;}
             }
         }
-        let cost=costs[&(current,pose)];
+        let cost=costs[index((current,pose))];
         if budget.is_some_and(|limit|cost>=limit){continue;}
         for next in grid.ordered_neighbors(current){
             let next_pose=heading_index(HexHeading::from_step(&current,&next).expect("adjacent body step"));
             let node=(next,next_pose);
-            if costs.contains_key(&node)
+            if costs[index(node)]!=u32::MAX
                 ||!transition_fits(current,pose,next,next_pose){continue;}
-            costs.insert(node,cost+1);
+            costs[index(node)]=cost+1;
+            if budget.is_some(){reached.push(node);}
             if targets.is_some()||exact.is_some(){previous.insert(node,(current,pose));}
             queue.push_back(node);
         }
     }
-    (arrivals,previous,costs)
+    if let Some(target)=exact {
+        if target.0.distance_from_origin() as usize<=radius && costs[index(target)]!=u32::MAX {reached.push(target);}
+    }
+    (arrivals,previous,reached.into_iter().map(|p|(p,costs[index(p)])).collect())
 }
 
 // Shared interaction planner. Reach is a property of the resolved group
@@ -405,3 +421,25 @@ impl SimState {
     }
 }
 
+
+#[cfg(test)]
+#[test]
+fn indexed_poses_are_unique_within_clearance() {
+    let mut grid=Grid::new(3);
+    grid.enable_manoeuvre_clearance();
+    let radius=grid.clearance_radius as usize;
+    let side=2*radius+1;
+    let mut seen=HashSet::new();
+    for x in -(radius as i32)..=radius as i32 {
+        for z in -(radius as i32)..=radius as i32 {
+            let p=CubeCoord::new(x,-x-z,z);
+            if !grid.in_bounds(&p){continue;}
+            for h in 0..6 {
+                let i=pose_index((p,h),radius);
+                assert!(i<side*side*6);
+                assert!(seen.insert(i));
+            }
+        }
+    }
+    assert_eq!(seen.len(),6*(1+3*radius*(radius+1)));
+}
