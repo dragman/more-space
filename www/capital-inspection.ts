@@ -1,6 +1,6 @@
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
-import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Mesh, Matrix, MeshBuilder, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Mesh, Matrix, MeshBuilder, PointerEventTypes, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import { ShipModels, type VisualLoadout } from "./ship-models";
 
 export class CapitalInspection {
@@ -27,10 +27,10 @@ export class CapitalInspection {
     private selectedMount:string|null=null;
     private departing=false;
     private flight?:{from:Vector3;to:Vector3;radius:number;endRadius:number;elapsed:number};
-    constructor() {
+    constructor(private onInspect:(id:number|null)=>void=()=>{}) {
         this.markers.className="hangar-hardpoints";
         this.canvas.id="capitalInspection";
-        this.canvas.setAttribute("aria-label","3D ship inspection: drag to orbit, scroll or pinch to zoom");
+        this.canvas.setAttribute("aria-label","3D ship inspection: tap a ship to inspect, drag to orbit, scroll or pinch to zoom");
         this.canvas.tabIndex=0;
         this.engine=new Engine(this.canvas,true,{stencil:true});
         this.scene=new Scene(this.engine);
@@ -89,6 +89,14 @@ export class CapitalInspection {
         this.camera.lowerBetaLimit=.12;this.camera.upperBetaLimit=Math.PI-.12;
         this.camera.panningSensibility=0;this.camera.wheelDeltaPercentage=.09;
         this.camera.attachControl(this.canvas,true);
+        this.scene.onPointerObservable.add(info=>{
+            if(this.departing||info.type!==PointerEventTypes.POINTERTAP)return;
+            const mesh=info.pickInfo?.pickedMesh;
+            if(!mesh)return;
+            if(mesh.isDescendantOf(this.root)){this.onInspect(null);return;}
+            const escort=this.escortRoots.find(root=>mesh.isDescendantOf(root));
+            if(escort)this.onInspect(Number(escort.name.slice("escort-".length)));
+        },PointerEventTypes.POINTERTAP);
         const fill=new HemisphericLight("fill",Vector3.Up(),this.scene);
         fill.intensity=1.1;fill.groundColor=new Color3(.26,.35,.48);
         const key=new DirectionalLight("key",new Vector3(-.7,-1,-.4),this.scene);key.intensity=2.5;
@@ -118,6 +126,7 @@ export class CapitalInspection {
             const material=new StandardMaterial("inspection-fallback",this.scene);
             material.diffuseColor=new Color3(.38,.50,.62);keel.material=material;
         }
+        for(const mesh of this.root.getChildMeshes(false))mesh.isPickable=true;
         if(!force&&changedHull){this.reset();this.renderEscorts();}
     }
     showFleet(escorts:{id:number;archetype:string;modules:VisualLoadout}[]){
@@ -135,7 +144,10 @@ export class CapitalInspection {
             const rank=Math.floor(i/2);
             root.position.set(side*(9+rank*3),-1.5,5+rank*5);
             root.scaling.setAll(ship.archetype==="scout"?.7:1);
-            if(this.models.attach(root,ship.archetype,true,undefined,ship.modules))this.escortRoots.push(root);
+            if(this.models.attach(root,ship.archetype,true,undefined,ship.modules)){
+                for(const mesh of root.getChildMeshes(false))mesh.isPickable=true;
+                this.escortRoots.push(root);
+            }
             else root.dispose();
         });
     }
