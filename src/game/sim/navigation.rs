@@ -212,7 +212,14 @@ fn immediate_approach(members:&[&Unit],anchor:CubeCoord,target:CubeCoord,reach:u
 fn body_approach_targets(grid:&Grid,body:&FormationBody,target:CubeCoord,reach:u32,
     valid:&impl Fn(CubeCoord)->bool)->Vec<CubeCoord> {
     let anchor=body.pose().anchor();
-    let berths:Vec<_>=grid.cells.iter().map(|c|c.coord).filter(|p|cube_distance(p,&target)<=reach).collect();
+    let radius=i32::try_from(reach).expect("interaction range fits coordinate space");
+    let mut berths=Vec::new();
+    for dx in -radius..=radius {
+        for dz in (-radius).max(-radius-dx)..=radius.min(radius-dx) {
+            let p=CubeCoord::new(target.x+dx,target.y-dx-dz,target.z+dz);
+            if grid.in_bounds(&p) { berths.push(p); }
+        }
+    }
     let mut candidates=HashSet::new();
     for heading in HexHeading::ALL {
         for (_,at,_) in body.member_cells(BodyPose::at(anchor,heading)) {
