@@ -132,6 +132,11 @@ pub fn campaign_deploy_capital_pose_fixture()->String {
 }
 
 #[wasm_bindgen]
+pub fn campaign_deploy_contact_fixture()->String {
+    campaign_json(|c|c.deploy_contact_fixture())
+}
+
+#[wasm_bindgen]
 pub fn campaign_deploy_extraction_fixture()->String {
     campaign_json(|c|c.deploy_extraction_fixture())
 }
