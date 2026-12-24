@@ -555,3 +555,22 @@ fn navigation_traces_are_repeatable_and_safe_capital_breakaway() {
     assert_eq!(sim.formation_bodies.get(&vec![2]).unwrap().pose().anchor(), target);
     assert_eq!(collisions(&sim.grid, &sim.units), 0);
 }
+
+#[cfg(test)]
+#[test]
+fn navigation_traces_are_repeatable_and_safe_full_map_route() {
+    let grid = Grid::new(48);
+    let origin = c(-42, 0);
+    let target = c(42, 0);
+    let empty = HashSet::new();
+    for archetype in [AiArchetype::Scout, AiArchetype::Dreadnaught] {
+        let ship = unit(1, 0, archetype, origin, HexHeading::East);
+        let body = super::formation_body::FormationBody::join(&grid, &[&ship], &empty).unwrap();
+        let start = std::time::Instant::now();
+        let (arrivals, previous) = body.search(&grid, &empty, &[target]);
+        let route = body.route_from_search(target, &arrivals, &previous)
+            .expect("open campaign-scale map must be traversable");
+        assert!(!route.is_empty());
+        eprintln!("Full map route: {} steps in {:?}", route.len(), start.elapsed());
+    }
+}

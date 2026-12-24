@@ -176,6 +176,37 @@ async function waitTurn(page,turn) {
    assert.deepEqual(errors,[]);
    await page.close();
   });
+  await phase("campaign-scale browser route preview",async()=>{
+   const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
+   unwrap(wasm.init_campaign());
+   const log=unwrap(wasm.campaign_deploy(42n,"[1,2]"));
+   assert.equal(log.grid_radius,48);
+   const scout=log.units.find(u=>u.team_id===0&&u.archetype==="scout");
+   const occupied=new Set(log.units.flatMap(u=>(u.occupied_cells??[u.pos]).map(c=>c.id)));
+   const cells=JSON.parse(wasm.hex_window(0,0,log.grid_radius)).cells;
+   const target=cells.filter(c=>distance(c,{q:0,r:0})<=42&&!occupied.has(c.id))
+    .sort((a,b)=>distance(b,scout.pos)-distance(a,scout.pos))[0];
+   assert.ok(distance(target,scout.pos)>=48,"long-distance campaign destination");
+   page=await tracedPage({viewport:{width:960,height:720},deviceScaleFactor:1});
+   const errors=watchErrors(page);
+   let crashed=false;page.on("crash",()=>{crashed=true;});
+   await page.goto(base+`/campaign-3d.html?seed=42&test=1&testFleet=1&lite=1&testTargetCell=${target.id}`);
+   await page.locator("#deployBtn").click();
+   const canvas=await ready(page);
+   if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").click();
+   await positionCampaignCamera(page,canvas,target.id);
+   const point=await projectedTarget(page,"testDestination");
+   const start=performance.now();
+   await page.mouse.move(point.x,point.y);
+   await page.mouse.click(point.x,point.y);
+   await waitOrder(page,target.id);
+   console.log(`[smoke] long route order: ${((performance.now()-start)/1000).toFixed(2)}s, distance ${distance(target,scout.pos)}`);
+   assert.equal(await canvas.getAttribute("data-turn"),"0");
+   assert.equal(await canvas.getAttribute("data-error"),null);
+   assert.equal(crashed,false);
+   assert.deepEqual(errors,[]);
+   await page.close();
+  });
   await phase("deterministic hostile contact interrupts exploration",async()=>{
    const wasm=await import("../pkg/more_space.js");
    const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
