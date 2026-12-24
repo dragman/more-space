@@ -309,22 +309,13 @@ console.log("Immediate salvage, different adjacent recipient, placement, rearran
 // Two adjacent ships each open a different nearby credit container. A transfer
 // onto a populated cell must release the source cell and conserve the ledger.
 {
- let start,first,second;
- let revision=1n,command=2n;
+ unwrap(wasm.init_campaign());
+ const start=unwrap(wasm.campaign_deploy_credit_stacking_fixture());
+ const u=start.units.find(u=>u.id===1),v=start.units.find(u=>u.id===2);
+ const first=start.loot.find(l=>l.pos.id===u.pos.id);
+ const second=start.loot.find(l=>l.pos.id===v.pos.id);
+ let revision=0n,command=1n;
  const submit=(moves,loot=[])=>{const reply=unwrap(wasm.campaign_submit_formed(command++,revision++,JSON.stringify({moves,loot})));assert.equal(reply.status,"accepted");return reply.resolved_turn;};
- for(let seed=42;seed<1500&&!second;seed++){
-  unwrap(wasm.init_campaign());
-  const initial=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
-  const u=initial.units.find(u=>u.id===1),v=initial.units.find(u=>u.id===2);
-  if(initial.units.some(e=>e.team_id!==0&&Math.min(salvageDistance(e.pos,u.pos),salvageDistance(e.pos,v.pos))<=10))continue;
-  const containers=initial.loot.filter(l=>!l.claimed&&l.id===l.container_id);
-  const target=adjacentScoutTargets(initial,u,v).find(p=>containers.some(a=>salvageDistance(a.pos,p)<=1&&containers.some(b=>b.id!==a.id&&salvageDistance(b.pos,v.pos)<=1)));
-  if(!target)continue;
-  start=approachScout(u,target);
-  if(!start.units.some(s=>s.id===u.id&&s.pos.id===target.id)||!start.units.some(s=>s.id===v.id))continue;
-  first=start.loot.find(a=>!a.claimed&&a.id===a.container_id&&salvageDistance(a.pos,target)<=1&&start.loot.some(b=>!b.claimed&&b.id===b.container_id&&b.id!==a.id&&salvageDistance(b.pos,v.pos)<=1));
-  second=first&&start.loot.find(b=>!b.claimed&&b.id===b.container_id&&b.id!==first.id&&salvageDistance(b.pos,v.pos)<=1);
- }
  assert.ok(first&&second,"No safe adjacent credit containers");
  const a={unit_id:1,loot_id:first.id,cargo_cell:null},b={unit_id:2,loot_id:second.id,cargo_cell:null};
  let opened=start;
