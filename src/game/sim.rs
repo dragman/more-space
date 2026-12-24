@@ -428,6 +428,27 @@ impl SimState {
         self.update_contact_memory();
     }
 
+    pub(crate) fn credit_stacking_fixture<R:Rng>(&mut self,rng:&mut R) {
+        self.loot.clear();
+        let scout=self.units.iter().find(|u|u.team_id==0&&u.id==1).expect("fixture scout");
+        let dread=self.units.iter().find(|u|u.team_id==0&&u.id==2).expect("fixture dread");
+        let id=scout.id;
+        let anchor=dread.pos;
+        let blocked=self.movement_blockers(&[id],BlockerKnowledge::Actual);
+        let pos=self.grid.cells.iter().map(|c|c.coord)
+            .filter(|p|cube_distance(&anchor,p)==1&&scout.footprint.fits(&self.grid,*p,scout.heading,&blocked))
+            .min_by_key(|p|(p.x,p.z)).expect("fixture adjacent scout");
+        self.units.iter_mut().find(|u|u.id==id).unwrap().pos=pos;
+        self.formation_bodies.clear();
+        for unit in &mut self.units {
+            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;}
+        }
+        self.spawn_loot_with_value(pos,30);
+        self.spawn_loot_with_value(anchor,60);
+        self.initialize_starting_beliefs(rng);
+        self.update_contact_memory();
+    }
+
     pub(crate) fn combat_fixture<R:Rng>(&mut self,rng:&mut R) {
         self.loot.clear();
         let scout=self.units.iter().find(|u|u.team_id==0).expect("fixture scout");
