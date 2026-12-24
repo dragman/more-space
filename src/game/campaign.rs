@@ -880,7 +880,7 @@ mod tests {
         })));
         let status=c.deployment_status().unwrap();
         assert_eq!(status["formations"].as_array().unwrap().len(),1);
-        assert_eq!(status["formations"][0]["movement_range"],1);
+        assert_eq!(status["formations"][0]["movement_range"],3);
         assert!(c.set_loadout_group(1,2).is_err());
         let unit=own[0].id;
         let rev=c.revision().unwrap();
@@ -988,7 +988,7 @@ mod tests {
 
     #[test]
     fn deployed_movement_follows_mass_and_thrust() {
-        for (removed, expected) in [(0, 1), (1, 0), (2, 0)] {
+        for (removed, expected) in [(0, 3), (1, 1), (2, 0)] {
             let mut c = Campaign::default();
             for point in ["engine-negative-x", "engine-positive-x"].iter().take(removed) {
                 c.unfit(2, point).unwrap();
@@ -997,10 +997,10 @@ mod tests {
             assert_eq!(snap.units.iter().find(|u| u.team_id == 0).unwrap().movement_range, expected);
         }
         for (kinds, expected) in [
-            (vec![ModuleKind::ImprovedPropulsion], 1),
-            (vec![ModuleKind::StockEngine, ModuleKind::ImprovedPropulsion], 1),
-            (vec![ModuleKind::ImprovedPropulsion, ModuleKind::ImprovedPropulsion], 2),
-            (vec![ModuleKind::StockEngine, ModuleKind::StockEngine, ModuleKind::ReinforcedArmour], 0),
+            (vec![ModuleKind::ImprovedPropulsion], 3),
+            (vec![ModuleKind::StockEngine, ModuleKind::ImprovedPropulsion], 4),
+            (vec![ModuleKind::ImprovedPropulsion, ModuleKind::ImprovedPropulsion], 6),
+            (vec![ModuleKind::StockEngine, ModuleKind::StockEngine, ModuleKind::ReinforcedArmour], 2),
         ] {
             assert_eq!(equipment::movement_range(AiArchetype::Dreadnaught, kinds.into_iter()), expected);
         }

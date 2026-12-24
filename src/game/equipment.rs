@@ -115,7 +115,8 @@ pub(crate) fn movement_range(hull: AiArchetype, modules: impl Iterator<Item = Mo
         mass += d.mass;
         thrust += d.thrust;
     }
-    thrust / mass
+    // Scale before rounding so partially powered hulls retain usable mobility.
+    (3 * thrust) / mass
 }
 
 // Named mounts are the sole fitting topology. Stock component metadata
