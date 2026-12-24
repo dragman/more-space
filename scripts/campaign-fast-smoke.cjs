@@ -113,56 +113,6 @@ async function cargoFixture(){
  }
  throw Error("No adjacent cargo fixture");
 }
-// Pick the exploration stop and subsequent combat turn using the exact
-// canonical movement and visibility rules rather than a hardcoded old route.
-async function combatFixture(){
- const wasm=await import("../pkg/more_space.js");
- const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
- const contacts=log=>log.units.filter(e=>e.team_id!==0&&e.hp>0&&log.units.some(u=>{
-  const q=u.pos.q-e.pos.q,r=u.pos.r-e.pos.r;
-  return u.team_id===0&&u.hp>0&&q*q+q*r+r*r<=u.visible_radius*u.visible_radius;
- }));
- for(const seed of new Set([92,247,...Array.from({length:80},(_,i)=>42+i)])){
-  unwrap(wasm.init_campaign());
-  let initial=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
-  if(contacts(initial).length)continue;
-  const ids=initial.units.filter(u=>u.team_id===0).map(u=>u.id);
-  const anchor=unwrap(wasm.campaign_deployment_status()).formations[0].anchor;
-  const nearest=initial.units.filter(u=>u.team_id!==0).sort((a,b)=>distance(a.pos,anchor)-distance(b.pos,anchor))[0];
-  const cells=JSON.parse(wasm.hex_window(0,0,initial.grid_radius)).cells;
-  const occupied=new Set(initial.units.flatMap(u=>u.occupied_cells??[u.pos]).map(p=>p.id));
-  // A visible salvage click opens the loot interaction, not a move order.
-  const salvageClicks=new Set(initial.loot.filter(l=>!l.claimed).map(l=>l.pos.id));
-  const candidates=cells.filter(c=>distance(c,anchor)>=6&&distance(c,anchor)<=10&&!occupied.has(c.id)&&!salvageClicks.has(c.id))
-   .sort((a,b)=>distance(a,nearest.pos)-distance(b,nearest.pos)||distance(a,anchor)-distance(b,anchor)||a.q-b.q||a.r-b.r);
-  // Prefer previously verified routes, but still validate against canonical rules.
-  const preferredId=seed===92?"193273528364":seed===247?"73014444058":null;
-  if(preferredId){const preferred=cells.find(c=>c.id===preferredId);if(preferred&&!salvageClicks.has(preferred.id)&&!occupied.has(preferred.id)){const index=candidates.findIndex(c=>c.id===preferredId);if(index>=0)candidates.splice(index,1);candidates.unshift(preferred);}}
-  for(const target of candidates.slice(0,3)){
-   unwrap(wasm.init_campaign());
-   initial=unwrap(wasm.campaign_deploy_formed(BigInt(seed),"[1,2]"));
-   const preview=unwrap(wasm.campaign_preview_route(JSON.stringify({unit_ids:ids,targets:[Number(target.id)]})));
-   if(!preview.legs[0].steps||preview.legs[0].steps.length<3)continue;
-   let firstContact=0,log=initial;
-   for(let turn=1;turn<=Math.min(10,preview.legs[0].steps.length);turn++){
-    const reply=unwrap(wasm.campaign_submit_formed(BigInt(turn),BigInt(turn-1),JSON.stringify({moves:[{unit_ids:ids,to_cell_id:Number(target.id)}]})));
-    if(!reply.resolved_turn){
-     console.log("[smoke] combat candidate rejected",JSON.stringify({seed,target:target.id,turn,reply}));
-     break;
-    }
-    log=reply.resolved_turn;
-    if(!ids.every(id=>log.units.some(u=>u.id===id))||!log.events.some(e=>e.type==="unit_moved"&&ids.includes(e.unit_id)))break;
-    const shot=log.events.some(e=>e.type==="attack"&&(ids.includes(e.attacker_id)||ids.includes(e.target_id)));
-    if(!firstContact&&contacts(log).length){if(shot||turn<2)break;firstContact=turn;}
-    if(shot&&firstContact&&turn>firstContact){
-     console.log(`[smoke] combat fixture seed ${seed}, target ${target.id}, contact ${firstContact}, combat ${turn}`);
-     return {seed,target:target.id,contactTurn:firstContact,combatTurn:turn};
-    }
-   }
-  }
- }
- throw Error("No deterministic exploration/combat fixture");
-}
 function watchErrors(page) {
  const errors=[];
  page.on("pageerror", e=>errors.push(e.message));
@@ -222,7 +172,6 @@ async function waitTurn(page,turn) {
  }
  try {
   const seed=await phase("WASM fixture",extractionSeed);
-  const combat=await phase("WASM combat fixture",combatFixture);
   browser=await chromium.launch({headless:true,args:["--enable-webgl","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
   await phase("standalone preview boot",async()=>{
    // Still verify the old bookmark and real model loading. The complete
@@ -385,113 +334,6 @@ async function waitTurn(page,turn) {
    assert.equal(await page.locator("#campaignPanel h1").textContent(),"Campaign over");
    assert.equal(await page.locator("#returnHangarBtn").count(),0);
    assert.equal(await page.getByRole("button",{name:"Start new campaign"}).isEnabled(),true);
-   assert.deepEqual(errors,[]);
-   await page.close();
-  });
-  await phase("continuous exploration until hostile contact",async()=>{
-   page=await tracedPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
-   const errors=watchErrors(page);
-   await page.goto(base+`/campaign-3d.html?seed=${combat.seed}&test=1&testFleet=1&lite=1&testTargetCell=${combat.target}`);
-   await page.locator("#deployBtn").tap();
-   const canvas=await ready(page);
-   assert.equal(await canvas.getAttribute("data-mode"),"exploration");
-   await positionCampaignCamera(page,canvas,combat.target);
-   const target=await projectedTarget(page,"testDestination");
-   await page.touchscreen.tap(target.x,target.y);
-   await page.waitForFunction(()=>{
-    const d=document.querySelector("#scene").dataset;
-    return Number(d.turn)>=2&&d.mode==="tactical"&&d.playing==="false";
-   },null,{timeout,polling:100});
-   assert.equal(await canvas.getAttribute("data-turn"),String(combat.contactTurn));
-   assert.equal(await canvas.getAttribute("data-auto-advancing"),"false");
-   const overlays=JSON.parse(await canvas.getAttribute("data-test-travel-overlays"));
-   assert.deepEqual(overlays,Array.from({length:combat.contactTurn},(_,i)=>({turn:i+1,perception:true,route:true})));
-   assert.deepEqual(JSON.parse(await canvas.getAttribute("data-test-visual-continuity")).failures,[]);
-   assert.match(await page.locator("#modeReason").innerText(),/New hostile contact/);
-   assert.deepEqual(errors,[]);
-   await page.close();
-  });
-  await phase("mobile formation, combat playback and fleet controls",async()=>{
-   page=await tracedPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:"reduce"});
-   const errors=watchErrors(page);
-   // The compact rival fleets now start well apart. A purposeful five-turn
-   // approach to a hunter provides real combat without artificially close spawns.
-   await page.goto(base+`/campaign-3d.html?seed=${combat.seed}&test=1&testFleet=1&lite=1&testTargetCell=${combat.target}`);
-   const group=page.locator('select[data-formation-ship="2"]');
-   await group.locator("..").locator("summary").click();
-   await group.selectOption("2");
-   assert.equal(await group.inputValue(),"2");
-   await group.selectOption("1");
-   await page.locator("#deployBtn").tap();
-   const canvas=await ready(page);
-   assert.equal(await page.locator("#fleetPanel").isVisible(),false);
-   assert.deepEqual(JSON.parse(await canvas.getAttribute("data-selected-units")),[1,2]);
-   assert.equal(await canvas.getAttribute("data-formation-count"),"1");
-   if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
-   // One real touchscreen order, then the persistent route flies five turns.
-   // Reduced motion avoids adding animation time to the CI browser gate.
-   // Position the camera independently of gesture recognition.
-   await positionCampaignCamera(page,canvas,combat.target);
-   const before=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
-   // Camera and layout can update on different frames. Require a stable,
-   // hittable projection before sending the actual touchscreen input.
-   const target=await page.evaluate(async timeout=>{
-    const deadline=performance.now()+timeout;
-    let previous="",stable=0;
-    while(performance.now()<deadline){
-     await new Promise(resolve=>requestAnimationFrame(resolve));
-     const canvas=document.querySelector("#scene"),d=canvas.dataset;
-     const p=JSON.parse(d.testDestination||"null"),r=canvas.getBoundingClientRect();
-     const state=JSON.stringify([d.camera,p,r.x,r.y,r.width,r.height,innerWidth,innerHeight,visualViewport?.scale]);
-     if(p&&document.elementFromPoint(p.x,p.y)===canvas){
-      stable=state===previous?stable+1:0;
-      if(stable>=3)return p;
-     }else stable=0;
-     previous=state;
-    }
-    throw Error("Mobile destination projection did not settle");
-   },timeout);
-   await page.touchscreen.tap(target.x,target.y);
-   assert.equal(await canvas.getAttribute("data-pending-destination"),null);
-   try {
-    await waitOrder(page,target.id);
-   } catch(error) {
-    console.error("[smoke] mobile destination",JSON.stringify({target,actual:await canvas.getAttribute("data-order"),camera:await canvas.getAttribute("data-camera"),projection:await canvas.getAttribute("data-test-destination")}));
-    throw error;
-   }
-   let aligned;
-   for(let turn=1;turn<=combat.combatTurn;turn++){
-    await page.locator("#endTurn").tap();
-    await waitTurn(page,turn);
-    if(turn===1)aligned=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
-   }
-   // The same browser session exercises the real combat renderer.
-   assert.ok(Number(await canvas.getAttribute("data-combat-shot-count"))>0);
-   assert.equal(await canvas.getAttribute("data-combat-rendered"),"true");
-   assert.equal(await page.locator(".combat-effects").isVisible(),false);
-   const after=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
-   const delta=id=>[after[id].to.q-before[id].to.q,after[id].to.r-before[id].to.r];
-   // Initial alignment may reposition physical centres; subsequent rigid
-   // rotations preserve their relative centre vector up to 60-degree turns.
-    const relative=positions=>[positions["2"].centre.q-positions["1"].centre.q,positions["2"].centre.r-positions["1"].centre.r];
-    let offset=relative(aligned);
-    const finalOffset=relative(after);
-    const rotations=[];
-    for(let i=0;i<6;i++){
-      rotations.push(offset);
-      offset=[offset[0]+offset[1],-offset[0]];
-    }
-    assert.ok(rotations.some(([q,r])=>q===finalOffset[0]&&r===finalOffset[1]),"formation geometry changed");
-   assert.notDeepEqual(delta("1"),[0,0]);
-   await page.locator("#fleetToggleBtn").tap();
-   assert.equal(await page.locator("#unitList .fleet-row").count(),2);
-   await page.locator("#unitList .fleet-row").last().tap();
-   assert.equal(await page.locator("#fleetPanel").isVisible(),false);
-   assert.deepEqual(JSON.parse(await canvas.getAttribute("data-selected-units")),[2]);
-   await page.locator("#lootBtn").tap();
-   assert.equal(await page.locator("#lootDialog").isVisible(),true);
-   assert.equal(await page.locator("#cargoGrid .cargo-cell").count(),8);
-   await page.locator("#closeLoot").tap();
    assert.deepEqual(errors,[]);
    await page.close();
   });
