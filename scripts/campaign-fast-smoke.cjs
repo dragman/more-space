@@ -174,6 +174,35 @@ async function waitTurn(page,turn) {
    assert.deepEqual(errors,[]);
    await page.close();
   });
+  await phase("deterministic hostile contact interrupts exploration",async()=>{
+   const wasm=await import("../pkg/more_space.js");
+   const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
+   unwrap(wasm.init_campaign());
+   const log=unwrap(wasm.campaign_deploy_contact_fixture());
+   const scout=log.units.find(u=>u.team_id===0);
+   const sensorDistance=(a,b)=>Math.sqrt((a.q-b.q)**2+(a.q-b.q)*(a.r-b.r)+(a.r-b.r)**2);
+   const enemies=log.units.filter(u=>u.team_id!==0).sort((a,b)=>sensorDistance(a.pos,scout.pos)-sensorDistance(b.pos,scout.pos));
+   assert.ok(enemies.length);
+   assert.ok(enemies.every(u=>sensorDistance(u.pos,scout.pos)>scout.visible_radius));
+   const target=enemies[0].pos;
+   page=await tracedPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+   const errors=watchErrors(page);
+   await page.goto(base+`/campaign-3d.html?seed=42&test=1&testFleet=1&lite=1&testContact=1&testTargetCell=${target.id}`);
+   await page.locator('#campaignContent input[data-ship-id="2"]').uncheck();
+   await page.locator("#deployBtn").tap();
+   const canvas=await ready(page);
+   assert.equal(await canvas.getAttribute("data-mode"),"exploration");
+   await positionCampaignCamera(page,canvas,target.id);
+   const destination=await projectedTarget(page,"testDestination");
+   await page.touchscreen.tap(destination.x,destination.y);
+   await page.waitForFunction(()=>{
+    const d=document.querySelector("#scene").dataset;
+    return d.mode==="tactical"&&d.autoAdvancing==="false"&&d.playing==="false"&&Number(d.turn)>0;
+   },null,{timeout,polling:100});
+   assert.match(await page.locator("#modeReason").textContent(),/hostil|contact/i);
+   assert.deepEqual(errors,[]);
+   await page.close();
+  });
   await phase("all-in capital deployment and permanent loss",async()=>{
    const fixture=await capitalPoseFixture();
    page=await tracedPage({viewport:{width:960,height:720},deviceScaleFactor:1});
