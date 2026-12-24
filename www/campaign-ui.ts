@@ -37,6 +37,7 @@ export class CampaignUI {
     private fittingShipId:number|undefined;
     private inspection:CapitalInspection|null=null;
     private hangarDrawerOpen=false;
+    private launching=false;
     private selected=new Set<number>();
     private before:State|null=null;
     private seed=BigInt(Date.now());
@@ -69,6 +70,7 @@ export class CampaignUI {
         this.inspection?.dispose();this.inspection=null;
     }
     private deploy(allIn:boolean):void {
+        if(this.launching)return;
         this.safely(()=>{
             const state=this.state();
             if(allIn&&!confirm("ALL IN: Deploy your capital ship and selected escorts? Losing or abandoning your capital ship ends the campaign permanently."))return;
@@ -76,7 +78,12 @@ export class CampaignUI {
             const seed=this.seed;
             const log=unwrap<TurnLog>(allIn?(new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testCapitalPose')==='1'?campaign_deploy_capital_pose_fixture():campaign_deploy_all_in(seed,JSON.stringify(ids))):campaign_deploy_formed(seed,JSON.stringify(ids)));
             this.before=state;this.seed++;
-            this.closeInspection();this.panel.hidden=true;this.app.hidden=false;this.refresh();this.onDeploy(log,seed);
+            const finish=()=>{this.launching=false;this.closeInspection();this.panel.hidden=true;this.app.hidden=false;this.refresh();this.onDeploy(log,seed);};
+            this.launching=true;
+            if(this.inspection){
+                this.content.inert=true;
+                this.inspection.depart(ids,allIn,()=>{this.content.inert=false;finish();});
+            }else finish();
         });
     }
     hangar():void {
