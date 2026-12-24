@@ -43,6 +43,7 @@ impl Game {
     }
 
     pub(crate) fn capital_pose_fixture(&mut self){self.sim.capital_pose_fixture(&mut self.rng);}
+    pub(crate) fn extraction_fixture(&mut self){self.sim.extraction_fixture(&mut self.rng);}
     pub(crate) fn credit_stacking_fixture(&mut self){self.sim.credit_stacking_fixture(&mut self.rng);}
     pub(crate) fn combat_fixture(&mut self){self.sim.combat_fixture(&mut self.rng);}
 
