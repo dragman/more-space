@@ -135,6 +135,30 @@ fn firing_pose_score(outgoing:f64,potential_incoming:f64,preferences:Preferences
     outgoing-preferences.potential_incoming_damage_weight*potential_incoming
 }
 
+// Shared evaluator for a rigid body of any size, including a single ship.
+fn best_firing_pose(
+    grid:&Grid, body:&super::formation_body::FormationBody, members:&[&Unit],
+    blocked:&HashSet<CubeCoord>, range:u32, target:&CubeCoord,
+    threats:&[HashMap<CubeCoord,f64>], preferences:Preferences,
+    not_rejected:impl Fn(CubeCoord)->bool,
+)->Option<(CubeCoord,usize,u32,f64)> {
+    let anchor=body.pose().anchor();
+    body.reachable_poses(grid,blocked,movement_steps(range) as u32)
+        .into_iter().filter_map(|((p,h),cost)|{
+            if cost>0 && (p==anchor || !grid.orderable(&p) || !not_rejected(p)) {return None;}
+            let heading=HexHeading::ALL[h];
+            let cells=body.member_cells(super::formation_body::BodyPose::at(p,heading));
+            let damage:f64=cells.iter()
+                .filter_map(|(id,at,_)|members.iter().find(|u|u.id==*id)
+                    .map(|u|offensive_damage(u,at,heading,target))).sum();
+            let risk:f64=threats.iter().map(|threat|cells.iter()
+                .map(|(_,at,_)|threat.get(at).copied().unwrap_or(0.0))
+                .fold(0.0_f64,f64::max)).sum();
+            (damage>0.0).then_some((p,h,cost,firing_pose_score(damage,risk,preferences)))
+        }).max_by(|(a,ha,ca,da),(b,hb,cb,db)|da.total_cmp(db)
+            .then_with(||(cb,b.x,b.z,hb).cmp(&(ca,a.x,a.z,ha))))
+}
+
 fn strength(u: &Unit) -> f64 {
     (u.hp.max(0) as f64 / u.stats.hp_max.max(1) as f64) * u.weapon_profile().damage.max(1) as f64
 }
@@ -472,22 +496,8 @@ impl SimState {
             let no_blockers=HashSet::new();
             let threats:Vec<_>=contacts.iter().map(|enemy|threat_envelope(&self.grid,enemy,&no_blockers)).collect();
             // Score every canonical pose reachable within this turn, including holding.
-            let best = body.as_ref().and_then(|b|{
-                b.reachable_poses(&self.grid,&occupied,movement_steps(range) as u32)
-                    .into_iter().filter_map(|((p,h),cost)|{
-                    if cost>0 && (p==anchor || !self.grid.orderable(&p) || !not_rejected(p)) {return None;}
-                    let heading=HexHeading::ALL[h];
-                    let cells=b.member_cells(super::formation_body::BodyPose::at(p,heading));
-                    let damage:f64=cells.iter()
-                        .filter_map(|(id,at,_)|members.iter().find(|u|u.id==*id)
-                            .map(|u|offensive_damage(u,at,heading,&enemy.pos))).sum();
-                    let risk:f64=threats.iter().map(|threat|cells.iter()
-                        .map(|(_,at,_)|threat.get(at).copied().unwrap_or(0.0))
-                        .fold(0.0_f64,f64::max)).sum();
-                    (damage>0.0).then_some((p,h,cost,firing_pose_score(damage,risk,preferences)))
-                }).max_by(|(a,ha,ca,da),(b,hb,cb,db)|da.total_cmp(db)
-                    .then_with(||(cb,b.x,b.z,hb).cmp(&(ca,a.x,a.z,ha))))
-            });
+            let best=body.as_ref().and_then(|b|best_firing_pose(
+                &self.grid,b,&members,&occupied,range,&enemy.pos,&threats,preferences,not_rejected));
             let target=if let Some((p,h,cost,_))=best {
                 if cost>0 {arrival_heading=Some(HexHeading::ALL[h]);}
                 p
@@ -776,6 +786,21 @@ mod tests {
         assert!(threat_envelope(&sim.grid,&u,&blocked).is_empty());
         u.stats.weapon_damage=0;
         assert!(threat_envelope(&sim.grid,&u,&blocked).is_empty());
+    }
+
+    #[test]
+    fn individual_firing_pose_can_hold_or_reorient_by_moving() {
+        let (sim,_)=fixture(Role::Hunter);
+        let mut u=armed_threat_scout(&sim);
+        u.stats.movement_range=2;
+        let blocked=HashSet::new();
+        let p=FleetProfile::Fleet.preferences(Role::Hunter);
+        let body=FormationBody::join(&sim.grid,&[&u],&blocked).unwrap();
+        let hold=best_firing_pose(&sim.grid,&body,&[&u],&blocked,2,&c(1,0),&[],p,|_|true).unwrap();
+        assert_eq!(hold.2,0);
+        let manoeuvre=best_firing_pose(&sim.grid,&body,&[&u],&blocked,2,&c(-2,0),&[],p,|_|true).unwrap();
+        assert!(manoeuvre.2>0);
+        assert!(manoeuvre.3>0.0);
     }
 
     #[test]
