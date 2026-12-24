@@ -13,6 +13,7 @@ default = ["console_error_panic_hook"]
 all = ["console_error_panic_hook"]
 
 [dependencies]
+rustc-hash = "2"
 wasm-bindgen = "0.2.84"
 web-sys = { version = "0.3.67", features = ["console", "Document", "Element", "Window"] }
 rand = "0.8"
