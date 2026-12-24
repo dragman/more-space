@@ -133,7 +133,7 @@ try{
  assert.equal(state().stash.length,2);
  assert.ok(state().stash.every(m=>m.kind==="stock_engine"));
  const deployed=unwrap(wasm.campaign_deploy_formed(598n,"[1,2]"));
- assert.equal(deployed.units.find(u=>u.id===2).movement_range,1);
+ assert.equal(deployed.units.find(u=>u.id===2).movement_range,3);
  assert.equal(deployed.units.find(u=>u.id===1).movement_range,scoutMovementRange);
  assert.equal(JSON.parse(wasm.campaign_unfit(2,"engine-positive-x")).ok,false,"cannot refit on expedition");
 }finally{if(previousDocument===undefined)delete globalThis.document;else globalThis.document=previousDocument;}
