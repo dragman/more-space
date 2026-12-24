@@ -84,6 +84,13 @@ pub(super) struct FleetBrain {
     last_scan: Option<u32>,
 }
 
+// A strategic reference is not a rigid movement pivot. Dispersed fleets
+// still have a stable reference ship even without a legal common body.
+fn fleet_reference(members:&[&Unit],body:Option<&super::formation_body::FormationBody>)->CubeCoord {
+    body.map(|b|b.pose().anchor()).unwrap_or_else(||
+        members.iter().min_by_key(|u|u.id).expect("nonempty fleet").pos)
+}
+
 fn translated(p: CubeCoord, from: CubeCoord, to: CubeCoord) -> CubeCoord {
     CubeCoord::new(
         p.x + to.x - from.x,
@@ -341,8 +348,9 @@ impl SimState {
         if members.iter().any(|u|u.stats.movement_range==0) {
             // Keep local interactions and sensors available without creating
             // unreachable search, evade or extraction waypoints.
-            let anchor=self.formation_origin(&ids).expect("live fleet");
-            let anchor=CubeCoord::new(anchor.q,-anchor.q-anchor.r,anchor.r);
+            let occupied=self.movement_blockers(&ids,BlockerKnowledge::FleetAi(team));
+            let body=self.body_for_members(&members,&occupied).ok();
+            let anchor=fleet_reference(&members,body.as_ref());
             let charge=self.environment.is_some()&&self.group_zone(&ids).is_some();
             let loot_order=if charge {None} else {
                 self.loot.iter()
@@ -379,13 +387,15 @@ impl SimState {
             .collect();
         let occupied = self.movement_blockers(&ids, BlockerKnowledge::FleetAi(team));
         let body=self.body_for_members(&members,&occupied).ok();
-        let Some(anchor)=body.as_ref().map(|b|b.pose().anchor()) else {
-            // No legal body pose: do not invent a navigation origin.
+        let anchor=fleet_reference(&members,body.as_ref());
+        if body.is_none() {
+            // Independent movement planning will handle this state separately.
+            // Never use the strategic reference as a rigid movement pivot.
             let meta=ids.iter().map(|&id|(id,IntentMeta{
                 intent_kind:DecisionIntent::Wander,reason:"fleet has no legal body pose".into(),target:None
             })).collect();
             return (holds,meta);
-        };
+        }
         let fits = |p| body.as_ref().is_some_and(|b|b.fits_any(&self.grid,p,&occupied));
         let range = members
             .iter()
@@ -870,6 +880,17 @@ mod tests {
         let outgoing=offensive_damage(&a,&a.pos,a.heading,&target)
             +offensive_damage(&b,&b.pos,b.heading,&target);
         assert!((score-firing_pose_score(outgoing,2.0,p)).abs()<1e-9);
+    }
+
+    #[test]
+    fn dispersed_fleet_reference_is_independent_of_member_order() {
+        let (sim,_)=fixture(Role::Hunter);
+        let a=&sim.units[1];
+        let b=&sim.units[2];
+        assert_eq!(fleet_reference(&[a,b],None),a.pos);
+        assert_eq!(fleet_reference(&[b,a],None),a.pos);
+        let body=FormationBody::join(&sim.grid,&[a,b],&HashSet::new()).unwrap();
+        assert_eq!(fleet_reference(&[a,b],Some(&body)),body.pose().anchor());
     }
 
     #[test]
