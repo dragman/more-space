@@ -13,6 +13,7 @@ export class TacticalGridOverlay {
     private occupancy:Mesh[]=[];
     private selection:Mesh[]=[];
     private perception:Mesh[]=[];
+    private weapons:Mesh[]=[];
     constructor(private scene:Scene,private world:ToWorld,private size:number){}
     private clear(items:Mesh[]){for(const mesh of items)mesh.dispose(false,true);items.length=0;}
     private ring(c:MovementCell,radius:number,y:number,offset=0){
@@ -173,7 +174,17 @@ export class TacticalGridOverlay {
         const mesh=CreateGreasedLine("formation-selection",{points:[...edges.values()]},{color:Color3.FromHexString("#D9F8FF"),width:.16},this.scene);
         mesh.isPickable=false;mesh.applyFog=false;this.selection.push(mesh);
     }
+    showWeaponEnvelope(cells:readonly {cell:MovementCell;damage:number}[]){
+        this.clear(this.weapons);
+        const bins=new Map<number,MovementCell[]>();
+        for(const {cell,damage} of cells){
+            if(!(damage>0))continue;
+            const level=Math.min(8,Math.ceil(damage*2));
+            const group=bins.get(level)??[];group.push(cell);bins.set(level,group);
+        }
+        for(const [level,group] of bins)this.fill("weapon-envelope-"+level,group,this.size*.78,.06,Color3.FromHexString("#F18A45"),.08+level*.065,0,this.weapons);
+    }
     movePerception(offset:Vector3){for(const mesh of this.perception)mesh.position.copyFrom(offset);}
-    beginMovement(preservePerception=false){if(!preservePerception)this.clear(this.perception);this.clear(this.occupancy);this.clear(this.selection);}
+    beginMovement(preservePerception=false){this.clear(this.weapons);if(!preservePerception)this.clear(this.perception);this.clear(this.occupancy);this.clear(this.selection);}
     clearAll(){this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
 }
