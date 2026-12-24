@@ -128,6 +128,12 @@ struct WeaponProfile {
     accuracy: f64,
 }
 
+impl WeaponProfile {
+    fn can_target(&self, origin: &CubeCoord, target: &CubeCoord) -> bool {
+        self.damage > 0 && within_travel_range(origin, target, self.range)
+    }
+}
+
 impl WeaponType {
     fn profile(self) -> WeaponProfile {
         match self {
@@ -1696,7 +1702,7 @@ impl SimState {
                 .find(|unit| {
                     unit.team_id != attacker.team_id
                         && unit.hp > 0
-                        && within_travel_range(&attacker.pos, &unit.pos, weapon.range)
+                        && weapon.can_target(&attacker.pos, &unit.pos)
                 })
                 .map(|unit| (unit.id, unit.pos));
             if let Some((target_id, target_pos)) = target {
