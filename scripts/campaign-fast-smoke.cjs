@@ -241,6 +241,43 @@ async function waitTurn(page,turn) {
    assert.deepEqual(errors,[]);
    await page.close();
   });
+  await phase("deterministic salvage and cargo interaction",async()=>{
+   const wasm=await import("../pkg/more_space.js");
+   const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
+   unwrap(wasm.init_campaign());
+   const log=unwrap(wasm.campaign_deploy_credit_stacking_fixture());
+   const unit=log.units.find(u=>u.id===1);
+   const item=log.loot.find(l=>l.pos.id===unit.pos.id);
+   assert.ok(item);
+   page=await tracedPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+   const errors=watchErrors(page);
+   await page.goto(base+"/campaign-3d.html?seed=42&test=1&testFleet=1&lite=1&testSalvage=1");
+   await page.locator("#deployBtn").tap();
+   const canvas=await ready(page);
+   if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
+   await page.locator("#fleetToggleBtn").tap();
+   await page.locator("#unitList .fleet-row").first().tap();
+   const handle=await page.waitForFunction(id=>{
+    const p=JSON.parse(document.querySelector("#scene").dataset.testLootTargets||"{}")[id];
+    return p&&document.elementFromPoint(p.x,p.y)===document.querySelector("#scene")?p:null;
+   },item.id,{timeout});
+   const point=await handle.jsonValue();await handle.dispose();
+   await page.touchscreen.tap(point.x,point.y);
+   for(let turn=1;turn<=item.required;turn++){
+    await page.locator("#endTurn").tap();
+    await waitTurn(page,turn);
+   }
+   await page.locator("#lootBtn").tap();
+   await page.locator("#lootDialog").waitFor({state:"visible"});
+   const source=page.locator(`[data-source="loot:${item.id}"]`);
+   const dread=page.locator('[data-cargo-unit="2"][data-cell="0"]');
+   await source.dragTo(dread,{force:true});
+   assert.ok((await dread.getAttribute("data-source"))?.startsWith("cargo:"));
+   assert.equal(await source.count(),0);
+   assert.equal(await canvas.getAttribute("data-turn"),String(item.required));
+   assert.deepEqual(errors,[]);
+   await page.close();
+  });
   console.log("Fast desktop and mobile campaign smoke passed");
  } catch(e) {
   // No success screenshots or arbitrary sleeps: only collect visual evidence
