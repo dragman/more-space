@@ -153,3 +153,23 @@ const salvageDistance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.a
 }
 
 await import("./verify-equipment-fitting.mjs");
+
+ // Explicit extraction scenario: move, charge, settle, redeploy.
+ {
+  unwrap(wasm.init_campaign());
+  const initial=unwrap(wasm.campaign_deploy_extraction_fixture());
+  const scout=initial.units.find(u=>u.team_id===0);
+  const target=initial.exits[0].pos;
+  const moved=unwrap(wasm.campaign_submit_formed(1n,0n,JSON.stringify({moves:[{unit_ids:[scout.id],to_cell_id:Number(target.id)}]})));
+  assert.equal(moved.status,"accepted");
+  assert.equal(moved.resolved_turn.units.find(u=>u.id===scout.id).pos.id,target.id);
+  const extracted=unwrap(wasm.campaign_submit_formed(2n,1n,JSON.stringify({moves:[],extraction:[{unit_ids:[scout.id],start:true}]})));
+  assert.equal(extracted.status,"accepted");
+  assert.ok(extracted.resolved_turn.events.some(e=>e.type==="unit_exited"&&e.unit_id===scout.id));
+  const settled=unwrap(wasm.campaign_settle(false));
+  assert.deepEqual(settled.returned.map(s=>s.id),[1]);
+  const next=unwrap(wasm.campaign_deploy_formed(43n,"[1,2]"));
+  assert.equal(next.turn,0);
+  assert.equal(next.units.filter(u=>u.team_id===0).length,2);
+  console.log("Deterministic extraction, settlement and redeployment verified");
+ }
