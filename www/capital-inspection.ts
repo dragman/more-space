@@ -1,6 +1,7 @@
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
 import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Mesh, Matrix, MeshBuilder, PointerEventTypes, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { weapon_envelope, equipment_catalogue } from "../pkg/more_space.js";
 import { ShipModels, type VisualLoadout } from "./ship-models";
 
 export class CapitalInspection {
@@ -25,6 +26,13 @@ export class CapitalInspection {
     readonly markers=document.createElement('div');
     private markerButtons=new Map<string,HTMLButtonElement>();
     private selectedMount:string|null=null;
+    private envelopeRoot?:TransformNode;
+    private envelopeKey="";
+    private envelopeMaterials:StandardMaterial[]=[];
+    private readonly weaponCatalogue=JSON.parse(equipment_catalogue()) as {
+        modules:{kind:string;weapon_statistics?:{maximum_range:number}|null}[];
+        hardpoints:Record<string,{key:string;firing_yaw_degrees?:number|null}[]>;
+    };
     private departing=false;
     private flight?:{from:Vector3;to:Vector3;radius:number;endRadius:number;elapsed:number};
     constructor(private onInspect:(id:number|null)=>void=()=>{}) {
@@ -105,7 +113,7 @@ export class CapitalInspection {
         this.models=new ShipModels(this.scene);
         this.resizeObserver=new ResizeObserver(()=>{if(!this.disposed)this.engine.resize();});
         this.resizeObserver.observe(this.canvas);
-        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){if(!this.departing){this.advanceCamera();this.updateHighlights();}this.scene.render();if(!this.departing)this.updateMarkers();}});
+        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){if(!this.departing){this.advanceCamera();this.updateHighlights();this.updateWeaponEnvelope();}this.scene.render();if(!this.departing)this.updateMarkers();}});
         void this.models.load().then(()=>{if(!this.disposed){this.show(this.archetype,this.loadout,true);this.renderEscorts();this.updateModelMarker();}});
     }
     show(archetype:string,loadout?:VisualLoadout,force=false) {
@@ -177,6 +185,7 @@ export class CapitalInspection {
         const roots=this.escortRoots.filter(root=>ids.some(id=>root.name==="escort-"+id));
         if(allIn)roots.push(this.root);
         if(!roots.length){complete();return;}
+        this.clearWeaponEnvelope();
         this.departing=true;
         this.flight=undefined;
         this.markers.style.display="none";
@@ -193,6 +202,61 @@ export class CapitalInspection {
         });
         // Wall-clock completion also handles throttled rendering in background tabs.
         setTimeout(()=>{if(!this.disposed)this.scene.onBeforeRenderObservable.remove(observer);complete();},duration);
+    }
+    private clearWeaponEnvelope(){
+        this.envelopeRoot?.dispose();this.envelopeRoot=undefined;
+        for(const material of this.envelopeMaterials)material.dispose();
+        this.envelopeMaterials=[];this.envelopeKey="";
+    }
+    private updateWeaponEnvelope(){
+        const ship=this.escorts.find(s=>s.id===this.focusedId);
+        const root=this.escortRoots.find(r=>r.name==="escort-"+this.focusedId);
+        const key=JSON.stringify([ship,root?.uniqueId,this.selectedMount]);
+        if(key===this.envelopeKey)return;
+        this.clearWeaponEnvelope();this.envelopeKey=key;
+        if(!ship||!root)return;
+        const modules=Object.entries(ship.modules).filter(([,m])=>!!m).map(([socket,m])=>[socket,m!.kind]);
+        const radius=Math.ceil(Math.max(0,...modules.map(([,kind])=>this.weaponCatalogue.modules.find(m=>m.kind===kind)?.weapon_statistics?.maximum_range??0)));
+        const targets:number[][]=[];
+        for(let q=-radius;q<=radius;q++)for(let r=-radius;r<=radius;r++){
+            if((q||r)&&Math.abs(q+r)<=radius)targets.push([q,r]);
+        }
+        const query=(fittings:string[][]):number[]=>{
+            const reply=JSON.parse(weapon_envelope(JSON.stringify({ships:[{archetype:ship.archetype,modules:fittings,origin:[0,0],heading:"east"}],targets})));
+            return reply.ok?reply.value:targets.map(()=>0);
+        };
+        const combined=query(modules);
+        const selected=this.selectedMount?query(modules.filter(([socket])=>socket===this.selectedMount)):[];
+        const overlay=new TransformNode("weapon-envelope",this.scene);
+        this.envelopeRoot=overlay;
+        overlay.position.copyFrom(root.position);overlay.position.y-=.55;
+        // Preview-only scale: one reference cell is 1.25 inspection scene units.
+        const spacing=1.25;
+        const materials=new Map<string,StandardMaterial>();
+        targets.forEach(([q,r],i)=>{
+            const damage=combined[i];if(!(damage>0))return;
+            const highlight=(selected[i]??0)>0;
+            const level=Math.min(8,Math.ceil(damage*2));
+            const id=level+":"+highlight;
+            let material=materials.get(id);
+            if(!material){
+                material=new StandardMaterial("weapon-envelope-"+id,this.scene);
+                material.disableLighting=true;material.emissiveColor=highlight?new Color3(1,.72,.2):new Color3(.15,.75,1);
+                material.alpha=.10+level*.065;material.backFaceCulling=false;
+                materials.set(id,material);this.envelopeMaterials.push(material);
+            }
+            const tile=MeshBuilder.CreateCylinder("weapon-envelope-cell",{diameter:spacing*1.08,height:.012,tessellation:6},this.scene);
+            tile.parent=overlay;tile.isPickable=false;tile.material=material;
+            // Query faces east (+X); rotate the display into the model nose (+Z).
+            tile.position.set(-r*Math.sqrt(3)*spacing/2,0,(q+r/2)*spacing);
+            tile.rotation.y=Math.PI/2;
+        });
+        const mount=this.weaponCatalogue.hardpoints[ship.archetype]?.find(p=>p.key===this.selectedMount);
+        if(mount?.firing_yaw_degrees!=null){
+            const yaw=mount.firing_yaw_degrees*Math.PI/180;
+            const line=MeshBuilder.CreateLines("selected-weapon-direction",{points:[Vector3.Zero(),new Vector3(Math.sin(yaw)*spacing,0,Math.cos(yaw)*spacing)]},this.scene);
+            line.parent=overlay;line.isPickable=false;line.color=new Color3(1,.72,.2);line.alpha=.7;
+        }
     }
     private updateMarkers(){
         const root=this.focusedId===null?this.root:this.escortRoots.find(r=>r.name==="escort-"+this.focusedId);
@@ -260,5 +324,5 @@ export class CapitalInspection {
         this.camera.upperRadiusLimit=14*scale;
         this.camera.radius=(this.archetype==="scout"?4.2:7)*scale;
     }
-    dispose(){if(this.disposed)return;this.disposed=true;this.markers.remove();this.resizeObserver.disconnect();this.engine.stopRenderLoop();this.camera.detachControl();this.root.dispose();this.models.dispose();this.scene.dispose();this.engine.dispose();}
+    dispose(){if(this.disposed)return;this.disposed=true;this.markers.remove();this.resizeObserver.disconnect();this.engine.stopRenderLoop();this.camera.detachControl();this.clearWeaponEnvelope();this.root.dispose();this.models.dispose();this.scene.dispose();this.engine.dispose();}
 }
