@@ -2,7 +2,7 @@ import { WORLD_UNIT_TO_SCENE, HEX_SIZE, hullCentre, axialToWorld, worldToAxial, 
 import { createSalvageMaterials } from "./assets/procedural/materials";
 import { buildSalvage } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
-import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
+import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, PostProcess, Effect, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 import { ArcRotateCameraPointersInput } from "@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
 import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe } from "../pkg/more_space.js";
@@ -125,6 +125,45 @@ const selectedLabel=()=>selectedIds.length>1?(selectedFormation()?"Formation "+s
 
 const coverage=(snapshot:Log)=>new Set(cells.filter(c=>snapshot.units.some(u=>u.hp>0&&u.team_id===0&&(snapshot.environment?withinSensorRange(c,u.pos,u.visible_radius):travelDistance(c,u.pos)<=u.visible_radius))).map(c=>c.id));
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
+ // Opt-in stationary lens experiment; no effect or render pass in normal play.
+ if(params.has("lens")&&!params.has("test")){
+  Effect.ShadersStore["expeditionLensFragmentShader"]=`
+   precision highp float;
+   varying vec2 vUV;
+   uniform sampler2D textureSampler;
+   uniform vec2 centre;
+   uniform float aspect;
+   uniform float radius;
+   uniform float strength;
+   uniform float chroma;
+   void main(){
+    vec2 p=(vUV-centre)*vec2(aspect,1.0);
+    float d=length(p);
+    float n=d/max(radius,0.0001);
+    vec2 dir=p/max(d,0.0001)/vec2(aspect,1.0);
+    float band=exp(-pow((n-1.0)*2.8,2.0));
+    float shift=radius*strength*band;
+    float split=radius*chroma*exp(-pow((n-1.0)*5.0,2.0));
+    vec2 uv=vUV-dir*shift;
+    vec3 rgb=vec3(texture2D(textureSampler,clamp(uv+dir*split,0.0,1.0)).r,
+                  texture2D(textureSampler,clamp(uv,0.0,1.0)).g,
+                  texture2D(textureSampler,clamp(uv-dir*split,0.0,1.0)).b);
+    gl_FragColor=vec4(rgb,1.0);
+   }`;
+  const lens=new PostProcess("expedition-lens","expeditionLens",["centre","aspect","radius","strength","chroma"],null,1,cam);
+  const position=Vector3.Zero();
+  lens.onApply=effect=>{
+   const w=engine.getRenderWidth(),h=engine.getRenderHeight();
+   const point=Vector3.Project(position,Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(w,h));
+   const edge=Vector3.Project(position.add(cam.getDirection(Axis.X).scale(3)),Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(w,h));
+   effect.setFloat2("centre",point.x/w,1-point.y/h);
+   effect.setFloat("aspect",w/h);
+   effect.setFloat("radius",point.z>=0&&point.z<=1?Math.hypot(edge.x-point.x,edge.y-point.y)/h:0);
+   effect.setFloat("strength",point.z>=0&&point.z<=1?.5:0);
+   effect.setFloat("chroma",point.z>=0&&point.z<=1?.04:0);
+  };
+ }
+
 type GridFade={common:Mesh|null;leaving:Mesh|null;entering:Mesh|null;start:number};
 type Playback={resolved:Log;before:Log;oldRoutes:ReturnType<FormationOrders["values"]>;wasExploring:boolean;openingOrders:LootOrder[];activities:UnitActivity[];previousUnits:Unit[];beforeVisible:Set<string>;afterVisible:Set<string>;tracks:MovementTrack[];start:number;duration:number;combat:CombatPlan;combatUnits:Unit[];combatVisible:Set<string>;combatStart?:number;reconciled?:boolean;fade?:GridFade};
 let playback:Playback|null=null;
