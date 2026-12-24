@@ -131,6 +131,10 @@ fn threat_envelope(grid:&Grid,enemy:&Unit,blocked:&HashSet<CubeCoord>)->HashMap<
     threat
 }
 
+fn firing_pose_score(outgoing:f64,potential_incoming:f64,preferences:Preferences)->f64 {
+    outgoing-preferences.potential_incoming_damage_weight*potential_incoming
+}
+
 fn strength(u: &Unit) -> f64 {
     (u.hp.max(0) as f64 / u.stats.hp_max.max(1) as f64) * u.weapon_profile().damage.max(1) as f64
 }
@@ -480,7 +484,7 @@ impl SimState {
                     let risk:f64=threats.iter().map(|threat|cells.iter()
                         .map(|(_,at,_)|threat.get(at).copied().unwrap_or(0.0))
                         .fold(0.0_f64,f64::max)).sum();
-                    (damage>0.0).then_some((p,h,cost,damage-preferences.potential_incoming_damage_weight*risk))
+                    (damage>0.0).then_some((p,h,cost,firing_pose_score(damage,risk,preferences)))
                 }).max_by(|(a,ha,ca,da),(b,hb,cb,db)|da.total_cmp(db)
                     .then_with(||(cb,b.x,b.z,hb).cmp(&(ca,a.x,a.z,ha))))
             });
@@ -728,6 +732,59 @@ mod tests {
             CommandReply::Accepted(r) => r.resolved_turn.unwrap(),
             _ => panic!("turn rejected"),
         }
+    }
+
+    fn armed_threat_scout(sim:&SimState)->Unit {
+        let mut u=sim.units[1].clone();
+        u.pos=c(0,0);
+        u.heading=HexHeading::East;
+        u.stats.weapon_damage=4;
+        u.stats.movement_range=0;
+        u.fitted_modules=equipment::hardpoints(AiArchetype::Scout).iter()
+            .filter_map(|point|point.stock_kind().map(|kind|(point.key.to_string(),
+                ModuleCargo{kind,integrity:100,owned_id:None}))).collect();
+        u
+    }
+
+    #[test]
+    fn stationary_threat_respects_weapon_arcs_and_range() {
+        let (sim,_)=fixture(Role::Hunter);
+        let mut u=armed_threat_scout(&sim);
+        let blocked=HashSet::new();
+        let threat=threat_envelope(&sim.grid,&u,&blocked);
+        assert!((threat[&c(1,0)]-2.72).abs()<1e-9);
+        assert!(!threat.contains_key(&c(-1,0)));
+        assert!(!threat.contains_key(&c(3,0)));
+        u.heading=HexHeading::West;
+        let reversed=threat_envelope(&sim.grid,&u,&blocked);
+        assert!(!reversed.contains_key(&c(1,0)));
+        assert!((reversed[&c(-1,0)]-2.72).abs()<1e-9);
+    }
+
+    #[test]
+    fn mobile_threat_extends_stationary_coverage_and_unarmed_has_none() {
+        let (sim,_)=fixture(Role::Hunter);
+        let mut u=armed_threat_scout(&sim);
+        let blocked=HashSet::new();
+        let stationary=threat_envelope(&sim.grid,&u,&blocked);
+        u.stats.movement_range=2;
+        let mobile=threat_envelope(&sim.grid,&u,&blocked);
+        assert!(stationary.iter().all(|(p,d)|mobile.get(p).is_some_and(|v|v>=d)));
+        assert!(mobile.contains_key(&c(3,0)));
+        assert!(mobile.len()>stationary.len());
+        u.fitted_modules.clear();
+        assert!(threat_envelope(&sim.grid,&u,&blocked).is_empty());
+        u.stats.weapon_damage=0;
+        assert!(threat_envelope(&sim.grid,&u,&blocked).is_empty());
+    }
+
+    #[test]
+    fn tactical_exposure_weight_changes_pose_preference() {
+        let mut p=FleetProfile::Fleet.preferences(Role::Hunter);
+        p.potential_incoming_damage_weight=0.0;
+        assert!(firing_pose_score(4.0,6.0,p)>firing_pose_score(3.0,1.0,p));
+        p.potential_incoming_damage_weight=0.5;
+        assert!(firing_pose_score(4.0,6.0,p)<firing_pose_score(3.0,1.0,p));
     }
 
     #[test]
