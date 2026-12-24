@@ -452,9 +452,7 @@ async function waitTurn(page,turn) {
     throw Error("Mobile destination projection did not settle");
    },timeout);
    await page.touchscreen.tap(target.x,target.y);
-   assert.equal(await canvas.getAttribute("data-pending-destination"),target.id);
-   assert.equal(await canvas.getAttribute("data-order-count"),"0");
-   await page.touchscreen.tap(target.x,target.y);
+   assert.equal(await canvas.getAttribute("data-pending-destination"),null);
    try {
     await waitOrder(page,target.id);
    } catch(error) {
@@ -510,9 +508,7 @@ async function waitTurn(page,turn) {
    assert.deepEqual(JSON.parse(await canvas.getAttribute("data-selected-units")),[1]);
    const adjacent=await projectedTarget(page,"testDestination");
    await page.touchscreen.tap(adjacent.x,adjacent.y);
-   assert.equal(await canvas.getAttribute("data-pending-destination"),adjacent.id);
-   assert.equal(await canvas.getAttribute("data-order-count"),"0");
-   await page.touchscreen.tap(adjacent.x,adjacent.y);
+   assert.equal(await canvas.getAttribute("data-pending-destination"),null);
    await waitOrder(page,adjacent.id);
    await page.locator("#endTurn").tap();
    await waitTurn(page,1);
