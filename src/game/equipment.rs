@@ -10,6 +10,30 @@ pub enum Slot { Weapon, Defence, Sensors, Cargo, Propulsion }
 #[ts(export, export_to = "../www/bindings/")]
 pub enum ModuleKind { ImprovedWeapon, ReinforcedArmour, AdvancedSensors, CargoExpansion, ImprovedPropulsion, StockWeapon, StockEngine }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct WeaponStatistics {
+    pub shots_per_turn: u32,
+    pub optimal_accuracy: f64,
+    pub optimal_range: f64,
+    pub maximum_range: f64,
+}
+
+impl WeaponStatistics {
+    pub fn accuracy_at(self, distance: f64) -> f64 {
+        if distance > self.maximum_range { return 0.0; }
+        if distance <= self.optimal_range { return self.optimal_accuracy; }
+        self.optimal_accuracy * (self.maximum_range - distance)
+            / (self.maximum_range - self.optimal_range)
+    }
+}
+
+const STOCK_WEAPON_STATS: WeaponStatistics = WeaponStatistics {
+    shots_per_turn: 1, optimal_accuracy: 0.68, optimal_range: 2.0, maximum_range: 3.0,
+};
+const IMPROVED_WEAPON_STATS: WeaponStatistics = WeaponStatistics {
+    shots_per_turn: 1, optimal_accuracy: 0.68, optimal_range: 2.0, maximum_range: 3.0,
+};
+
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct ModuleDefinition {
     pub kind: ModuleKind,
@@ -23,16 +47,17 @@ pub struct ModuleDefinition {
     pub mass: u32,
     pub thrust: u32,
     pub firing_arc_degrees: Option<u16>,
+    pub weapon_statistics: Option<WeaponStatistics>,
 }
 
 pub const CATALOGUE: [ModuleDefinition; 7] = [
-    ModuleDefinition { kind: ModuleKind::StockWeapon, slot: Slot::Weapon, price: 20, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: Some(120) },
-    ModuleDefinition { kind: ModuleKind::StockEngine, slot: Slot::Propulsion, price: 20, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 50, firing_arc_degrees: None },
-    ModuleDefinition { kind: ModuleKind::ImprovedWeapon, slot: Slot::Weapon, price: 80, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: Some(120) },
-    ModuleDefinition { kind: ModuleKind::ReinforcedArmour, slot: Slot::Defence, price: 60, asset_key: "defence/reinforced", damage: 0, hp: 8, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: None },
-    ModuleDefinition { kind: ModuleKind::AdvancedSensors, slot: Slot::Sensors, price: 60, asset_key: "sensors/advanced", damage: 0, hp: 0, scan: 2, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: None },
-    ModuleDefinition { kind: ModuleKind::CargoExpansion, slot: Slot::Cargo, price: 40, asset_key: "cargo/expanded", damage: 0, hp: 0, scan: 0, cargo: 2, mass: 1, thrust: 0, firing_arc_degrees: None },
-    ModuleDefinition { kind: ModuleKind::ImprovedPropulsion, slot: Slot::Propulsion, price: 100, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 100, firing_arc_degrees: None },
+    ModuleDefinition { kind: ModuleKind::StockWeapon, slot: Slot::Weapon, price: 20, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: Some(120), weapon_statistics: Some(STOCK_WEAPON_STATS) },
+    ModuleDefinition { kind: ModuleKind::StockEngine, slot: Slot::Propulsion, price: 20, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 50, firing_arc_degrees: None, weapon_statistics: None },
+    ModuleDefinition { kind: ModuleKind::ImprovedWeapon, slot: Slot::Weapon, price: 80, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: Some(120), weapon_statistics: Some(IMPROVED_WEAPON_STATS) },
+    ModuleDefinition { kind: ModuleKind::ReinforcedArmour, slot: Slot::Defence, price: 60, asset_key: "defence/reinforced", damage: 0, hp: 8, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: None, weapon_statistics: None },
+    ModuleDefinition { kind: ModuleKind::AdvancedSensors, slot: Slot::Sensors, price: 60, asset_key: "sensors/advanced", damage: 0, hp: 0, scan: 2, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: None, weapon_statistics: None },
+    ModuleDefinition { kind: ModuleKind::CargoExpansion, slot: Slot::Cargo, price: 40, asset_key: "cargo/expanded", damage: 0, hp: 0, scan: 0, cargo: 2, mass: 1, thrust: 0, firing_arc_degrees: None, weapon_statistics: None },
+    ModuleDefinition { kind: ModuleKind::ImprovedPropulsion, slot: Slot::Propulsion, price: 100, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 100, firing_arc_degrees: None, weapon_statistics: None },
 ];
 
 impl Hardpoint {
@@ -159,12 +184,13 @@ pub fn hardpoints(hull: AiArchetype) -> &'static [Hardpoint] {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct FittedWeapon {
     pub socket: &'static str,
     pub yaw_degrees: i16,
     pub arc_degrees: u16,
     pub damage: i32,
+    pub statistics: WeaponStatistics,
 }
 
 pub(crate) fn fitted_weapons<'a>(
@@ -180,6 +206,7 @@ pub(crate) fn fitted_weapons<'a>(
             yaw_degrees: point.firing_yaw_degrees?,
             arc_degrees: definition.firing_arc_degrees?,
             damage: definition.damage,
+            statistics: definition.weapon_statistics?,
         })
     })
 }
@@ -191,6 +218,20 @@ pub fn supports_slot(hull: AiArchetype, slot: Slot) -> bool {
 #[cfg(test)]
 mod physical_tests {
     use super::*;
+    #[test]
+    fn weapon_accuracy_falls_off_with_distance() {
+        let profile = STOCK_WEAPON_STATS;
+        for (distance, expected) in [(0.0, 0.68), (2.0, 0.68), (2.5, 0.34), (3.0, 0.0), (4.0, 0.0)] {
+            assert!((profile.accuracy_at(distance) - expected).abs() < 1e-12);
+        }
+        let flat = WeaponStatistics { maximum_range: 2.0, ..profile };
+        assert_eq!(flat.accuracy_at(2.0), 0.68);
+        assert_eq!(flat.accuracy_at(2.1), 0.0);
+        for module in CATALOGUE {
+            assert_eq!(module.weapon_statistics.is_some(), module.slot == Slot::Weapon);
+        }
+    }
+
     #[test]
     fn fitted_weapons_respect_occupied_weapon_sockets() {
         let modules = [
