@@ -4,7 +4,7 @@
 use super::*;
 #[cfg(test)]
 use super::formation_body::FormationBody;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FleetProfile { Fleet, ExtractionFirst, Explorer, Opportunist, Cautious, Greedy, Hunter, SelectiveHunter }
@@ -24,6 +24,10 @@ struct Preferences {
     loot_signal: f64,
     search_radius: u32,
     hunt_ratio: f64,
+    // Penalty per point of potential incoming damage when choosing a firing pose.
+    // Zero ignores exposure; one weighs worst-case incoming and outgoing equally.
+    // Does not control whether to initiate combat (hunt_ratio).
+    potential_incoming_damage_weight: f64,
 }
 
 impl FleetProfile {
@@ -34,6 +38,7 @@ impl FleetProfile {
             search_turns: 30, extract_health: 0.65, cargo_percent: 50,
             cargo_value: 70, loaded_after: (role == Role::Scavenger).then_some(16),
             loot_signal: 0.45, search_radius: 12, hunt_ratio: 1.45,
+            potential_incoming_damage_weight: 0.5,
         };
         match self {
             Self::Fleet => {},
@@ -91,6 +96,39 @@ fn offensive_damage(u:&Unit,origin:&CubeCoord,heading:HexHeading,target:&CubeCoo
     if weapon.damage<=0{return 0.0;}
     equipment::fitted_weapons(u.archetype,u.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
         .map(|mount|mount.expected_damage(origin,heading,target)).sum()
+}
+
+// Conservative independent-ship threat envelope, using only known occupancy.
+fn threat_envelope(grid:&Grid,enemy:&Unit,blocked:&HashSet<CubeCoord>)->HashMap<CubeCoord,f64> {
+    let mut threat=HashMap::<CubeCoord,f64>::new();
+    if enemy.weapon_profile().damage<=0 {return threat;}
+    let mounts:Vec<_>=equipment::fitted_weapons(enemy.archetype,enemy.fitted_modules.iter()
+        .map(|(key,module)|(key.as_str(),module.kind))).collect();
+    let radius=mounts.iter().map(|m|m.statistics.maximum_range.ceil() as i32).max().unwrap_or(0);
+    if radius==0 {return threat;}
+    let mut poses=vec![(enemy.pos,enemy.heading)];
+    if let Ok(body)=super::formation_body::FormationBody::join(grid,&[enemy],blocked) {
+        for ((p,h),_) in body.reachable_poses(grid,blocked,movement_steps(enemy.stats.movement_range) as u32) {
+            let heading=HexHeading::ALL[h];
+            for (_,origin,_) in body.member_cells(super::formation_body::BodyPose::at(p,heading)) {
+                poses.push((origin,heading));
+            }
+        }
+    }
+    for (origin,heading) in poses {
+        for q in -radius..=radius {
+            for r in -radius..=radius {
+                if (q+r).abs()>radius {continue;}
+                let target=CubeCoord::new(origin.x+q,origin.y-q-r,origin.z+r);
+                let damage:f64=mounts.iter().map(|m|m.expected_damage(&origin,heading,&target)).sum();
+                if damage>0.0 {
+                    let value=threat.entry(target).or_default();
+                    *value=value.max(damage);
+                }
+            }
+        }
+    }
+    threat
 }
 
 fn strength(u: &Unit) -> f64 {
@@ -425,16 +463,24 @@ impl SimState {
                     )
                 })
                 .unwrap();
+            // Use only directly observed enemies. Ignore ship occupancy in their
+            // hypothetical manoeuvres: simultaneous movement may vacate those cells.
+            let no_blockers=HashSet::new();
+            let threats:Vec<_>=contacts.iter().map(|enemy|threat_envelope(&self.grid,enemy,&no_blockers)).collect();
             // Score every canonical pose reachable within this turn, including holding.
             let best = body.as_ref().and_then(|b|{
                 b.reachable_poses(&self.grid,&occupied,movement_steps(range) as u32)
                     .into_iter().filter_map(|((p,h),cost)|{
                     if cost>0 && (p==anchor || !self.grid.orderable(&p) || !not_rejected(p)) {return None;}
                     let heading=HexHeading::ALL[h];
-                    let damage:f64=b.member_cells(super::formation_body::BodyPose::at(p,heading)).iter()
+                    let cells=b.member_cells(super::formation_body::BodyPose::at(p,heading));
+                    let damage:f64=cells.iter()
                         .filter_map(|(id,at,_)|members.iter().find(|u|u.id==*id)
                             .map(|u|offensive_damage(u,at,heading,&enemy.pos))).sum();
-                    (damage>0.0).then_some((p,h,cost,damage))
+                    let risk:f64=threats.iter().map(|threat|cells.iter()
+                        .map(|(_,at,_)|threat.get(at).copied().unwrap_or(0.0))
+                        .fold(0.0_f64,f64::max)).sum();
+                    (damage>0.0).then_some((p,h,cost,damage-preferences.potential_incoming_damage_weight*risk))
                 }).max_by(|(a,ha,ca,da),(b,hb,cb,db)|da.total_cmp(db)
                     .then_with(||(cb,b.x,b.z,hb).cmp(&(ca,a.x,a.z,ha))))
             });
