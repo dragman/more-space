@@ -125,6 +125,8 @@ const selectedLabel=()=>selectedIds.length>1?(selectedFormation()?"Formation "+s
 
 const coverage=(snapshot:Log)=>new Set(cells.filter(c=>snapshot.units.some(u=>u.hp>0&&u.team_id===0&&(snapshot.environment?withinSensorRange(c,u.pos,u.visible_radius):travelDistance(c,u.pos)<=u.visible_radius))).map(c=>c.id));
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
+let lensPosition:Vector3|undefined;
+let lensScale=0;
  // Opt-in stationary lens experiment; no effect or render pass in normal play.
  if(params.has("lens")&&!params.has("test")){
   Effect.ShadersStore["expeditionLensFragmentShader"]=`
@@ -137,6 +139,7 @@ const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
    uniform float strength;
    uniform float chroma;
    void main(){
+    if(radius<=0.0001){gl_FragColor=texture2D(textureSampler,vUV);return;}
     vec2 p=(vUV-centre)*vec2(aspect,1.0);
     float d=length(p);
     float n=d/max(radius,0.0001);
@@ -151,16 +154,16 @@ const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
     gl_FragColor=vec4(rgb,1.0);
    }`;
   const lens=new PostProcess("expedition-lens","expeditionLens",["centre","aspect","radius","strength","chroma"],null,1,cam);
-  const position=Vector3.Zero();
   lens.onApply=effect=>{
+   const position=lensPosition??Vector3.Zero();
    const w=engine.getRenderWidth(),h=engine.getRenderHeight();
    const point=Vector3.Project(position,Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(w,h));
    const edge=Vector3.Project(position.add(cam.getDirection(Axis.X).scale(3)),Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(w,h));
    effect.setFloat2("centre",point.x/w,1-point.y/h);
    effect.setFloat("aspect",w/h);
-   effect.setFloat("radius",point.z>=0&&point.z<=1?Math.hypot(edge.x-point.x,edge.y-point.y)/h:0);
-   effect.setFloat("strength",point.z>=0&&point.z<=1?.5:0);
-   effect.setFloat("chroma",point.z>=0&&point.z<=1?.04:0);
+   effect.setFloat("radius",lensPosition&&point.z>=0&&point.z<=1?lensScale*Math.hypot(edge.x-point.x,edge.y-point.y)/h:0);
+   effect.setFloat("strength",lensPosition&&lensScale>0&&point.z>=0&&point.z<=1?.5:0);
+   effect.setFloat("chroma",lensPosition&&lensScale>0&&point.z>=0&&point.z<=1?.04:0);
   };
  }
 
@@ -1282,10 +1285,15 @@ function tickArrival(now:number){
    const root=units.get(unit.id);if(!root)continue;
    const distance=unit.hull_dimensions.length*WORLD_UNIT_TO_SCENE*1.5;
    const yaw=headingYaw(unit.heading);
-   arrivals.set(root,{end:root.position.clone(),offset:new Vector3(Math.sin(yaw),0,Math.cos(yaw)).scale(distance)});
+   const end=root.position.clone(),offset=new Vector3(Math.sin(yaw),0,Math.cos(yaw)).scale(distance);
+   arrivals.set(root,{end,offset});
+   if(!lensPosition)lensPosition=end.add(offset.scale(.5));
   }
  }
- const t=Math.min(1,(now-arrivalStart)/650);
+ const elapsed=now-arrivalStart;
+ const lensEnabled=params.has("lens");
+ lensScale=lensEnabled?Math.max(0,Math.min(1,elapsed/150,(1000-elapsed)/200)):0;
+ const t=Math.max(0,Math.min(1,(elapsed-(lensEnabled?150:0))/650));
  for(const [root,a] of arrivals){
   if(!root.isDisposed())root.position.copyFrom(a.end.add(a.offset.scale((1-t)*(1-t))));
  }
