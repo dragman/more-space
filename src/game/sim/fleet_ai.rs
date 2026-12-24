@@ -4,7 +4,7 @@
 use super::*;
 #[cfg(test)]
 use super::formation_body::FormationBody;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FleetProfile { Fleet, ExtractionFirst, Explorer, Opportunist, Cautious, Greedy, Hunter, SelectiveHunter }
@@ -24,6 +24,10 @@ struct Preferences {
     loot_signal: f64,
     search_radius: u32,
     hunt_ratio: f64,
+    // Penalty per point of potential incoming damage when choosing a firing pose.
+    // Zero ignores exposure; one weighs worst-case incoming and outgoing equally.
+    // Does not control whether to initiate combat (hunt_ratio).
+    potential_incoming_damage_weight: f64,
 }
 
 impl FleetProfile {
@@ -34,6 +38,7 @@ impl FleetProfile {
             search_turns: 30, extract_health: 0.65, cargo_percent: 50,
             cargo_value: 70, loaded_after: (role == Role::Scavenger).then_some(16),
             loot_signal: 0.45, search_radius: 12, hunt_ratio: 1.45,
+            potential_incoming_damage_weight: 0.5,
         };
         match self {
             Self::Fleet => {},
@@ -475,7 +480,7 @@ impl SimState {
                     let risk:f64=threats.iter().map(|threat|cells.iter()
                         .map(|(_,at,_)|threat.get(at).copied().unwrap_or(0.0))
                         .fold(0.0_f64,f64::max)).sum();
-                    (damage>0.0).then_some((p,h,cost,damage-0.5*risk))
+                    (damage>0.0).then_some((p,h,cost,damage-preferences.potential_incoming_damage_weight*risk))
                 }).max_by(|(a,ha,ca,da),(b,hb,cb,db)|da.total_cmp(db)
                     .then_with(||(cb,b.x,b.z,hb).cmp(&(ca,a.x,a.z,ha))))
             });
