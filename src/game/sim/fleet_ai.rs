@@ -357,6 +357,7 @@ impl SimState {
         let prev = brain.goal;
         let mut loot_order = None;
         let mut charge = false;
+        let mut arrival_heading = None;
 
         // Nearest usable anchor for a visible container, known zone or signal.
         let approach = |target:CubeCoord,reach:u32,require_safe:bool| {
@@ -424,22 +425,23 @@ impl SimState {
                     )
                 })
                 .unwrap();
-            // Score the canonical first arrival at each nearby firing position.
-            // Keep the existing approach as fallback when no shot is available.
-            let target = body.as_ref().and_then(|b|{
-                let candidates:Vec<_>=self.grid.cells.iter().map(|c|c.coord)
-                    .filter(|&p|cube_distance(&p,&enemy.pos)<=3 && valid(p)).collect();
-                let (arrivals,_)=b.search(&self.grid,&occupied,&candidates);
-                candidates.into_iter().filter_map(|p|{
-                    let heading=HexHeading::ALL[*arrivals.get(&p)?];
+            // Score every canonical pose reachable within this turn, including holding.
+            let best = body.as_ref().and_then(|b|{
+                b.reachable_poses(&self.grid,&occupied,movement_steps(range) as u32)
+                    .into_iter().filter_map(|((p,h),cost)|{
+                    if cost>0 && (p==anchor || !self.grid.orderable(&p) || !not_rejected(p)) {return None;}
+                    let heading=HexHeading::ALL[h];
                     let damage:f64=b.member_cells(super::formation_body::BodyPose::at(p,heading)).iter()
                         .filter_map(|(id,at,_)|members.iter().find(|u|u.id==*id)
                             .map(|u|offensive_damage(u,at,heading,&enemy.pos))).sum();
-                    (damage>0.0).then_some((p,damage))
-                }).max_by(|(a,da),(b,db)|da.total_cmp(db)
-                    .then_with(||(cube_distance(b,&anchor),b.x,b.z).cmp(&(cube_distance(a,&anchor),a.x,a.z))))
-                    .map(|(p,_)|p)
-            }).or_else(||approach(enemy.pos,2,false)).unwrap_or(anchor);
+                    (damage>0.0).then_some((p,h,cost,damage))
+                }).max_by(|(a,ha,ca,da),(b,hb,cb,db)|da.total_cmp(db)
+                    .then_with(||(cb,b.x,b.z,hb).cmp(&(ca,a.x,a.z,ha))))
+            });
+            let target=if let Some((p,h,cost,_))=best {
+                if cost>0 {arrival_heading=Some(HexHeading::ALL[h]);}
+                p
+            } else {approach(enemy.pos,2,false).unwrap_or(anchor)};
             goal_at(Goal::Engage, target)
         } else {
             // No hidden inventory contents influence navigation. Only opened
@@ -580,7 +582,7 @@ impl SimState {
             self.loot_orders.push(order);
         }
         if !charge && target != anchor {
-            self.formation_moves.push(FormationMove{arrival_heading:None,unit_ids: ids.clone(),
+            self.formation_moves.push(FormationMove{arrival_heading,unit_ids: ids.clone(),
                 to_cell_id: pack_id(target.x, target.z),
             });
         }
