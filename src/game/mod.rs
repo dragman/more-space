@@ -28,8 +28,13 @@ impl Game {
 
     /// One encounter constructor for the playable campaign and all native runners.
     pub(crate) fn new_formed(seed:u64,galaxy_seed:u64,rosters:&std::collections::BTreeMap<u8,Vec<equipment::DeploymentShip>>,groups:Option<&[u32]>,module_salvage:bool,doctrines:&std::collections::BTreeMap<u8,(bool,f64)>,team_count:Option<usize>)->Self {
+        Self::new_formed_with_radius(seed,galaxy_seed,rosters,groups,module_salvage,doctrines,team_count,None)
+    }
+
+    pub(crate) fn new_formed_with_radius(seed:u64,galaxy_seed:u64,rosters:&std::collections::BTreeMap<u8,Vec<equipment::DeploymentShip>>,groups:Option<&[u32]>,module_salvage:bool,doctrines:&std::collections::BTreeMap<u8,(bool,f64)>,team_count:Option<usize>,radius:Option<u32>)->Self {
         let mut rng=ChaCha8Rng::seed_from_u64(seed);
         let mut config=Self::formed_config(&mut rng);
+        if let Some(radius)=radius {config.grid_radius=radius;}
         if let Some(count)=team_count {config.team_count=count;}
         let borrowed=rosters.iter().map(|(&id,ships)|(id,ships.as_slice())).collect();
         let environment=environment::DeploymentEnvironment::for_encounter(galaxy_seed,seed);
