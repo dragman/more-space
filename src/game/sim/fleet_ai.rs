@@ -86,6 +86,16 @@ fn translated(p: CubeCoord, from: CubeCoord, to: CubeCoord) -> CubeCoord {
         p.z + to.z - from.z,
     )
 }
+fn offensive_damage(u:&Unit,origin:&CubeCoord,heading:HexHeading,target:&CubeCoord)->f64 {
+    let weapon=u.weapon_profile();
+    if weapon.damage<=0{return 0.0;}
+    if u.archetype==AiArchetype::Capital {
+        return if weapon.can_target(origin,target){f64::from(weapon.damage)*weapon.accuracy}else{0.0};
+    }
+    equipment::fitted_weapons(u.archetype,u.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
+        .map(|mount|mount.expected_damage(origin,heading,target)).sum()
+}
+
 fn strength(u: &Unit) -> f64 {
     (u.hp.max(0) as f64 / u.stats.hp_max.max(1) as f64) * u.weapon_profile().damage.max(1) as f64
 }
@@ -417,7 +427,22 @@ impl SimState {
                     )
                 })
                 .unwrap();
-            let target = approach(enemy.pos, 2, false).unwrap_or(anchor);
+            // Score the canonical first arrival at each nearby firing position.
+            // Keep the existing approach as fallback when no shot is available.
+            let target = body.as_ref().and_then(|b|{
+                let candidates:Vec<_>=self.grid.cells.iter().map(|c|c.coord)
+                    .filter(|&p|cube_distance(&p,&enemy.pos)<=3 && valid(p)).collect();
+                let (arrivals,_)=b.search(&self.grid,&occupied,&candidates);
+                candidates.into_iter().filter_map(|p|{
+                    let heading=HexHeading::ALL[*arrivals.get(&p)?];
+                    let damage:f64=b.member_cells(super::formation_body::BodyPose::at(p,heading)).iter()
+                        .filter_map(|(id,at,_)|members.iter().find(|u|u.id==*id)
+                            .map(|u|offensive_damage(u,at,heading,&enemy.pos))).sum();
+                    (damage>0.0).then_some((p,damage))
+                }).max_by(|(a,da),(b,db)|da.total_cmp(db)
+                    .then_with(||(cube_distance(b,&anchor),b.x,b.z).cmp(&(cube_distance(a,&anchor),a.x,a.z))))
+                    .map(|(p,_)|p)
+            }).or_else(||approach(enemy.pos,2,false)).unwrap_or(anchor);
             goal_at(Goal::Engage, target)
         } else {
             // No hidden inventory contents influence navigation. Only opened
