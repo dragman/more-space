@@ -87,6 +87,18 @@ impl Grid {
         self.id_to_index.get(&id).copied()
     }
 
+    // Lexicographic (x, z) order preserves navigation tie-breaking.
+    fn ordered_neighbors(&self, coord: CubeCoord) -> impl Iterator<Item = CubeCoord> + '_ {
+        const DIRS: [(i32, i32, i32); 6] = [
+            (-1, 1, 0), (-1, 0, 1), (0, 1, -1),
+            (0, -1, 1), (1, 0, -1), (1, -1, 0),
+        ];
+        DIRS.into_iter().filter_map(move |(dx, dy, dz)| {
+            let next = CubeCoord::new(coord.x + dx, coord.y + dy, coord.z + dz);
+            self.in_bounds(&next).then_some(next)
+        })
+    }
+
     fn neighbors(&self, coord: &CubeCoord) -> Vec<CubeCoord> {
         const DIRS: [(i32, i32, i32); 6] = [
             (1, -1, 0),
@@ -1949,3 +1961,20 @@ fn update_belief(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn ordered_neighbors_match_sorted_neighbors() {
+    let mut grid = Grid::new(3);
+    for clearance in [false, true] {
+        if clearance { grid.enable_manoeuvre_clearance(); }
+        for x in -10i32..=10 {
+            for z in -10i32..=10 {
+                let coord = CubeCoord::new(x, -x-z, z);
+                let mut expected = grid.neighbors(&coord);
+                expected.sort_by_key(|p| (p.x, p.z));
+                assert_eq!(grid.ordered_neighbors(coord).collect::<Vec<_>>(), expected);
+            }
+        }
+    }
+}
