@@ -25,6 +25,7 @@ export class CapitalInspection {
     readonly markers=document.createElement('div');
     private markerButtons=new Map<string,HTMLButtonElement>();
     private selectedMount:string|null=null;
+    private departing=false;
     private flight?:{from:Vector3;to:Vector3;radius:number;endRadius:number;elapsed:number};
     constructor() {
         this.markers.className="hangar-hardpoints";
@@ -96,7 +97,7 @@ export class CapitalInspection {
         this.models=new ShipModels(this.scene);
         this.resizeObserver=new ResizeObserver(()=>{if(!this.disposed)this.engine.resize();});
         this.resizeObserver.observe(this.canvas);
-        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){this.advanceCamera();this.updateHighlights();this.scene.render();this.updateMarkers();}});
+        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){if(!this.departing){this.advanceCamera();this.updateHighlights();}this.scene.render();if(!this.departing)this.updateMarkers();}});
         void this.models.load().then(()=>{if(!this.disposed){this.show(this.archetype,this.loadout,true);this.renderEscorts();this.updateModelMarker();}});
     }
     show(archetype:string,loadout?:VisualLoadout,force=false) {
@@ -158,6 +159,28 @@ export class CapitalInspection {
             mesh.outlineColor.set(.3*pulse,.95*pulse,pulse);
             this.highlighted.add(mesh);
         }
+    }
+    depart(ids:number[],allIn:boolean,complete:()=>void){
+        if(!this.animateHighlights||this.disposed||!this.canvas.isConnected){complete();return;}
+        const roots=this.escortRoots.filter(root=>ids.some(id=>root.name==="escort-"+id));
+        if(allIn)roots.push(this.root);
+        if(!roots.length){complete();return;}
+        this.departing=true;
+        this.flight=undefined;
+        this.markers.style.display="none";
+        for(const mesh of this.highlighted)if(!mesh.isDisposed())mesh.renderOutline=false;
+        this.highlighted.clear();
+        const direction=this.camera.position.subtract(this.camera.target).normalize();
+        const distance=Math.max(24,this.camera.radius*2.5);
+        const starts=roots.map(root=>root.position.clone());
+        const started=performance.now();
+        const duration=700;
+        const observer=this.scene.onBeforeRenderObservable.add(()=>{
+            const t=Math.min(1,(performance.now()-started)/duration);
+            roots.forEach((root,i)=>root.position.copyFrom(starts[i].add(direction.scale(distance*t*t))));
+        });
+        // Wall-clock completion also handles throttled rendering in background tabs.
+        setTimeout(()=>{if(!this.disposed)this.scene.onBeforeRenderObservable.remove(observer);complete();},duration);
     }
     private updateMarkers(){
         const root=this.focusedId===null?this.root:this.escortRoots.find(r=>r.name==="escort-"+this.focusedId);
