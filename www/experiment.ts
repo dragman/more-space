@@ -5,7 +5,7 @@ import type { LootKind } from "./bindings/LootKind";
 import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Material, AbstractMesh, PostProcess, Effect, ShaderMaterial, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 import { ArcRotateCameraPointersInput } from "@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
-import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe } from "../pkg/more_space.js";
+import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe, weapon_envelope } from "../pkg/more_space.js";
 import { createPreviewEnvironment } from "./preview-environment";
 import { describeCanonicalEnvironment, describeEnvironment, EnvironmentDescriptor, EnvironmentKind, Universe } from "./environment-descriptor";
 import { MovementOverlay } from "./movement-overlay";
@@ -308,9 +308,17 @@ function updateReachability(members:readonly Unit[]){
  clearMovementPreview();displayedReachability=reachabilityCache;
 
 }
+function updateWeaponEnvelope(members:Unit[]){
+ if(!campaign||!tactical||playback||!members.length){tacticalOverlay.showWeaponEnvelope([]);return;}
+ const targets=[...visible].flatMap(id=>{const cell=byId.get(id);return cell?[cell]:[];});
+ const ships=members.map(u=>({archetype:u.archetype,modules:Object.entries(u.loadout??{}).filter(([,kind])=>kind!==undefined),origin:[u.pos.q,u.pos.r],heading:u.heading}));
+ const reply=JSON.parse(weapon_envelope(JSON.stringify({ships,targets:targets.map(c=>[c.q,c.r])}))) as {ok:boolean;value?:number[]};
+ tacticalOverlay.showWeaponEnvelope(reply.ok?targets.map((cell,i)=>({cell,damage:reply.value?.[i]??0})):[]);
+}
 function updateSelectionHighlight(){
  const members=selectedUnits();
  tacticalOverlay.select(members.flatMap(u=>u.occupied_cells??[u.pos]));
+ updateWeaponEnvelope(members);
  updateReachability(members);
  tacticalOverlay.showPerception(log,visible,byId,campaign&&!tactical?selectedAnchor():undefined,members);
  canvas.dataset.selected=String(members.some(u=>u.id===selected)?selected:(members[0]?.id??0));
