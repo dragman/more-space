@@ -22,16 +22,17 @@ pub struct ModuleDefinition {
     pub cargo: u32,
     pub mass: u32,
     pub thrust: u32,
+    pub firing_arc_degrees: Option<u16>,
 }
 
 pub const CATALOGUE: [ModuleDefinition; 7] = [
-    ModuleDefinition { kind: ModuleKind::StockWeapon, slot: Slot::Weapon, price: 20, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0 },
-    ModuleDefinition { kind: ModuleKind::StockEngine, slot: Slot::Propulsion, price: 20, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 50 },
-    ModuleDefinition { kind: ModuleKind::ImprovedWeapon, slot: Slot::Weapon, price: 80, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0 },
-    ModuleDefinition { kind: ModuleKind::ReinforcedArmour, slot: Slot::Defence, price: 60, asset_key: "defence/reinforced", damage: 0, hp: 8, scan: 0, cargo: 0, mass: 1, thrust: 0 },
-    ModuleDefinition { kind: ModuleKind::AdvancedSensors, slot: Slot::Sensors, price: 60, asset_key: "sensors/advanced", damage: 0, hp: 0, scan: 2, cargo: 0, mass: 1, thrust: 0 },
-    ModuleDefinition { kind: ModuleKind::CargoExpansion, slot: Slot::Cargo, price: 40, asset_key: "cargo/expanded", damage: 0, hp: 0, scan: 0, cargo: 2, mass: 1, thrust: 0 },
-    ModuleDefinition { kind: ModuleKind::ImprovedPropulsion, slot: Slot::Propulsion, price: 100, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 100 },
+    ModuleDefinition { kind: ModuleKind::StockWeapon, slot: Slot::Weapon, price: 20, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: Some(120) },
+    ModuleDefinition { kind: ModuleKind::StockEngine, slot: Slot::Propulsion, price: 20, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 50, firing_arc_degrees: None },
+    ModuleDefinition { kind: ModuleKind::ImprovedWeapon, slot: Slot::Weapon, price: 80, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: Some(120) },
+    ModuleDefinition { kind: ModuleKind::ReinforcedArmour, slot: Slot::Defence, price: 60, asset_key: "defence/reinforced", damage: 0, hp: 8, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: None },
+    ModuleDefinition { kind: ModuleKind::AdvancedSensors, slot: Slot::Sensors, price: 60, asset_key: "sensors/advanced", damage: 0, hp: 0, scan: 2, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: None },
+    ModuleDefinition { kind: ModuleKind::CargoExpansion, slot: Slot::Cargo, price: 40, asset_key: "cargo/expanded", damage: 0, hp: 0, scan: 0, cargo: 2, mass: 1, thrust: 0, firing_arc_degrees: None },
+    ModuleDefinition { kind: ModuleKind::ImprovedPropulsion, slot: Slot::Propulsion, price: 100, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 100, firing_arc_degrees: None },
 ];
 
 impl Hardpoint {
@@ -126,25 +127,27 @@ pub struct Hardpoint {
     pub key: &'static str,
     pub slot: Slot,
     pub stock_component: Option<&'static str>,
+    // Hull-local yaw: zero forwards, positive towards local positive X.
+    pub firing_yaw_degrees: Option<i16>,
 }
 
-const DEFENCE: Hardpoint = Hardpoint { key: "defence_core", slot: Slot::Defence, stock_component: None };
-const SENSORS: Hardpoint = Hardpoint { key: "sensor_mast", slot: Slot::Sensors, stock_component: None };
-const CARGO: Hardpoint = Hardpoint { key: "cargo_bay", slot: Slot::Cargo, stock_component: None };
+const DEFENCE: Hardpoint = Hardpoint { key: "defence_core", slot: Slot::Defence, stock_component: None, firing_yaw_degrees: None };
+const SENSORS: Hardpoint = Hardpoint { key: "sensor_mast", slot: Slot::Sensors, stock_component: None, firing_yaw_degrees: None };
+const CARGO: Hardpoint = Hardpoint { key: "cargo_bay", slot: Slot::Cargo, stock_component: None, firing_yaw_degrees: None };
 const CAPITAL_HARDPOINTS: [Hardpoint; 3] = [DEFENCE, SENSORS, CARGO];
 
 const SCOUT_HARDPOINTS: [Hardpoint; 5] = [
-    Hardpoint { key: "weapon-negative-x", slot: Slot::Weapon, stock_component: Some("equipment-negative-x") },
-    Hardpoint { key: "weapon-positive-x", slot: Slot::Weapon, stock_component: Some("equipment-positive-x") },
+    Hardpoint { key: "weapon-negative-x", slot: Slot::Weapon, stock_component: Some("equipment-negative-x"), firing_yaw_degrees: Some(0) },
+    Hardpoint { key: "weapon-positive-x", slot: Slot::Weapon, stock_component: Some("equipment-positive-x"), firing_yaw_degrees: Some(0) },
     DEFENCE, SENSORS, CARGO,
 ];
 const DREADNAUGHT_HARDPOINTS: [Hardpoint; 9] = [
-    Hardpoint { key: "engine-negative-x", slot: Slot::Propulsion, stock_component: Some("engine-negative-x") },
-    Hardpoint { key: "engine-positive-x", slot: Slot::Propulsion, stock_component: Some("engine-positive-x") },
-    Hardpoint { key: "dorsal-positive-x", slot: Slot::Weapon, stock_component: None },
-    Hardpoint { key: "dorsal-negative-x", slot: Slot::Weapon, stock_component: None },
-    Hardpoint { key: "forward-positive-x", slot: Slot::Weapon, stock_component: None },
-    Hardpoint { key: "forward-negative-x", slot: Slot::Weapon, stock_component: None },
+    Hardpoint { key: "engine-negative-x", slot: Slot::Propulsion, stock_component: Some("engine-negative-x"), firing_yaw_degrees: None },
+    Hardpoint { key: "engine-positive-x", slot: Slot::Propulsion, stock_component: Some("engine-positive-x"), firing_yaw_degrees: None },
+    Hardpoint { key: "dorsal-positive-x", slot: Slot::Weapon, stock_component: None, firing_yaw_degrees: Some(-90) },
+    Hardpoint { key: "dorsal-negative-x", slot: Slot::Weapon, stock_component: None, firing_yaw_degrees: Some(90) },
+    Hardpoint { key: "forward-positive-x", slot: Slot::Weapon, stock_component: None, firing_yaw_degrees: Some(-90) },
+    Hardpoint { key: "forward-negative-x", slot: Slot::Weapon, stock_component: None, firing_yaw_degrees: Some(90) },
     DEFENCE, SENSORS, CARGO,
 ];
 
@@ -163,6 +166,24 @@ pub fn supports_slot(hull: AiArchetype, slot: Slot) -> bool {
 #[cfg(test)]
 mod physical_tests {
     use super::*;
+    #[test]
+    fn weapon_geometry_is_defined_for_weapon_slots_only() {
+        for hull in [AiArchetype::Scout, AiArchetype::Dreadnaught, AiArchetype::Capital] {
+            for point in hardpoints(hull) {
+                assert_eq!(point.firing_yaw_degrees.is_some(), point.slot == Slot::Weapon);
+            }
+        }
+        for module in CATALOGUE {
+            assert_eq!(module.firing_arc_degrees.is_some(), module.slot == Slot::Weapon);
+        }
+        assert_eq!(ModuleKind::StockWeapon.definition().firing_arc_degrees, Some(120));
+        assert!(SCOUT_HARDPOINTS.iter().filter(|p| p.slot == Slot::Weapon)
+            .all(|p| p.firing_yaw_degrees == Some(0)));
+        for yaw in [-90, 90] {
+            assert_eq!(DREADNAUGHT_HARDPOINTS.iter().filter(|p| p.firing_yaw_degrees == Some(yaw)).count(), 2);
+        }
+    }
+
     #[test]
     fn physical_mounts_match_authored_manifest() {
         let manifest: serde_json::Value = serde_json::from_str(include_str!("../../www/assets/ships/mesh-components.json")).unwrap();
