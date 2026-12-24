@@ -117,6 +117,8 @@ async function waitTurn(page,turn) {
   return p;
  }
  try {
+  const wasm=await import("../pkg/more_space.js");
+  wasm.initSync({module:fs.readFileSync(path.join(__dirname,"../pkg/more_space_bg.wasm"))});
   browser=await chromium.launch({headless:true,args:["--enable-webgl","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
   await phase("standalone preview boot",async()=>{
    // Still verify the old bookmark and real model loading. The complete
