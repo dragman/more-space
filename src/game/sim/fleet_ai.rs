@@ -159,6 +159,47 @@ fn best_firing_pose(
             .then_with(||(cb,b.x,b.z,hb).cmp(&(ca,a.x,a.z,ha))))
 }
 
+// Greedy independent plan. Reserve other ships' current footprints and
+// earlier destinations; do not assume simultaneous paths are conflict-free.
+#[allow(dead_code)]
+fn independent_firing_plan(
+    grid:&Grid,members:&[&Unit],blocked:&HashSet<CubeCoord>,target:&CubeCoord,
+    threats:&[HashMap<CubeCoord,f64>],preferences:Preferences,
+)->Option<(Vec<(u32,CubeCoord,HexHeading)>,f64)> {
+    let mut reserved=blocked.clone();
+    let mut bodies=Vec::new();
+    for &u in members {
+        let body=super::formation_body::FormationBody::join(grid,&[u],blocked).ok()?;
+        for (_,_,footprint) in body.member_cells(body.pose()) {reserved.extend(footprint);}
+        bodies.push((u,body));
+    }
+    bodies.sort_by_key(|(u,_)|u.id);
+    let mut orders=Vec::new();
+    let mut positions=Vec::new();
+    let mut outgoing=0.0;
+    for (u,body) in &bodies {
+        for (_,_,footprint) in body.member_cells(body.pose()) {
+            for cell in footprint {if !blocked.contains(&cell){reserved.remove(&cell);}}
+        }
+        let best=best_firing_pose(grid,body,&[*u],&reserved,u.stats.movement_range,
+            target,threats,preferences,|_|true);
+        let (p,heading)=match best {
+            Some((p,h,_,_))=>(p,HexHeading::ALL[h]),
+            None=>(body.pose().anchor(),u.heading),
+        };
+        for (_,at,footprint) in body.member_cells(super::formation_body::BodyPose::at(p,heading)) {
+            if footprint.iter().any(|cell|reserved.contains(cell)){return None;}
+            reserved.extend(footprint);
+            positions.push(at);
+            outgoing+=offensive_damage(u,&at,heading,target);
+        }
+        orders.push((u.id,p,heading));
+    }
+    let risk:f64=threats.iter().map(|threat|positions.iter()
+        .map(|at|threat.get(at).copied().unwrap_or(0.0)).fold(0.0_f64,f64::max)).sum();
+    (outgoing>0.0).then_some((orders,firing_pose_score(outgoing,risk,preferences)))
+}
+
 fn strength(u: &Unit) -> f64 {
     (u.hp.max(0) as f64 / u.stats.hp_max.max(1) as f64) * u.weapon_profile().damage.max(1) as f64
 }
@@ -801,6 +842,24 @@ mod tests {
         let manoeuvre=best_firing_pose(&sim.grid,&body,&[&u],&blocked,2,&c(-2,0),&[],p,|_|true).unwrap();
         assert!(manoeuvre.2>0);
         assert!(manoeuvre.3>0.0);
+    }
+
+    #[test]
+    fn independent_plan_scores_shared_threat_once() {
+        let (sim,_)=fixture(Role::Hunter);
+        let a=armed_threat_scout(&sim);
+        let mut b=a.clone();
+        b.id+=1;
+        b.pos=c(0,1);
+        let threat=HashMap::from([(a.pos,2.0),(b.pos,2.0)]);
+        let p=FleetProfile::Fleet.preferences(Role::Hunter);
+        let target=c(1,0);
+        let (orders,score)=independent_firing_plan(&sim.grid,&[&a,&b],&HashSet::new(),
+            &target,&[threat],p).unwrap();
+        assert_eq!(orders.len(),2);
+        let outgoing=offensive_damage(&a,&a.pos,a.heading,&target)
+            +offensive_damage(&b,&b.pos,b.heading,&target);
+        assert!((score-firing_pose_score(outgoing,2.0,p)).abs()<1e-9);
     }
 
     #[test]
