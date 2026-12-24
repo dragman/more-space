@@ -109,7 +109,12 @@ export class CampaignUI {
         const viewport=element("div");viewport.className="capital-viewport";
         const fallback=element("p","3D inspection unavailable on this device.");fallback.className="inspection-fallback";
         try{
-            if(!this.inspection)this.inspection=new CapitalInspection();
+            if(!this.inspection)this.inspection=new CapitalInspection(id=>{
+                if(this.launching)return;
+                const shipId=id??this.state().capital_ship_id;
+                if(this.fittingShipId===shipId)return;
+                this.fittingShipId=shipId;this.hangar();
+            });
             viewport.append(this.inspection.canvas,this.inspection.markers);
             this.inspection.show("capital",capital.modules);
             this.inspection.showFleet(escorts);
