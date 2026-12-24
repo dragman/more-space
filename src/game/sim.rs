@@ -438,6 +438,10 @@ impl SimState {
         let blocked=self.movement_blockers(&[id],BlockerKnowledge::Actual);
         let pos=self.grid.cells.iter().map(|c|c.coord).filter(|p|within_travel_range(&origin,p,range)&&enemy.footprint.fits(&self.grid,*p,enemy.heading,&blocked)).min_by_key(|p|(cube_distance(&origin,p),p.x,p.z)).expect("combat fixture placement");
         self.units.iter_mut().find(|u|u.id==id).unwrap().pos=pos;
+        // Playback fixtures exercise combat, not AI pursuit or propulsion balance.
+        for unit in &mut self.units {
+            unit.stats.movement_range = 0;
+        }
         self.formation_bodies.clear();
         self.initialize_starting_beliefs(rng);
         self.update_contact_memory();
