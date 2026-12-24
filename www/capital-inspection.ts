@@ -182,14 +182,14 @@ export class CapitalInspection {
         this.markers.style.display="none";
         for(const mesh of this.highlighted)if(!mesh.isDisposed())mesh.renderOutline=false;
         this.highlighted.clear();
-        const direction=this.camera.position.subtract(this.camera.target).normalize();
+        const directions=roots.map(root=>root.getDirection(Vector3.Forward()).normalize());
         const distance=Math.max(24,this.camera.radius*2.5);
         const starts=roots.map(root=>root.position.clone());
         const started=performance.now();
         const duration=700;
         const observer=this.scene.onBeforeRenderObservable.add(()=>{
             const t=Math.min(1,(performance.now()-started)/duration);
-            roots.forEach((root,i)=>root.position.copyFrom(starts[i].add(direction.scale(distance*t*t))));
+            roots.forEach((root,i)=>root.position.copyFrom(starts[i].add(directions[i].scale(distance*t*t))));
         });
         // Wall-clock completion also handles throttled rendering in background tabs.
         setTimeout(()=>{if(!this.disposed)this.scene.onBeforeRenderObservable.remove(observer);complete();},duration);
