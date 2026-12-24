@@ -132,6 +132,23 @@ impl WeaponProfile {
     fn can_target(&self, origin: &CubeCoord, target: &CubeCoord) -> bool {
         self.damage > 0 && within_travel_range(origin, target, self.range)
     }
+
+    fn in_forward_arc(origin: &CubeCoord, heading: HexHeading, target: &CubeCoord) -> bool {
+        let (q0, r0) = origin.axial();
+        let (q1, r1) = target.axial();
+        let q = i64::from(q1) - i64::from(q0);
+        let r = i64::from(r1) - i64::from(r0);
+        let (dq, dr) = match heading {
+            HexHeading::NorthEast => (0, 1),
+            HexHeading::East => (1, 0),
+            HexHeading::SouthEast => (1, -1),
+            HexHeading::SouthWest => (0, -1),
+            HexHeading::West => (-1, 0),
+            HexHeading::NorthWest => (-1, 1),
+        };
+        // Twice the physical dot product in the axial hex basis.
+        (2*q+r)*dq + (q+2*r)*dr >= 0
+    }
 }
 
 impl WeaponType {
@@ -1703,6 +1720,7 @@ impl SimState {
                     unit.team_id != attacker.team_id
                         && unit.hp > 0
                         && weapon.can_target(&attacker.pos, &unit.pos)
+                        && WeaponProfile::in_forward_arc(&attacker.pos, attacker.heading, &unit.pos)
                 })
                 .map(|unit| (unit.id, unit.pos));
             if let Some((target_id, target_pos)) = target {
@@ -2057,4 +2075,21 @@ fn ordered_neighbors_match_sorted_neighbors() {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn weapon_forward_arc_rotates_with_heading() {
+    let origin = CubeCoord::new(0, 0, 0);
+    let directions = [(0,1),(1,0),(1,-1),(0,-1),(-1,0),(-1,1)];
+    for (i, heading) in HexHeading::ALL.into_iter().enumerate() {
+        for (j, (q,r)) in directions.into_iter().enumerate() {
+            let target = CubeCoord::new(q,-q-r,r);
+            let offset = (j+6-i)%6;
+            assert_eq!(WeaponProfile::in_forward_arc(&origin,heading,&target),
+                matches!(offset,0|1|5));
+        }
+    }
+    assert!(WeaponProfile::in_forward_arc(&origin,HexHeading::East,&CubeCoord::new(1,1,-2)));
+    assert!(!WeaponProfile::in_forward_arc(&origin,HexHeading::East,&CubeCoord::new(-1,0,1)));
 }
