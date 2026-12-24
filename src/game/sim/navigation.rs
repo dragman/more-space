@@ -185,9 +185,7 @@ fn traverse_poses(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:Option<&[
         }
         let cost=costs[&(current,pose)];
         if budget.is_some_and(|limit|cost>=limit){continue;}
-        let mut neighbors=grid.neighbors(&current);
-        neighbors.sort_by_key(|p|(p.x,p.z));
-        for next in neighbors{
+        for next in grid.ordered_neighbors(current){
             let next_pose=heading_index(HexHeading::from_step(&current,&next).expect("adjacent body step"));
             let node=(next,next_pose);
             if costs.contains_key(&node)
