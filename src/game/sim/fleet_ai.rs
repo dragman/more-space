@@ -200,6 +200,16 @@ fn independent_firing_plan(
     (outgoing>0.0).then_some((orders,firing_pose_score(outgoing,risk,preferences)))
 }
 
+// Prefer cohesion on ties. A missing firing plan is not a viable alternative.
+#[allow(dead_code)]
+fn prefer_independent_firing_plan(rigid:Option<f64>,independent:Option<f64>)->bool {
+    match (rigid,independent) {
+        (_,None)=>false,
+        (None,Some(score))=>score>0.0,
+        (Some(rigid),Some(independent))=>independent>rigid,
+    }
+}
+
 fn strength(u: &Unit) -> f64 {
     (u.hp.max(0) as f64 / u.stats.hp_max.max(1) as f64) * u.weapon_profile().damage.max(1) as f64
 }
@@ -860,6 +870,18 @@ mod tests {
         let outgoing=offensive_damage(&a,&a.pos,a.heading,&target)
             +offensive_damage(&b,&b.pos,b.heading,&target);
         assert!((score-firing_pose_score(outgoing,2.0,p)).abs()<1e-9);
+    }
+
+    #[test]
+    fn dispersal_requires_a_better_firing_plan() {
+        assert!(!prefer_independent_firing_plan(Some(3.0),Some(3.0)));
+        assert!(!prefer_independent_firing_plan(Some(3.0),Some(2.0)));
+        assert!(prefer_independent_firing_plan(Some(3.0),Some(4.0)));
+        assert!(!prefer_independent_firing_plan(Some(3.0),None));
+        assert!(!prefer_independent_firing_plan(None,None));
+        assert!(prefer_independent_firing_plan(None,Some(1.0)));
+        assert!(!prefer_independent_firing_plan(None,Some(0.0)));
+        assert!(!prefer_independent_firing_plan(None,Some(-1.0)));
     }
 
     #[test]
