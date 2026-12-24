@@ -386,30 +386,6 @@ impl SimState {
         let occupied = self.movement_blockers(&ids, BlockerKnowledge::FleetAi(team));
         let body=self.body_for_members(&members,&occupied).ok();
         let anchor=fleet_reference(&members,body.as_ref());
-        if body.is_none() {
-            // Recover cohesion through ordinary singleton movement orders.
-            // Keep the reference ship stationary and retain the shared objective.
-            let reference=members.iter().min_by_key(|u|u.id).unwrap();
-            let mut orders=Vec::new();
-            for &u in &members {
-                if u.id==reference.id {continue;}
-                let blocked=self.movement_blockers(&[u.id],BlockerKnowledge::FleetAi(team));
-                let Ok(single)=self.body_for_members(&[u],&blocked) else {continue;};
-                let origin=single.pose().anchor();
-                let destination=navigation::approach(&self.grid,&[u],Some(&single),&blocked,
-                    reference.pos,1,|p|self.grid.orderable(&p)&&single.fits_any(&self.grid,p,&blocked))
-                    .map(|(_,p)|p);
-                if let Some(p)=destination.filter(|&p|p!=origin) {
-                    orders.push(FormationMove{arrival_heading:None,unit_ids:vec![u.id],
-                        to_cell_id:pack_id(p.x,p.z)});
-                }
-            }
-            let meta=ids.iter().map(|&id|(id,IntentMeta{
-                intent_kind:DecisionIntent::Wander,reason:"fleet regrouping".into(),target:Some(anchor)
-            })).collect();
-            self.formation_moves.extend(orders);
-            return (holds,meta);
-        }
         let fits = |p| body.as_ref().is_some_and(|b|b.fits_any(&self.grid,p,&occupied));
         let range = members
             .iter()
@@ -481,6 +457,32 @@ impl SimState {
         // Repeatedly fleeing merely potential weapon range can otherwise cancel
         // every charging attempt, even when neither fleet is firing.
         let avoid = current_danger && !can_hunt && !extracting;
+
+        if body.is_none() && !can_hunt {
+            // Recover cohesion through ordinary singleton movement orders.
+            // Keep the reference ship stationary and retain the shared objective.
+            let reference=members.iter().min_by_key(|u|u.id).unwrap();
+            let mut orders=Vec::new();
+            for &u in &members {
+                if u.id==reference.id {continue;}
+                let blocked=self.movement_blockers(&[u.id],BlockerKnowledge::FleetAi(team));
+                let Ok(single)=self.body_for_members(&[u],&blocked) else {continue;};
+                let origin=single.pose().anchor();
+                let destination=navigation::approach(&self.grid,&[u],Some(&single),&blocked,
+                    reference.pos,1,|p|self.grid.orderable(&p)&&single.fits_any(&self.grid,p,&blocked))
+                    .map(|(_,p)|p);
+                if let Some(p)=destination.filter(|&p|p!=origin) {
+                    orders.push(FormationMove{arrival_heading:None,unit_ids:vec![u.id],
+                        to_cell_id:pack_id(p.x,p.z)});
+                }
+            }
+            let meta=ids.iter().map(|&id|(id,IntentMeta{
+                intent_kind:DecisionIntent::Wander,reason:"fleet regrouping".into(),target:Some(anchor)
+            })).collect();
+            self.formation_moves.extend(orders);
+            return (holds,meta);
+        }
+
 
         // Only moving objectives can stall. Holding to unlock or charge is intentional.
         if brain.navigation.observe(anchor,brain.goal.map(|g|g.target),self.turn,!avoid) {
@@ -577,7 +579,7 @@ impl SimState {
             let independent=if members.len()>1 {
                 independent_firing_plan(&self.grid,&members,&occupied,&enemy.pos,&threats,preferences)
             } else {None};
-            if prefer_independent_firing_plan(best.as_ref().map(|p|p.3),independent.as_ref().map(|p|p.1)) {
+            if prefer_independent_firing_plan(best.as_ref().map(|p|p.3),independent.as_ref().map(|p|p.1)) || (body.is_none() && independent.is_some()) {
                 independent_orders=independent.map(|(orders,_)|orders.into_iter()
                     .filter_map(|(id,p,heading)|{
                         let u=members.iter().find(|u|u.id==id)?;
@@ -590,7 +592,7 @@ impl SimState {
             let target=if independent_orders.is_some() {anchor} else if let Some((p,h,cost,_))=best {
                 if cost>0 {arrival_heading=Some(HexHeading::ALL[h]);}
                 p
-            } else {approach(enemy.pos,2,false).unwrap_or(anchor)};
+            } else if body.is_none() {anchor} else {approach(enemy.pos,2,false).unwrap_or(anchor)};
             goal_at(Goal::Engage, target)
         } else {
             // No hidden inventory contents influence navigation. Only opened
