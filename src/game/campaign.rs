@@ -448,7 +448,7 @@ impl Campaign {
             doctrines.insert(team,(hunter,LIVE_RIVAL_RULE.pressure(rival.credits)));
             participants.push((owner,team,ids));
         }
-        let mut game=Game::new_formed(seed,galaxy_seed,&rosters,Some(&groups),self.module_salvage,&doctrines,Some(rosters.len()));
+        let mut game=Game::new_formed_with_radius(seed,galaxy_seed,&rosters,Some(&groups),self.module_salvage,&doctrines,Some(rosters.len()),if fixture.is_none(){Some(32)}else{None});
         if fixture==Some("equipment") {game.equipment_recovery_fixture();}
         if fixture==Some("combat") {game.combat_fixture();}
         if fixture==Some("capital_pose") {game.capital_pose_fixture();}
