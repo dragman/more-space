@@ -336,3 +336,11 @@ pub fn campaign_hull_catalogue() -> String {
         "max_fleet":MAX_FLEET,"repair_per_hp":REPAIR_PER_HP
     }).to_string()
 }
+
+#[wasm_bindgen]
+pub fn weapon_envelope(request_json: &str) -> String {
+    match game::sim::weapon_envelope_json(request_json) {
+        Ok(value) => serde_json::json!({"ok":true,"value":value}).to_string(),
+        Err(error) => serde_json::json!({"ok":false,"error":error}).to_string(),
+    }
+}

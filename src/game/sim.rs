@@ -151,6 +151,68 @@ impl WeaponType {
     }
 }
 
+/// Stateless preview for a hypothetical or deployed fitting.
+pub(crate) fn weapon_envelope_json(request: &str) -> Result<serde_json::Value, &'static str> {
+    #[derive(serde::Deserialize)]
+    struct Pose {
+        archetype: String,
+        modules: Vec<(String, equipment::ModuleKind)>,
+        origin: (i32, i32),
+        heading: HexHeading,
+    }
+    #[derive(serde::Deserialize)]
+    struct Request {
+        ships: Vec<Pose>,
+        targets: Vec<(i32, i32)>,
+    }
+    let request: Request = serde_json::from_str(request).map_err(|_| "invalid weapon envelope request")?;
+    fn coord((q,r): (i32,i32)) -> Result<CubeCoord, &'static str> {
+        if q.abs_diff(0) > 1_000_000 || r.abs_diff(0) > 1_000_000 {
+            return Err("coordinate out of bounds");
+        }
+        Ok(CubeCoord::new(q,-q-r,r))
+    }
+    let targets = request.targets.into_iter().map(coord).collect::<Result<Vec<_>,_>>()?;
+    let mut damage = vec![0.0; targets.len()];
+    for ship in request.ships {
+        let hull = match ship.archetype.as_str() {
+            "scout" => AiArchetype::Scout,
+            "dreadnaught" => AiArchetype::Dreadnaught,
+            "capital" => AiArchetype::Capital,
+            _ => return Err("unknown archetype"),
+        };
+        let origin = coord(ship.origin)?;
+        let mut sockets = std::collections::HashSet::new();
+        if ship.modules.iter().any(|(key,_)| !sockets.insert(key)) {
+            return Err("duplicate socket");
+        }
+        let fitted: Vec<_> = equipment::fitted_weapons(hull, ship.modules.iter()
+            .map(|(key,kind)| (key.as_str(), *kind))).collect();
+        for (target, total) in targets.iter().zip(damage.iter_mut()) {
+            if hull == AiArchetype::Capital {
+                let weapon = WeaponType::Railgun.profile();
+                if weapon.can_target(&origin,target) {
+                    *total += f64::from(weapon.damage) * weapon.accuracy;
+                }
+            } else {
+                *total += fitted.iter().map(|mount| mount.expected_damage(&origin,ship.heading,target)).sum::<f64>();
+            }
+        }
+    }
+    Ok(serde_json::json!(damage))
+}
+
+#[cfg(test)]
+#[test]
+fn weapon_envelope_combines_fittings_and_respects_heading() {
+    let ship = serde_json::json!({"archetype":"scout","modules":[["weapon-positive-x","stock_weapon"],["weapon-negative-x","stock_weapon"]],"origin":[0,0],"heading":"east"});
+    let request = serde_json::json!({"ships":[ship.clone(),ship],"targets":[[1,0],[-1,0],[3,0]]});
+    let result = weapon_envelope_json(&request.to_string()).unwrap();
+    assert!((result[0].as_f64().unwrap()-5.44).abs()<1e-12);
+    assert_eq!(result[1].as_f64(),Some(0.0));
+    assert_eq!(result[2].as_f64(),Some(0.0));
+}
+
 #[derive(Debug, Clone)]
 struct UnitStats {
     hp_max: i32,
