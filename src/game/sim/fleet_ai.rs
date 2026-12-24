@@ -89,9 +89,6 @@ fn translated(p: CubeCoord, from: CubeCoord, to: CubeCoord) -> CubeCoord {
 fn offensive_damage(u:&Unit,origin:&CubeCoord,heading:HexHeading,target:&CubeCoord)->f64 {
     let weapon=u.weapon_profile();
     if weapon.damage<=0{return 0.0;}
-    if u.archetype==AiArchetype::Capital {
-        return if weapon.can_target(origin,target){f64::from(weapon.damage)*weapon.accuracy}else{0.0};
-    }
     equipment::fitted_weapons(u.archetype,u.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
         .map(|mount|mount.expected_damage(origin,heading,target)).sum()
 }
