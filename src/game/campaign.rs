@@ -1189,6 +1189,40 @@ mod tests {
     }
 
     #[test]
+    fn deterministic_extraction_preserves_damage_and_repair() {
+        let mut c = Campaign::default();
+        let max_hp = c.fleet[&1].max_hp();
+        let damaged = max_hp - 2;
+        c.fleet.get_mut(&1).unwrap().hp = damaged;
+        let initial = c.deploy_extraction_fixture().unwrap();
+        let scout = initial.units.iter().find(|u| u.team_id == 0).unwrap();
+        assert_eq!(scout.hp, damaged);
+        let id = scout.id;
+        let target = initial.exits[0].pos.id.parse().unwrap();
+        let moved = c.submit_formed(1, 0, vec![FormationMove {
+            unit_ids: vec![id], to_cell_id: target, arrival_heading: None,
+        }]).unwrap();
+        assert!(matches!(moved, CommandReply::Accepted(_)));
+        let extracted = c.submit_formation_turn(2, 1, super::super::formation::FormationTurn {
+            moves: Vec::new(),
+            extraction: vec![super::super::formation::ExtractionOrder { unit_ids: vec![id], start: true }],
+            loot: Vec::new(), cargo_moves: Vec::new(), cargo_transfers: Vec::new(),
+        }).unwrap();
+        assert!(matches!(extracted, CommandReply::Accepted(_)));
+        let settlement = c.settle(false).unwrap();
+        assert_eq!(settlement.returned.len(), 1);
+        assert_eq!(settlement.returned[0].id, 1);
+        assert_eq!(settlement.returned[0].hp, damaged);
+        assert_eq!(c.fleet[&1].hp, damaged);
+        let credits = c.credits;
+        assert_eq!(c.repair(1).unwrap(), 2 * REPAIR_PER_HP);
+        assert_eq!(c.credits, credits - 2 * REPAIR_PER_HP);
+        assert_eq!(c.fleet[&1].hp, max_hp);
+        let next = c.deploy_formed(43, &[1]).unwrap();
+        assert_eq!(next.units.iter().find(|u| u.team_id == 0).unwrap().hp, max_hp);
+    }
+
+    #[test]
     fn real_expedition_redeploys_returned_ships_with_damage() {
         let mut c = Campaign::cash_only();
         c.deploy(42, &[1, 2]).unwrap();
