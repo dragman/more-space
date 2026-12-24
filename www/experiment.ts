@@ -129,6 +129,7 @@ let lensPosition:Vector3|undefined;
 let lensScale=0;
  // Arrival lens enabled by default; retain an explicit opt-out for comparison.
  const arrivalLensEnabled=!!campaign&&!reducedMotion&&!params.has("test")&&params.get("lens")!=="0";
+ let arrivalLens:PostProcess|undefined;
  if(arrivalLensEnabled){
   Effect.ShadersStore["expeditionLensFragmentShader"]=`
    precision highp float;
@@ -154,7 +155,7 @@ let lensScale=0;
                   texture2D(textureSampler,clamp(uv-dir*split,0.0,1.0)).b);
     gl_FragColor=vec4(rgb,1.0);
    }`;
-  const lens=new PostProcess("expedition-lens","expeditionLens",["centre","aspect","radius","strength","chroma"],null,1,cam);
+  const lens=arrivalLens=new PostProcess("expedition-lens","expeditionLens",["centre","aspect","radius","strength","chroma"],null,1,cam);
   lens.onApply=effect=>{
    const position=lensPosition??Vector3.Zero();
    const w=engine.getRenderWidth(),h=engine.getRenderHeight();
@@ -1349,6 +1350,7 @@ function tickArrival(now:number){
    a.disc.dispose();a.material.dispose();arrivals.delete(root);
   }
  }
+ if(arrivals.size===0&&arrivalLens){arrivalLens.dispose(cam);arrivalLens=undefined;lensPosition=undefined;}
 }
 
 // Test-only observation of consecutive actual render frames. Compare unchanged
