@@ -276,6 +276,36 @@ async function waitTurn(page,turn) {
    assert.deepEqual(errors,[]);
    await page.close();
   });
+  await phase("deterministic browser extraction lifecycle",async()=>{
+   page=await tracedPage({viewport:{width:960,height:720},deviceScaleFactor:1});
+   const errors=watchErrors(page);
+   await page.goto(base+"/campaign-3d.html?seed=42&test=1&testFleet=1&lite=1&testExtraction=1");
+   await page.locator('input[data-ship-id="2"]').uncheck();
+   await page.locator("#deployBtn").click();
+   const canvas=await ready(page);
+   const target=await projectedTarget(page,"testExit");
+   await page.mouse.click(target.x,target.y);
+   if(await canvas.getAttribute("data-mode")==="tactical"){
+    await waitOrder(page,target.id);
+    await page.locator("#endTurn").click();
+   }
+   await waitTurn(page,1);
+   if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").click();
+   await page.locator("#chargeBtn").click();
+   const charging=page.locator('.unit-activity[data-unit-id="1"][data-kind="charge"]');
+   await charging.waitFor({state:"visible"});
+   await page.locator("#cancelChargeBtn").click();
+   assert.equal(await charging.count(),0);
+   await page.locator("#chargeBtn").click();
+   await page.locator("#endTurn").click();
+   await page.locator("#campaignPanel").waitFor({state:"visible"});
+   assert.match(await page.locator("#campaignPanel h1").textContent(),/Expedition 1 settled/);
+   await page.locator("#returnHangarBtn").click();
+   assert.match(await page.locator("#campaignContent").innerText(),/Expeditions: 1/);
+   assert.equal(await page.locator('input[data-ship-id="1"]').isEnabled(),true);
+   assert.deepEqual(errors,[]);
+   await page.close();
+  });
   console.log("Fast desktop and mobile campaign smoke passed");
  } catch(e) {
   // No success screenshots or arbitrary sleeps: only collect visual evidence
