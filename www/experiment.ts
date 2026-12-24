@@ -1231,6 +1231,28 @@ void shipModels.load(initial.units.some(unit=>visualHull(unit)==="capital")).the
  modelsSettled=true;
 });
 let ready=false;
+let arrivalStarted=false;
+let arrivalStart=0;
+const arrivals=new Map<TransformNode,{end:Vector3;offset:Vector3}>();
+function tickArrival(now:number){
+ if(!campaign||reducedMotion||params.has("test"))return;
+ if(!arrivalStarted){
+  if(!modelsSettled||!scene.isReady())return;
+  arrivalStarted=true;arrivalStart=now;
+  for(const unit of initial.units.filter(u=>u.team_id===0&&u.hp>0)){
+   const root=units.get(unit.id);if(!root)continue;
+   const distance=unit.hull_dimensions.length*WORLD_UNIT_TO_SCENE*1.5;
+   const yaw=headingYaw(unit.heading);
+   arrivals.set(root,{end:root.position.clone(),offset:new Vector3(Math.sin(yaw),0,Math.cos(yaw)).scale(distance)});
+  }
+ }
+ const t=Math.min(1,(now-arrivalStart)/650);
+ for(const [root,a] of arrivals){
+  if(!root.isDisposed())root.position.copyFrom(a.end.add(a.offset.scale((1-t)*(1-t))));
+ }
+ if(t===1)arrivals.clear();
+}
+
 // Test-only observation of consecutive actual render frames. Compare unchanged
 // visual states, not merely snapshots at the beginning/end of playback.
 type VisualFrameEntry={identity:string;shown:boolean;state:string};
@@ -1287,6 +1309,7 @@ engine.runRenderLoop(()=>{
   if(progress>=1)gridRevealStart=undefined;
  }
  if(!reducedMotion)for(const {root} of cargoVisuals.values()){root.rotation.x=performance.now()*.00016;root.rotation.y=.32;}
+ tickArrival(performance.now());
  scene.render();
  if(params.has("test"))observePersistentVisuals();
  audio.updateCamera(cam.radius);
