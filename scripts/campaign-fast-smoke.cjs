@@ -259,17 +259,13 @@ async function waitTurn(page,turn) {
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
    await page.locator("#fleetToggleBtn").tap();
    await page.locator("#unitList .fleet-row").first().tap();
-   const handle=await page.waitForFunction(id=>{
-    const p=JSON.parse(document.querySelector("#scene").dataset.testLootTargets||"{}")[id];
-    return p&&document.elementFromPoint(p.x,p.y)===document.querySelector("#scene")?p:null;
-   },item.id,{timeout});
-   const point=await handle.jsonValue();await handle.dispose();
-   await page.touchscreen.tap(point.x,point.y);
+   await page.locator("#lootBtn").tap();
+   await page.locator(`[data-container-id="${item.container_id}"] button`).filter({hasText:/Open with.*scout/i}).tap();
    for(let turn=1;turn<=item.required;turn++){
     await page.locator("#endTurn").tap();
     await waitTurn(page,turn);
    }
-   await page.locator("#lootBtn").tap();
+   if(!await page.locator("#lootDialog").isVisible())await page.locator("#lootBtn").tap();
    await page.locator("#lootDialog").waitFor({state:"visible"});
    const source=page.locator(`[data-source="loot:${item.id}"]`);
    const dread=page.locator('[data-cargo-unit="2"][data-cell="0"]');
