@@ -193,6 +193,42 @@ pub(crate) struct FittedWeapon {
     pub statistics: WeaponStatistics,
 }
 
+impl FittedWeapon {
+    /// Hit probability at a target cell, using the existing weapon travel metric.
+    /// The firing origin is the ship anchor until socket offsets are modelled.
+    pub(crate) fn target_accuracy(
+        self, origin: &crate::hex::CubeCoord, heading: super::sim::HexHeading,
+        target: &crate::hex::CubeCoord,
+    ) -> f64 {
+        let distance = crate::hex::travel_distance(origin, target);
+        let accuracy = self.statistics.accuracy_at(distance);
+        if accuracy <= 0.0 || self.damage <= 0 || self.statistics.shots_per_turn == 0 {
+            return 0.0;
+        }
+        let (q0, r0) = origin.axial();
+        let (q1, r1) = target.axial();
+        let q = f64::from(q1) - f64::from(q0);
+        let r = f64::from(r1) - f64::from(r0);
+        if q == 0.0 && r == 0.0 { return accuracy; }
+        // Pointy-top world bearing, clockwise from +Z, matching ship-heading.ts.
+        let bearing = (q + r * 0.5).atan2(r * 3.0_f64.sqrt() * 0.5).to_degrees();
+        let index = super::sim::HexHeading::ALL.iter().position(|&h| h == heading).unwrap();
+        let yaw = 30.0 + index as f64 * 60.0 + f64::from(self.yaw_degrees);
+        let delta = (bearing - yaw + 180.0).rem_euclid(360.0) - 180.0;
+        if delta.abs() <= f64::from(self.arc_degrees) * 0.5 + 1e-9 {
+            accuracy
+        } else { 0.0 }
+    }
+
+    pub(crate) fn expected_damage(
+        self, origin: &crate::hex::CubeCoord, heading: super::sim::HexHeading,
+        target: &crate::hex::CubeCoord,
+    ) -> f64 {
+        self.target_accuracy(origin, heading, target)
+            * f64::from(self.damage) * f64::from(self.statistics.shots_per_turn)
+    }
+}
+
 pub(crate) fn fitted_weapons<'a>(
     hull: AiArchetype,
     modules: impl Iterator<Item = (&'a str, ModuleKind)> + 'a,
@@ -218,6 +254,29 @@ pub fn supports_slot(hull: AiArchetype, slot: Slot) -> bool {
 #[cfg(test)]
 mod physical_tests {
     use super::*;
+    #[test]
+    fn weapon_effectiveness_rotates_and_respects_broadsides() {
+        use crate::hex::CubeCoord;
+        use super::super::sim::HexHeading;
+        let origin = CubeCoord::new(0,0,0);
+        let directions = [(0,1),(1,0),(1,-1),(0,-1),(-1,0),(-1,1)];
+        let scout = fitted_weapons(AiArchetype::Scout,
+            [("weapon-positive-x", ModuleKind::StockWeapon)].into_iter()).next().unwrap();
+        for (i, heading) in HexHeading::ALL.into_iter().enumerate() {
+            for (j, (q,r)) in directions.into_iter().enumerate() {
+                let target = CubeCoord::new(q,-q-r,r);
+                let expected = if matches!((j+6-i)%6, 0|1|5) { 0.68 } else { 0.0 };
+                assert_eq!(scout.target_accuracy(&origin,heading,&target), expected);
+            }
+        }
+        let broadside = fitted_weapons(AiArchetype::Dreadnaught,
+            [("dorsal-negative-x", ModuleKind::StockWeapon)].into_iter()).next().unwrap();
+        assert_eq!(broadside.target_accuracy(&origin,HexHeading::East,&CubeCoord::new(0,1,-1)), 0.68);
+        assert_eq!(broadside.target_accuracy(&origin,HexHeading::East,&CubeCoord::new(0,-1,1)), 0.0);
+        assert_eq!(scout.expected_damage(&origin,HexHeading::East,&CubeCoord::new(2,-2,0)), 1.36);
+        assert_eq!(scout.expected_damage(&origin,HexHeading::East,&CubeCoord::new(3,-3,0)), 0.0);
+    }
+
     #[test]
     fn weapon_accuracy_falls_off_with_distance() {
         let profile = STOCK_WEAPON_STATS;
