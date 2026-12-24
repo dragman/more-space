@@ -260,7 +260,7 @@ let reachabilityCache:{snapshot:Log;key:string;response:ReturnType<CampaignUI["p
 let ghostRoots:TransformNode[]=[];
 let ghostMaterial:StandardMaterial|undefined;
 let ghostPoseIndex:number|undefined;
-function clearMovementPreview(){clearBodyGhost();}
+function clearMovementPreview(){clearBodyGhost();updateWeaponEnvelope(selectedUnits());}
 function clearBodyGhost(){
  for(const root of ghostRoots)root.dispose(false,false);
  ghostRoots=[];ghostMaterial?.dispose();ghostMaterial=undefined;ghostPoseIndex=undefined;
@@ -275,7 +275,7 @@ function showBodyGhost(cell:Cell|undefined){
  const index=destinationPoseIndex(cell);
  if(index===ghostPoseIndex)return;
  clearBodyGhost();
- if(index===undefined||!response)return;
+ if(index===undefined||!response){updateWeaponEnvelope(selectedUnits());return;}
  const pose=response.poses[index];
  ghostPoseIndex=index;
  ghostMaterial=new StandardMaterial("body-ghost-material",scene);
@@ -292,6 +292,7 @@ function showBodyGhost(cell:Cell|undefined){
   for(const mesh of root.getChildMeshes(false)){mesh.isPickable=false;mesh.material=ghostMaterial;mesh.applyFog=false;}
   ghostRoots.push(root);
  }
+ updateWeaponEnvelope(selectedUnits());
 }
 let displayedReachability:typeof reachabilityCache;
 function updateReachability(members:readonly Unit[]){
@@ -311,15 +312,24 @@ function updateReachability(members:readonly Unit[]){
 function updateWeaponEnvelope(members:Unit[]){
  if(!campaign||!tactical||playback||!members.length){tacticalOverlay.showWeaponEnvelope([]);return;}
  const targets=[...visible].flatMap(id=>{const cell=byId.get(id);return cell?[cell]:[];});
- const ships=members.map(u=>({archetype:u.archetype,modules:Object.entries(u.loadout??{}).filter(([,kind])=>kind!==undefined),origin:[u.pos.q,u.pos.r],heading:u.heading}));
+ const response=reachabilityCache?.response;
+ const pose=ghostPoseIndex===undefined?undefined:response?.poses[ghostPoseIndex];
+ const geometry=pose&&!pose.uncertain?response?.geometry.find(g=>g.heading===pose.heading):undefined;
+ const ships=members.flatMap(u=>{
+  const member=geometry?.members.find(m=>m.unit_id===u.id);
+  if(pose&&(!geometry||!member))return [];
+  return [{archetype:u.archetype,modules:Object.entries(u.loadout??{}).filter(([,kind])=>kind!==undefined),
+   origin:pose&&member?[pose.pivot.q+member.cell.q,pose.pivot.r+member.cell.r]:[u.pos.q,u.pos.r],
+   heading:pose&&member?pose.heading:u.heading}];
+ });
  const reply=JSON.parse(weapon_envelope(JSON.stringify({ships,targets:targets.map(c=>[c.q,c.r])}))) as {ok:boolean;value?:number[]};
  tacticalOverlay.showWeaponEnvelope(reply.ok?targets.map((cell,i)=>({cell,damage:reply.value?.[i]??0})):[]);
 }
 function updateSelectionHighlight(){
  const members=selectedUnits();
  tacticalOverlay.select(members.flatMap(u=>u.occupied_cells??[u.pos]));
- updateWeaponEnvelope(members);
  updateReachability(members);
+ updateWeaponEnvelope(members);
  tacticalOverlay.showPerception(log,visible,byId,campaign&&!tactical?selectedAnchor():undefined,members);
  canvas.dataset.selected=String(members.some(u=>u.id===selected)?selected:(members[0]?.id??0));
  canvas.dataset.selectedCell=selectedAnchor()?.id??"";
