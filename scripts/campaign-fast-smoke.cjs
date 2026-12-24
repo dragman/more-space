@@ -320,6 +320,7 @@ async function waitTurn(page,turn) {
    await page.locator("#deployBtn").click();
    const canvas=await ready(page);
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").click();
+   await page.locator("#fleetToggleBtn").click();
    await page.locator("#unitList .fleet-row").first().click();
    const handle=await page.waitForFunction(id=>{
     const p=JSON.parse(document.querySelector("#scene").dataset.testLootTargets||"{}")[id];
