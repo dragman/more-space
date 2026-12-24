@@ -142,6 +142,10 @@ pub fn campaign_deploy_extraction_fixture()->String {
 }
 
 #[wasm_bindgen]
+pub fn campaign_deploy_salvage_approach_fixture()->String {
+    campaign_json(|c|c.deploy_salvage_approach_fixture())
+}
+#[wasm_bindgen]
 pub fn campaign_deploy_credit_stacking_fixture()->String {
     campaign_json(|c|c.deploy_credit_stacking_fixture())
 }
