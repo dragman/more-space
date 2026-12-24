@@ -127,8 +127,9 @@ const coverage=(snapshot:Log)=>new Set(cells.filter(c=>snapshot.units.some(u=>u.
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
 let lensPosition:Vector3|undefined;
 let lensScale=0;
- // Opt-in stationary lens experiment; no effect or render pass in normal play.
- if(params.has("lens")&&!params.has("test")){
+ // Arrival lens enabled by default; retain an explicit opt-out for comparison.
+ const arrivalLensEnabled=!!campaign&&!reducedMotion&&!params.has("test")&&params.get("lens")!=="0";
+ if(arrivalLensEnabled){
   Effect.ShadersStore["expeditionLensFragmentShader"]=`
    precision highp float;
    varying vec2 vUV;
@@ -1342,7 +1343,7 @@ function tickArrival(now:number){
   if(!root.isDisposed()){root.setEnabled(true);root.position.copyFrom(a.end.add(a.offset.scale((1-t)*(1-t))));}
   a.disc.setEnabled(true);
   a.disc.scaling.setAll(Math.max(.001,scale));a.material.setFloat("time",elapsed/1000);
-  if(params.has("lens")&&scale>lensScale){lensPosition=a.disc.position; lensScale=scale;}
+  if(arrivalLensEnabled&&scale>lensScale){lensPosition=a.disc.position; lensScale=scale;}
   if(elapsed>=total){
    for(const {mesh,original,temporary} of a.clipped){if(!mesh.isDisposed())mesh.material=original;temporary.dispose(false,false);}
    a.disc.dispose();a.material.dispose();arrivals.delete(root);
