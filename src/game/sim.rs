@@ -1696,18 +1696,35 @@ impl SimState {
             if attacker.hp <= 0 || weapon.damage <= 0 {
                 continue;
             }
+            let fitted: Vec<_> = equipment::fitted_weapons(attacker.archetype,
+                attacker.fitted_modules.iter().map(|(key, module)| (key.as_str(), module.kind))).collect();
+            let mut shots = Vec::new();
+            if attacker.archetype == AiArchetype::Capital {
+                shots.push((None, weapon.damage, weapon.range));
+            } else {
+                for mount in fitted {
+                    for _ in 0..mount.statistics.shots_per_turn {
+                        shots.push((Some(mount), mount.damage, mount.statistics.maximum_range.ceil() as u32));
+                    }
+                }
+            }
+            for (mount, base_damage, range) in shots {
+            let accuracy_at = |pos: &CubeCoord| match mount {
+                Some(mount) => mount.target_accuracy(&attacker.pos, attacker.heading, pos),
+                None => if weapon.can_target(&attacker.pos, pos) { weapon.accuracy } else { 0.0 },
+            };
             let target = self
                 .units
                 .iter()
                 .find(|unit| {
                     unit.team_id != attacker.team_id
                         && unit.hp > 0
-                        && weapon.can_target(&attacker.pos, &unit.pos)
+                        && accuracy_at(&unit.pos) > 0.0
                 })
                 .map(|unit| (unit.id, unit.pos));
             if let Some((target_id, target_pos)) = target {
-                let hit = rng.gen_bool(weapon.accuracy);
-                let damage = if hit { weapon.damage } else { 0 };
+                let hit = rng.gen_bool(accuracy_at(&target_pos));
+                let damage = if hit { base_damage } else { 0 };
                 events.push(SimEvent::Attack {
                     attacker_id: attacker.id,
                     target_id,
@@ -1715,8 +1732,8 @@ impl SimState {
                     attacker_heading: attacker.heading,
                     target_pos: CellRef::from_coord(&target_pos),
                     weapon_type: attacker.stats.weapon,
-                    weapon_range: weapon.range,
-                    base_damage: weapon.damage,
+                    weapon_range: range,
+                    base_damage,
                     hit,
                     damage,
                 });
@@ -1739,6 +1756,7 @@ impl SimState {
                         }
                     }
                 }
+            }
             }
         }
     }
