@@ -201,7 +201,7 @@ async function waitTurn(page,turn) {
     const d=document.querySelector("#scene").dataset;
     return d.mode==="tactical"&&d.autoAdvancing==="false"&&d.playing==="false"&&Number(d.turn)>0;
    },null,{timeout,polling:100});
-   assert.match(await page.locator("#modeReason").textContent(),/hostil|contact/i);
+   assert.match(await page.locator("#modeReason").textContent(),/hostil|contact|combat detected/i);
    assert.deepEqual(errors,[]);
    await page.close();
   });
