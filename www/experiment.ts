@@ -2,7 +2,7 @@ import { WORLD_UNIT_TO_SCENE, HEX_SIZE, hullCentre, axialToWorld, worldToAxial, 
 import { createSalvageMaterials } from "./assets/procedural/materials";
 import { buildSalvage } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
-import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, PostProcess, Effect, ShaderMaterial, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
+import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Material, AbstractMesh, PostProcess, Effect, ShaderMaterial, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 import { ArcRotateCameraPointersInput } from "@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
 import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe } from "../pkg/more_space.js";
@@ -1275,7 +1275,7 @@ void shipModels.load(initial.units.some(unit=>visualHull(unit)==="capital")).the
 let ready=false;
 let arrivalStarted=false;
 let arrivalStart=0;
-const arrivals=new Map<TransformNode,{end:Vector3;offset:Vector3;disc:Mesh;material:ShaderMaterial}>();
+const arrivals=new Map<TransformNode,{end:Vector3;offset:Vector3;disc:Mesh;material:ShaderMaterial;clipped:{mesh:AbstractMesh;original:Material;temporary:Material}[]}>();
 function tickArrival(now:number){
  if(!campaign||reducedMotion||params.has("test"))return;
  if(!arrivalStarted){
@@ -1312,7 +1312,18 @@ function tickArrival(now:number){
      }`
    },{attributes:["position","uv"],uniforms:["worldViewProjection","time"]});
    material.backFaceCulling=false;disc.material=material;disc.scaling.setAll(.001);
-   arrivals.set(root,{end,offset,disc,material});
+   // Babylon clips the positive half-space: retain the forward side only.
+   const plane=Plane.FromPositionAndNormal(centre,forward.scale(-1));
+   const clipped:{mesh:AbstractMesh;original:Material;temporary:Material}[]=[];
+   for(const mesh of root.getChildMeshes(false)){
+    const original=mesh.material;if(!original)continue;
+    const temporary=original.clone("arrival-clip-"+mesh.uniqueId);
+    if(!temporary)continue;
+    temporary.clipPlane=plane;
+    mesh.material=temporary;
+    clipped.push({mesh,original,temporary});
+   }
+   arrivals.set(root,{end,offset,disc,material,clipped});
    if(!lensPosition)lensPosition=centre;
   }
  }
@@ -1323,7 +1334,10 @@ function tickArrival(now:number){
  for(const [root,a] of arrivals){
   if(!root.isDisposed())root.position.copyFrom(a.end.add(a.offset.scale((1-t)*(1-t))));
   a.disc.scaling.setAll(Math.max(.001,scale));a.material.setFloat("time",elapsed/1000);
-  if(elapsed>=1000){a.disc.dispose();a.material.dispose();}
+  if(elapsed>=1000){
+   for(const {mesh,original,temporary} of a.clipped){if(!mesh.isDisposed())mesh.material=original;temporary.dispose(false,false);}
+   a.disc.dispose();a.material.dispose();
+  }
  }
  if(elapsed>=1000)arrivals.clear();
 }
