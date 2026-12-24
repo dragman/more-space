@@ -159,6 +159,31 @@ pub fn hardpoints(hull: AiArchetype) -> &'static [Hardpoint] {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FittedWeapon {
+    pub socket: &'static str,
+    pub yaw_degrees: i16,
+    pub arc_degrees: u16,
+    pub damage: i32,
+}
+
+pub(crate) fn fitted_weapons<'a>(
+    hull: AiArchetype,
+    modules: impl Iterator<Item = (&'a str, ModuleKind)>,
+) -> impl Iterator<Item = FittedWeapon> + 'a {
+    modules.filter_map(move |(key, kind)| {
+        let point = hardpoints(hull).iter().find(|p| p.key == key && p.slot == Slot::Weapon)?;
+        let definition = kind.definition();
+        if definition.slot != Slot::Weapon { return None; }
+        Some(FittedWeapon {
+            socket: point.key,
+            yaw_degrees: point.firing_yaw_degrees?,
+            arc_degrees: definition.firing_arc_degrees?,
+            damage: definition.damage,
+        })
+    })
+}
+
 pub fn supports_slot(hull: AiArchetype, slot: Slot) -> bool {
     hardpoints(hull).iter().any(|point| point.slot == slot)
 }
@@ -166,6 +191,22 @@ pub fn supports_slot(hull: AiArchetype, slot: Slot) -> bool {
 #[cfg(test)]
 mod physical_tests {
     use super::*;
+    #[test]
+    fn fitted_weapons_respect_occupied_weapon_sockets() {
+        let modules = [
+            ("dorsal-positive-x", ModuleKind::StockWeapon),
+            ("forward-negative-x", ModuleKind::ImprovedWeapon),
+            ("engine-positive-x", ModuleKind::StockEngine),
+            ("missing", ModuleKind::StockWeapon),
+        ];
+        let weapons: Vec<_> = fitted_weapons(AiArchetype::Dreadnaught, modules.into_iter()).collect();
+        assert_eq!(weapons.len(), 2);
+        assert_eq!(weapons[0].yaw_degrees, -90);
+        assert_eq!(weapons[1].yaw_degrees, 90);
+        assert!(weapons.iter().all(|w| w.arc_degrees == 120 && w.damage == 2));
+        assert_eq!(fitted_weapons(AiArchetype::Scout, std::iter::empty()).count(), 0);
+    }
+
     #[test]
     fn weapon_geometry_is_defined_for_weapon_slots_only() {
         for hull in [AiArchetype::Scout, AiArchetype::Dreadnaught, AiArchetype::Capital] {
