@@ -34,7 +34,7 @@ export class CapitalInspection {
         this.canvas.tabIndex=0;
         this.engine=new Engine(this.canvas,true,{stencil:true});
         this.scene=new Scene(this.engine);
-        this.highlight=new HighlightLayer("fitted-hardpoints",this.scene);
+        this.highlight=new HighlightLayer("fitted-hardpoints",this.scene,{mainTextureRatio:1,blurTextureSizeRatio:0.5});
         this.highlight.innerGlow=false;
         this.animateHighlights=!matchMedia("(prefers-reduced-motion: reduce)").matches&&new URLSearchParams(location.search).get("test")!=="1";
         this.scene.clearColor=new Color4(.012,.022,.055,1);
@@ -146,11 +146,11 @@ export class CapitalInspection {
         const meshes=new Set((root?.getChildMeshes(false)??[]).filter((m):m is Mesh=>m instanceof Mesh&&!!m.metadata?.fittedHardpoint&&m.isEnabled()));
         for(const mesh of this.highlighted)if(!meshes.has(mesh)){this.highlight.removeMesh(mesh);this.highlighted.delete(mesh);}
         if(this.animateHighlights)this.pulseTime+=Math.min(this.engine.getDeltaTime(),50)/1000;
-        const pulse=this.animateHighlights?.65+.25*Math.sin(this.pulseTime*Math.PI):.75;
+        const pulse=this.animateHighlights?3.5+1.5*Math.sin(this.pulseTime*Math.PI):3.5;
         this.highlight.blurHorizontalSize=pulse;
         this.highlight.blurVerticalSize=pulse;
         for(const mesh of meshes){
-            if(!this.highlighted.has(mesh)){this.highlight.addMesh(mesh,new Color3(.25,.75,1));this.highlighted.add(mesh);}
+            if(!this.highlighted.has(mesh)){this.highlight.addMesh(mesh,new Color3(.55,1,1));this.highlighted.add(mesh);}
         }
     }
     private updateMarkers(){
