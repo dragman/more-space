@@ -440,6 +440,80 @@ impl SimState {
         self.update_contact_memory();
     }
 
+    pub(crate) fn contact_fixture<R:Rng>(&mut self,rng:&mut R) {
+        self.loot.clear();
+        let scout=self.units.iter().find(|u|u.team_id==0).expect("fixture scout");
+        let origin=scout.pos;
+        let range=scout.stats.scan_range;
+        let enemy=self.units.iter().find(|u|u.team_id!=0).expect("fixture rival");
+        let id=enemy.id;
+        let blocked=self.movement_blockers(&[id],BlockerKnowledge::Actual);
+        let pos=self.grid.cells.iter().map(|c|c.coord)
+            .filter(|p|self.sensor_distance(&origin,p)>f64::from(range+scout.stats.movement_range)
+                &&enemy.footprint.fits(&self.grid,*p,enemy.heading,&blocked))
+            .min_by_key(|p|(cube_distance(&origin,p),p.x,p.z)).expect("fixture unseen rival");
+        self.units.iter_mut().find(|u|u.id==id).unwrap().pos=pos;
+        for unit in &mut self.units {
+            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;}
+        }
+        self.formation_bodies.clear();
+        self.last_contacts.clear();
+        self.initialize_starting_beliefs(rng);
+        self.update_contact_memory();
+    }
+
+    pub(crate) fn extraction_fixture<R:Rng>(&mut self,rng:&mut R) {
+        self.loot.clear();
+        let scout=self.units.iter().find(|u|u.team_id==0).expect("fixture scout");
+        let origin=scout.pos;
+        let blocked=self.movement_blockers(&[scout.id],BlockerKnowledge::Actual);
+        let target=self.grid.cells.iter().map(|c|c.coord)
+            .filter(|p|cube_distance(&origin,p)==1&&scout.footprint.fits(&self.grid,*p,scout.heading,&blocked))
+            .min_by_key(|p|(p.x,p.z)).expect("fixture extraction cell");
+        self.exits=vec![target];
+        self.extraction_zones=vec![ExtractionZone{id:1,cells:vec![CellRef::from_coord(&target)]}];
+        for unit in &mut self.units {
+            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;}
+        }
+        self.initialize_starting_beliefs(rng);
+        self.update_contact_memory();
+    }
+
+    pub(crate) fn salvage_approach_fixture<R:Rng>(&mut self,rng:&mut R) {
+        self.credit_stacking_fixture(rng);
+        let scout=self.units.iter().find(|u|u.id==1).unwrap();
+        let origin=scout.pos;
+        let blocked=self.movement_blockers(&[],BlockerKnowledge::Actual);
+        let target=self.grid.cells.iter().map(|c|c.coord)
+            .filter(|p|cube_distance(&origin,p)==2&&scout.footprint.fits(&self.grid,*p,scout.heading,&blocked))
+            .min_by_key(|p|(p.x,p.z)).expect("fixture salvage approach");
+        self.loot.clear();
+        self.spawn_loot_with_value(target,30);
+        self.initialize_starting_beliefs(rng);
+        self.update_contact_memory();
+    }
+
+    pub(crate) fn credit_stacking_fixture<R:Rng>(&mut self,rng:&mut R) {
+        self.loot.clear();
+        let scout=self.units.iter().find(|u|u.team_id==0&&u.id==1).expect("fixture scout");
+        let dread=self.units.iter().find(|u|u.team_id==0&&u.id==2).expect("fixture dread");
+        let id=scout.id;
+        let anchor=dread.pos;
+        let blocked=self.movement_blockers(&[id],BlockerKnowledge::Actual);
+        let pos=self.grid.cells.iter().map(|c|c.coord)
+            .filter(|p|cube_distance(&anchor,p)==1&&scout.footprint.fits(&self.grid,*p,scout.heading,&blocked))
+            .min_by_key(|p|(p.x,p.z)).expect("fixture adjacent scout");
+        self.units.iter_mut().find(|u|u.id==id).unwrap().pos=pos;
+        self.formation_bodies.clear();
+        for unit in &mut self.units {
+            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;}
+        }
+        self.spawn_loot_with_value(pos,30);
+        self.spawn_loot_with_value(anchor,60);
+        self.initialize_starting_beliefs(rng);
+        self.update_contact_memory();
+    }
+
     pub(crate) fn combat_fixture<R:Rng>(&mut self,rng:&mut R) {
         self.loot.clear();
         let scout=self.units.iter().find(|u|u.team_id==0).expect("fixture scout");

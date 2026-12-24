@@ -406,6 +406,18 @@ impl Campaign {
         let capital=self.capital_ship_id.ok_or("no capital ship")?;
         self.deploy_roster(42,&[capital],Some("capital_pose"))
     }
+    pub fn deploy_contact_fixture(&mut self)->Result<TurnLog,&'static str>{
+        self.deploy_roster(42,&[1],Some("contact"))
+    }
+    pub fn deploy_extraction_fixture(&mut self)->Result<TurnLog,&'static str>{
+        self.deploy_roster(42,&[1],Some("extraction"))
+    }
+    pub fn deploy_salvage_approach_fixture(&mut self)->Result<TurnLog,&'static str>{
+        self.deploy_roster(42,&[1,2],Some("salvage_approach"))
+    }
+    pub fn deploy_credit_stacking_fixture(&mut self)->Result<TurnLog,&'static str>{
+        self.deploy_roster(42,&[1,2],Some("credit_stacking"))
+    }
     pub fn deploy_combat_fixture(&mut self)->Result<TurnLog,&'static str>{
         self.deploy_roster(42,&[1,2],Some("combat"))
     }
@@ -421,7 +433,7 @@ impl Campaign {
             .collect::<Result<_, _>>()?;
         let deployed_value = ships.iter().map(Ship::value).sum();
         let roster: Vec<_> = ships.iter().map(|s| DeploymentShip { archetype: s.archetype, hp: s.hp, modules: s.modules.clone() }).collect();
-        let groups:Vec<_>=ids.iter().map(|id|self.loadout_groups.get(id).copied().unwrap_or(1)).collect();
+        let groups:Vec<_>=if matches!(fixture,Some("credit_stacking"|"salvage_approach")){vec![1,2]}else{ids.iter().map(|id|self.loadout_groups.get(id).copied().unwrap_or(1)).collect()};
         let galaxy_seed = self.galaxy_seed.unwrap_or(seed);
         // Durable rivals rotate through available encounter slots. Dormant and
         // insolvent owners do not receive free hulls or disposable substitutes.
@@ -448,8 +460,12 @@ impl Campaign {
             doctrines.insert(team,(hunter,LIVE_RIVAL_RULE.pressure(rival.credits)));
             participants.push((owner,team,ids));
         }
-        let mut game=Game::new_formed(seed,galaxy_seed,&rosters,Some(&groups),self.module_salvage,&doctrines,Some(rosters.len()));
+        let mut game=Game::new_formed_with_radius(seed,galaxy_seed,&rosters,Some(&groups),self.module_salvage,&doctrines,Some(rosters.len()),if fixture.is_none(){Some(48)}else{None});
         if fixture==Some("equipment") {game.equipment_recovery_fixture();}
+        if fixture==Some("contact") {game.contact_fixture();}
+        if fixture==Some("extraction") {game.extraction_fixture();}
+        if fixture==Some("credit_stacking") {game.credit_stacking_fixture();}
+        if fixture==Some("salvage_approach") {game.salvage_approach_fixture();}
         if fixture==Some("combat") {game.combat_fixture();}
         if fixture==Some("capital_pose") {game.capital_pose_fixture();}
         game.identify_faction(0,0);
@@ -1174,6 +1190,40 @@ mod tests {
         let log=r.resolved_turn.unwrap();
         assert!(log.extraction_status.iter().any(|s|s.unit_id==id&&s.zone_id.is_some()&&s.progress>0)
             ||log.events.iter().any(|e|matches!(e,SimEvent::UnitExited{unit_id,..} if *unit_id==id)));
+    }
+
+    #[test]
+    fn deterministic_extraction_preserves_damage_and_repair() {
+        let mut c = Campaign::default();
+        let max_hp = c.fleet[&1].max_hp();
+        let damaged = max_hp - 2;
+        c.fleet.get_mut(&1).unwrap().hp = damaged;
+        let initial = c.deploy_extraction_fixture().unwrap();
+        let scout = initial.units.iter().find(|u| u.team_id == 0).unwrap();
+        assert_eq!(scout.hp, damaged);
+        let id = scout.id;
+        let target = initial.exits[0].pos.id.parse().unwrap();
+        let moved = c.submit_formed(1, 0, vec![FormationMove {
+            unit_ids: vec![id], to_cell_id: target, arrival_heading: None,
+        }]).unwrap();
+        assert!(matches!(moved, CommandReply::Accepted(_)));
+        let extracted = c.submit_formation_turn(2, 1, super::super::formation::FormationTurn {
+            moves: Vec::new(),
+            extraction: vec![super::super::formation::ExtractionOrder { unit_ids: vec![id], start: true }],
+            loot: Vec::new(), cargo_moves: Vec::new(), cargo_transfers: Vec::new(),
+        }).unwrap();
+        assert!(matches!(extracted, CommandReply::Accepted(_)));
+        let settlement = c.settle(false).unwrap();
+        assert_eq!(settlement.returned.len(), 1);
+        assert_eq!(settlement.returned[0].id, 1);
+        assert_eq!(settlement.returned[0].hp, damaged);
+        assert_eq!(c.fleet[&1].hp, damaged);
+        let credits = c.credits;
+        assert_eq!(c.repair(1).unwrap(), 2 * REPAIR_PER_HP);
+        assert_eq!(c.credits, credits - 2 * REPAIR_PER_HP);
+        assert_eq!(c.fleet[&1].hp, max_hp);
+        let next = c.deploy_formed(43, &[1]).unwrap();
+        assert_eq!(next.units.iter().find(|u| u.team_id == 0).unwrap().hp, max_hp);
     }
 
     #[test]
