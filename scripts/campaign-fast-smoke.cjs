@@ -306,6 +306,36 @@ async function waitTurn(page,turn) {
    assert.deepEqual(errors,[]);
    await page.close();
   });
+  await phase("deterministic scene salvage approach",async()=>{
+   const wasm=await import("../pkg/more_space.js");
+   const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,s);return r.value;};
+   unwrap(wasm.init_campaign());
+   const log=unwrap(wasm.campaign_deploy_salvage_approach_fixture());
+   const item=log.loot[0];
+   const scout=log.units.find(u=>u.id===1);
+   assert.equal(distance(scout.pos,item.pos),2);
+   page=await tracedPage({viewport:{width:960,height:720}});
+   const errors=watchErrors(page);
+   await page.goto(base+"/campaign-3d.html?seed=42&test=1&testFleet=1&lite=1&testSalvageApproach=1");
+   await page.locator("#deployBtn").click();
+   const canvas=await ready(page);
+   if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").click();
+   await page.locator("#unitList .fleet-row").first().click();
+   const handle=await page.waitForFunction(id=>{
+    const p=JSON.parse(document.querySelector("#scene").dataset.testLootTargets||"{}")[id];
+    return p&&document.elementFromPoint(p.x,p.y)===document.querySelector("#scene")?p:null;
+   },item.container_id,{timeout});
+   const point=await handle.jsonValue();await handle.dispose();
+   await page.mouse.click(point.x,point.y);
+   assert.ok(Number(await canvas.getAttribute("data-order-count"))>0);
+   await page.locator("#endTurn").click();
+   await waitTurn(page,1);
+   const positions=JSON.parse(await canvas.getAttribute("data-test-ship-positions"));
+   assert.ok(distance(positions["1"].to,item.pos)<=1);
+   await page.locator('.unit-activity[data-unit-id="1"][data-kind="unlock"]').waitFor({state:"visible"});
+   assert.deepEqual(errors,[]);
+   await page.close();
+  });
   console.log("Fast desktop and mobile campaign smoke passed");
  } catch(e) {
   // No success screenshots or arbitrary sleeps: only collect visual evidence
