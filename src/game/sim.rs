@@ -467,6 +467,20 @@ impl SimState {
         self.update_contact_memory();
     }
 
+    pub(crate) fn salvage_approach_fixture<R:Rng>(&mut self,rng:&mut R) {
+        self.credit_stacking_fixture(rng);
+        let scout=self.units.iter().find(|u|u.id==1).unwrap();
+        let origin=scout.pos;
+        let blocked=self.movement_blockers(&[],BlockerKnowledge::Actual);
+        let target=self.grid.cells.iter().map(|c|c.coord)
+            .filter(|p|cube_distance(&origin,p)==2&&scout.footprint.fits(&self.grid,*p,scout.heading,&blocked))
+            .min_by_key(|p|(p.x,p.z)).expect("fixture salvage approach");
+        self.loot.clear();
+        self.spawn_loot_with_value(target,30);
+        self.initialize_starting_beliefs(rng);
+        self.update_contact_memory();
+    }
+
     pub(crate) fn credit_stacking_fixture<R:Rng>(&mut self,rng:&mut R) {
         self.loot.clear();
         let scout=self.units.iter().find(|u|u.team_id==0&&u.id==1).expect("fixture scout");
