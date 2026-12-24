@@ -412,6 +412,9 @@ impl Campaign {
     pub fn deploy_extraction_fixture(&mut self)->Result<TurnLog,&'static str>{
         self.deploy_roster(42,&[1],Some("extraction"))
     }
+    pub fn deploy_salvage_approach_fixture(&mut self)->Result<TurnLog,&'static str>{
+        self.deploy_roster(42,&[1,2],Some("salvage_approach"))
+    }
     pub fn deploy_credit_stacking_fixture(&mut self)->Result<TurnLog,&'static str>{
         self.deploy_roster(42,&[1,2],Some("credit_stacking"))
     }
@@ -430,7 +433,7 @@ impl Campaign {
             .collect::<Result<_, _>>()?;
         let deployed_value = ships.iter().map(Ship::value).sum();
         let roster: Vec<_> = ships.iter().map(|s| DeploymentShip { archetype: s.archetype, hp: s.hp, modules: s.modules.clone() }).collect();
-        let groups:Vec<_>=if fixture==Some("credit_stacking"){vec![1,2]}else{ids.iter().map(|id|self.loadout_groups.get(id).copied().unwrap_or(1)).collect()};
+        let groups:Vec<_>=if matches!(fixture,Some("credit_stacking"|"salvage_approach")){vec![1,2]}else{ids.iter().map(|id|self.loadout_groups.get(id).copied().unwrap_or(1)).collect()};
         let galaxy_seed = self.galaxy_seed.unwrap_or(seed);
         // Durable rivals rotate through available encounter slots. Dormant and
         // insolvent owners do not receive free hulls or disposable substitutes.
@@ -462,6 +465,7 @@ impl Campaign {
         if fixture==Some("contact") {game.contact_fixture();}
         if fixture==Some("extraction") {game.extraction_fixture();}
         if fixture==Some("credit_stacking") {game.credit_stacking_fixture();}
+        if fixture==Some("salvage_approach") {game.salvage_approach_fixture();}
         if fixture==Some("combat") {game.combat_fixture();}
         if fixture==Some("capital_pose") {game.capital_pose_fixture();}
         game.identify_faction(0,0);
