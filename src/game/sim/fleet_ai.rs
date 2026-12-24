@@ -168,7 +168,6 @@ fn best_firing_pose(
 
 // Greedy independent plan. Reserve other ships' current footprints and
 // earlier destinations; do not assume simultaneous paths are conflict-free.
-#[allow(dead_code)]
 fn independent_firing_plan(
     grid:&Grid,members:&[&Unit],blocked:&HashSet<CubeCoord>,target:&CubeCoord,
     threats:&[HashMap<CubeCoord,f64>],preferences:Preferences,
@@ -208,7 +207,6 @@ fn independent_firing_plan(
 }
 
 // Prefer cohesion on ties. A missing firing plan is not a viable alternative.
-#[allow(dead_code)]
 fn prefer_independent_firing_plan(rigid:Option<f64>,independent:Option<f64>)->bool {
     match (rigid,independent) {
         (_,None)=>false,
@@ -501,6 +499,7 @@ impl SimState {
         let mut loot_order = None;
         let mut charge = false;
         let mut arrival_heading = None;
+        let mut independent_orders=None;
 
         // Nearest usable anchor for a visible container, known zone or signal.
         let approach = |target:CubeCoord,reach:u32,require_safe:bool| {
@@ -575,7 +574,20 @@ impl SimState {
             // Score every canonical pose reachable within this turn, including holding.
             let best=body.as_ref().and_then(|b|best_firing_pose(
                 &self.grid,b,&members,&occupied,range,&enemy.pos,&threats,preferences,not_rejected));
-            let target=if let Some((p,h,cost,_))=best {
+            let independent=if members.len()>1 {
+                independent_firing_plan(&self.grid,&members,&occupied,&enemy.pos,&threats,preferences)
+            } else {None};
+            if prefer_independent_firing_plan(best.as_ref().map(|p|p.3),independent.as_ref().map(|p|p.1)) {
+                independent_orders=independent.map(|(orders,_)|orders.into_iter()
+                    .filter_map(|(id,p,heading)|{
+                        let u=members.iter().find(|u|u.id==id)?;
+                        let single=self.body_for_members(&[*u],&occupied).ok()?;
+                        (p!=single.pose().anchor()).then_some(FormationMove{
+                            arrival_heading:Some(heading),unit_ids:vec![id],to_cell_id:pack_id(p.x,p.z)
+                        })
+                    }).collect::<Vec<_>>());
+            }
+            let target=if independent_orders.is_some() {anchor} else if let Some((p,h,cost,_))=best {
                 if cost>0 {arrival_heading=Some(HexHeading::ALL[h]);}
                 p
             } else {approach(enemy.pos,2,false).unwrap_or(anchor)};
@@ -718,7 +730,9 @@ impl SimState {
         if let Some(order) = loot_order {
             self.loot_orders.push(order);
         }
-        if !charge && target != anchor {
+        if let Some(orders)=independent_orders {
+            self.formation_moves.extend(orders);
+        } else if !charge && target != anchor {
             self.formation_moves.push(FormationMove{arrival_heading,unit_ids: ids.clone(),
                 to_cell_id: pack_id(target.x, target.z),
             });
