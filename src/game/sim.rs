@@ -189,17 +189,18 @@ pub(crate) fn weapon_envelope_json(request: &str) -> Result<serde_json::Value, &
         let fitted: Vec<_> = equipment::fitted_weapons(hull, ship.modules.iter()
             .map(|(key,kind)| (key.as_str(), *kind))).collect();
         for (target, total) in targets.iter().zip(damage.iter_mut()) {
-            if hull == AiArchetype::Capital {
-                let weapon = WeaponType::Railgun.profile();
-                if weapon.can_target(&origin,target) {
-                    *total += f64::from(weapon.damage) * weapon.accuracy;
-                }
-            } else {
                 *total += fitted.iter().map(|mount| mount.expected_damage(&origin,ship.heading,target)).sum::<f64>();
-            }
         }
     }
     Ok(serde_json::json!(damage))
+}
+
+#[cfg(test)]
+#[test]
+fn capital_without_fittings_has_no_weapon_coverage() {
+    let request = serde_json::json!({"ships":[{"archetype":"capital","modules":[],"origin":[0,0],"heading":"east"}],"targets":[[1,0],[-1,0]]});
+    assert_eq!(weapon_envelope_json(&request.to_string()).unwrap(),serde_json::json!([0.0,0.0]));
+    assert_eq!(unit_stats_for(AiArchetype::Capital,4).weapon_damage,0);
 }
 
 #[cfg(test)]
@@ -269,7 +270,7 @@ fn unit_stats_for(archetype: AiArchetype, visible_radius: u32) -> UnitStats {
         },
         AiArchetype::Dreadnaught | AiArchetype::Capital => UnitStats {
             hp_max: 32,
-            weapon_damage: if archetype == AiArchetype::Capital { WeaponType::Railgun.profile().damage } else { 0 },
+            weapon_damage: 0,
             movement_range: 1,
             weapon: WeaponType::Railgun,
             inventory_slots: 4,
@@ -1761,20 +1762,13 @@ impl SimState {
             let fitted: Vec<_> = equipment::fitted_weapons(attacker.archetype,
                 attacker.fitted_modules.iter().map(|(key, module)| (key.as_str(), module.kind))).collect();
             let mut shots = Vec::new();
-            if attacker.archetype == AiArchetype::Capital {
-                shots.push((None, weapon.damage, weapon.range));
-            } else {
-                for mount in fitted {
-                    for _ in 0..mount.statistics.shots_per_turn {
-                        shots.push((Some(mount), mount.damage, mount.statistics.maximum_range.ceil() as u32));
-                    }
+            for mount in fitted {
+                for _ in 0..mount.statistics.shots_per_turn {
+                    shots.push((mount, mount.damage, mount.statistics.maximum_range.ceil() as u32));
                 }
             }
             for (mount, base_damage, range) in shots {
-            let accuracy_at = |pos: &CubeCoord| match mount {
-                Some(mount) => mount.target_accuracy(&attacker.pos, attacker.heading, pos),
-                None => if weapon.can_target(&attacker.pos, pos) { weapon.accuracy } else { 0.0 },
-            };
+            let accuracy_at = |pos: &CubeCoord| mount.target_accuracy(&attacker.pos, attacker.heading, pos);
             let target = self
                 .units
                 .iter()
