@@ -2,7 +2,7 @@ import { WORLD_UNIT_TO_SCENE, HEX_SIZE, hullCentre, axialToWorld, worldToAxial, 
 import { createSalvageMaterials } from "./assets/procedural/materials";
 import { buildSalvage } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
-import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, PostProcess, Effect, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
+import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, PostProcess, Effect, ShaderMaterial, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 import { ArcRotateCameraPointersInput } from "@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
 import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe } from "../pkg/more_space.js";
@@ -1275,7 +1275,7 @@ void shipModels.load(initial.units.some(unit=>visualHull(unit)==="capital")).the
 let ready=false;
 let arrivalStarted=false;
 let arrivalStart=0;
-const arrivals=new Map<TransformNode,{end:Vector3;offset:Vector3}>();
+const arrivals=new Map<TransformNode,{end:Vector3;offset:Vector3;disc:Mesh;material:ShaderMaterial}>();
 function tickArrival(now:number){
  if(!campaign||reducedMotion||params.has("test"))return;
  if(!arrivalStarted){
@@ -1283,21 +1283,49 @@ function tickArrival(now:number){
   arrivalStarted=true;arrivalStart=now;
   for(const unit of initial.units.filter(u=>u.team_id===0&&u.hp>0)){
    const root=units.get(unit.id);if(!root)continue;
-   const distance=unit.hull_dimensions.length*WORLD_UNIT_TO_SCENE*1.5;
    const yaw=headingYaw(unit.heading);
-   const end=root.position.clone(),offset=new Vector3(Math.sin(yaw),0,Math.cos(yaw)).scale(distance);
-   arrivals.set(root,{end,offset});
-   if(!lensPosition)lensPosition=end.add(offset.scale(.5));
+   const forward=new Vector3(Math.sin(yaw),0,Math.cos(yaw));
+   const end=root.position.clone();
+   const bounds=root.getHierarchyBoundingVectors(true);
+   const extent=bounds.max.subtract(bounds.min);
+   const length=Math.max(unit.hull_dimensions.length*WORLD_UNIT_TO_SCENE,extent.length());
+   const offset=forward.scale(-length*1.6);
+   const centre=end.add(offset.scale(.5));
+   const radius=Math.max(unit.hull_dimensions.width*WORLD_UNIT_TO_SCENE,extent.y)*.8;
+   const disc=MeshBuilder.CreateDisc("arrival-aperture-"+unit.id,{radius,tessellation:64},scene);
+   disc.position.copyFrom(centre);disc.rotation.y=yaw;disc.isPickable=false;
+   const material=new ShaderMaterial("arrival-warp-"+unit.id,scene,{
+    vertexSource:`precision highp float;
+     attribute vec3 position;attribute vec2 uv;
+     uniform mat4 worldViewProjection;varying vec2 vUV;
+     void main(){vUV=uv;gl_Position=worldViewProjection*vec4(position,1.0);}`,
+    fragmentSource:`precision highp float;
+     varying vec2 vUV;uniform float time;
+     void main(){
+      vec2 p=vUV*2.0-1.0;float r=length(p);
+      float angle=atan(p.y,p.x);
+      float streak=pow(max(0.0,sin(angle*83.0+sin(angle*19.0)*4.0)),12.0);
+      float wave=0.5+0.5*sin(r*28.0+time*18.0+angle*3.0);
+      vec3 colour=vec3(.012,.018,.065)+vec3(.38,.75,1.0)*streak*wave*r;
+      colour+=vec3(.3,.65,1.0)*exp(-pow((r-.96)*35.0,2.0));
+      gl_FragColor=vec4(colour,1.0);
+     }`
+   },{attributes:["position","uv"],uniforms:["worldViewProjection","time"]});
+   material.backFaceCulling=false;disc.material=material;disc.scaling.setAll(.001);
+   arrivals.set(root,{end,offset,disc,material});
+   if(!lensPosition)lensPosition=centre;
   }
  }
  const elapsed=now-arrivalStart;
- const lensEnabled=params.has("lens");
- lensScale=lensEnabled?Math.max(0,Math.min(1,elapsed/150,(1000-elapsed)/200)):0;
- const t=Math.max(0,Math.min(1,(elapsed-(lensEnabled?150:0))/650));
+ const scale=Math.max(0,Math.min(1,elapsed/150,(1000-elapsed)/200));
+ lensScale=params.has("lens")?scale:0;
+ const t=Math.max(0,Math.min(1,(elapsed-150)/650));
  for(const [root,a] of arrivals){
   if(!root.isDisposed())root.position.copyFrom(a.end.add(a.offset.scale((1-t)*(1-t))));
+  a.disc.scaling.setAll(Math.max(.001,scale));a.material.setFloat("time",elapsed/1000);
+  if(elapsed>=1000){a.disc.dispose();a.material.dispose();}
  }
- if(t===1)arrivals.clear();
+ if(elapsed>=1000)arrivals.clear();
 }
 
 // Test-only observation of consecutive actual render frames. Compare unchanged
