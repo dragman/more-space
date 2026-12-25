@@ -4,7 +4,7 @@ import { AbstractMesh, AssetContainer, LoadAssetContainerAsync, Scene, Transform
 import "@babylonjs/loaders/glTF";
 import { KHR_materials_variants } from "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants";
 import { equipment_catalogue } from "../pkg/more_space.js";
-import { weaponMountYaw } from "./weapon-mount-yaw.mjs";
+import { weaponMountYaw, pulseSurfaceRotation } from "./weapon-mount-yaw.mjs";
 import { authoredYaw } from "./ship-component-orientation";
 import { componentGlb } from "./ship-component-glb.mjs";
 import { captureComponentPaint, applyComponentPaint } from "./ship-component-materials.mjs";
@@ -139,16 +139,23 @@ export class ShipModels {
                         if(!source||!scout)throw new Error("Missing authored pulse laser asset");
                         const pulse=source.clone(root.name+"-"+point.id+"-pulse",parent,true);
                         if(!pulse)throw new Error("Unable to clone authored pulse laser");
-                        pulse.position.copyFrom(Vector3.FromArray(point.position));
-                        if(component)pulse.position.subtractInPlace(Vector3.FromArray(component.pivot));
-                        // The extracted mesh is centred on its authored pivot.
-                        pulse.position.y-=source.getBoundingInfo().boundingBox.minimum.y;
-                        pulse.rotationQuaternion=null;
-                        pulse.rotation.set(0,weaponMountYaw(parent,yaw,Math.PI),0);
+                        const mount=new TransformNode(root.name+"-"+point.id+"-pulse-traverse",this.scene);
+                        mount.parent=parent;
+                        mount.position.copyFrom(Vector3.FromArray(point.position));
+                        if(component)mount.position.subtractInPlace(Vector3.FromArray(component.pivot));
+                        mount.rotation.y=weaponMountYaw(parent,yaw,Math.PI);
+                        mount.metadata={hardpointId:point.id,weaponNeutralYaw:mount.rotation.y,weaponForwardYaw:Math.PI,weaponTraverse:Math.PI/3};
+                        // The source's inner X face is the authored attachment plane.
+                        pulse.parent=mount;
+                        pulse.rotationQuaternion=pulseSurfaceRotation(mount,yaw,[0,1,0]);
+                        const sourcePoint=manifest.ships.scout.hardpoints.find(p=>p.stock_component==="equipment-negative-x")!;
+                        const sourceComponent=manifest.ships.scout.components.find(c=>c.id==="equipment-negative-x")!;
+                        const contact=Vector3.FromArray(sourcePoint.position).subtract(Vector3.FromArray(sourceComponent.pivot));
+                        pulse.position.copyFrom(contact.rotateByQuaternionToRef(pulse.rotationQuaternion,new Vector3()).negate());
                         pulse.isPickable=false;
                         pulse.setEnabled(true);
                         applyComponentPaint([pulse],friendly?"Blue":"Red",scout.paints,()=>source.name);
-                        pulse.metadata={...pulse.metadata,fittedHardpoint:point.id,hardpointId:point.id,weaponNeutralYaw:pulse.rotation.y,weaponForwardYaw:Math.PI,weaponTraverse:Math.PI/3};
+                        pulse.metadata={...pulse.metadata,fittedHardpoint:point.id};
                         attachPulseMuzzle(pulse,point.id,false);
                         continue;
                     }

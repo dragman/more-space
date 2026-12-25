@@ -202,7 +202,7 @@ for (const [name, ship] of Object.entries(manifest.ships)) {
 
  // Load generated components with the actual Babylon glTF loader, not a
  // second hand-written conversion. NullEngine checks geometry and materials.
-const {weaponMountYaw}=await import("../www/weapon-mount-yaw.mjs");
+const {weaponMountYaw,pulseSurfaceRotation}=await import("../www/weapon-mount-yaw.mjs");
 const {NullEngine,Scene,LoadAssetContainerAsync,Vector3,TransformNode}=await import("@babylonjs/core");
 await import("@babylonjs/loaders/glTF/index.js");
 const {KHR_materials_variants}=await import("@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants.js");
@@ -238,6 +238,13 @@ try {
       const direction=Vector3.TransformNormal(new Vector3(Math.sin(forward),0,Math.cos(forward)),mount.computeWorldMatrix(true)).normalize();
       assert.ok(direction.x*socket.x>0,point.id+" must fire outwards");
       assert.ok(Math.abs(direction.x-Math.sin(yaw*Math.PI/180))<1e-5,point.id+" canonical yaw");
+      if(forward===Math.PI){
+       const pulse=new TransformNode("test-pulse",scene);pulse.parent=mount;
+       pulse.rotationQuaternion=pulseSurfaceRotation(mount,yaw,[0,1,0]);
+       const matrix=pulse.computeWorldMatrix(true);
+       assert.ok(Vector3.Dot(Vector3.TransformNormal(new Vector3(1,0,0),matrix).normalize(),Vector3.Up())>.99999,"pulse attachment faces up");
+       assert.ok(Vector3.Dot(Vector3.TransformNormal(new Vector3(0,0,-1),matrix).normalize(),direction)>.99999,"pulse barrel remains aligned");
+      }
       mount.dispose();
      }
     }
