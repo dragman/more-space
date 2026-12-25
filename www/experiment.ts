@@ -1223,7 +1223,10 @@ function tickPlayback(now:number){
    const duration=reducedMotion?REDUCED_COMBAT_MS:p.combat.duration;
    const time=reducedMotion?p.combat.duration:elapsed;
    if(!reducedMotion)updateWeaponTraverse(p.combat,elapsed);
-   for(const target of p.combat.targets)if(combatTargetState(p.combat,target,time).destroyed)units.get(target.id)?.setEnabled(false);
+   for(const target of p.combat.targets){
+    const state=combatTargetState(p.combat,target,time);
+    if(state.destroyed&&(reducedMotion||time-(state.lastImpact??time)>=120))units.get(target.id)?.setEnabled(false);
+   }
    if(elapsed<duration)return;
    resetWeaponTraverse();
    combatEffects.clear();
