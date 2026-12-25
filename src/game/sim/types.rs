@@ -175,7 +175,6 @@ pub struct UnitView {
     pub attack_damage: i32,
     pub loadout: std::collections::BTreeMap<String, super::super::equipment::ModuleKind>,
     pub movement_range: u32,
-    pub weapon_type: WeaponType,
     pub inventory_slots: u32,
     pub inventory_used: u32,
     pub cargo:Vec<CargoItem>,
