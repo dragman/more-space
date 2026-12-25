@@ -103,7 +103,18 @@ export class ShipModels {
                     const stock=meshes.find(m=>m.name===prefix+point.stock_component);
                     const useStock=point.slot==="weapon"?fitted?.kind==="stock_weapon":!!fitted;
                     stock?.setEnabled(useStock);
-                    if(stock&&useStock)stock.metadata={...stock.metadata,fittedHardpoint:point.id};
+                    if(stock&&useStock){
+                        stock.metadata={...stock.metadata,fittedHardpoint:point.id};
+                        if(point.slot==="weapon"){
+                            // Preserve the imported mesh orientation beneath a yaw-only pivot.
+                            const pivot=new TransformNode(root.name+"-"+point.id+"-traverse",this.scene);
+                            pivot.parent=stock.parent;
+                            pivot.position.copyFrom(stock.position);
+                            stock.parent=pivot;
+                            stock.position.setAll(0);
+                            pivot.metadata={hardpointId:point.id,weaponNeutralYaw:0,weaponForwardYaw:Math.PI,weaponTraverse:Math.PI/3};
+                        }
+                    }
                     if(!fitted||useStock)continue;
                 }
                 if(fitted && point.slot==="weapon"){
@@ -126,7 +137,7 @@ export class ShipModels {
                         pulse.isPickable=false;
                         pulse.setEnabled(true);
                         applyComponentPaint([pulse],friendly?"Blue":"Red",scout.paints,()=>source.name);
-                        pulse.metadata={...pulse.metadata,fittedHardpoint:point.id};
+                        pulse.metadata={...pulse.metadata,fittedHardpoint:point.id,hardpointId:point.id,weaponNeutralYaw:pulse.rotation.y,weaponForwardYaw:Math.PI,weaponTraverse:Math.PI/3};
                         continue;
                     }
                     const equipment=buildEquipment(this.scene,"improved_weapon",createSalvageMaterials(this.scene)).root;
@@ -136,7 +147,7 @@ export class ShipModels {
                     // Procedural weapons point +X. Convert canonical firing yaw into authored model space.
                     equipment.rotation.y=yaw*Math.PI/180-models[archetype as Hull].yaw-Math.PI/2;
                     equipment.scaling.setAll(.4);
-                    equipment.metadata={hardpointId:point.id,railgunNeutralYaw:equipment.rotation.y};
+                    equipment.metadata={hardpointId:point.id,weaponNeutralYaw:equipment.rotation.y,weaponForwardYaw:Math.PI/2,weaponTraverse:Math.PI/6};
                     for(const mesh of equipment.getChildMeshes(false))mesh.metadata={...mesh.metadata,fittedHardpoint:point.id};
                 }
             }
