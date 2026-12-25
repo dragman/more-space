@@ -81,7 +81,7 @@ impl Game {
         let mut config = SimConfig::default();
         config.grid_radius = rng.gen_range(14..=20);
         config.visible_radius = rng.gen_range(3..=5);
-        config.team_count = rng.gen_range(2..=5);
+        config.team_count = rng.gen_range(4..=5);
         config.min_units_per_team = 2;
         config.max_units_per_team = 6;
         config.exit_points_count = rng.gen_range(3..=6);
