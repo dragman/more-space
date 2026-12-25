@@ -3,6 +3,7 @@
 import { AbstractMesh, AssetContainer, LoadAssetContainerAsync, Scene, TransformNode, Vector3 } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
 import { KHR_materials_variants } from "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants";
+import { equipment_catalogue } from "../pkg/more_space.js";
 import { authoredYaw } from "./ship-component-orientation";
 import { componentGlb } from "./ship-component-glb.mjs";
 import { captureComponentPaint, applyComponentPaint } from "./ship-component-materials.mjs";
@@ -95,6 +96,7 @@ export class ShipModels {
         }
         if(loadout){
             const ship=models[archetype as Hull].ship;
+            const catalogue=JSON.parse(equipment_catalogue()) as {hardpoints:Record<string,{key:string;firing_yaw_degrees?:number|null}[]>};
             for(const point of ship.hardpoints){
                 const fitted=loadout[point.id];
                 if(point.stock_component){
@@ -108,8 +110,9 @@ export class ShipModels {
                     const equipment=buildEquipment(this.scene,fitted.kind==="improved_weapon"?"improved_weapon":"stock_weapon",createSalvageMaterials(this.scene)).root;
                     equipment.parent=parent;
                     equipment.position.copyFrom(Vector3.FromArray(point.position).subtract(Vector3.FromArray(component.pivot)));
-                    // Procedural weapons point +X; authored dorsal mounts point -Z.
-                    equipment.rotation.y=Math.PI/2;
+                    // Procedural weapons point +X. Convert canonical firing yaw into authored model space.
+                    const yaw=catalogue.hardpoints[archetype]?.find(p=>p.key===point.id)?.firing_yaw_degrees??0;
+                    equipment.rotation.y=yaw*Math.PI/180-models[archetype as Hull].yaw-Math.PI/2;
                     equipment.scaling.setAll(.4);
                     equipment.metadata={hardpointId:point.id};
                     for(const mesh of equipment.getChildMeshes(false))mesh.metadata={...mesh.metadata,fittedHardpoint:point.id};
