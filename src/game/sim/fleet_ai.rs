@@ -815,19 +815,19 @@ mod tests {
             0,
             AiArchetype::Scout,
             c(-10, 0),
-            UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, 4) },
+            unit_stats_for(AiArchetype::Scout, 4),
         );
         sim.spawn_unit(
             1,
             AiArchetype::Scout,
             c(0, 0),
-            UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, 4) },
+            unit_stats_for(AiArchetype::Scout, 4),
         );
         sim.spawn_unit(
             1,
             AiArchetype::Scout,
             c(0, 1),
-            UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, 4) },
+            unit_stats_for(AiArchetype::Scout, 4),
         );
         for unit in &mut sim.units {
             unit.fitted_modules = equipment::hardpoints(unit.archetype).iter()
@@ -875,7 +875,6 @@ mod tests {
         let mut u=sim.units[1].clone();
         u.pos=c(0,0);
         u.heading=HexHeading::East;
-        u.stats.weapon_damage=4;
         u.stats.movement_range=0;
         u.fitted_modules=equipment::hardpoints(AiArchetype::Scout).iter()
             .filter_map(|point|point.stock_kind().map(|kind|(point.key.to_string(),
@@ -884,12 +883,10 @@ mod tests {
     }
 
     #[test]
-    fn fleet_strength_uses_fitted_weapons_not_legacy_damage() {
+    fn fleet_strength_uses_fitted_weapons() {
         let (sim,_)=fixture(Role::Hunter);
         let mut u=armed_threat_scout(&sim);
         let expected=2.0*2.0*0.68;
-        assert!((strength(&u)-expected).abs()<1e-9);
-        u.stats.weapon_damage=100;
         assert!((strength(&u)-expected).abs()<1e-9);
         u.fitted_modules.clear();
         assert_eq!(strength(&u),0.0);
@@ -909,13 +906,12 @@ mod tests {
             sim.units[0].pos=c(3,0);
             if !armed_target {
                 sim.units[0].fitted_modules.clear();
-                sim.units[0].stats.weapon_damage=0;
                 sim.units[0].stats.movement_range=0;
             }
             if !armed_hunter {
                 for unit in sim.units.iter_mut().filter(|u|u.team_id==1) {
                     unit.fitted_modules.clear();
-                    unit.stats.weapon_damage=0;
+                    
                 }
             }
             sim.plan_rival_turn(&mut rng,1);
@@ -951,7 +947,6 @@ mod tests {
         assert!(mobile.len()>stationary.len());
         u.fitted_modules.clear();
         assert!(threat_envelope(&sim.grid,&u,&blocked).is_empty());
-        u.stats.weapon_damage=0;
         assert!(threat_envelope(&sim.grid,&u,&blocked).is_empty());
     }
 
@@ -1001,7 +996,6 @@ mod tests {
         sim.units[1]=a;
         sim.units[2]=b;
         sim.units[0].pos=c(0,0);
-        sim.units[0].stats.weapon_damage=0;
         sim.units[0].fitted_modules.clear();
         sim.plan_rival_turn(&mut rng,1);
         assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind,Goal::Engage);
@@ -1181,8 +1175,7 @@ mod tests {
         sim.set_fleet_profile(1, FleetProfile::SelectiveHunter);
         sim.units[0].pos = c(3, 0);
         sim.units[0].hp = 5;
-        let mut escort = unit_stats_for(AiArchetype::Dreadnaught, 4);
-        escort.weapon_damage = 15;
+        let escort = unit_stats_for(AiArchetype::Dreadnaught, 4);
         sim.spawn_unit(0, AiArchetype::Dreadnaught, c(3, 1), escort);
         sim.units.last_mut().unwrap().fitted_modules = equipment::hardpoints(AiArchetype::Dreadnaught).iter()
             .filter(|point|point.slot==equipment::Slot::Weapon).map(|point|(point.key.to_string(),
