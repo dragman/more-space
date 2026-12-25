@@ -186,6 +186,7 @@ pub fn hardpoints(hull: AiArchetype) -> &'static [Hardpoint] {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct FittedWeapon {
+    pub kind: ModuleKind,
     pub socket: &'static str,
     pub yaw_degrees: i16,
     pub arc_degrees: u16,
@@ -238,6 +239,7 @@ pub(crate) fn fitted_weapons<'a>(
         let definition = kind.definition();
         if definition.slot != Slot::Weapon { return None; }
         Some(FittedWeapon {
+            kind,
             socket: point.key,
             yaw_degrees: point.firing_yaw_degrees?,
             arc_degrees: definition.firing_arc_degrees?,
