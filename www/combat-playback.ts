@@ -37,7 +37,8 @@ export function buildCombatPlan(events:readonly Event[],units:readonly CombatUni
     const byId=new Map(units.map(u=>[u.id,u]));
     const shots:CombatShot[]=[],targets=new Map<number,CombatTarget>();
     let last:CombatShot|undefined;
-    let nextLaunch=0;
+    const nextLaunch=new Map<number,number>();
+    let hiddenLaunch=0;
     for(const e of events){
         if(e.type==="attack"&&"attacker_pos" in e){
             last=undefined;
@@ -46,8 +47,10 @@ export function buildCombatPlan(events:readonly Event[],units:readonly CombatUni
             const targetVisible=target?.team_id===0||visible.has(e.target_pos.id);
             if(!sourceVisible&&!targetVisible)continue;
             // Never expose a hidden endpoint (including its ID or direction).
-            const start=nextLaunch;
-            nextLaunch+=e.weapon_type==="pulse_laser"?PULSE_CADENCE_MS:RAILGUN_CADENCE_MS;
+            const cadence=e.weapon_type==="pulse_laser"?PULSE_CADENCE_MS:RAILGUN_CADENCE_MS;
+            const start=sourceVisible?(nextLaunch.get(e.attacker_id)??0):hiddenLaunch;
+            if(sourceVisible)nextLaunch.set(e.attacker_id,start+cadence);
+            else hiddenLaunch+=cadence;
             last={from:sourceVisible?e.attacker_pos:undefined,to:targetVisible?e.target_pos:undefined,
                 attackerId:sourceVisible?e.attacker_id:undefined,firingHardpoint:sourceVisible?e.firing_hardpoint:undefined,
                 targetId:targetVisible?e.target_id:undefined,weapon:e.weapon_type,hit:targetVisible&&e.hit,
@@ -61,7 +64,7 @@ export function buildCombatPlan(events:readonly Event[],units:readonly CombatUni
         }
     }
     // Compress the launch sequence uniformly rather than collapsing late shots.
-    const launchSpan=shots.at(-1)?.start??0;
+    const launchSpan=shots.reduce((max,shot)=>Math.max(max,shot.start),0);
     if(launchSpan>MAX_LAUNCH_SPAN_MS){
         for(const shot of shots){
             shot.start=shot.start*MAX_LAUNCH_SPAN_MS/launchSpan;
