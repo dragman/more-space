@@ -315,6 +315,13 @@ async function waitTurn(page,turn) {
    await page.locator("#deployBtn").click();
    const canvas=await ready(page);
    const target=await projectedTarget(page,"testExit");
+   // A pointer release outside the canvas must not poison subsequent clicks.
+   await canvas.evaluate(el=>{
+    el.dispatchEvent(new PointerEvent("pointerdown",{pointerId:91,pointerType:"touch",bubbles:true}));
+    document.body.dispatchEvent(new PointerEvent("pointerup",{pointerId:91,pointerType:"touch",bubbles:true}));
+    el.dispatchEvent(new PointerEvent("pointerdown",{pointerId:92,pointerType:"touch",bubbles:true}));
+    window.dispatchEvent(new Event("blur"));
+   });
    await page.mouse.click(target.x,target.y);
    if(await canvas.getAttribute("data-mode")==="tactical"){
     await waitOrder(page,target.id);
