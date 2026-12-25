@@ -17,6 +17,7 @@ export type CombatShot={
 export type CombatTarget={id:number;pos:CellRef;hp:number;maxHp:number;friendly:boolean};
 export type CombatPlan={shots:CombatShot[];targets:CombatTarget[];duration:number};
 export const SHOT_TRAVEL_MS=220;
+export const RAILGUN_TRAVEL_MS=100;
 export const COMBAT_TAIL_MS=900;
 export const MAX_LAUNCH_SPAN_MS=1300;
 export const PULSE_CADENCE_MS=140;
@@ -65,6 +66,13 @@ export function buildCombatPlan(events:readonly Event[],units:readonly CombatUni
             shot.start=shot.start*MAX_LAUNCH_SPAN_MS/launchSpan;
             shot.impact=shot.start+SHOT_TRAVEL_MS;
         }
+    }
+    // Keep authoritative impact order even when compressed launches overlap.
+    let previousImpact=0;
+    for(const shot of shots){
+        const travel=shot.weapon==="railgun"?RAILGUN_TRAVEL_MS:SHOT_TRAVEL_MS;
+        shot.impact=Math.max(previousImpact,shot.start+travel);
+        previousImpact=shot.impact;
     }
     return {shots,targets:[...targets.values()],duration:shots.length?shots.at(-1)!.impact+COMBAT_TAIL_MS:0};
 }
