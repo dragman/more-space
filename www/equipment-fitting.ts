@@ -5,7 +5,7 @@ export type FittingShip={id:number;archetype:string;hp:number;modules:Record<str
 export type ModuleDefinition={kind:string;slot:string;price:number;damage:number;hp:number;scan:number;cargo:number;mass:number;thrust:number};
 export type EquipmentCatalogue={modules:ModuleDefinition[];hardpoints:Record<string,{key:string;slot:string;stock_component:string|null}[]>};
 
-export const equipmentName=(key:string)=>key.replace(/-positive-x$/,"-starboard").replace(/-negative-x$/,"-port").replace(/[_-]/g," ").replace(/^./,c=>c.toUpperCase());
+export const equipmentName=(key:string)=>key==="stock_weapon"?"Pulse Laser":key==="improved_weapon"?"Railgun":key.replace(/-positive-x$/,"-starboard").replace(/-negative-x$/,"-port").replace(/[_-]/g," ").replace(/^./,c=>c.toUpperCase());
 export const definition=(catalogue:EquipmentCatalogue,kind:string)=>catalogue.modules.find(m=>m.kind===kind);
 export const hullHardpoints=(ship:FittingShip,catalogue:EquipmentCatalogue)=>catalogue.hardpoints[ship.archetype]??[];
 export function fittingProblem(ship:FittingShip,module:OwnedModule,catalogue:EquipmentCatalogue,hardpoint:string):string|undefined{
