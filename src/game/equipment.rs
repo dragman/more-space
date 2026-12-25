@@ -200,15 +200,17 @@ impl FittedWeapon {
         self, origin: &crate::hex::CubeCoord, heading: super::sim::HexHeading,
         target: &crate::hex::CubeCoord,
     ) -> f64 {
-        let distance = crate::hex::travel_distance(origin, target);
-        let accuracy = self.statistics.accuracy_at(distance);
-        if accuracy <= 0.0 || self.damage <= 0 || self.statistics.shots_per_turn == 0 {
-            return 0.0;
-        }
-        let (q0, r0) = origin.axial();
-        let (q1, r1) = target.axial();
-        let q = f64::from(q1) - f64::from(q0);
-        let r = f64::from(r1) - f64::from(r0);
+        let (q0,r0)=origin.axial();
+        let (q1,r1)=target.axial();
+        self.offset_accuracy(f64::from(q1)-f64::from(q0),f64::from(r1)-f64::from(r0),heading)
+    }
+
+    pub(crate) fn offset_accuracy(self,q:f64,r:f64,heading:super::sim::HexHeading)->f64 {
+        // Continuous extension of the canonical cube travel metric.
+        let distance=q.abs().max(r.abs()).max((q+r).abs())
+            * crate::hex::CELL_STEP_TICKS as f64 / crate::hex::TICKS_PER_REFERENCE as f64;
+        let accuracy=self.statistics.accuracy_at(distance);
+        if accuracy<=0.0 || self.damage<=0 || self.statistics.shots_per_turn==0 {return 0.0;}
         if q == 0.0 && r == 0.0 { return accuracy; }
         // Pointy-top world bearing, clockwise from +Z, matching ship-heading.ts.
         let bearing = (q + r * 0.5).atan2(r * 3.0_f64.sqrt() * 0.5).to_degrees();
