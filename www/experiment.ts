@@ -1459,10 +1459,16 @@ engine.runRenderLoop(()=>{
  if(playback?.combatStart!==undefined&&!playback.reconciled){
   const p=playback,rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),viewport=cam.viewport.toGlobal(rw,rh),matrix=Matrix.Identity(),transform=scene.getTransformMatrix();
   try{
-   combatEffects.draw(p.combat,performance.now()-p.combatStart!,reducedMotion,cell=>{
-    const v=world(cell,.55),point=Vector3.Project(v,matrix,transform,viewport);
+   const projectPoint=(v:Vector3)=>{
+    const point=Vector3.Project(v,matrix,transform,viewport);
     if(point.z<0||point.z>1)return;
     return {x:point.x*canvas.clientWidth/rw,y:point.y*canvas.clientHeight/rh};
+   };
+   combatEffects.draw(p.combat,performance.now()-p.combatStart!,reducedMotion,cell=>projectPoint(world(cell,.55)),shot=>{
+    if(shot.attackerId===undefined||!shot.firingHardpoint)return;
+    const root=units.get(shot.attackerId);
+    const muzzle=root?.getChildTransformNodes(false).find(n=>n.metadata?.weaponMuzzle===shot.firingHardpoint);
+    if(muzzle){muzzle.computeWorldMatrix(true);return projectPoint(muzzle.getAbsolutePosition());}
    });
    canvas.dataset.combatRendered="true";
   }catch(error){
