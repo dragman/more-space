@@ -1,3 +1,4 @@
+import { weaponEnvelopeMesh } from "./weapon-envelope-mesh";
 import { referenceToWorld } from "./spatial";
 import { Color3, Mesh, Scene, StandardMaterial, Vector3, VertexData } from "@babylonjs/core";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder.js";
@@ -176,13 +177,10 @@ export class TacticalGridOverlay {
     }
     showWeaponEnvelope(cells:readonly {cell:MovementCell;damage:number}[]){
         this.clear(this.weapons);
-        const bins=new Map<number,MovementCell[]>();
-        for(const {cell,damage} of cells){
-            if(!(damage>0))continue;
-            const level=Math.min(8,Math.ceil(damage*2));
-            const group=bins.get(level)??[];group.push(cell);bins.set(level,group);
-        }
-        for(const [level,group] of bins)this.fill("weapon-envelope-"+level,group,this.size*.78,.06,Color3.FromHexString("#F18A45"),.08+level*.065,0,this.weapons);
+        const byCoord=new Map(cells.map(({cell})=>[cell.q+":"+cell.r,cell]));
+        const mesh=weaponEnvelopeMesh(this.scene,cells.map(({cell,damage})=>({q:cell.q,r:cell.r,damage})),
+            ({q,r})=>this.world(byCoord.get(q+":"+r)!,.06));
+        if(mesh)this.weapons.push(mesh);
     }
     movePerception(offset:Vector3){for(const mesh of this.perception)mesh.position.copyFrom(offset);}
     beginMovement(preservePerception=false){this.clear(this.weapons);if(!preservePerception)this.clear(this.perception);this.clear(this.occupancy);this.clear(this.selection);}
