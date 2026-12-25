@@ -140,7 +140,8 @@ export class ShipModels {
                         pulse.metadata={...pulse.metadata,fittedHardpoint:point.id,hardpointId:point.id,weaponNeutralYaw:pulse.rotation.y,weaponForwardYaw:Math.PI,weaponTraverse:Math.PI/3};
                         continue;
                     }
-                    const equipment=buildEquipment(this.scene,"improved_weapon",createSalvageMaterials(this.scene)).root;
+                    const {root:equipment,functional:muzzle}=buildEquipment(this.scene,"improved_weapon",createSalvageMaterials(this.scene));
+                    if(muzzle)muzzle.metadata={weaponMuzzle:point.id};
                     equipment.parent=parent;
                     equipment.position.copyFrom(Vector3.FromArray(point.position));
                     if(component)equipment.position.subtractInPlace(Vector3.FromArray(component.pivot));
