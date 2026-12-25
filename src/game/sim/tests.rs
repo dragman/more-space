@@ -1360,11 +1360,13 @@ fn fitted_scout_fires_each_weapon_only_into_forward_arc() {
     arm_test_scout(&mut sim.units[0], HexHeading::West);
     sim.units[1].pos = CubeCoord::new(1,-1,0);
     sim.units[1].stats.weapon_damage = 0;
+    sim.units[1].fitted_modules.clear();
     let mut rng = ChaCha8Rng::seed_from_u64(42);
     let mut events = Vec::new();
     sim.resolve_combat(&mut rng, &mut events);
     assert!(events.is_empty());
     sim.units[0].heading = HexHeading::East;
+    sim.units[0].stats.weapon_damage = 0; // Legacy damage must not suppress fitted weapons.
     sim.resolve_combat(&mut rng, &mut events);
     assert_eq!(events.iter().filter(|e| matches!(e, SimEvent::Attack { attacker_id: 1, base_damage: 2, .. })).count(), 2);
 }
@@ -1373,6 +1375,7 @@ fn fitted_scout_fires_each_weapon_only_into_forward_arc() {
 fn unarmed_units_do_not_fire_but_remain_targets() {
     let mut sim = make_test_state();
     sim.units[0].stats.weapon_damage = 0;
+    sim.units[0].fitted_modules.clear();
     sim.units[1].pos = CubeCoord::new(1, -1, 0);
     arm_test_scout(&mut sim.units[1], HexHeading::West);
     let mut rng = ChaCha8Rng::seed_from_u64(42);

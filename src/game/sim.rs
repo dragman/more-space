@@ -252,10 +252,8 @@ impl Unit {
     fn weapon_profile(&self) -> WeaponProfile {
         let mut profile = self.stats.weapon.profile();
         profile.damage = self.stats.weapon_damage;
-        profile.range = if profile.damage <= 0 { 0 } else {
-            equipment::fitted_weapons(self.archetype,self.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
-                .map(|mount|mount.statistics.maximum_range.ceil() as u32).max().unwrap_or(0)
-        };
+        profile.range = equipment::fitted_weapons(self.archetype,self.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
+                .map(|mount|mount.statistics.maximum_range.ceil() as u32).max().unwrap_or(0);
         profile
     }
 }
@@ -526,7 +524,7 @@ impl SimState {
             .min_by_key(|p|(cube_distance(&origin,p),p.x,p.z)).expect("fixture unseen rival");
         self.units.iter_mut().find(|u|u.id==id).unwrap().pos=pos;
         for unit in &mut self.units {
-            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;}
+            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;unit.fitted_modules.retain(|(_,m)|m.kind.definition().slot!=equipment::Slot::Weapon);}
         }
         self.formation_bodies.clear();
         self.last_contacts.clear();
@@ -545,7 +543,7 @@ impl SimState {
         self.exits=vec![target];
         self.extraction_zones=vec![ExtractionZone{id:1,cells:vec![CellRef::from_coord(&target)]}];
         for unit in &mut self.units {
-            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;}
+            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;unit.fitted_modules.retain(|(_,m)|m.kind.definition().slot!=equipment::Slot::Weapon);}
         }
         self.initialize_starting_beliefs(rng);
         self.update_contact_memory();
@@ -578,7 +576,7 @@ impl SimState {
         self.units.iter_mut().find(|u|u.id==id).unwrap().pos=pos;
         self.formation_bodies.clear();
         for unit in &mut self.units {
-            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;}
+            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;unit.fitted_modules.retain(|(_,m)|m.kind.definition().slot!=equipment::Slot::Weapon);}
         }
         self.spawn_loot_with_value(pos,30);
         self.spawn_loot_with_value(anchor,60);
@@ -1758,8 +1756,7 @@ impl SimState {
     fn resolve_combat<R: Rng>(&mut self, rng: &mut R, events: &mut Vec<SimEvent>) {
         let attackers = self.units.clone();
         for attacker in attackers {
-            let weapon = attacker.weapon_profile();
-            if attacker.hp <= 0 || weapon.damage <= 0 {
+            if attacker.hp <= 0 {
                 continue;
             }
             let fitted: Vec<_> = equipment::fitted_weapons(attacker.archetype,
