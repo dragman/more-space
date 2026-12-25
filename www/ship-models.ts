@@ -101,15 +101,19 @@ export class ShipModels {
                 const fitted=loadout[point.id];
                 if(point.stock_component){
                     const stock=meshes.find(m=>m.name===prefix+point.stock_component);
-                    stock?.setEnabled(!!fitted);
-                    if(stock&&fitted)stock.metadata={...stock.metadata,fittedHardpoint:point.id};
-                }else if(fitted && point.slot==="weapon"){
-                    const parent=meshes.find(m=>m.name===prefix+point.parent_component);
+                    const useStock=fitted?.kind==="stock_weapon";
+                    stock?.setEnabled(useStock);
+                    if(stock&&useStock)stock.metadata={...stock.metadata,fittedHardpoint:point.id};
+                    if(!fitted||useStock)continue;
+                }
+                if(fitted && point.slot==="weapon"){
+                    const parent=point.parent_component?meshes.find(m=>m.name===prefix+point.parent_component):visual;
                     if(!parent)throw new Error("Missing hardpoint parent");
-                    const component=ship.components.find(c=>c.id===point.parent_component)!;
+                    const component=ship.components.find(c=>c.id===point.parent_component);
                     const equipment=buildEquipment(this.scene,fitted.kind==="improved_weapon"?"improved_weapon":"stock_weapon",createSalvageMaterials(this.scene)).root;
                     equipment.parent=parent;
-                    equipment.position.copyFrom(Vector3.FromArray(point.position).subtract(Vector3.FromArray(component.pivot)));
+                    equipment.position.copyFrom(Vector3.FromArray(point.position));
+                    if(component)equipment.position.subtractInPlace(Vector3.FromArray(component.pivot));
                     // Procedural weapons point +X. Convert canonical firing yaw into authored model space.
                     const yaw=catalogue.hardpoints[archetype]?.find(p=>p.key===point.id)?.firing_yaw_degrees??0;
                     equipment.rotation.y=yaw*Math.PI/180-models[archetype as Hull].yaw-Math.PI/2;
