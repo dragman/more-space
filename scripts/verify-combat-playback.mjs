@@ -56,7 +56,11 @@ assert.ok(p.duration<=1000);
 assert.equal(buildCombatPlan([],atCombat,new Set()).duration,0);
 assert.equal(buildCombatPlan([events[5]],atCombat,new Set()).shots.length,0);
 const volleys=Array.from({length:90},()=>events[1]);
-assert.ok(buildCombatPlan(volleys,atCombat,new Set([enemy.id])).duration<=1000,"busy combat has a bounded duration");
+const busy=buildCombatPlan(volleys,atCombat,new Set([enemy.id]));
+assert.ok(busy.duration<=1000,"busy combat has a bounded duration");
+assert.ok(busy.shots.every((s,i)=>i===0||s.start>busy.shots[i-1].start),"late shots retain distinct launch times");
+const burst=buildCombatPlan(volleys.slice(0,4),atCombat,new Set([enemy.id]));
+assert.deepEqual(burst.shots.map(s=>s.start),[0,36,72,108],"four-shot burst retains cadence");
 export function verifyCombatReplay(previous,resolved,visible){
  const positions=combatPositions(previous.units,resolved.events);
  const plan=buildCombatPlan(resolved.events,positions,visible);
