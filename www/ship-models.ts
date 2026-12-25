@@ -101,7 +101,7 @@ export class ShipModels {
                 const fitted=loadout[point.id];
                 if(point.stock_component){
                     const stock=meshes.find(m=>m.name===prefix+point.stock_component);
-                    const useStock=fitted?.kind==="stock_weapon";
+                    const useStock=point.slot==="weapon"?fitted?.kind==="stock_weapon":!!fitted;
                     stock?.setEnabled(useStock);
                     if(stock&&useStock)stock.metadata={...stock.metadata,fittedHardpoint:point.id};
                     if(!fitted||useStock)continue;
@@ -110,12 +110,29 @@ export class ShipModels {
                     const parent=point.parent_component?meshes.find(m=>m.name===prefix+point.parent_component):visual;
                     if(!parent)throw new Error("Missing hardpoint parent");
                     const component=ship.components.find(c=>c.id===point.parent_component);
+                    const yaw=catalogue.hardpoints[archetype]?.find(p=>p.key===point.id)?.firing_yaw_degrees??0;
+                    const scout=this.assets.get("scout");
+                    const source=scout?.asset.meshes.find(m=>m.name==="equipment-negative-x");
+                    if(fitted.kind==="stock_weapon"&&source&&scout){
+                        const pulse=source.clone(root.name+"-"+point.id+"-pulse",parent,true);
+                        if(!pulse)throw new Error("Unable to clone authored pulse laser");
+                        pulse.position.copyFrom(Vector3.FromArray(point.position));
+                        if(component)pulse.position.subtractInPlace(Vector3.FromArray(component.pivot));
+                        // The extracted mesh is centred on its authored pivot.
+                        pulse.position.y-=source.getBoundingInfo().boundingBox.minimum.y;
+                        pulse.rotationQuaternion=null;
+                        pulse.rotation.set(0,yaw*Math.PI/180-models[archetype as Hull].yaw+Math.PI,0);
+                        pulse.isPickable=false;
+                        pulse.setEnabled(true);
+                        applyComponentPaint([pulse],friendly?"Blue":"Red",scout.paints,()=>source.name);
+                        pulse.metadata={...pulse.metadata,fittedHardpoint:point.id};
+                        continue;
+                    }
                     const equipment=buildEquipment(this.scene,fitted.kind==="improved_weapon"?"improved_weapon":"stock_weapon",createSalvageMaterials(this.scene)).root;
                     equipment.parent=parent;
                     equipment.position.copyFrom(Vector3.FromArray(point.position));
                     if(component)equipment.position.subtractInPlace(Vector3.FromArray(component.pivot));
                     // Procedural weapons point +X. Convert canonical firing yaw into authored model space.
-                    const yaw=catalogue.hardpoints[archetype]?.find(p=>p.key===point.id)?.firing_yaw_degrees??0;
                     equipment.rotation.y=yaw*Math.PI/180-models[archetype as Hull].yaw-Math.PI/2;
                     equipment.scaling.setAll(.4);
                     equipment.metadata={hardpointId:point.id};
