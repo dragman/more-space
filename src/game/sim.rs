@@ -200,7 +200,6 @@ pub(crate) fn weapon_envelope_json(request: &str) -> Result<serde_json::Value, &
 fn capital_without_fittings_has_no_weapon_coverage() {
     let request = serde_json::json!({"ships":[{"archetype":"capital","modules":[],"origin":[0,0],"heading":"east"}],"targets":[[1,0],[-1,0]]});
     assert_eq!(weapon_envelope_json(&request.to_string()).unwrap(),serde_json::json!([0.0,0.0]));
-    assert_eq!(unit_stats_for(AiArchetype::Capital,4).weapon_damage,0);
 }
 
 #[cfg(test)]
@@ -217,7 +216,6 @@ fn weapon_envelope_combines_fittings_and_respects_heading() {
 #[derive(Debug, Clone)]
 struct UnitStats {
     hp_max: i32,
-    weapon_damage: i32,
     movement_range: u32,
     weapon: WeaponType,
     inventory_slots: u32,
@@ -251,7 +249,8 @@ impl Unit {
 
     fn weapon_profile(&self) -> WeaponProfile {
         let mut profile = self.stats.weapon.profile();
-        profile.damage = self.stats.weapon_damage;
+        profile.damage = equipment::fitted_weapons(self.archetype,self.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
+            .map(|mount|mount.damage).sum();
         profile.range = equipment::fitted_weapons(self.archetype,self.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
                 .map(|mount|mount.statistics.maximum_range.ceil() as u32).max().unwrap_or(0);
         profile
@@ -262,7 +261,6 @@ fn unit_stats_for(archetype: AiArchetype, visible_radius: u32) -> UnitStats {
     match archetype {
         AiArchetype::Scout => UnitStats {
             hp_max: 24,
-            weapon_damage: 0,
             movement_range: 2,
             weapon: WeaponType::PulseLaser,
             inventory_slots: 2,
@@ -271,7 +269,6 @@ fn unit_stats_for(archetype: AiArchetype, visible_radius: u32) -> UnitStats {
         },
         AiArchetype::Dreadnaught | AiArchetype::Capital => UnitStats {
             hp_max: 32,
-            weapon_damage: 0,
             movement_range: 1,
             weapon: WeaponType::Railgun,
             inventory_slots: 4,
@@ -524,7 +521,7 @@ impl SimState {
             .min_by_key(|p|(cube_distance(&origin,p),p.x,p.z)).expect("fixture unseen rival");
         self.units.iter_mut().find(|u|u.id==id).unwrap().pos=pos;
         for unit in &mut self.units {
-            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;unit.fitted_modules.retain(|(_,m)|m.kind.definition().slot!=equipment::Slot::Weapon);}
+            if unit.team_id!=0 {unit.stats.movement_range=0;unit.fitted_modules.retain(|(_,m)|m.kind.definition().slot!=equipment::Slot::Weapon);}
         }
         self.formation_bodies.clear();
         self.last_contacts.clear();
@@ -543,7 +540,7 @@ impl SimState {
         self.exits=vec![target];
         self.extraction_zones=vec![ExtractionZone{id:1,cells:vec![CellRef::from_coord(&target)]}];
         for unit in &mut self.units {
-            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;unit.fitted_modules.retain(|(_,m)|m.kind.definition().slot!=equipment::Slot::Weapon);}
+            if unit.team_id!=0 {unit.stats.movement_range=0;unit.fitted_modules.retain(|(_,m)|m.kind.definition().slot!=equipment::Slot::Weapon);}
         }
         self.initialize_starting_beliefs(rng);
         self.update_contact_memory();
@@ -576,7 +573,7 @@ impl SimState {
         self.units.iter_mut().find(|u|u.id==id).unwrap().pos=pos;
         self.formation_bodies.clear();
         for unit in &mut self.units {
-            if unit.team_id!=0 {unit.stats.movement_range=0;unit.stats.weapon_damage=0;unit.fitted_modules.retain(|(_,m)|m.kind.definition().slot!=equipment::Slot::Weapon);}
+            if unit.team_id!=0 {unit.stats.movement_range=0;unit.fitted_modules.retain(|(_,m)|m.kind.definition().slot!=equipment::Slot::Weapon);}
         }
         self.spawn_loot_with_value(pos,30);
         self.spawn_loot_with_value(anchor,60);
@@ -892,13 +889,11 @@ impl SimState {
                     let b = equipment::bonuses(ship.modules.values());
                     fitted = ship.modules.iter().map(|(key,m)| (key.clone(), ModuleCargo { kind: m.kind, integrity: m.integrity, owned_id: Some(m.id) })).collect();
                     stats.hp_max += b.hp;
-                    stats.weapon_damage += b.damage;
                     stats.scan_range += b.scan;
                     stats.inventory_slots += b.cargo;
                 }
                 if supplied.is_none() {
                     for (point,kind) in equipment::hardpoints(archetype).iter().filter_map(|p| p.stock_kind().map(|k|(p,k))) {
-                        stats.weapon_damage += kind.definition().damage;
                         fitted.push((point.key.to_owned(), ModuleCargo { kind, integrity: 100, owned_id: None }));
                     }
                 }
@@ -908,7 +903,7 @@ impl SimState {
                         let kind=def.kind;
                         let module = OwnedModule { id: 0, kind, integrity: 100 };
                         let b = equipment::bonuses(std::iter::once(&module));
-                        stats.hp_max += b.hp; stats.weapon_damage += b.damage;
+                        stats.hp_max += b.hp;
                         stats.scan_range += b.scan; stats.inventory_slots += b.cargo;
                         fitted.push((point.key.to_owned(), ModuleCargo { kind, integrity: 100, owned_id: None }));
                     }

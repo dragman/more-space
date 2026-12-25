@@ -25,7 +25,6 @@ fn arm_test_scout(unit: &mut Unit, heading: HexHeading) {
     unit.fitted_modules = equipment::hardpoints(AiArchetype::Scout).iter()
         .filter_map(|point| point.stock_kind().map(|kind| (point.key.to_string(),
             ModuleCargo { kind, integrity: 100, owned_id: None }))).collect();
-    unit.stats.weapon_damage = 4;
 }
 
 fn make_test_state() -> SimState {
@@ -99,7 +98,7 @@ fn make_test_state() -> SimState {
         cargo:Vec::new(),
         fitted_modules: Vec::new(),
         module_cargo: Vec::new(),
-        stats: UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, sim.config.visible_radius) },
+        stats: unit_stats_for(AiArchetype::Scout, sim.config.visible_radius),
         active_scan_cd: 0,
     });
     sim.units.push(Unit {
@@ -115,7 +114,7 @@ fn make_test_state() -> SimState {
         cargo:Vec::new(),
         fitted_modules: Vec::new(),
         module_cargo: Vec::new(),
-        stats: UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, sim.config.visible_radius) },
+        stats: unit_stats_for(AiArchetype::Scout, sim.config.visible_radius),
         active_scan_cd: 0,
     });
     sim
@@ -1359,14 +1358,12 @@ fn fitted_scout_fires_each_weapon_only_into_forward_arc() {
     let mut sim = make_test_state();
     arm_test_scout(&mut sim.units[0], HexHeading::West);
     sim.units[1].pos = CubeCoord::new(1,-1,0);
-    sim.units[1].stats.weapon_damage = 0;
     sim.units[1].fitted_modules.clear();
     let mut rng = ChaCha8Rng::seed_from_u64(42);
     let mut events = Vec::new();
     sim.resolve_combat(&mut rng, &mut events);
     assert!(events.is_empty());
     sim.units[0].heading = HexHeading::East;
-    sim.units[0].stats.weapon_damage = 0; // Legacy damage must not suppress fitted weapons.
     sim.resolve_combat(&mut rng, &mut events);
     assert_eq!(events.iter().filter(|e| matches!(e, SimEvent::Attack { attacker_id: 1, base_damage: 2, .. })).count(), 2);
 }
@@ -1374,7 +1371,6 @@ fn fitted_scout_fires_each_weapon_only_into_forward_arc() {
 #[test]
 fn unarmed_units_do_not_fire_but_remain_targets() {
     let mut sim = make_test_state();
-    sim.units[0].stats.weapon_damage = 0;
     sim.units[0].fitted_modules.clear();
     sim.units[1].pos = CubeCoord::new(1, -1, 0);
     arm_test_scout(&mut sim.units[1], HexHeading::West);
@@ -1383,7 +1379,6 @@ fn unarmed_units_do_not_fire_but_remain_targets() {
     sim.resolve_combat(&mut rng, &mut events);
     assert!(!events.iter().any(|e| matches!(e, SimEvent::Attack { attacker_id: 1, .. })));
     assert!(events.iter().any(|e| matches!(e, SimEvent::Attack { attacker_id: 2, target_id: 1, .. })));
-    assert_eq!(unit_stats_for(AiArchetype::Capital, 3).weapon_damage, 0);
 }
 
 #[test]
