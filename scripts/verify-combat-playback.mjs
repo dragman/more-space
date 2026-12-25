@@ -93,7 +93,8 @@ globalThis.window={devicePixelRatio:1};
 try {
  const effects=new CombatEffects({append(){}});
  const project=cell=>{assert.ok(![unknown.id,unknown2.id].includes(cell.id));return {x:100+cell.q*60,y:100+cell.r*60};};
- effects.draw(p,100,false,project);
+ effects.draw(p,100,false,project,shot=>shot===p.shots[0]?{x:42,y:43}:undefined);
+ assert.ok(calls.some(c=>c[0]==="arc"&&c[1]===42&&c[2]===43),"muzzle flash uses projected mount");
  assert.equal(canvas.hidden,false);
  assert.ok(calls.some(c=>c[0]==="lineTo"),"visible weapon streak");
  calls.length=0;
