@@ -28,10 +28,10 @@ impl WeaponStatistics {
 }
 
 const STOCK_WEAPON_STATS: WeaponStatistics = WeaponStatistics {
-    shots_per_turn: 1, optimal_accuracy: 0.68, optimal_range: 2.0, maximum_range: 3.0,
+    shots_per_turn: 4, optimal_accuracy: 0.80, optimal_range: 4.0, maximum_range: 7.0,
 };
 const IMPROVED_WEAPON_STATS: WeaponStatistics = WeaponStatistics {
-    shots_per_turn: 1, optimal_accuracy: 0.68, optimal_range: 2.0, maximum_range: 3.0,
+    shots_per_turn: 1, optimal_accuracy: 0.70, optimal_range: 7.0, maximum_range: 12.0,
 };
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -51,9 +51,9 @@ pub struct ModuleDefinition {
 }
 
 pub const CATALOGUE: [ModuleDefinition; 7] = [
-    ModuleDefinition { kind: ModuleKind::StockWeapon, slot: Slot::Weapon, price: 20, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: Some(120), weapon_statistics: Some(STOCK_WEAPON_STATS) },
+    ModuleDefinition { kind: ModuleKind::StockWeapon, slot: Slot::Weapon, price: 20, asset_key: "weapon/improved", damage: 1, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: Some(120), weapon_statistics: Some(STOCK_WEAPON_STATS) },
     ModuleDefinition { kind: ModuleKind::StockEngine, slot: Slot::Propulsion, price: 20, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 50, firing_arc_degrees: None, weapon_statistics: None },
-    ModuleDefinition { kind: ModuleKind::ImprovedWeapon, slot: Slot::Weapon, price: 80, asset_key: "weapon/improved", damage: 2, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: Some(120), weapon_statistics: Some(IMPROVED_WEAPON_STATS) },
+    ModuleDefinition { kind: ModuleKind::ImprovedWeapon, slot: Slot::Weapon, price: 80, asset_key: "weapon/improved", damage: 6, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: Some(60), weapon_statistics: Some(IMPROVED_WEAPON_STATS) },
     ModuleDefinition { kind: ModuleKind::ReinforcedArmour, slot: Slot::Defence, price: 60, asset_key: "defence/reinforced", damage: 0, hp: 8, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: None, weapon_statistics: None },
     ModuleDefinition { kind: ModuleKind::AdvancedSensors, slot: Slot::Sensors, price: 60, asset_key: "sensors/advanced", damage: 0, hp: 0, scan: 2, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: None, weapon_statistics: None },
     ModuleDefinition { kind: ModuleKind::CargoExpansion, slot: Slot::Cargo, price: 40, asset_key: "cargo/expanded", damage: 0, hp: 0, scan: 0, cargo: 2, mass: 1, thrust: 0, firing_arc_degrees: None, weapon_statistics: None },
@@ -267,27 +267,27 @@ mod physical_tests {
         for (i, heading) in HexHeading::ALL.into_iter().enumerate() {
             for (j, (q,r)) in directions.into_iter().enumerate() {
                 let target = CubeCoord::new(q,-q-r,r);
-                let expected = if matches!((j+6-i)%6, 0|1|5) { 0.68 } else { 0.0 };
+                let expected = if matches!((j+6-i)%6, 0|1|5) { 0.8 } else { 0.0 };
                 assert_eq!(scout.target_accuracy(&origin,heading,&target), expected);
             }
         }
         let broadside = fitted_weapons(AiArchetype::Dreadnaught,
             [("dorsal-negative-x", ModuleKind::StockWeapon)].into_iter()).next().unwrap();
-        assert_eq!(broadside.target_accuracy(&origin,HexHeading::East,&CubeCoord::new(0,1,-1)), 0.68);
+        assert_eq!(broadside.target_accuracy(&origin,HexHeading::East,&CubeCoord::new(0,1,-1)), 0.8);
         assert_eq!(broadside.target_accuracy(&origin,HexHeading::East,&CubeCoord::new(0,-1,1)), 0.0);
-        assert_eq!(scout.expected_damage(&origin,HexHeading::East,&CubeCoord::new(2,-2,0)), 1.36);
-        assert_eq!(scout.expected_damage(&origin,HexHeading::East,&CubeCoord::new(3,-3,0)), 0.0);
+        assert_eq!(scout.expected_damage(&origin,HexHeading::East,&CubeCoord::new(2,-2,0)), 3.2);
+        assert_eq!(scout.expected_damage(&origin,HexHeading::East,&CubeCoord::new(7,-7,0)), 0.0);
     }
 
     #[test]
     fn weapon_accuracy_falls_off_with_distance() {
         let profile = STOCK_WEAPON_STATS;
-        for (distance, expected) in [(0.0, 0.68), (2.0, 0.68), (2.5, 0.34), (3.0, 0.0), (4.0, 0.0)] {
+        for (distance, expected) in [(0.0, 0.8), (4.0, 0.8), (5.5, 0.4), (7.0, 0.0), (8.0, 0.0)] {
             assert!((profile.accuracy_at(distance) - expected).abs() < 1e-12);
         }
-        let flat = WeaponStatistics { maximum_range: 2.0, ..profile };
-        assert_eq!(flat.accuracy_at(2.0), 0.68);
-        assert_eq!(flat.accuracy_at(2.1), 0.0);
+        let flat = WeaponStatistics { maximum_range: 4.0, ..profile };
+        assert_eq!(flat.accuracy_at(4.0), 0.8);
+        assert_eq!(flat.accuracy_at(4.1), 0.0);
         for module in CATALOGUE {
             assert_eq!(module.weapon_statistics.is_some(), module.slot == Slot::Weapon);
         }
@@ -305,7 +305,8 @@ mod physical_tests {
         assert_eq!(weapons.len(), 2);
         assert_eq!(weapons[0].yaw_degrees, -90);
         assert_eq!(weapons[1].yaw_degrees, 90);
-        assert!(weapons.iter().all(|w| w.arc_degrees == 120 && w.damage == 2));
+        assert_eq!((weapons[0].arc_degrees,weapons[0].damage),(120,1));
+        assert_eq!((weapons[1].arc_degrees,weapons[1].damage),(60,6));
         assert_eq!(fitted_weapons(AiArchetype::Scout, std::iter::empty()).count(), 0);
     }
 
