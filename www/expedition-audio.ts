@@ -24,6 +24,7 @@ export class ExpeditionAudio {
  private nextChord=0;
  private chordIndex=0;
  private voices=new Set<AudioScheduledSourceNode>();
+ private combatQueue:{time:number;priority:number;play:(time:number)=>void}[]=[];
  private enabled=true;
  private starting=false;
  private readonly unlock=()=>{if(this.enabled)void this.start();};
@@ -74,6 +75,7 @@ export class ExpeditionAudio {
  updateCamera(radius:number){
   const z=Math.max(0,Math.min(1,Math.log(Math.max(20,radius)/20)/Math.log(5)));
   if(Math.abs(z-this.zoom)>.002){this.zoom=z;this.applyMix();}
+  this.pumpCombat();
   if(this.active&&this.zoom>.03){
    const now=this.context!.currentTime;
    if(now>=this.nextChord)this.scheduleChord();
@@ -168,23 +170,39 @@ export class ExpeditionAudio {
   this.voice(s,f,start,duration,gain,pan,attack,heavy);
  }
 
+ private pumpCombat(){
+  if(!this.active)return;
+  const now=this.context!.currentTime;
+  while(this.combatQueue.length&&this.combatQueue[0].time<=now+.05){
+   const cue=this.combatQueue.shift()!;
+   // Do not replay stale effects after a stalled frame.
+   if(cue.time>=now-.1)cue.play(Math.max(now,cue.time));
+  }
+ }
  combat(plan:CombatPlan,pan:(cell:CellRef)=>number,reduced:boolean){
   if(!this.active)return;
   const t=this.context!.currentTime+.015;
-  for(const s of plan.shots.slice(0,8)){
+  this.combatQueue=[];
+  for(const s of plan.shots){
    const fire=t+(reduced?0:s.start/1000),hit=t+(reduced?0:s.impact/1000);
    if(s.from){
     const p=pan(s.from);
-    if(s.weapon==="pulse_laser"){this.tone(fire,.20,1800,170,.22,p,"triangle");this.burst(fire,.12,3500,500,.16,p);}
-    else{this.burst(fire,.22,6500,180,.40,p);this.tone(fire,.20,120,38,.24,p);}
+    this.combatQueue.push({time:fire,priority:0,play:time=>{
+     if(s.weapon==="pulse_laser"){this.tone(time,.20,1800,170,.22,p,"triangle");this.burst(time,.12,3500,500,.16,p);}
+     else{this.burst(time,.22,6500,180,.40,p);this.tone(time,.20,120,38,.24,p);}
+    }});
    }
    if(s.to&&s.hit){
     const p=pan(s.to);
-    this.burst(hit,s.destroyed ? .52:.25,s.destroyed?2200:1400,70,s.destroyed ? .65:.32,p,.008,s.destroyed);
-    this.tone(hit,s.destroyed ? .48:.18,s.destroyed?80:170,35,.30,p,"sine",s.destroyed);
+    this.combatQueue.push({time:hit,priority:s.destroyed?2:1,play:time=>{
+     this.burst(time,s.destroyed ? .52:.25,s.destroyed?2200:1400,70,s.destroyed ? .65:.32,p,.008,s.destroyed);
+     this.tone(time,s.destroyed ? .48:.18,s.destroyed?80:170,35,.30,p,"sine",s.destroyed);
+    }});
    }
   }
+  this.combatQueue.sort((a,b)=>a.time-b.time||b.priority-a.priority);
+  this.pumpCombat();
  }
- stop(){if(this.engine){const e=this.engine;e.osc.stop();e.noise.stop();e.osc.disconnect();e.noise.disconnect();e.filter.disconnect();e.gain.disconnect();e.pan.disconnect();this.engine=undefined;}for(const source of this.voices){try{source.stop();}catch{}}this.voices.clear();for(const o of this.musicVoices){try{o.stop();}catch{}}this.musicVoices=[];this.nextChord=0;this.nextBeat=0;this.beat=0;this.applyMix();}
+ stop(){this.combatQueue=[];if(this.engine){const e=this.engine;e.osc.stop();e.noise.stop();e.osc.disconnect();e.noise.disconnect();e.filter.disconnect();e.gain.disconnect();e.pan.disconnect();this.engine=undefined;}for(const source of this.voices){try{source.stop();}catch{}}this.voices.clear();for(const o of this.musicVoices){try{o.stop();}catch{}}this.musicVoices=[];this.nextChord=0;this.nextBeat=0;this.beat=0;this.applyMix();}
  dispose(){this.disposed=true;document.removeEventListener("click",this.unlock);document.removeEventListener("keydown",this.unlock);this.stop();this.button.remove();void this.context?.close().catch(()=>{});}
 }
