@@ -828,6 +828,11 @@ mod tests {
             c(0, 1),
             UnitStats { weapon_damage: 4, ..unit_stats_for(AiArchetype::Scout, 4) },
         );
+        for unit in &mut sim.units {
+            unit.fitted_modules = equipment::hardpoints(unit.archetype).iter()
+                .filter_map(|point|point.stock_kind().map(|kind|(point.key.to_string(),
+                    ModuleCargo{kind,integrity:100,owned_id:None}))).collect();
+        }
         for knowledge in &mut sim.knowledge {
             for b in &mut knowledge.beliefs {
                 *b = CellBelief {
@@ -1138,6 +1143,7 @@ mod tests {
         let mut escort = unit_stats_for(AiArchetype::Dreadnaught, 4);
         escort.weapon_damage = 15;
         sim.spawn_unit(0, AiArchetype::Dreadnaught, c(3, 1), escort);
+        sim.units.last_mut().unwrap().fitted_modules = vec![("dorsal-positive-x".into(), ModuleCargo{kind:equipment::ModuleKind::ImprovedWeapon,integrity:100,owned_id:None})];
         sim.plan_rival_turn(&mut rng, 1);
         assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Evade);
     }

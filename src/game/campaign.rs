@@ -1055,7 +1055,7 @@ mod tests {
             assert_eq!(u.loadout.len(), 2 - removed);
             assert_eq!(u.loadout.contains_key("weapon-negative-x"), removed == 0);
             assert_eq!(u.loadout.contains_key("weapon-positive-x"), removed < 2);
-            assert_eq!(u.attack_range, if removed == 2 { 0 } else { 2 });
+            assert_eq!(u.attack_range, if removed == 2 { 0 } else { 3 });
         }
         let mut c = Campaign::default();
         let snap = c.deploy(42, &[2]).unwrap();
