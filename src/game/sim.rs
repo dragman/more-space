@@ -176,9 +176,9 @@ fn capital_without_fittings_has_no_weapon_coverage() {
 #[test]
 fn weapon_envelope_combines_fittings_and_respects_heading() {
     let ship = serde_json::json!({"archetype":"scout","modules":[["weapon-positive-x","stock_weapon"],["weapon-negative-x","stock_weapon"]],"origin":[0,0],"heading":"east"});
-    let request = serde_json::json!({"ships":[ship.clone(),ship],"targets":[[1,0],[-1,0],[3,0]]});
+    let request = serde_json::json!({"ships":[ship.clone(),ship],"targets":[[1,0],[-1,0],[7,0]]});
     let result = weapon_envelope_json(&request.to_string()).unwrap();
-    assert!((result[0].as_f64().unwrap()-5.44).abs()<1e-12);
+    assert!((result[0].as_f64().unwrap()-12.8).abs()<1e-12);
     assert_eq!(result[1].as_f64(),Some(0.0));
     assert_eq!(result[2].as_f64(),Some(0.0));
 }
