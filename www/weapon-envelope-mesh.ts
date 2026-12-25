@@ -27,7 +27,7 @@ export function weaponEnvelopeMesh(scene:Scene,samples:readonly WeaponSample[],w
     mesh.isPickable=false;mesh.hasVertexAlpha=true;mesh.applyFog=false;
     const material=new StandardMaterial("weapon-envelope-red",scene);
     material.disableLighting=true;material.emissiveColor=Color3.White();
-    material.backFaceCulling=false;material.disableDepthWrite=true;material.transparencyMode=2;
+    material.backFaceCulling=false;material.disableDepthWrite=true;material.alpha=.999;
     mesh.material=material;
     return mesh;
 }
