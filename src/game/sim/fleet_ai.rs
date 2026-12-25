@@ -99,8 +99,6 @@ fn translated(p: CubeCoord, from: CubeCoord, to: CubeCoord) -> CubeCoord {
     )
 }
 fn offensive_damage(u:&Unit,origin:&CubeCoord,heading:HexHeading,target:&CubeCoord)->f64 {
-    let weapon=u.weapon_profile();
-    if weapon.damage<=0{return 0.0;}
     equipment::fitted_weapons(u.archetype,u.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
         .map(|mount|mount.expected_damage(origin,heading,target)).sum()
 }
@@ -108,7 +106,6 @@ fn offensive_damage(u:&Unit,origin:&CubeCoord,heading:HexHeading,target:&CubeCoo
 // Conservative independent-ship threat envelope, using only known occupancy.
 fn threat_envelope(grid:&Grid,enemy:&Unit,blocked:&HashSet<CubeCoord>)->HashMap<CubeCoord,f64> {
     let mut threat=HashMap::<CubeCoord,f64>::new();
-    if enemy.weapon_profile().damage<=0 {return threat;}
     let mounts:Vec<_>=equipment::fitted_weapons(enemy.archetype,enemy.fitted_modules.iter()
         .map(|(key,module)|(key.as_str(),module.kind))).collect();
     let radius=mounts.iter().map(|m|m.statistics.maximum_range.ceil() as i32).max().unwrap_or(0);
@@ -423,6 +420,7 @@ impl SimState {
                     }))
         };
         let current_danger = contacts.iter().any(|e| {
+            if e.weapon_profile().range==0 {return false;}
             positions.iter().any(|p| {
                 within_travel_range(p, &e.pos, e.weapon_profile().range + e.stats.movement_range)
             })
@@ -597,7 +595,7 @@ impl SimState {
             if body.is_none() && independent_orders.is_none() {
                 let mut orders=Vec::new();
                 for &u in &members {
-                    if u.weapon_profile().damage<=0 {continue;}
+                    if u.weapon_profile().range==0 {continue;}
                     let blocked=self.movement_blockers(&[u.id],BlockerKnowledge::FleetAi(team));
                     let Ok(single)=self.body_for_members(&[u],&blocked) else {continue;};
                     let origin=single.pose().anchor();
