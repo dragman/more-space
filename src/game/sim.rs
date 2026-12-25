@@ -121,36 +121,6 @@ impl Grid {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct WeaponProfile {
-    range: u32,
-    damage: i32,
-    accuracy: f64,
-}
-
-impl WeaponProfile {
-    fn can_target(&self, origin: &CubeCoord, target: &CubeCoord) -> bool {
-        self.damage > 0 && within_travel_range(origin, target, self.range)
-    }
-}
-
-impl WeaponType {
-    fn profile(self) -> WeaponProfile {
-        match self {
-            WeaponType::PulseLaser => WeaponProfile {
-                range: 2,
-                damage: 4,
-                accuracy: 0.68,
-            },
-            WeaponType::Railgun => WeaponProfile {
-                range: 3,
-                damage: 5,
-                accuracy: 0.54,
-            },
-        }
-    }
-}
-
 /// Stateless preview for a hypothetical or deployed fitting.
 pub(crate) fn weapon_envelope_json(request: &str) -> Result<serde_json::Value, &'static str> {
     #[derive(serde::Deserialize)]
@@ -217,7 +187,6 @@ fn weapon_envelope_combines_fittings_and_respects_heading() {
 struct UnitStats {
     hp_max: i32,
     movement_range: u32,
-    weapon: WeaponType,
     inventory_slots: u32,
     scan_range: u32,
     has_active_scan: bool,
@@ -247,13 +216,14 @@ impl Unit {
         self.hull_dimensions = dimensions;
     }
 
-    fn weapon_profile(&self) -> WeaponProfile {
-        let mut profile = self.stats.weapon.profile();
-        profile.damage = equipment::fitted_weapons(self.archetype,self.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
-            .map(|mount|mount.damage).sum();
-        profile.range = equipment::fitted_weapons(self.archetype,self.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
-                .map(|mount|mount.statistics.maximum_range.ceil() as u32).max().unwrap_or(0);
-        profile
+    fn attack_range(&self) -> u32 {
+        equipment::fitted_weapons(self.archetype,self.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
+            .map(|mount|mount.statistics.maximum_range.ceil() as u32).max().unwrap_or(0)
+    }
+
+    fn attack_damage(&self) -> i32 {
+        equipment::fitted_weapons(self.archetype,self.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
+            .map(|mount|mount.damage).sum()
     }
 }
 
@@ -262,7 +232,6 @@ fn unit_stats_for(archetype: AiArchetype, visible_radius: u32) -> UnitStats {
         AiArchetype::Scout => UnitStats {
             hp_max: 24,
             movement_range: 2,
-            weapon: WeaponType::PulseLaser,
             inventory_slots: 2,
             scan_range: visible_radius,
             has_active_scan: true,
@@ -270,7 +239,6 @@ fn unit_stats_for(archetype: AiArchetype, visible_radius: u32) -> UnitStats {
         AiArchetype::Dreadnaught | AiArchetype::Capital => UnitStats {
             hp_max: 32,
             movement_range: 1,
-            weapon: WeaponType::Railgun,
             inventory_slots: 4,
             scan_range: visible_radius,
             has_active_scan: true,
@@ -585,7 +553,7 @@ impl SimState {
         self.loot.clear();
         let scout=self.units.iter().find(|u|u.team_id==0).expect("fixture scout");
         let origin=scout.pos;
-        let range=scout.weapon_profile().range;
+        let range=scout.attack_range();
         let enemy=self.units.iter().find(|u|u.team_id!=0).expect("fixture rival");
         let id=enemy.id;
         let blocked=self.movement_blockers(&[id],BlockerKnowledge::Actual);
@@ -1289,7 +1257,6 @@ impl SimState {
             .units
             .iter()
             .map(|unit| {
-                let weapon = unit.weapon_profile();
                 UnitView {
                     id: unit.id,
                     team_id: unit.team_id,
@@ -1300,11 +1267,10 @@ impl SimState {
                     pos: CellRef::from_coord(&unit.pos),
                     occupied_cells: unit.footprint.is_extended().then(|| unit.occupied_cells().map(|p| CellRef::from_coord(&p)).collect()),
                     heading: unit.heading,
-                    attack_range: weapon.range,
-                    attack_damage: weapon.damage,
+                    attack_range: unit.attack_range(),
+                    attack_damage: unit.attack_damage(),
                     loadout: unit.fitted_modules.iter().map(|(key,m)|(key.clone(),m.kind)).collect(),
                     movement_range: unit.stats.movement_range,
-                    weapon_type: unit.stats.weapon,
                     inventory_slots: unit.stats.inventory_slots,
                     cargo:if self.environment.is_none()||unit.team_id==0 {unit.cargo.clone()}else{Vec::new()},
                     inventory_used: unit.inventory_used,
