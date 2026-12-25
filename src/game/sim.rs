@@ -1790,7 +1790,11 @@ impl SimState {
                     attacker_pos: CellRef::from_coord(&attacker.pos),
                     attacker_heading: attacker.heading,
                     target_pos: CellRef::from_coord(&target_pos),
-                    weapon_type: attacker.stats.weapon,
+                    weapon_type: match mount.kind {
+                        equipment::ModuleKind::StockWeapon => WeaponType::PulseLaser,
+                        equipment::ModuleKind::ImprovedWeapon => WeaponType::Railgun,
+                        _ => unreachable!("fitted weapon must be a weapon module"),
+                    },
                     weapon_range: range,
                     base_damage,
                     hit,
