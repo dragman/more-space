@@ -136,7 +136,7 @@ export class ShipModels {
                     // Procedural weapons point +X. Convert canonical firing yaw into authored model space.
                     equipment.rotation.y=yaw*Math.PI/180-models[archetype as Hull].yaw-Math.PI/2;
                     equipment.scaling.setAll(.4);
-                    equipment.metadata={hardpointId:point.id};
+                    equipment.metadata={hardpointId:point.id,railgunNeutralYaw:equipment.rotation.y};
                     for(const mesh of equipment.getChildMeshes(false))mesh.metadata={...mesh.metadata,fittedHardpoint:point.id};
                 }
             }
