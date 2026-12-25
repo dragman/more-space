@@ -1,7 +1,8 @@
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
-import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Mesh, Matrix, MeshBuilder, PointerEventTypes, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3, VertexData } from "@babylonjs/core";
+import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Mesh, Matrix, MeshBuilder, PointerEventTypes, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import { weapon_envelope, equipment_catalogue } from "../pkg/more_space.js";
+import { weaponEnvelopeMesh } from "./weapon-envelope-mesh";
 import { ShipModels, type VisualLoadout } from "./ship-models";
 
 export class CapitalInspection {
@@ -232,35 +233,12 @@ export class CapitalInspection {
         overlay.position.copyFrom(root.position);overlay.position.y-=.55;
         // Preview-only scale: one reference cell is 1.25 inspection scene units.
         const spacing=1.25;
-        // Interpolate canonical damage samples on the triangular lattice of hex centres.
-        const positions:number[]=[],colors:number[]=[],indices:number[]=[];
-        const samples=new Map<string,number>();
-        targets.forEach(([q,r],i)=>{
-            samples.set(q+":"+r,i);
-            const damage=combined[i]??0;
-            const highlight=damage>0?Math.min(1,(selected[i]??0)/damage):0;
-            positions.push(-r*Math.sqrt(3)*spacing/2,0,(q+r/2)*spacing);
-            colors.push(1,.06+.24*highlight,.04,Math.min(.68,damage*.16));
-        });
-        const triangle=(a:number|undefined,b:number|undefined,c:number|undefined)=>{
-            if(a===undefined||b===undefined||c===undefined)return;
-            if([a,b,c].some(i=>(combined[i]??0)>0))indices.push(a,b,c);
-        };
-        targets.forEach(([q,r],i)=>{
-            const east=samples.get((q+1)+":"+r);
-            const north=samples.get(q+":"+(r+1));
-            triangle(i,east,north);
-            triangle(east,samples.get((q+1)+":"+(r+1)),north);
-        });
-        if(indices.length){
-            const mesh=new Mesh("weapon-envelope-surface",this.scene);
-            const data=new VertexData();data.positions=positions;data.indices=indices;data.colors=colors;
-            data.applyToMesh(mesh);
-            mesh.parent=overlay;mesh.isPickable=false;mesh.hasVertexAlpha=true;
-            const material=new StandardMaterial("weapon-envelope-red",this.scene);
-            material.disableLighting=true;material.emissiveColor=Color3.White();
-            material.backFaceCulling=false;material.transparencyMode=2;
-            mesh.material=material;this.envelopeMaterials.push(material);
+        const mesh=weaponEnvelopeMesh(this.scene,targets.map(([q,r],i)=>({
+            q,r,damage:combined[i]??0,selectedDamage:selected[i]??0
+        })),({q,r})=>new Vector3(-r*Math.sqrt(3)*spacing/2,0,(q+r/2)*spacing));
+        if(mesh){
+            mesh.parent=overlay;
+            this.envelopeMaterials.push(mesh.material as StandardMaterial);
         }
         const mount=this.weaponCatalogue.hardpoints[ship.archetype]?.find(p=>p.key===this.selectedMount);
         if(mount?.firing_yaw_degrees!=null){
