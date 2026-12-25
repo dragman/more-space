@@ -886,7 +886,7 @@ mod tests {
     fn fleet_strength_uses_fitted_weapons() {
         let (sim,_)=fixture(Role::Hunter);
         let mut u=armed_threat_scout(&sim);
-        let expected=2.0*2.0*0.68;
+        let expected=2.0*4.0*0.8;
         assert!((strength(&u)-expected).abs()<1e-9);
         u.fitted_modules.clear();
         assert_eq!(strength(&u),0.0);
@@ -925,13 +925,13 @@ mod tests {
         let mut u=armed_threat_scout(&sim);
         let blocked=HashSet::new();
         let threat=threat_envelope(&sim.grid,&u,&blocked);
-        assert!((threat[&c(1,0)]-2.72).abs()<1e-9);
+        assert!((threat[&c(1,0)]-6.4).abs()<1e-9);
         assert!(!threat.contains_key(&c(-1,0)));
-        assert!(!threat.contains_key(&c(3,0)));
+        assert!(!threat.contains_key(&c(7,0)));
         u.heading=HexHeading::West;
         let reversed=threat_envelope(&sim.grid,&u,&blocked);
         assert!(!reversed.contains_key(&c(1,0)));
-        assert!((reversed[&c(-1,0)]-2.72).abs()<1e-9);
+        assert!((reversed[&c(-1,0)]-6.4).abs()<1e-9);
     }
 
     #[test]
@@ -943,7 +943,7 @@ mod tests {
         u.stats.movement_range=2;
         let mobile=threat_envelope(&sim.grid,&u,&blocked);
         assert!(stationary.iter().all(|(p,d)|mobile.get(p).is_some_and(|v|v>=d)));
-        assert!(mobile.contains_key(&c(3,0)));
+        assert!(mobile.contains_key(&c(7,0)));
         assert!(mobile.len()>stationary.len());
         u.fitted_modules.clear();
         assert!(threat_envelope(&sim.grid,&u,&blocked).is_empty());
