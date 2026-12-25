@@ -202,7 +202,7 @@ for (const [name, ship] of Object.entries(manifest.ships)) {
 
  // Load generated components with the actual Babylon glTF loader, not a
  // second hand-written conversion. NullEngine checks geometry and materials.
-const {weaponMountYaw}=await import("../www/weapon-mount-yaw.mjs");
+const {weaponMountYaw,weaponSurfaceRotation}=await import("../www/weapon-mount-yaw.mjs");
 const {NullEngine,Scene,LoadAssetContainerAsync,Vector3,TransformNode}=await import("@babylonjs/core");
 await import("@babylonjs/loaders/glTF/index.js");
 const {KHR_materials_variants}=await import("@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants.js");
@@ -240,6 +240,23 @@ try {
       assert.ok(Math.abs(direction.x-Math.sin(yaw*Math.PI/180))<1e-5,point.id+" canonical yaw");
       mount.dispose();
      }
+    }
+    root.parent=null;visual.dispose();
+   }
+   if(name==="scout"||name==="dreadnought"){
+    const visual=new TransformNode("surface-visual",scene);visual.rotation.y=Math.PI;root.parent=visual;
+    for(const point of ship.hardpoints.filter(p=>p.slot==="weapon")){
+     const parent=point.parent_component?asset.meshes.find(m=>m.name===point.parent_component):asset.meshes.find(m=>m.name===point.stock_component).parent;
+     const yaw=name==="scout"?0:point.id.endsWith("positive-x")?-90:90;
+     const mount=new TransformNode("surface-test",scene);mount.parent=parent;
+     mount.rotationQuaternion=weaponSurfaceRotation(parent,yaw,point.normal);
+     const matrix=mount.computeWorldMatrix(true);
+     const up=Vector3.TransformNormal(Vector3.Up(),matrix).normalize();
+     const expected=Vector3.TransformNormal(Vector3.FromArray(point.normal),parent.computeWorldMatrix(true)).normalize();
+     assert.ok(Vector3.Dot(up,expected)>.99999,point.id+" mounting normal");
+     const direction=Vector3.TransformNormal(new Vector3(1,0,0),matrix).normalize();
+     assert.ok(Vector3.Dot(direction,new Vector3(Math.sin(yaw*Math.PI/180),0,Math.cos(yaw*Math.PI/180)))>.99999,point.id+" firing direction");
+     mount.dispose();
     }
     root.parent=null;visual.dispose();
    }
