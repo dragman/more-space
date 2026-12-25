@@ -943,6 +943,33 @@ mod tests {
     }
 
     #[test]
+    fn hunter_uses_superior_independent_orders_and_retains_membership() {
+        let (mut sim,mut rng)=fixture(Role::Hunter);
+        let mut a=armed_threat_scout(&sim);
+        a.pos=c(-2,0);
+        a.heading=HexHeading::West;
+        a.stats.movement_range=2;
+        let mut b=a.clone();
+        b.id=sim.units[2].id;
+        b.pos=c(2,0);
+        sim.units[1]=a;
+        sim.units[2]=b;
+        sim.units[0].pos=c(0,0);
+        sim.units[0].stats.weapon_damage=0;
+        sim.units[0].fitted_modules.clear();
+        sim.plan_rival_turn(&mut rng,1);
+        assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind,Goal::Engage);
+        assert!(!sim.formation_moves.is_empty(),"hunter should manoeuvre");
+        assert!(sim.formation_moves.iter().all(|m|m.unit_ids.len()==1),
+            "opposing firing positions favour independent movement");
+        let mut events=Vec::new();
+        sim.move_formations(&mut events);
+        assert!(events.iter().any(|e|matches!(e,SimEvent::UnitMoved{unit_id:2|3,..})));
+        assert_eq!(sim.units.iter().filter(|u|u.team_id==1&&u.hp>0).count(),2);
+        assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind,Goal::Engage);
+    }
+
+    #[test]
     fn dispersed_fleet_reference_is_independent_of_member_order() {
         let (sim,_)=fixture(Role::Hunter);
         let a=&sim.units[1];
