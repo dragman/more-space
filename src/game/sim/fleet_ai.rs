@@ -420,9 +420,9 @@ impl SimState {
                     }))
         };
         let current_danger = contacts.iter().any(|e| {
-            if e.weapon_profile().range==0 {return false;}
+            if e.attack_range()==0 {return false;}
             positions.iter().any(|p| {
-                within_travel_range(p, &e.pos, e.weapon_profile().range + e.stats.movement_range)
+                within_travel_range(p, &e.pos, e.attack_range() + e.stats.movement_range)
             })
         });
         let own_power: f64 = members.iter().map(|u| strength(u)).sum();
@@ -595,7 +595,7 @@ impl SimState {
             if body.is_none() && independent_orders.is_none() {
                 let mut orders=Vec::new();
                 for &u in &members {
-                    if u.weapon_profile().range==0 {continue;}
+                    if u.attack_range()==0 {continue;}
                     let blocked=self.movement_blockers(&[u.id],BlockerKnowledge::FleetAi(team));
                     let Ok(single)=self.body_for_members(&[u],&blocked) else {continue;};
                     let origin=single.pose().anchor();
