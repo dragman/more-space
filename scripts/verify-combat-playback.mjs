@@ -14,7 +14,7 @@ const units=[
  {id:3,team_id:1,hp:24,hp_max:24,pos:unknown,heading:"west"},
  {id:4,team_id:2,hp:24,hp_max:24,pos:unknown2,heading:"west"}
 ];
-const fire=(attacker_id,target_id,attacker_pos,target_pos,weapon_type,hit,damage)=>({type:"attack",attacker_id,target_id,attacker_pos,target_pos,weapon_type,hit,damage});
+const fire=(attacker_id,target_id,attacker_pos,target_pos,weapon_type,hit,damage)=>({type:"attack",attacker_id,target_id,attacker_pos,target_pos,weapon_type,hit,damage,firing_hardpoint:"test-mount"});
 const events=[
  {type:"unit_moved",unit_id:1,from:own,to:moved,from_heading:"east",to_heading:"north_east"},
  fire(1,2,moved,enemy,"pulse_laser",true,4),
@@ -33,6 +33,10 @@ assert.equal(units[0].pos,own,"playback must not mutate canonical snapshot");
 const p=buildCombatPlan(events,atCombat,new Set([moved.id,enemy.id]));
 assert.equal(p.shots.length,5);
 assert.equal(p.shots[0].from,moved);
+assert.equal(p.shots[0].attackerId,1);
+assert.equal(p.shots[0].firingHardpoint,"test-mount");
+assert.equal(p.shots[2].attackerId,undefined);
+assert.equal(p.shots[2].firingHardpoint,undefined);
 assert.equal(p.shots[0].to,enemy);
 assert.equal(p.shots[1].hit,false);
 assert.equal(p.shots[1].impact-p.shots[1].start,RAILGUN_TRAVEL_MS);
