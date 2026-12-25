@@ -58,7 +58,10 @@ export class CombatEffects {
             const a=s.from&&project(s.from),b=s.to&&project(s.to);
             const f=clamp((time-s.start)/(s.impact-s.start)),after=time-s.impact;
             if(a&&after<0){
-                this.circle(a,7*(1-f)+2,s.weapon==="pulse_laser"?"#a8fbff":"#ffe2a1",(1-f)*.75);
+                if(s.weapon==="railgun"){
+                    this.circle(a,16*(1-f)+2,"#fff1bd",(1-f)*.9);
+                    this.circle(a,5+f*24,"#ffce85",(1-f)*.65,true);
+                }else this.circle(a,5*(1-f)+1,"#a8fbff",(1-f)*.85);
                 if(b){
                     // A visible miss passes beside the hull, never terminates
                     // in a hit flash. Hidden endpoints have no trajectory.
@@ -66,9 +69,10 @@ export class CombatEffects {
                     const end=s.hit?b:{x:b.x+dx/length*14-dy/length*17,y:b.y+dy/length*14+dx/length*17};
                     if(s.weapon==="pulse_laser"){
                         const alpha=(1-f)*.8+.15;
-                        this.line(a,end,"#30caff",10,alpha*.18);
-                        this.line(a,end,"#60eaff",3,alpha);
-                        this.line(a,end,"#e3ffff",1,alpha);
+                        const head=blend(a,end,f),tail=blend(a,end,Math.max(0,f-.45));
+                        this.line(tail,head,"#30caff",8,alpha*.22);
+                        this.line(tail,head,"#60eaff",3,alpha);
+                        this.line(tail,head,"#e3ffff",1,alpha);
                     }else{
                         const head=blend(a,end,f),tail=blend(a,end,Math.max(0,f-.3));
                         this.line(tail,head,"#ffb25a",8,.24);
@@ -78,7 +82,17 @@ export class CombatEffects {
                 }
             }
             if(b&&s.hit&&after>=0&&after<=(s.destroyed?540:300)){
-                this.burst(b,clamp(after/(s.destroyed?540:300)),i,s.destroyed);
+                if(s.destroyed||s.weapon==="railgun"){
+                    this.burst(b,clamp(after/(s.destroyed?540:300)),i,true);
+                }else{
+                    const t=clamp(after/300);
+                    this.circle(b,5+10*t,"#60eaff",(1-t)*.65,true);
+                    this.circle(b,5*(1-t),"#e3ffff",1-t);
+                    for(let j=0;j<5;j++){
+                        const angle=j*2.399963+i;
+                        this.circle({x:b.x+Math.cos(angle)*18*t,y:b.y+Math.sin(angle)*18*t},1.5,"#a8fbff",1-t);
+                    }
+                }
             }
         }
         for(const target of plan.targets){
