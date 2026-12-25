@@ -218,7 +218,7 @@ fn prefer_independent_firing_plan(rigid:Option<f64>,independent:Option<f64>)->bo
 fn strength(u: &Unit) -> f64 {
     let damage: f64 = equipment::fitted_weapons(u.archetype,u.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
         .map(|mount| f64::from(mount.damage) * f64::from(mount.statistics.shots_per_turn) * mount.statistics.optimal_accuracy).sum();
-    (u.hp.max(0) as f64 / u.stats.hp_max.max(1) as f64) * damage.max(1.0)
+    (u.hp.max(0) as f64 / u.stats.hp_max.max(1) as f64) * damage
 }
 
 impl SimState {
@@ -453,7 +453,7 @@ impl SimState {
         let can_hunt = (brain.role == Role::Hunter || brain.pressure >= 0.75)
             && !extracting
             && health >= 0.8 - brain.pressure * 0.1
-            && enemy_power > 0.0
+            && own_power > 0.0
             && own_power >= enemy_power * (preferences.hunt_ratio - brain.pressure * 0.40);
         // Once committed to extraction, make progress towards a viable exit.
         // Repeatedly fleeing merely potential weapon range can otherwise cancel
@@ -893,7 +893,28 @@ mod tests {
         u.stats.weapon_damage=100;
         assert!((strength(&u)-expected).abs()<1e-9);
         u.fitted_modules.clear();
-        assert_eq!(strength(&u),1.0);
+        assert_eq!(strength(&u),0.0);
+    }
+
+    #[test]
+    fn hunters_require_offensive_power_but_targets_do_not() {
+        for (armed_hunter, armed_target) in [(true,false),(false,true),(false,false)] {
+            let (mut sim,mut rng)=fixture(Role::Hunter);
+            sim.units[0].pos=c(3,0);
+            if !armed_target {
+                sim.units[0].fitted_modules.clear();
+                sim.units[0].stats.weapon_damage=0;
+                sim.units[0].stats.movement_range=0;
+            }
+            if !armed_hunter {
+                for unit in sim.units.iter_mut().filter(|u|u.team_id==1) {
+                    unit.fitted_modules.clear();
+                    unit.stats.weapon_damage=0;
+                }
+            }
+            sim.plan_rival_turn(&mut rng,1);
+            assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind==Goal::Engage,armed_hunter);
+        }
     }
 
     #[test]
