@@ -1109,12 +1109,22 @@ function setResolvedTrails(p:Playback){
 function resetWeaponTraverse(){
  for(const root of units.values())for(const node of root.getChildTransformNodes(false)){
   if(typeof node.metadata?.weaponNeutralYaw==="number")node.rotation.y=node.metadata.weaponNeutralYaw;
+  if(node.metadata?.weaponRecoil)node.position.x=0;
  }
 }
 function updateWeaponTraverse(plan:CombatPlan,elapsed:number){
  resetWeaponTraverse();
  for(const shot of plan.shots){
-  if(shot.attackerId===undefined||!shot.firingHardpoint||!shot.to||elapsed<shot.start-120||elapsed>shot.impact+180)continue;
+  if(shot.attackerId===undefined||!shot.firingHardpoint)continue;
+  const age=elapsed-shot.start;
+  if(shot.weapon==="railgun"&&age>=0&&age<240){
+   const recoil=units.get(shot.attackerId)?.getChildTransformNodes(false).find(n=>n.metadata?.weaponRecoil===shot.firingHardpoint);
+   if(recoil){
+    const kick=age<35?age/35:Math.pow(1-(age-35)/205,2);
+    recoil.position.x=Math.min(recoil.position.x,-.18*kick);
+   }
+  }
+  if(!shot.to||elapsed<shot.start-120||elapsed>shot.impact+180)continue;
   const root=units.get(shot.attackerId);
   const mount=root?.getChildTransformNodes(false).find(n=>n.metadata?.hardpointId===shot.firingHardpoint&&typeof n.metadata?.weaponNeutralYaw==="number");
   if(!mount||!mount.parent)continue;

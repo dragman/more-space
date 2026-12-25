@@ -160,7 +160,15 @@ export class ShipModels {
                     equipment.rotation.y=yaw*Math.PI/180-models[archetype as Hull].yaw-Math.PI/2;
                     equipment.scaling.setAll(.4);
                     equipment.metadata={hardpointId:point.id,weaponNeutralYaw:equipment.rotation.y,weaponForwardYaw:Math.PI/2,weaponTraverse:Math.PI/6};
-                    for(const mesh of equipment.getChildMeshes(false))mesh.metadata={...mesh.metadata,fittedHardpoint:point.id};
+                    // Move the barrel assembly and its muzzle together, leaving the mount fixed.
+                    const recoil=new TransformNode(equipment.name+"-recoil",this.scene);
+                    recoil.parent=equipment;
+                    recoil.metadata={weaponRecoil:point.id};
+                    for(const mesh of equipment.getChildMeshes(false)){
+                        mesh.metadata={...mesh.metadata,fittedHardpoint:point.id};
+                        if(mesh.name==="barrel"||mesh.name==="muzzle-collar")mesh.parent=recoil;
+                    }
+                    if(muzzle)muzzle.parent=recoil;
                 }
             }
         }
