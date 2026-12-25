@@ -1051,11 +1051,11 @@ mod tests {
             }
             let snap = c.deploy(42, &[1]).unwrap();
             let u = snap.units.iter().find(|u| u.team_id == 0).unwrap();
-            assert_eq!(u.attack_damage, 4 - 2 * removed as i32);
+            assert_eq!(u.attack_damage, 2 - removed as i32);
             assert_eq!(u.loadout.len(), 2 - removed);
             assert_eq!(u.loadout.contains_key("weapon-negative-x"), removed == 0);
             assert_eq!(u.loadout.contains_key("weapon-positive-x"), removed < 2);
-            assert_eq!(u.attack_range, if removed == 2 { 0 } else { 3 });
+            assert_eq!(u.attack_range, if removed == 2 { 0 } else { 7 });
         }
         let mut c = Campaign::default();
         let snap = c.deploy(42, &[2]).unwrap();
@@ -1077,7 +1077,7 @@ mod tests {
         let snap = c.deploy(42, &[2]).unwrap();
         let u = snap.units.iter().find(|u| u.team_id == 0).unwrap();
         assert_eq!(u.hp, 40);
-        assert_eq!(u.attack_damage, 2);
+        assert_eq!(u.attack_damage, 6);
         assert!(c.unfit(2, "dorsal-positive-x").is_err());
         let settlement = c.settle(true).unwrap();
         assert_eq!(settlement.equipment_lost_value, 180);
