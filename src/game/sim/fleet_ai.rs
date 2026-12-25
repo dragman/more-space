@@ -82,6 +82,7 @@ pub(super) struct FleetBrain {
     goal: Option<Objective>,
     navigation: DestinationMemory,
     last_scan: Option<u32>,
+    pub(super) has_kill: bool,
 }
 
 // A strategic reference is not a rigid movement pivot. Dispersed fleets
@@ -236,6 +237,7 @@ impl SimState {
                     goal: None,
                     navigation: DestinationMemory::default(),
                     last_scan: None,
+                    has_kill: false,
                 },
             );
         }
@@ -259,6 +261,7 @@ impl SimState {
                     goal: None,
                     navigation: DestinationMemory::default(),
                     last_scan: None,
+                    has_kill: false,
                 },
             );
         }
@@ -442,10 +445,15 @@ impl SimState {
             && (used * 100 >= capacity * preferences.cargo_percent
                 || recovered >= preferences.cargo_value
                 || preferences.loaded_after.is_some_and(|turn| self.turn >= turn));
+        let persistent_hunter = brain.role == Role::Hunter && brain.profile == FleetProfile::Fleet;
+        let objective_complete = if persistent_hunter {
+            brain.has_kill || (used > 0 && used >= capacity) || self.turn >= 60
+        } else {
+            loaded || self.turn >= preferences.search_turns
+        };
         let extracting = brain.goal.is_some_and(|g| g.kind == Goal::Extract)
-            || loaded
-            || health < preferences.extract_health
-            || self.turn >= preferences.search_turns;
+            || objective_complete
+            || health < preferences.extract_health;
         // A cash-strapped captain takes greater risks, but never attacks a
         // visibly superior force purely because of economic pressure.
         let can_hunt = (brain.role == Role::Hunter || brain.pressure >= 0.75)
@@ -1340,6 +1348,17 @@ mod tests {
             }
         }
         assert!(last_progress > 0);
+    }
+
+    #[test]
+    fn live_hunter_persists_until_kill_or_timeout() {
+        for (turn, has_kill, expected_extract) in [(30, false, false), (30, true, true), (60, false, true)] {
+            let (mut sim, mut rng) = fixture(Role::Hunter);
+            sim.turn = turn;
+            sim.rival_fleets.get_mut(&1).unwrap().has_kill = has_kill;
+            sim.plan_rival_turn(&mut rng, 1);
+            assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind == Goal::Extract, expected_extract);
+        }
     }
 
     #[test]

@@ -1767,6 +1767,9 @@ impl SimState {
                             let drop_value =
                                 (real_target.stats.hp_max.max(4) as u32) + rng.gen_range(4..=14);
                             let drop_pos = real_target.pos;
+                            if let Some(brain) = self.rival_fleets.get_mut(&attacker.team_id) {
+                                brain.has_kill = true;
+                            }
                             let loot_id = self.spawn_loot_with_value(drop_pos, drop_value);
                             let node=self.loot.last_mut().unwrap();node.kind=LootKind::Wreck;node.required=LootKind::Wreck.required();
                             events.push(SimEvent::LootDropped {
