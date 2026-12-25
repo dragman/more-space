@@ -4,6 +4,7 @@ import { AbstractMesh, AssetContainer, LoadAssetContainerAsync, Scene, Transform
 import "@babylonjs/loaders/glTF";
 import { KHR_materials_variants } from "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants";
 import { equipment_catalogue } from "../pkg/more_space.js";
+import { weaponMountYaw } from "./weapon-mount-yaw.mjs";
 import { authoredYaw } from "./ship-component-orientation";
 import { componentGlb } from "./ship-component-glb.mjs";
 import { captureComponentPaint, applyComponentPaint } from "./ship-component-materials.mjs";
@@ -143,7 +144,7 @@ export class ShipModels {
                         // The extracted mesh is centred on its authored pivot.
                         pulse.position.y-=source.getBoundingInfo().boundingBox.minimum.y;
                         pulse.rotationQuaternion=null;
-                        pulse.rotation.set(0,yaw*Math.PI/180-models[archetype as Hull].yaw+Math.PI,0);
+                        pulse.rotation.set(0,weaponMountYaw(parent,yaw,Math.PI),0);
                         pulse.isPickable=false;
                         pulse.setEnabled(true);
                         applyComponentPaint([pulse],friendly?"Blue":"Red",scout.paints,()=>source.name);
@@ -156,8 +157,8 @@ export class ShipModels {
                     equipment.parent=parent;
                     equipment.position.copyFrom(Vector3.FromArray(point.position));
                     if(component)equipment.position.subtractInPlace(Vector3.FromArray(component.pivot));
-                    // Procedural weapons point +X. Convert canonical firing yaw into authored model space.
-                    equipment.rotation.y=yaw*Math.PI/180-models[archetype as Hull].yaw-Math.PI/2;
+                    // Procedural weapons point +X. Resolve canonical yaw through the actual parent transform.
+                    equipment.rotation.y=weaponMountYaw(parent,yaw,Math.PI/2);
                     equipment.scaling.setAll(.4);
                     equipment.metadata={hardpointId:point.id,weaponNeutralYaw:equipment.rotation.y,weaponForwardYaw:Math.PI/2,weaponTraverse:Math.PI/6};
                     // Move the barrel assembly and its muzzle together, leaving the mount fixed.
