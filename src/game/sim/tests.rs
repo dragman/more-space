@@ -1365,7 +1365,7 @@ fn fitted_scout_fires_each_weapon_only_into_forward_arc() {
     assert!(events.is_empty());
     sim.units[0].heading = HexHeading::East;
     sim.resolve_combat(&mut rng, &mut events);
-    assert_eq!(events.iter().filter(|e| matches!(e, SimEvent::Attack { attacker_id: 1, base_damage: 2, .. })).count(), 2);
+    assert_eq!(events.iter().filter(|e| matches!(e, SimEvent::Attack { attacker_id: 1, base_damage: 1, .. })).count(), 8);
 }
 
 #[test]
