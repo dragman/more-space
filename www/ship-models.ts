@@ -27,6 +27,15 @@ const models={
 };
 type Hull=keyof typeof models;
 
+// Measured centres of the forward-most barrel face in scout.glb,
+// relative to the extracted component pivots (authored local coordinates).
+function attachPulseMuzzle(mesh:TransformNode,hardpoint:string,mirrored:boolean){
+    const muzzle=new TransformNode(mesh.name+"-muzzle",mesh.getScene());
+    muzzle.parent=mesh;
+    muzzle.position.set(mirrored?-.0136830:.0136831,.0031000,-.3705326);
+    muzzle.metadata={weaponMuzzle:hardpoint};
+}
+
 export class ShipModels {
     private assets=new Map<Hull,{asset:AssetContainer,paints:ReturnType<typeof captureComponentPaint>}>();
     private disposed=false;
@@ -113,6 +122,7 @@ export class ShipModels {
                             stock.parent=pivot;
                             stock.position.setAll(0);
                             pivot.metadata={hardpointId:point.id,weaponNeutralYaw:0,weaponForwardYaw:Math.PI,weaponTraverse:Math.PI/3};
+                            attachPulseMuzzle(stock,point.id,point.stock_component==="equipment-positive-x");
                         }
                     }
                     if(!fitted||useStock)continue;
@@ -138,6 +148,7 @@ export class ShipModels {
                         pulse.setEnabled(true);
                         applyComponentPaint([pulse],friendly?"Blue":"Red",scout.paints,()=>source.name);
                         pulse.metadata={...pulse.metadata,fittedHardpoint:point.id,hardpointId:point.id,weaponNeutralYaw:pulse.rotation.y,weaponForwardYaw:Math.PI,weaponTraverse:Math.PI/3};
+                        attachPulseMuzzle(pulse,point.id,false);
                         continue;
                     }
                     const {root:equipment,functional:muzzle}=buildEquipment(this.scene,"improved_weapon",createSalvageMaterials(this.scene));
