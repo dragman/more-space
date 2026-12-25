@@ -1106,7 +1106,30 @@ function setResolvedTrails(p:Playback){
  canvas.dataset.friendlyTrailCount=String(trails.filter(t=>t.friendly).length);
  canvas.dataset.friendlyTrailSteps=String(trails.filter(t=>t.friendly).reduce((n,t)=>n+t.cells.length-1,0));
 }
+function resetRailgunTraverse(){
+ for(const root of units.values())for(const node of root.getChildTransformNodes(false)){
+  if(typeof node.metadata?.railgunNeutralYaw==="number")node.rotation.y=node.metadata.railgunNeutralYaw;
+ }
+}
+function updateRailgunTraverse(plan:CombatPlan,elapsed:number){
+ resetRailgunTraverse();
+ for(const shot of plan.shots){
+  if(shot.weapon!=="railgun"||shot.attackerId===undefined||!shot.firingHardpoint||!shot.to||elapsed<shot.start-120||elapsed>shot.impact+180)continue;
+  const root=units.get(shot.attackerId);
+  const mount=root?.getChildTransformNodes(false).find(n=>n.metadata?.hardpointId===shot.firingHardpoint&&typeof n.metadata?.railgunNeutralYaw==="number");
+  if(!mount||!mount.parent)continue;
+  const parent=mount.parent as TransformNode;
+  const inverse=parent.computeWorldMatrix(true).clone().invert();
+  const target=Vector3.TransformCoordinates(world(shot.to,.55),inverse).subtract(mount.position);
+  const neutral=mount.metadata.railgunNeutralYaw as number;
+  const desired=Math.atan2(-target.z,target.x);
+  const delta=Math.atan2(Math.sin(desired-neutral),Math.cos(desired-neutral));
+  const weight=Math.min(1,Math.max(0,(elapsed-shot.start+120)/120),Math.max(0,(shot.impact+180-elapsed)/180));
+  mount.rotation.y=neutral+Math.max(-Math.PI/6,Math.min(Math.PI/6,delta))*weight;
+ }
+}
 function finishPlayback(p:Playback){
+ resetRailgunTraverse();
  combatEffects.clear();
  if(p.fade)for(const mesh of [p.fade.common,p.fade.leaving,p.fade.entering])mesh?.dispose(false,true);
  syncSensorGrid();
@@ -1189,8 +1212,10 @@ function tickPlayback(now:number){
    const elapsed=now-p.combatStart;
    const duration=reducedMotion?REDUCED_COMBAT_MS:p.combat.duration;
    const time=reducedMotion?p.combat.duration:elapsed;
+   if(!reducedMotion)updateRailgunTraverse(p.combat,elapsed);
    for(const target of p.combat.targets)if(combatTargetState(p.combat,target,time).destroyed)units.get(target.id)?.setEnabled(false);
    if(elapsed<duration)return;
+   resetRailgunTraverse();
    combatEffects.clear();
   }
   // Reconcile the complete canonical snapshot only after combat playback.
