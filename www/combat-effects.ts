@@ -84,6 +84,7 @@ export class CombatEffects {
             if(b&&s.hit&&after>=0&&after<=(s.destroyed?540:300)){
                 if(s.destroyed||s.weapon==="railgun"){
                     this.burst(b,clamp(after/(s.destroyed?540:300)),i,true);
+                    if(s.destroyed)this.circle(b,30+after*.10,"#ffb36b",Math.max(0,1-after/540)*.8,true);
                 }else{
                     const t=clamp(after/300);
                     this.circle(b,5+10*t,"#60eaff",(1-t)*.65,true);
