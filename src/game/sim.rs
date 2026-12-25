@@ -1753,6 +1753,7 @@ impl SimState {
                         equipment::ModuleKind::ImprovedWeapon => WeaponType::Railgun,
                         _ => unreachable!("fitted weapon must be a weapon module"),
                     },
+                    firing_hardpoint: Some(mount.socket.to_owned()),
                     weapon_range: range,
                     base_damage,
                     hit,
