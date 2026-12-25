@@ -41,7 +41,7 @@ export function buildCombatPlan(events:readonly Event[],units:readonly CombatUni
             const targetVisible=target?.team_id===0||visible.has(e.target_pos.id);
             if(!sourceVisible&&!targetVisible)continue;
             // Never expose a hidden endpoint (including its ID or direction).
-            const start=Math.min(shots.length*36,180);
+            const start=shots.length*36;
             last={from:sourceVisible?e.attacker_pos:undefined,to:targetVisible?e.target_pos:undefined,
                 targetId:targetVisible?e.target_id:undefined,weapon:e.weapon_type,hit:targetVisible&&e.hit,
                 damage:targetVisible?e.damage:0,start,impact:start+SHOT_TRAVEL_MS,destroyed:false};
@@ -51,6 +51,14 @@ export function buildCombatPlan(events:readonly Event[],units:readonly CombatUni
             }
         }else if(e.type==="unit_destroyed"&&"unit_id" in e){
             if(last?.targetId===e.unit_id)last.destroyed=true;
+        }
+    }
+    // Compress the launch sequence uniformly rather than collapsing late shots.
+    const launchSpan=shots.at(-1)?.start??0;
+    if(launchSpan>180){
+        for(const shot of shots){
+            shot.start=shot.start*180/launchSpan;
+            shot.impact=shot.start+SHOT_TRAVEL_MS;
         }
     }
     return {shots,targets:[...targets.values()],duration:shots.length?shots.at(-1)!.impact+COMBAT_TAIL_MS:0};
