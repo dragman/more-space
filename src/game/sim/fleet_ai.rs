@@ -1351,6 +1351,17 @@ mod tests {
     }
 
     #[test]
+    fn live_hunter_persists_until_kill_or_timeout() {
+        for (turn, has_kill, expected_extract) in [(30, false, false), (30, true, true), (60, false, true)] {
+            let (mut sim, mut rng) = fixture(Role::Hunter);
+            sim.turn = turn;
+            sim.rival_fleets.get_mut(&1).unwrap().has_kill = has_kill;
+            sim.plan_rival_turn(&mut rng, 1);
+            assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind == Goal::Extract, expected_extract);
+        }
+    }
+
+    #[test]
     fn extracting_fleet_routes_towards_exit_even_with_contact() {
         let (mut sim, mut rng) = fixture(Role::Scavenger);
         sim.turn = 30;
