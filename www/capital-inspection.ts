@@ -1,6 +1,6 @@
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
-import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Mesh, Matrix, MeshBuilder, PointerEventTypes, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Mesh, Matrix, MeshBuilder, PointerEventTypes, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3, VertexData } from "@babylonjs/core";
 import { weapon_envelope, equipment_catalogue } from "../pkg/more_space.js";
 import { ShipModels, type VisualLoadout } from "./ship-models";
 
@@ -219,7 +219,7 @@ export class CapitalInspection {
         const radius=Math.ceil(Math.max(0,...modules.map(([,kind])=>this.weaponCatalogue.modules.find(m=>m.kind===kind)?.weapon_statistics?.maximum_range??0)));
         const targets:number[][]=[];
         for(let q=-radius;q<=radius;q++)for(let r=-radius;r<=radius;r++){
-            if((q||r)&&Math.abs(q+r)<=radius)targets.push([q,r]);
+            if(Math.abs(q+r)<=radius)targets.push([q,r]);
         }
         const query=(fittings:string[][]):number[]=>{
             const reply=JSON.parse(weapon_envelope(JSON.stringify({ships:[{archetype:ship.archetype,modules:fittings,origin:[0,0],heading:"east"}],targets})));
@@ -232,25 +232,36 @@ export class CapitalInspection {
         overlay.position.copyFrom(root.position);overlay.position.y-=.55;
         // Preview-only scale: one reference cell is 1.25 inspection scene units.
         const spacing=1.25;
-        const materials=new Map<string,StandardMaterial>();
+        // Interpolate canonical damage samples on the triangular lattice of hex centres.
+        const positions:number[]=[],colors:number[]=[],indices:number[]=[];
+        const samples=new Map<string,number>();
         targets.forEach(([q,r],i)=>{
-            const damage=combined[i];if(!(damage>0))return;
-            const highlight=(selected[i]??0)>0;
-            const level=Math.min(8,Math.ceil(damage*2));
-            const id=level+":"+highlight;
-            let material=materials.get(id);
-            if(!material){
-                material=new StandardMaterial("weapon-envelope-"+id,this.scene);
-                material.disableLighting=true;material.emissiveColor=highlight?new Color3(1,.72,.2):new Color3(.15,.75,1);
-                material.alpha=.10+level*.065;material.backFaceCulling=false;
-                materials.set(id,material);this.envelopeMaterials.push(material);
-            }
-            const tile=MeshBuilder.CreateCylinder("weapon-envelope-cell",{diameter:spacing*1.08,height:.012,tessellation:6},this.scene);
-            tile.parent=overlay;tile.isPickable=false;tile.material=material;
-            // Query faces east (+X); rotate the display into the model nose (+Z).
-            tile.position.set(-r*Math.sqrt(3)*spacing/2,0,(q+r/2)*spacing);
-            tile.rotation.y=Math.PI/2;
+            samples.set(q+":"+r,i);
+            const damage=combined[i]??0;
+            const highlight=damage>0?Math.min(1,(selected[i]??0)/damage):0;
+            positions.push(-r*Math.sqrt(3)*spacing/2,0,(q+r/2)*spacing);
+            colors.push(1,.06+.24*highlight,.04,Math.min(.68,damage*.16));
         });
+        const triangle=(a:number|undefined,b:number|undefined,c:number|undefined)=>{
+            if(a===undefined||b===undefined||c===undefined)return;
+            if([a,b,c].some(i=>(combined[i]??0)>0))indices.push(a,b,c);
+        };
+        targets.forEach(([q,r],i)=>{
+            const east=samples.get((q+1)+":"+r);
+            const north=samples.get(q+":"+(r+1));
+            triangle(i,east,north);
+            triangle(east,samples.get((q+1)+":"+(r+1)),north);
+        });
+        if(indices.length){
+            const mesh=new Mesh("weapon-envelope-surface",this.scene);
+            const data=new VertexData();data.positions=positions;data.indices=indices;data.colors=colors;
+            data.applyToMesh(mesh);
+            mesh.parent=overlay;mesh.isPickable=false;mesh.hasVertexAlpha=true;
+            const material=new StandardMaterial("weapon-envelope-red",this.scene);
+            material.disableLighting=true;material.emissiveColor=Color3.White();
+            material.backFaceCulling=false;material.transparencyMode=2;
+            mesh.material=material;this.envelopeMaterials.push(material);
+        }
         const mount=this.weaponCatalogue.hardpoints[ship.archetype]?.find(p=>p.key===this.selectedMount);
         if(mount?.firing_yaw_degrees!=null){
             const yaw=mount.firing_yaw_degrees*Math.PI/180;
