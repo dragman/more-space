@@ -252,7 +252,10 @@ impl Unit {
     fn weapon_profile(&self) -> WeaponProfile {
         let mut profile = self.stats.weapon.profile();
         profile.damage = self.stats.weapon_damage;
-        if profile.damage <= 0 { profile.range = 0; }
+        profile.range = if profile.damage <= 0 { 0 } else {
+            equipment::fitted_weapons(self.archetype,self.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
+                .map(|mount|mount.statistics.maximum_range.ceil() as u32).max().unwrap_or(0)
+        };
         profile
     }
 }
