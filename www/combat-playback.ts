@@ -17,7 +17,10 @@ export type CombatShot={
 export type CombatTarget={id:number;pos:CellRef;hp:number;maxHp:number;friendly:boolean};
 export type CombatPlan={shots:CombatShot[];targets:CombatTarget[];duration:number};
 export const SHOT_TRAVEL_MS=220;
-export const COMBAT_TAIL_MS=540;
+export const COMBAT_TAIL_MS=900;
+export const MAX_LAUNCH_SPAN_MS=1300;
+export const PULSE_CADENCE_MS=140;
+export const RAILGUN_CADENCE_MS=280;
 export const REDUCED_COMBAT_MS=320;
 
 export function combatPositions<T extends CombatUnit>(previous:readonly T[],events:readonly Event[]):T[]{
@@ -33,6 +36,7 @@ export function buildCombatPlan(events:readonly Event[],units:readonly CombatUni
     const byId=new Map(units.map(u=>[u.id,u]));
     const shots:CombatShot[]=[],targets=new Map<number,CombatTarget>();
     let last:CombatShot|undefined;
+    let nextLaunch=0;
     for(const e of events){
         if(e.type==="attack"&&"attacker_pos" in e){
             last=undefined;
@@ -41,7 +45,8 @@ export function buildCombatPlan(events:readonly Event[],units:readonly CombatUni
             const targetVisible=target?.team_id===0||visible.has(e.target_pos.id);
             if(!sourceVisible&&!targetVisible)continue;
             // Never expose a hidden endpoint (including its ID or direction).
-            const start=shots.length*36;
+            const start=nextLaunch;
+            nextLaunch+=e.weapon_type==="pulse_laser"?PULSE_CADENCE_MS:RAILGUN_CADENCE_MS;
             last={from:sourceVisible?e.attacker_pos:undefined,to:targetVisible?e.target_pos:undefined,
                 targetId:targetVisible?e.target_id:undefined,weapon:e.weapon_type,hit:targetVisible&&e.hit,
                 damage:targetVisible?e.damage:0,start,impact:start+SHOT_TRAVEL_MS,destroyed:false};
@@ -55,9 +60,9 @@ export function buildCombatPlan(events:readonly Event[],units:readonly CombatUni
     }
     // Compress the launch sequence uniformly rather than collapsing late shots.
     const launchSpan=shots.at(-1)?.start??0;
-    if(launchSpan>180){
+    if(launchSpan>MAX_LAUNCH_SPAN_MS){
         for(const shot of shots){
-            shot.start=shot.start*180/launchSpan;
+            shot.start=shot.start*MAX_LAUNCH_SPAN_MS/launchSpan;
             shot.impact=shot.start+SHOT_TRAVEL_MS;
         }
     }
