@@ -113,7 +113,8 @@ export class ShipModels {
                     const yaw=catalogue.hardpoints[archetype]?.find(p=>p.key===point.id)?.firing_yaw_degrees??0;
                     const scout=this.assets.get("scout");
                     const source=scout?.asset.meshes.find(m=>m.name==="equipment-negative-x");
-                    if(fitted.kind==="stock_weapon"&&source&&scout){
+                    if(fitted.kind==="stock_weapon"){
+                        if(!source||!scout)throw new Error("Missing authored pulse laser asset");
                         const pulse=source.clone(root.name+"-"+point.id+"-pulse",parent,true);
                         if(!pulse)throw new Error("Unable to clone authored pulse laser");
                         pulse.position.copyFrom(Vector3.FromArray(point.position));
@@ -128,7 +129,7 @@ export class ShipModels {
                         pulse.metadata={...pulse.metadata,fittedHardpoint:point.id};
                         continue;
                     }
-                    const equipment=buildEquipment(this.scene,fitted.kind==="improved_weapon"?"improved_weapon":"stock_weapon",createSalvageMaterials(this.scene)).root;
+                    const equipment=buildEquipment(this.scene,"improved_weapon",createSalvageMaterials(this.scene)).root;
                     equipment.parent=parent;
                     equipment.position.copyFrom(Vector3.FromArray(point.position));
                     if(component)equipment.position.subtractInPlace(Vector3.FromArray(component.pivot));
