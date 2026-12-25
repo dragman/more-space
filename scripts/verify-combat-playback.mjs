@@ -5,7 +5,7 @@ const source=fs.readFileSync(new URL("../www/combat-playback.ts",import.meta.url
 const compile=s=>ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const url=s=>"data:text/javascript;base64,"+Buffer.from(s).toString("base64");
 const playbackUrl=url(compile(source));
-const {combatPositions,buildCombatPlan,combatTargetState,SHOT_TRAVEL_MS,COMBAT_TAIL_MS}=await import(playbackUrl);
+const {combatPositions,buildCombatPlan,combatTargetState,SHOT_TRAVEL_MS,RAILGUN_TRAVEL_MS,COMBAT_TAIL_MS}=await import(playbackUrl);
 const cell=(q,r)=>({id:q+","+r,q,r});
 const own=cell(0,0),moved=cell(1,0),enemy=cell(2,0),unknown=cell(8,0),unknown2=cell(9,0);
 const units=[
@@ -35,6 +35,8 @@ assert.equal(p.shots.length,5);
 assert.equal(p.shots[0].from,moved);
 assert.equal(p.shots[0].to,enemy);
 assert.equal(p.shots[1].hit,false);
+assert.equal(p.shots[1].impact-p.shots[1].start,RAILGUN_TRAVEL_MS);
+assert.ok(p.shots.every((s,i)=>i===0||s.impact>=p.shots[i-1].impact));
 assert.equal(p.shots[1].start-p.shots[0].start,140);
 assert.equal(p.shots[2].start-p.shots[1].start,280);
 assert.equal(p.shots[2].from,undefined);
