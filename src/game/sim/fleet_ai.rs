@@ -453,6 +453,7 @@ impl SimState {
         let can_hunt = (brain.role == Role::Hunter || brain.pressure >= 0.75)
             && !extracting
             && health >= 0.8 - brain.pressure * 0.1
+            && !contacts.is_empty()
             && own_power > 0.0
             && own_power >= enemy_power * (preferences.hunt_ratio - brain.pressure * 0.40);
         // Once committed to extraction, make progress towards a viable exit.
@@ -894,6 +895,13 @@ mod tests {
         assert!((strength(&u)-expected).abs()<1e-9);
         u.fitted_modules.clear();
         assert_eq!(strength(&u),0.0);
+    }
+
+    #[test]
+    fn armed_hunter_without_contacts_does_not_engage() {
+        let (mut sim,mut rng)=fixture(Role::Hunter);
+        sim.plan_rival_turn(&mut rng,1);
+        assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind,Goal::Search);
     }
 
     #[test]
