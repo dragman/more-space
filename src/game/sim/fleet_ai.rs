@@ -216,7 +216,9 @@ fn prefer_independent_firing_plan(rigid:Option<f64>,independent:Option<f64>)->bo
 }
 
 fn strength(u: &Unit) -> f64 {
-    (u.hp.max(0) as f64 / u.stats.hp_max.max(1) as f64) * u.weapon_profile().damage.max(1) as f64
+    let damage: f64 = equipment::fitted_weapons(u.archetype,u.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
+        .map(|mount| f64::from(mount.damage) * f64::from(mount.statistics.shots_per_turn) * mount.statistics.optimal_accuracy).sum();
+    (u.hp.max(0) as f64 / u.stats.hp_max.max(1) as f64) * damage
 }
 
 impl SimState {
@@ -451,7 +453,8 @@ impl SimState {
         let can_hunt = (brain.role == Role::Hunter || brain.pressure >= 0.75)
             && !extracting
             && health >= 0.8 - brain.pressure * 0.1
-            && enemy_power > 0.0
+            && !contacts.is_empty()
+            && own_power > 0.0
             && own_power >= enemy_power * (preferences.hunt_ratio - brain.pressure * 0.40);
         // Once committed to extraction, make progress towards a viable exit.
         // Repeatedly fleeing merely potential weapon range can otherwise cancel
@@ -883,6 +886,46 @@ mod tests {
     }
 
     #[test]
+    fn fleet_strength_uses_fitted_weapons_not_legacy_damage() {
+        let (sim,_)=fixture(Role::Hunter);
+        let mut u=armed_threat_scout(&sim);
+        let expected=2.0*2.0*0.68;
+        assert!((strength(&u)-expected).abs()<1e-9);
+        u.stats.weapon_damage=100;
+        assert!((strength(&u)-expected).abs()<1e-9);
+        u.fitted_modules.clear();
+        assert_eq!(strength(&u),0.0);
+    }
+
+    #[test]
+    fn armed_hunter_without_contacts_does_not_engage() {
+        let (mut sim,mut rng)=fixture(Role::Hunter);
+        sim.plan_rival_turn(&mut rng,1);
+        assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind,Goal::Search);
+    }
+
+    #[test]
+    fn hunters_require_offensive_power_but_targets_do_not() {
+        for (armed_hunter, armed_target) in [(true,false),(false,true),(false,false)] {
+            let (mut sim,mut rng)=fixture(Role::Hunter);
+            sim.units[0].pos=c(3,0);
+            if !armed_target {
+                sim.units[0].fitted_modules.clear();
+                sim.units[0].stats.weapon_damage=0;
+                sim.units[0].stats.movement_range=0;
+            }
+            if !armed_hunter {
+                for unit in sim.units.iter_mut().filter(|u|u.team_id==1) {
+                    unit.fitted_modules.clear();
+                    unit.stats.weapon_damage=0;
+                }
+            }
+            sim.plan_rival_turn(&mut rng,1);
+            assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind==Goal::Engage,armed_hunter);
+        }
+    }
+
+    #[test]
     fn stationary_threat_respects_weapon_arcs_and_range() {
         let (sim,_)=fixture(Role::Hunter);
         let mut u=armed_threat_scout(&sim);
@@ -1143,7 +1186,9 @@ mod tests {
         let mut escort = unit_stats_for(AiArchetype::Dreadnaught, 4);
         escort.weapon_damage = 15;
         sim.spawn_unit(0, AiArchetype::Dreadnaught, c(3, 1), escort);
-        sim.units.last_mut().unwrap().fitted_modules = vec![("dorsal-positive-x".into(), ModuleCargo{kind:equipment::ModuleKind::ImprovedWeapon,integrity:100,owned_id:None})];
+        sim.units.last_mut().unwrap().fitted_modules = equipment::hardpoints(AiArchetype::Dreadnaught).iter()
+            .filter(|point|point.slot==equipment::Slot::Weapon).map(|point|(point.key.to_string(),
+                ModuleCargo{kind:equipment::ModuleKind::ImprovedWeapon,integrity:100,owned_id:None})).collect();
         sim.plan_rival_turn(&mut rng, 1);
         assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Evade);
     }
@@ -1161,8 +1206,10 @@ mod tests {
         assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Engage);
         let (mut sim, mut rng) = fixture(Role::Hunter);
         sim.units[0].pos = c(3, 0);
-        sim.units[0].stats.weapon = WeaponType::Railgun;
-        sim.units[0].stats.weapon_damage = 15;
+        sim.units[0].archetype = AiArchetype::Dreadnaught;
+        sim.units[0].fitted_modules = equipment::hardpoints(AiArchetype::Dreadnaught).iter()
+            .filter(|point|point.slot==equipment::Slot::Weapon).map(|point|(point.key.to_string(),
+                ModuleCargo{kind:equipment::ModuleKind::ImprovedWeapon,integrity:100,owned_id:None})).collect();
         sim.plan_rival_turn(&mut rng, 1);
         assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Evade);
         let (mut sim, mut rng) = fixture(Role::Hunter);
