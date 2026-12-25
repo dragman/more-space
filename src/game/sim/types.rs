@@ -301,6 +301,10 @@ pub enum SimEvent {
         attacker_heading: HexHeading,
         target_pos: CellRef,
         weapon_type: WeaponType,
+        #[serde(default)]
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        firing_hardpoint: Option<String>,
         weapon_range: u32,
         base_damage: i32,
         hit: bool,
