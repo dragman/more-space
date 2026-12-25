@@ -4,7 +4,7 @@ import { AbstractMesh, AssetContainer, LoadAssetContainerAsync, Scene, Transform
 import "@babylonjs/loaders/glTF";
 import { KHR_materials_variants } from "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants";
 import { equipment_catalogue } from "../pkg/more_space.js";
-import { weaponMountYaw } from "./weapon-mount-yaw.mjs";
+import { weaponMountYaw, weaponSurfaceRotation } from "./weapon-mount-yaw.mjs";
 import { authoredYaw } from "./ship-component-orientation";
 import { componentGlb } from "./ship-component-glb.mjs";
 import { captureComponentPaint, applyComponentPaint } from "./ship-component-materials.mjs";
@@ -129,7 +129,8 @@ export class ShipModels {
                     if(!fitted||useStock)continue;
                 }
                 if(fitted && point.slot==="weapon"){
-                    const parent=point.parent_component?meshes.find(m=>m.name===prefix+point.parent_component):visual;
+                    const stockParent=point.stock_component?meshes.find(m=>m.name===prefix+point.stock_component)?.parent:undefined;
+                    const parent=point.parent_component?meshes.find(m=>m.name===prefix+point.parent_component):(stockParent instanceof TransformNode?stockParent:visual);
                     if(!parent)throw new Error("Missing hardpoint parent");
                     const component=ship.components.find(c=>c.id===point.parent_component);
                     const yaw=catalogue.hardpoints[archetype]?.find(p=>p.key===point.id)?.firing_yaw_degrees??0;
@@ -154,11 +155,13 @@ export class ShipModels {
                     }
                     const {root:equipment,functional:muzzle}=buildEquipment(this.scene,"improved_weapon",createSalvageMaterials(this.scene));
                     if(muzzle)muzzle.metadata={weaponMuzzle:point.id};
-                    equipment.parent=parent;
-                    equipment.position.copyFrom(Vector3.FromArray(point.position));
-                    if(component)equipment.position.subtractInPlace(Vector3.FromArray(component.pivot));
-                    // Procedural weapons point +X. Resolve canonical yaw through the actual parent transform.
-                    equipment.rotation.y=weaponMountYaw(parent,yaw,Math.PI/2);
+                    const surface=new TransformNode(root.name+"-"+point.id+"-surface",this.scene);
+                    surface.parent=parent;
+                    surface.position.copyFrom(Vector3.FromArray(point.position));
+                    if(component)surface.position.subtractInPlace(Vector3.FromArray(component.pivot));
+                    surface.rotationQuaternion=weaponSurfaceRotation(parent,yaw,point.normal);
+                    equipment.parent=surface;
+                    equipment.rotation.y=0;
                     equipment.scaling.setAll(.4);
                     equipment.metadata={hardpointId:point.id,weaponNeutralYaw:equipment.rotation.y,weaponForwardYaw:Math.PI/2,weaponTraverse:Math.PI/6};
                     // Move the barrel assembly and its muzzle together, leaving the mount fixed.
