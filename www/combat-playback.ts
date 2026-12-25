@@ -11,7 +11,7 @@ type Destroyed=Extract<SimEvent,{type:"unit_destroyed"}>;
 type Event={type:string}|Attack|Move|Destroyed;
 export type CombatUnit={id:number;team_id:number;hp:number;hp_max:number;pos:CellRef;heading:HexHeading};
 export type CombatShot={
-    from?:CellRef;to?:CellRef;targetId?:number;weapon:WeaponType;
+    from?:CellRef;to?:CellRef;targetId?:number;attackerId?:number;firingHardpoint?:string;weapon:WeaponType;
     hit:boolean;damage:number;start:number;impact:number;destroyed:boolean;
 };
 export type CombatTarget={id:number;pos:CellRef;hp:number;maxHp:number;friendly:boolean};
@@ -49,6 +49,7 @@ export function buildCombatPlan(events:readonly Event[],units:readonly CombatUni
             const start=nextLaunch;
             nextLaunch+=e.weapon_type==="pulse_laser"?PULSE_CADENCE_MS:RAILGUN_CADENCE_MS;
             last={from:sourceVisible?e.attacker_pos:undefined,to:targetVisible?e.target_pos:undefined,
+                attackerId:sourceVisible?e.attacker_id:undefined,firingHardpoint:sourceVisible?e.firing_hardpoint:undefined,
                 targetId:targetVisible?e.target_id:undefined,weapon:e.weapon_type,hit:targetVisible&&e.hit,
                 damage:targetVisible?e.damage:0,start,impact:start+SHOT_TRAVEL_MS,destroyed:false};
             shots.push(last);
