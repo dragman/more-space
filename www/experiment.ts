@@ -987,12 +987,29 @@ canvas.addEventListener("pointerup",e=>{
  }).map(u=>u.id);
  selectMembers(ids);
 },{capture:true,signal});
-canvas.addEventListener("pointercancel",()=>{boxStart=undefined;selectionBox.hidden=true;},{signal});
+function cancelMapPointer(id:number){
+ pointers.delete(id);
+ if(down?.id===id)down=undefined;
+ if(boxStart?.id===id){boxStart=undefined;selectionBox.hidden=true;}
+ if(!pointers.size)multiTouch=false;
+}
+function resetMapPointers(){
+ pointers.clear();down=undefined;multiTouch=false;boxStart=undefined;selectionBox.hidden=true;
+}
+canvas.style.userSelect="none";
+canvas.addEventListener("dragstart",e=>e.preventDefault(),{signal});
+canvas.addEventListener("lostpointercapture",e=>cancelMapPointer(e.pointerId),{signal});
+window.addEventListener("pointercancel",e=>cancelMapPointer(e.pointerId),{capture:true,signal});
+window.addEventListener("pointerup",e=>{
+ if(!e.composedPath().includes(canvas))cancelMapPointer(e.pointerId);
+},{capture:true,signal});
+window.addEventListener("blur",resetMapPointers,{signal});
+document.addEventListener("visibilitychange",resetMapPointers,{signal});
 canvas.addEventListener("pointerdown",e=>{
  pointers.add(e.pointerId);if(playback){down=undefined;return;}if(pointers.size>1){multiTouch=true;down=undefined;return;}
  down={x:e.clientX,y:e.clientY,id:e.pointerId};
 },{signal});
-canvas.addEventListener("pointercancel",e=>{pointers.delete(e.pointerId);down=undefined;if(!pointers.size)multiTouch=false;},{signal});
+
 canvas.addEventListener("contextmenu",e=>e.preventDefault(),{signal});
 // Use Babylon's own pointer recognition for all camera gestures.
 const mapPoint=(x:number,y:number)=>{
