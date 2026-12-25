@@ -202,7 +202,8 @@ for (const [name, ship] of Object.entries(manifest.ships)) {
 
  // Load generated components with the actual Babylon glTF loader, not a
  // second hand-written conversion. NullEngine checks geometry and materials.
-const {NullEngine,Scene,LoadAssetContainerAsync,Vector3}=await import("@babylonjs/core");
+const {weaponMountYaw}=await import("../www/weapon-mount-yaw.mjs");
+const {NullEngine,Scene,LoadAssetContainerAsync,Vector3,TransformNode}=await import("@babylonjs/core");
 await import("@babylonjs/loaders/glTF/index.js");
 const {KHR_materials_variants}=await import("@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants.js");
 const engine=new NullEngine();
@@ -222,6 +223,26 @@ try {
    }
    const root=asset.rootNodes.find(n=>KHR_materials_variants.GetAvailableVariants(n).includes("Red"));
    assert.ok(root,name+" missing faction variants");
+   if(name==="dreadnought"){
+    const visual=new TransformNode("test-visual",scene);
+    visual.rotation.y=Math.PI;
+    root.parent=visual;
+    const chassis=asset.meshes.find(m=>m.name==="chassis");
+    for(const point of ship.hardpoints.filter(p=>p.slot==="weapon")){
+     const component=ship.components.find(c=>c.id===point.parent_component);
+     const socket=Vector3.TransformCoordinates(Vector3.FromArray(point.position).subtract(Vector3.FromArray(component.pivot)),chassis.computeWorldMatrix(true));
+     const yaw=point.id.endsWith("positive-x")?-90:90;
+     for(const forward of [Math.PI,Math.PI/2]){
+      const mount=new TransformNode("test-mount",scene);mount.parent=chassis;
+      mount.rotation.y=weaponMountYaw(chassis,yaw,forward);
+      const direction=Vector3.TransformNormal(new Vector3(Math.sin(forward),0,Math.cos(forward)),mount.computeWorldMatrix(true)).normalize();
+      assert.ok(direction.x*socket.x>0,point.id+" must fire outwards");
+      assert.ok(Math.abs(direction.x-Math.sin(yaw*Math.PI/180))<1e-5,point.id+" canonical yaw");
+      mount.dispose();
+     }
+    }
+    root.parent=null;visual.dispose();
+   }
    const blue=ship.components.map(c=>asset.meshes.find(m=>m.name===c.id).material);
    KHR_materials_variants.SelectVariant(root,"Red");
    for(const [i,c] of ship.components.entries()){
