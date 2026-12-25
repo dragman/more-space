@@ -163,7 +163,7 @@ pub(crate) fn weapon_envelope_json(request: &str) -> Result<serde_json::Value, &
     #[derive(serde::Deserialize)]
     struct Request {
         ships: Vec<Pose>,
-        targets: Vec<(i32, i32)>,
+        targets: Vec<(f64, f64)>,
     }
     let request: Request = serde_json::from_str(request).map_err(|_| "invalid weapon envelope request")?;
     fn coord((q,r): (i32,i32)) -> Result<CubeCoord, &'static str> {
@@ -172,7 +172,8 @@ pub(crate) fn weapon_envelope_json(request: &str) -> Result<serde_json::Value, &
         }
         Ok(CubeCoord::new(q,-q-r,r))
     }
-    let targets = request.targets.into_iter().map(coord).collect::<Result<Vec<_>,_>>()?;
+    let targets=request.targets;
+    if targets.iter().any(|&(q,r)| !q.is_finite() || !r.is_finite() || q.abs()>1_000_000.0 || r.abs()>1_000_000.0) {return Err("coordinate out of bounds");}
     let mut damage = vec![0.0; targets.len()];
     for ship in request.ships {
         let hull = match ship.archetype.as_str() {
@@ -189,7 +190,7 @@ pub(crate) fn weapon_envelope_json(request: &str) -> Result<serde_json::Value, &
         let fitted: Vec<_> = equipment::fitted_weapons(hull, ship.modules.iter()
             .map(|(key,kind)| (key.as_str(), *kind))).collect();
         for (target, total) in targets.iter().zip(damage.iter_mut()) {
-                *total += fitted.iter().map(|mount| mount.expected_damage(&origin,ship.heading,target)).sum::<f64>();
+                *total += fitted.iter().map(|mount| mount.offset_accuracy(target.0-f64::from(origin.x),target.1-f64::from(origin.z),ship.heading)*f64::from(mount.damage)*f64::from(mount.statistics.shots_per_turn)).sum::<f64>();
         }
     }
     Ok(serde_json::json!(damage))
@@ -212,6 +213,10 @@ fn weapon_envelope_combines_fittings_and_respects_heading() {
     assert!((result[0].as_f64().unwrap()-5.44).abs()<1e-12);
     assert_eq!(result[1].as_f64(),Some(0.0));
     assert_eq!(result[2].as_f64(),Some(0.0));
+    let mut fractional=request;
+    fractional["targets"]=serde_json::json!([[2.5,0.0]]);
+    let result=weapon_envelope_json(&fractional.to_string()).unwrap();
+    assert!((result[0].as_f64().unwrap()-2.72).abs()<1e-12);
 }
 
 #[derive(Debug, Clone)]
