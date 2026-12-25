@@ -1,4 +1,4 @@
-import {combatTargetState, type CombatPlan} from "./combat-playback";
+import {combatTargetState, type CombatPlan, type CombatShot} from "./combat-playback";
 import type {CellRef} from "./bindings/CellRef";
 
 type Point={x:number;y:number};
@@ -46,7 +46,7 @@ export class CombatEffects {
         const c=this.ctx;c.globalAlpha=alpha;c.font="700 "+size+"px system-ui, sans-serif";c.textAlign="center";
         c.strokeStyle="#070d18";c.lineWidth=3;c.lineJoin="round";c.strokeText(value,p.x,p.y);c.fillStyle=colour;c.fillText(value,p.x,p.y);
     }
-    draw(plan:CombatPlan,elapsed:number,reduced:boolean,project:(p:CellRef)=>Point|undefined){
+    draw(plan:CombatPlan,elapsed:number,reduced:boolean,project:(p:CellRef)=>Point|undefined,projectMuzzle?:(shot:CombatShot)=>Point|undefined){
         this.layer.hidden=false;
         const w=this.layer.clientWidth,h=this.layer.clientHeight;if(!w||!h)return;
         const dpr=Math.min(2,window.devicePixelRatio||1),width=Math.round(w*dpr),height=Math.round(h*dpr);
@@ -55,7 +55,7 @@ export class CombatEffects {
         const time=reduced?plan.duration:elapsed;
         if(!reduced)for(const [i,s] of plan.shots.entries()){
             if(time<s.start)continue;
-            const a=s.from&&project(s.from),b=s.to&&project(s.to);
+            const a=s.from&&(projectMuzzle?.(s)??project(s.from)),b=s.to&&project(s.to);
             const f=clamp((time-s.start)/(s.impact-s.start)),after=time-s.impact;
             if(a&&after<0){
                 if(s.weapon==="railgun"){
