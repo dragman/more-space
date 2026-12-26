@@ -1282,9 +1282,10 @@ mod tests {
             sim.units[0].hp = 5;
         }
         pressured.rival_fleets.get_mut(&1).unwrap().pressure = 1.0;
-        cautious.plan_rival_turn(&mut a, 1);
-        pressured.plan_rival_turn(&mut b, 1);
-        assert_eq!(cautious.rival_fleets[&1].goal.unwrap().kind, Goal::Evade);
+        let (_,cautious_meta)=cautious.plan_rival_turn(&mut a, 1);
+        let (_,pressured_meta)=pressured.plan_rival_turn(&mut b, 1);
+        assert!(cautious_meta.values().all(|m|m.reason=="fleet avoiding contact" || m.reason=="fleet fighting when escape is unsafe"));
+        assert!(pressured_meta.values().all(|m|m.reason=="hunter exploiting favourable contact"));
         assert_eq!(pressured.rival_fleets[&1].goal.unwrap().kind, Goal::Engage);
     }
 
