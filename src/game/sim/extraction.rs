@@ -197,7 +197,7 @@ impl SimState {
                 for id in group {exited.push((id,zone.expect("ready zone")));}
             }
         }
-        for (unit,intensity) in emissions { self.observe_energy(&unit,intensity,0.25); }
+        for (unit,intensity) in emissions { self.observe_energy(&unit,intensity,0.50,0.0); }
         // One detection roll per emitting team and zone, based on nearest
         // observer. Only a zone-level clue is emitted; no ship ID or progress.
         for (source,zone) in signatures {

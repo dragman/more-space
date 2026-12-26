@@ -1606,7 +1606,7 @@ impl SimState {
     }
 
     // Emissions are observed independently of mass, only by teams within sensor reach.
-    fn observe_energy(&mut self, source: &Unit, intensity: f64, retention: f64) {
+    fn observe_energy(&mut self, source: &Unit, intensity: f64, retention: f64, minimum_scale: f64) {
         if self.environment.is_none() { return; }
         let Some(idx) = self.grid.cell_index(pack_id(source.pos.x, source.pos.z)) else { return; };
         for team_id in self.teams.iter().map(|team| team.view.id) {
@@ -1615,16 +1615,16 @@ impl SimState {
                 .filter(|u| u.team_id == team_id && u.hp > 0)
                 .filter_map(|u| {
                     let distance = self.sensor_distance(&u.pos, &source.pos);
-                    let scale = f64::from(u.stats.scan_range).max(1.0);
-                    let received = intensity / (1.0 + (distance / scale).powi(2));
+                    let scale = f64::from(u.stats.scan_range).max(1.0).max(minimum_scale);
+                    let received = received_energy(intensity, distance, scale);
                     Some(received)
                 })
                 .fold(0.0_f64, f64::max);
             if received < 0.05 { continue; }
-            let confidence = (received / (1.0 + received)).min(0.95);
             let belief = &mut self.knowledge[team_id as usize].beliefs[idx];
             let previous = belief.energy.as_ref().filter(|e| e.observation.observed_turn == self.turn);
             let intensity = received + previous.map_or(0.0, |e| e.intensity);
+            let confidence = (intensity / (1.0 + intensity)).min(0.95);
             belief.energy = Some(EnergyBelief {
                 observation: Observation { confidence, observed_turn: self.turn },
                 intensity,
@@ -1634,7 +1634,7 @@ impl SimState {
     }
 
     fn reveal_active_scan(&mut self, scanner: &Unit, events: &mut Vec<SimEvent>) {
-        self.observe_energy(scanner, 8.0, 0.0);
+        self.observe_energy(scanner, 8.0, 0.10, 0.0);
         let center_id = pack_id(scanner.pos.x, scanner.pos.z);
         for team_id in self.teams.iter().map(|team| team.view.id) {
             if team_id == scanner.team_id || (self.environment.is_some()
@@ -1841,7 +1841,7 @@ impl SimState {
                 })
                 .map(|unit| (unit.id, unit.pos));
             if let Some((target_id, target_pos)) = target {
-                self.observe_energy(&attacker, f64::from(base_damage), 0.0);
+                self.observe_energy(&attacker, f64::from(base_damage), 0.25, 48.0);
                 let hit = rng.gen_bool(accuracy_at(&target_pos));
                 let damage = if hit { base_damage } else { 0 };
                 events.push(SimEvent::Attack {
@@ -2141,6 +2141,18 @@ impl SimState {
     }
 }
 
+
+fn received_energy(intensity: f64, distance: f64, scale: f64) -> f64 {
+    intensity / (1.0 + (distance / scale).powi(2))
+}
+
+#[cfg(test)]
+#[test]
+fn gunfire_propagates_across_large_maps() {
+    assert!(received_energy(1.0, 96.0, 48.0) >= 0.05);
+    assert!(received_energy(1.0, 48.0, 48.0) > received_energy(1.0, 96.0, 48.0));
+    assert!(received_energy(1.0, 96.0, 48.0) > received_energy(1.0, 96.0, 8.0));
+}
 
 fn sample_detection<R: Rng>(rng: &mut R, is_present: bool, p_detect: f64, p_false: f64) -> bool {
     if is_present {
