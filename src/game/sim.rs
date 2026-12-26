@@ -319,6 +319,7 @@ struct MassBelief {
 struct EnergyBelief {
     observation: Observation,
     intensity: f64,
+    retention: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -1362,8 +1363,8 @@ impl SimState {
         for team_id in self.teams.iter().map(|team| team.view.id) {
             for belief in &mut self.knowledge[team_id as usize].beliefs {
                 if let Some(energy) = &mut belief.energy {
-                    energy.intensity *= 0.25;
-                    if energy.observation.observed_turn.saturating_add(2) <= self.turn {
+                    energy.intensity *= energy.retention;
+                    if energy.intensity < 0.05 {
                         belief.energy = None;
                     }
                 }
@@ -1605,26 +1606,29 @@ impl SimState {
     }
 
     // Emissions are observed independently of mass, only by teams within sensor reach.
-    fn observe_energy(&mut self, source: &Unit, intensity: f64) {
+    fn observe_energy(&mut self, source: &Unit, intensity: f64, retention: f64) {
         if self.environment.is_none() { return; }
         let Some(idx) = self.grid.cell_index(pack_id(source.pos.x, source.pos.z)) else { return; };
         for team_id in self.teams.iter().map(|team| team.view.id) {
             if team_id == source.team_id { continue; }
-            let confidence = self.units.iter()
+            let received = self.units.iter()
                 .filter(|u| u.team_id == team_id && u.hp > 0)
                 .filter_map(|u| {
                     let distance = self.sensor_distance(&u.pos, &source.pos);
-                    let reach = f64::from(u.stats.scan_range + 10);
-                    (distance <= reach).then_some(1.0 - 0.5 * distance / reach)
+                    let scale = f64::from(u.stats.scan_range).max(1.0);
+                    let received = intensity / (1.0 + (distance / scale).powi(2));
+                    Some(received)
                 })
                 .fold(0.0_f64, f64::max);
-            if confidence <= 0.0 { continue; }
+            if received < 0.05 { continue; }
+            let confidence = (received / (1.0 + received)).min(0.95);
             let belief = &mut self.knowledge[team_id as usize].beliefs[idx];
             let previous = belief.energy.as_ref().filter(|e| e.observation.observed_turn == self.turn);
-            let intensity = intensity + previous.map_or(0.0, |e| e.intensity);
+            let intensity = received + previous.map_or(0.0, |e| e.intensity);
             belief.energy = Some(EnergyBelief {
                 observation: Observation { confidence, observed_turn: self.turn },
                 intensity,
+                retention,
             });
         }
     }
@@ -1836,7 +1840,7 @@ impl SimState {
                 })
                 .map(|unit| (unit.id, unit.pos));
             if let Some((target_id, target_pos)) = target {
-                self.observe_energy(&attacker, f64::from(base_damage));
+                self.observe_energy(&attacker, f64::from(base_damage), 0.0);
                 let hit = rng.gen_bool(accuracy_at(&target_pos));
                 let damage = if hit { base_damage } else { 0 };
                 events.push(SimEvent::Attack {
