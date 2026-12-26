@@ -206,6 +206,11 @@ const {weaponMountYaw,pulseSurfaceRotation,mountWeapon,assertWeaponClearance}=aw
 const {NullEngine,Scene,LoadAssetContainerAsync,Vector3,TransformNode,MeshBuilder}=await import("@babylonjs/core");
 await import("@babylonjs/loaders/glTF/index.js");
 const {KHR_materials_variants}=await import("@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants.js");
+// Reuse the installed Vite TypeScript loader to exercise actual equipment assets.
+const {createServer}=await import("vite");
+const loader=await createServer({configFile:false,server:{middlewareMode:true,watch:null},appType:"custom"});
+const {EquipmentAssets}=await loader.ssrLoadModule("/www/assets/equipment-assets.ts");
+await loader.close();
 const engine=new NullEngine();
 const scene=new Scene(engine);
 try {
@@ -289,6 +294,30 @@ try {
      }
     }
     root.parent=null;visual.dispose();
+   }
+   // Check the actual procedural weapon against each structural hull mesh.
+   if(ship.hardpoints.some(p=>p.slot==="weapon")){
+    const equipmentAssets=new EquipmentAssets(scene);
+    const visual=new TransformNode("clearance-visual",scene);
+    visual.rotation.y=Math.PI;
+    root.parent=visual;
+    const hull=ship.components.filter(c=>c.kind==="structure").map(c=>asset.meshes.find(m=>m.name===c.id));
+    try{
+     for(const point of ship.hardpoints.filter(p=>p.slot==="weapon")){
+      const parent=point.parent_component?asset.meshes.find(m=>m.name===point.parent_component):root;
+      const component=ship.components.find(c=>c.id===point.parent_component);
+      const contact=Vector3.FromArray(point.position);
+      if(component)contact.subtractInPlace(Vector3.FromArray(component.pivot));
+      const {root:weapon,mount,weapon:spec}=equipmentAssets.instantiateWeapon("improved_weapon");
+      const yaw=name==="dreadnought"?(point.id.endsWith("positive-x")?-90:90):0;
+      const traverse=mountWeapon(parent,weapon,contact,point.normal,yaw,{...spec,socket:mount.position.asArray(),fallbackForward:point.forward},point.id);
+      const recoil=new TransformNode("clearance-recoil",scene);recoil.parent=weapon;
+      const parts=weapon.getChildMeshes(false);
+      for(const part of parts)if(spec.recoilParts.includes(part.name))part.parent=recoil;
+      try{assertWeaponClearance(traverse,parts,hull,recoil,.28);}
+      finally{traverse.parent.dispose();}
+     }
+    }finally{root.parent=null;visual.dispose();equipmentAssets.dispose();}
    }
    const blue=ship.components.map(c=>asset.meshes.find(m=>m.name===c.id).material);
    KHR_materials_variants.SelectVariant(root,"Red");
