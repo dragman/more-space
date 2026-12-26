@@ -354,6 +354,7 @@ struct TeamState {
 pub struct SimState {
     config: SimConfig,
     module_salvage: bool,
+    god_mode: bool,
     grid: Grid,
     rival_fleets: std::collections::BTreeMap<TeamId, fleet_ai::FleetBrain>,
     units: Vec<Unit>,
@@ -434,6 +435,7 @@ impl SimState {
         let mut state = Self {
             config,
             module_salvage,
+            god_mode: false,
             grid,
             rival_fleets: Default::default(),
             units: Vec::new(),
@@ -482,6 +484,12 @@ impl SimState {
     }
 
     // Developer-only override: preserve container positions and credit contents.
+    pub(crate) fn enable_god_mode(&mut self) {
+        self.god_mode = true;
+        self.scan_team_visual(0);
+        self.update_contact_memory();
+    }
+
     pub(crate) fn epic_loot_override(&mut self) {
         let containers: Vec<_> = self.loot.iter().filter(|n| n.id == n.container_id && !n.claimed)
             .map(|n| (n.id, n.pos, n.kind, n.required)).collect();
@@ -1322,7 +1330,7 @@ impl SimState {
                     inventory_slots: unit.stats.inventory_slots,
                     cargo:if self.environment.is_none()||unit.team_id==0 {unit.cargo.clone()}else{Vec::new()},
                     inventory_used: unit.inventory_used,
-                    visible_radius: unit.stats.scan_range,
+                    visible_radius: if self.god_mode && unit.team_id == 0 { self.config.grid_radius.saturating_mul(4) } else { unit.stats.scan_range },
                     has_active_scan: unit.stats.has_active_scan,
                 }
             })
@@ -1477,7 +1485,7 @@ impl SimState {
     }
 
     fn is_directly_visible(&self, team_id: TeamId, pos: CubeCoord) -> bool {
-        self.units.iter().any(|u| u.team_id == team_id && u.hp > 0
+        (self.god_mode && team_id == 0) || self.units.iter().any(|u| u.team_id == team_id && u.hp > 0
             && self.sensor_distance(&u.pos, &pos) <= f64::from(u.stats.scan_range))
     }
 
@@ -1506,7 +1514,7 @@ impl SimState {
                 .map(|unit| travel_distance(&unit.pos, &cell.coord))
                 .min_by(f64::total_cmp)
                 .unwrap_or(0.0);
-            let visible = if self.environment.is_some() {
+            let visible = if self.god_mode && team_id == 0 { true } else if self.environment.is_some() {
                 team_units.iter().any(|u|self.sensor_distance(&u.pos,&cell.coord)<=f64::from(u.stats.scan_range))
             } else {!team_units.is_empty() && distance<=f64::from(self.config.visible_radius)};
             if !visible {
@@ -1864,7 +1872,8 @@ impl SimState {
             if let Some((target_id, target_pos)) = target {
                 self.observe_energy(&attacker, f64::from(base_damage), 0.25, 48.0);
                 let hit = rng.gen_bool(accuracy_at(&target_pos));
-                let damage = if hit { base_damage } else { 0 };
+                let protected = self.god_mode && self.units.iter().any(|u| u.id == target_id && u.team_id == 0);
+                let damage = if hit && !protected { base_damage } else { 0 };
                 events.push(SimEvent::Attack {
                     attacker_id: attacker.id,
                     target_id,

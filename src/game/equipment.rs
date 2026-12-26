@@ -34,9 +34,14 @@ const IMPROVED_WEAPON_STATS: WeaponStatistics = WeaponStatistics {
     shots_per_turn: 1, optimal_accuracy: 0.70, optimal_range: 7.0, maximum_range: 12.0,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rarity { Common, Epic }
+
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct ModuleDefinition {
     pub kind: ModuleKind,
+    pub rarity: Rarity,
     pub slot: Slot,
     pub price: u64,
     pub asset_key: &'static str,
@@ -51,13 +56,13 @@ pub struct ModuleDefinition {
 }
 
 pub const CATALOGUE: [ModuleDefinition; 7] = [
-    ModuleDefinition { kind: ModuleKind::StockWeapon, slot: Slot::Weapon, price: 20, asset_key: "weapon/improved", damage: 1, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: Some(120), weapon_statistics: Some(STOCK_WEAPON_STATS) },
-    ModuleDefinition { kind: ModuleKind::StockEngine, slot: Slot::Propulsion, price: 20, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 50, firing_arc_degrees: None, weapon_statistics: None },
-    ModuleDefinition { kind: ModuleKind::ImprovedWeapon, slot: Slot::Weapon, price: 80, asset_key: "weapon/improved", damage: 6, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: Some(60), weapon_statistics: Some(IMPROVED_WEAPON_STATS) },
-    ModuleDefinition { kind: ModuleKind::ReinforcedArmour, slot: Slot::Defence, price: 60, asset_key: "defence/reinforced", damage: 0, hp: 8, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: None, weapon_statistics: None },
-    ModuleDefinition { kind: ModuleKind::AdvancedSensors, slot: Slot::Sensors, price: 60, asset_key: "sensors/advanced", damage: 0, hp: 0, scan: 2, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: None, weapon_statistics: None },
-    ModuleDefinition { kind: ModuleKind::CargoExpansion, slot: Slot::Cargo, price: 40, asset_key: "cargo/expanded", damage: 0, hp: 0, scan: 0, cargo: 2, mass: 1, thrust: 0, firing_arc_degrees: None, weapon_statistics: None },
-    ModuleDefinition { kind: ModuleKind::ImprovedPropulsion, slot: Slot::Propulsion, price: 100, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 100, firing_arc_degrees: None, weapon_statistics: None },
+    ModuleDefinition { kind: ModuleKind::StockWeapon, rarity: Rarity::Common, slot: Slot::Weapon, price: 20, asset_key: "weapon/improved", damage: 1, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: Some(120), weapon_statistics: Some(STOCK_WEAPON_STATS) },
+    ModuleDefinition { kind: ModuleKind::StockEngine, rarity: Rarity::Common, slot: Slot::Propulsion, price: 20, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 50, firing_arc_degrees: None, weapon_statistics: None },
+    ModuleDefinition { kind: ModuleKind::ImprovedWeapon, rarity: Rarity::Epic, slot: Slot::Weapon, price: 80, asset_key: "weapon/improved", damage: 6, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: Some(60), weapon_statistics: Some(IMPROVED_WEAPON_STATS) },
+    ModuleDefinition { kind: ModuleKind::ReinforcedArmour, rarity: Rarity::Common, slot: Slot::Defence, price: 60, asset_key: "defence/reinforced", damage: 0, hp: 8, scan: 0, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: None, weapon_statistics: None },
+    ModuleDefinition { kind: ModuleKind::AdvancedSensors, rarity: Rarity::Common, slot: Slot::Sensors, price: 60, asset_key: "sensors/advanced", damage: 0, hp: 0, scan: 2, cargo: 0, mass: 1, thrust: 0, firing_arc_degrees: None, weapon_statistics: None },
+    ModuleDefinition { kind: ModuleKind::CargoExpansion, rarity: Rarity::Common, slot: Slot::Cargo, price: 40, asset_key: "cargo/expanded", damage: 0, hp: 0, scan: 0, cargo: 2, mass: 1, thrust: 0, firing_arc_degrees: None, weapon_statistics: None },
+    ModuleDefinition { kind: ModuleKind::ImprovedPropulsion, rarity: Rarity::Epic, slot: Slot::Propulsion, price: 100, asset_key: "propulsion/improved", damage: 0, hp: 0, scan: 0, cargo: 0, mass: 1, thrust: 100, firing_arc_degrees: None, weapon_statistics: None },
 ];
 
 impl Hardpoint {

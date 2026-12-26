@@ -2,7 +2,7 @@
 // These checks explain invalid choices; campaign_fit validates again in Rust.
 export type OwnedModule={id:number;kind:string;integrity:number};
 export type FittingShip={id:number;archetype:string;hp:number;modules:Record<string,OwnedModule>};
-export type ModuleDefinition={kind:string;slot:string;price:number;damage:number;hp:number;scan:number;cargo:number;mass:number;thrust:number};
+export type ModuleDefinition={kind:string;rarity:import('./assets/rarity-paint').Rarity;slot:string;price:number;damage:number;hp:number;scan:number;cargo:number;mass:number;thrust:number};
 export type EquipmentCatalogue={modules:ModuleDefinition[];hardpoints:Record<string,{key:string;slot:string;stock_component:string|null}[]>};
 
 export const equipmentName=(key:string)=>key==="stock_weapon"?"Pulse Laser":key==="improved_weapon"?"Railgun":key.replace(/-positive-x$/,"-starboard").replace(/-negative-x$/,"-port").replace(/[_-]/g," ").replace(/^./,c=>c.toUpperCase());

@@ -46,6 +46,7 @@ impl Game {
     pub(crate) fn contact_fixture(&mut self){self.sim.contact_fixture(&mut self.rng);}
     pub(crate) fn extraction_fixture(&mut self){self.sim.extraction_fixture(&mut self.rng);}
     pub(crate) fn salvage_approach_fixture(&mut self){self.sim.salvage_approach_fixture(&mut self.rng);}
+    pub(crate) fn enable_god_mode(&mut self){self.sim.enable_god_mode();}
     pub(crate) fn epic_loot_override(&mut self){self.sim.epic_loot_override();}
     pub(crate) fn credit_stacking_fixture(&mut self){self.sim.credit_stacking_fixture(&mut self.rng);}
     pub(crate) fn combat_fixture(&mut self){self.sim.combat_fixture(&mut self.rng);}

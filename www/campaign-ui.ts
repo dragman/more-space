@@ -1,5 +1,6 @@
+import { equipmentRarity, equipmentPresentation } from "./assets/rarity-paint";
 import {
-    init_capital_campaign, init_capital_campaign_fixture, campaign_deploy_contact_fixture, campaign_deploy_extraction_fixture, campaign_deploy_credit_stacking_fixture, campaign_deploy_salvage_approach_fixture, campaign_deploy_capital_pose_fixture, campaign_deploy_all_in, campaign_state, campaign_deploy_formed, campaign_deploy_without_enemies, campaign_deploy_epic_loot, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
+    init_capital_campaign, init_capital_campaign_fixture, campaign_deploy_contact_fixture, campaign_deploy_extraction_fixture, campaign_deploy_credit_stacking_fixture, campaign_deploy_salvage_approach_fixture, campaign_deploy_capital_pose_fixture, campaign_deploy_all_in, campaign_state, campaign_deploy_formed, campaign_deploy_without_enemies, campaign_enable_god_mode, campaign_deploy_epic_loot, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
     campaign_repair, campaign_buy, campaign_hull_catalogue, equipment_catalogue,
     campaign_deployment_status, campaign_revision, campaign_preview_route, campaign_preview_reachability, campaign_preview_salvage_approach, campaign_cargo_action,
     campaign_fit, campaign_unfit, campaign_repair_module
@@ -76,7 +77,9 @@ export class CampaignUI {
             if(allIn&&!confirm("ALL IN: Deploy your capital ship and selected escorts? Losing or abandoning your capital ship ends the campaign permanently."))return;
             const ids=[...this.selected].sort((a,b)=>a-b);
             const seed=this.seed;
-            const log=unwrap<TurnLog>(allIn?(new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testCapitalPose')==='1'?campaign_deploy_capital_pose_fixture():campaign_deploy_all_in(seed,JSON.stringify(ids))):(new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testContact')==='1'?campaign_deploy_contact_fixture():new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testSalvage')==='1'?campaign_deploy_credit_stacking_fixture():new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testExtraction')==='1'?campaign_deploy_extraction_fixture():new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testSalvageApproach')==='1'?campaign_deploy_salvage_approach_fixture():new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('noEnemies')==='1'?campaign_deploy_without_enemies(seed,JSON.stringify(ids),new URLSearchParams(location.search).get('epicLoot')==='1'):new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('epicLoot')==='1'?campaign_deploy_epic_loot(seed,JSON.stringify(ids)):campaign_deploy_formed(seed,JSON.stringify(ids))));
+            let log=unwrap<TurnLog>(allIn?(new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testCapitalPose')==='1'?campaign_deploy_capital_pose_fixture():campaign_deploy_all_in(seed,JSON.stringify(ids))):(new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testContact')==='1'?campaign_deploy_contact_fixture():new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testSalvage')==='1'?campaign_deploy_credit_stacking_fixture():new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testExtraction')==='1'?campaign_deploy_extraction_fixture():new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testSalvageApproach')==='1'?campaign_deploy_salvage_approach_fixture():new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('noEnemies')==='1'?campaign_deploy_without_enemies(seed,JSON.stringify(ids),new URLSearchParams(location.search).get('epicLoot')==='1'):new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('epicLoot')==='1'?campaign_deploy_epic_loot(seed,JSON.stringify(ids)):campaign_deploy_formed(seed,JSON.stringify(ids))));
+            const testParams = new URLSearchParams(location.search);
+            if(testParams.get('test')==='1' && testParams.get('godMode')==='1') log=unwrap<TurnLog>(campaign_enable_god_mode());
             this.before=state;this.seed++;
             const finish=()=>{this.launching=false;this.closeInspection();this.panel.hidden=true;this.app.hidden=false;this.refresh();this.onDeploy(log,seed);};
             this.launching=true;
@@ -191,6 +194,11 @@ export class CampaignUI {
             const detail=element("span",module.integrity+"% condition");detail.className="fitting-muted";lines.append(detail);
             if(def){const bonuses=element("span",moduleBonuses(def));bonuses.className="fitting-bonuses";lines.append(bonuses);}
             const row=element("div");row.className="fitting-module-preview";
+            const presentation=equipmentPresentation(module.kind);
+            if(presentation.tint){
+                row.classList.add("fitting-module-"+equipmentRarity(module.kind));
+                const rarity=element("span",presentation.label);rarity.className="fitting-rarity";lines.append(rarity);
+            }
             const icon=element("img");icon.className="fitting-module-icon";icon.alt="";
             icon.src=`${import.meta.env?.BASE_URL ?? "./"}assets/inventory/${module.kind}.png`;
             icon.addEventListener("error",()=>icon.remove(),{once:true});

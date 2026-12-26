@@ -536,6 +536,11 @@ impl Campaign {
         if active.formations.is_none(){return Err("no formations in this expedition");}
         active.game.as_ref().ok_or("shared expedition")?.preview_salvage_approach(request)
     }
+    pub fn enable_god_mode(&mut self) -> Result<TurnLog, &'static str> {
+        let game = self.active.as_mut().and_then(|a| a.game.as_mut()).ok_or("no active expedition")?;
+        game.enable_god_mode();
+        Ok(game.snapshot())
+    }
     pub fn snapshot(&self) -> Option<TurnLog> {
         self.active.as_ref()?.game.as_ref().map(Game::snapshot)
     }

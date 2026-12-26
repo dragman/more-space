@@ -1,4 +1,4 @@
-import { rareEquipmentColor } from "../rarity-paint";
+import { rareEquipmentColor, equipmentPresentation } from "../rarity-paint";
 import { Mesh, MeshBuilder, Scene, TransformNode, Material } from "@babylonjs/core";
 import { chamferedBox, hollowTube } from "./geometry";
 import type { ModuleKind } from "../../bindings/ModuleKind";
@@ -12,7 +12,7 @@ export type EquipmentMaterials = ReturnType<typeof createSalvageMaterials>;
 export function buildEquipment(scene:Scene,kind:ModuleKind,materials:EquipmentMaterials) {
  const root=new Mesh(kind,scene);root.isPickable=false;
  const {hull,frame,sealed,open}=materials;
- const rareHull=kind==="improved_weapon"||kind==="improved_propulsion";
+ const rareHull=equipmentPresentation(kind).tint;
  if(rareHull)hull.albedoColor=rareEquipmentColor(hull.albedoColor);
  const part=(m:Mesh,x:number,y:number,z:number,mat:Material)=>{
   m.parent=root;m.position.set(x,y,z);m.material=mat;m.isPickable=false;return m;

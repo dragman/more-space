@@ -1,5 +1,6 @@
+import init from "../pkg/more_space.js";
 import { EquipmentAssets, authoredEquipmentFor } from "./assets/equipment-assets";
-import { rareEquipmentPaint } from "./assets/rarity-paint";
+import { rareEquipmentPaint, equipmentPresentation } from "./assets/rarity-paint";
 import { equipmentKinds } from "./assets/procedural/equipment-kit";
 import type { ModuleKind } from "./bindings/ModuleKind";
 import { createSalvagePreview } from "./assets/procedural/salvage-kit";
@@ -21,6 +22,7 @@ function orientAsset(scene: Scene, roots: readonly import("@babylonjs/core").Nod
 const canvas = document.querySelector<HTMLCanvasElement>("#asset")!;
 const engine = new Engine(canvas,true,{preserveDrawingBuffer:true,alpha:true,premultipliedAlpha:false});
 Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKind|`${LootKind}_open`,size:number)=>{
+ await init();
  const scene=new Scene(engine);
  try {
   canvas.width=size;canvas.height=size;engine.setSize(size,size);
@@ -46,7 +48,7 @@ Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKi
    orientAsset(scene, asset.rootNodes, weapon ? "scout" : "dreadnaught");
    const component=asset.meshes.find(m=>m.name===point.stock_component);
    if(!component)throw Error("Missing stock mesh "+id);
-   if(authored.rare&&component.material instanceof PBRMaterial)component.material=rareEquipmentPaint(component.material);
+   if(equipmentPresentation(id).tint&&component.material instanceof PBRMaterial)component.material=rareEquipmentPaint(component.material);
    for(const mesh of asset.meshes)if(mesh!==component&&mesh.getTotalVertices()>0)mesh.setEnabled(false);
   }else if(equipmentKinds.some(kind=>kind===id)){key.intensity=1.8;fill.intensity=.35;new EquipmentAssets(scene).instantiate(id as ModuleKind);}else if(id!=="scout"&&id!=="dreadnaught"){const open=id.endsWith("_open");createSalvagePreview(scene,(open?id.slice(0,-5):id) as LootKind,open);}else{
   const asset=await LoadAssetContainerAsync(assets[id],scene);asset.addAllToScene();

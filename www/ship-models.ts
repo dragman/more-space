@@ -1,4 +1,4 @@
-import { rareEquipmentPaint } from "./assets/rarity-paint";
+import { rareEquipmentPaint, equipmentPresentation } from "./assets/rarity-paint";
 // The existing package lock includes the matching Babylon 8.44.1 glTF loader
 // through Inspector's peer dependencies. Keep this trial on the existing lock.
 import { AbstractMesh, AssetContainer, LoadAssetContainerAsync, Material, PBRMaterial, Scene, TransformNode, Vector3 } from "@babylonjs/core";
@@ -117,7 +117,7 @@ export class ShipModels {
                     stock?.setEnabled(useStock);
                     if(stock&&useStock){
                         stock.metadata={...stock.metadata,fittedHardpoint:point.id};
-                        if(point.slot==="propulsion" && fitted && authoredEquipmentFor(fitted.kind)?.rare && stock.material instanceof PBRMaterial){
+                        if(point.slot==="propulsion" && fitted && authoredEquipmentFor(fitted.kind) && equipmentPresentation(fitted.kind).tint && stock.material instanceof PBRMaterial){
                             const original=stock.material;
                             let paint=this.rareEnginePaint.get(original);
                             if(!paint){
