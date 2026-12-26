@@ -295,29 +295,47 @@ try {
     }
     root.parent=null;visual.dispose();
    }
-   // Check the actual procedural weapon against each structural hull mesh.
+   // Verify every registered procedural weapon and authored pulse at every
+   // weapon hardpoint, in both inspection and tactical resting poses.
    if(ship.hardpoints.some(p=>p.slot==="weapon")){
     const equipmentAssets=new EquipmentAssets(scene);
     const visual=new TransformNode("clearance-visual",scene);
     visual.rotation.y=Math.PI;
     root.parent=visual;
     const hull=ship.components.filter(c=>c.kind==="structure").map(c=>asset.meshes.find(m=>m.name===c.id));
+    const scoutShip=manifest.ships.scout;
+    const scoutAsset=name==="scout"?asset:await LoadAssetContainerAsync(
+     componentGlb(fs.readFileSync(new URL("../www/assets/ships/scout.glb",import.meta.url)),scoutShip),scene,{pluginExtension:".glb"});
     try{
      for(const point of ship.hardpoints.filter(p=>p.slot==="weapon")){
-      const parent=point.parent_component?asset.meshes.find(m=>m.name===point.parent_component):root;
+      const parent=point.parent_component?asset.meshes.find(m=>m.name===point.parent_component):visual;
       const component=ship.components.find(c=>c.id===point.parent_component);
       const contact=Vector3.FromArray(point.position);
       if(component)contact.subtractInPlace(Vector3.FromArray(component.pivot));
-      const {root:weapon,mount,weapon:spec}=equipmentAssets.instantiateWeapon("improved_weapon");
-      const yaw=name==="dreadnought"?(point.id.endsWith("positive-x")?-90:90):0;
-      const traverse=mountWeapon(parent,weapon,contact,point.normal,yaw,{...spec,socket:mount.position.asArray(),fallbackForward:point.forward},point.id);
-      const recoil=new TransformNode("clearance-recoil",scene);recoil.parent=weapon;
-      const parts=weapon.getChildMeshes(false);
-      for(const part of parts)if(spec.recoilParts.includes(part.name))part.parent=recoil;
-      try{assertWeaponClearance(traverse,parts,hull,recoil,.28);}
-      finally{traverse.parent.dispose();}
+      const tacticalYaw=name==="dreadnought"?(point.id.endsWith("positive-x")?-90:90):0;
+      for(const yaw of new Set([0,tacticalYaw])){
+       const sourcePoint=scoutShip.hardpoints.find(p=>p.stock_component===(point.stock_component??"equipment-negative-x"));
+       const sourceComponent=scoutShip.components.find(c=>c.id===sourcePoint.stock_component);
+       const pulse=scoutAsset.meshes.find(m=>m.name===sourceComponent.id).clone("clearance-pulse",parent,true);
+       const pulseTraverse=mountWeapon(parent,pulse,contact,point.normal,yaw,{
+        normal:sourcePoint.normal,forward:sourcePoint.forward,fallbackForward:point.forward,
+        socket:Vector3.FromArray(sourcePoint.position).subtract(Vector3.FromArray(sourceComponent.pivot)).asArray(),
+        scale:1,traverse:Math.PI/3
+       },point.id+"/stock_weapon");
+       try{assertWeaponClearance(pulseTraverse,[pulse],hull);}
+       finally{pulseTraverse.parent.dispose();}
+       for(const kind of equipmentAssets.weaponKinds()){
+        const {root:weapon,mount,weapon:spec}=equipmentAssets.instantiateWeapon(kind);
+        const traverse=mountWeapon(parent,weapon,contact,point.normal,yaw,{...spec,socket:mount.position.asArray(),fallbackForward:point.forward},point.id+"/"+kind);
+        const recoil=new TransformNode("clearance-recoil",scene);recoil.parent=weapon;
+        const parts=weapon.getChildMeshes(false);
+        for(const part of parts)if(spec.recoilParts.includes(part.name))part.parent=recoil;
+        try{assertWeaponClearance(traverse,parts,hull,recoil,.28);}
+        finally{traverse.parent.dispose();}
+       }
+      }
      }
-    }finally{root.parent=null;visual.dispose();equipmentAssets.dispose();}
+    }finally{if(scoutAsset!==asset)scoutAsset.dispose();root.parent=null;visual.dispose();equipmentAssets.dispose();}
    }
    const blue=ship.components.map(c=>asset.meshes.find(m=>m.name===c.id).material);
    KHR_materials_variants.SelectVariant(root,"Red");
