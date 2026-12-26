@@ -4,7 +4,6 @@ export type RingPoint={x:number;z:number};
 type Sensor=RingPoint&{radius:number};
 type MassSignal=RingPoint&{magnitude:number;confidence:number};
 type EnergySignal=RingPoint&{intensity:number;confidence:number;retention:number};
-type EnergyBand={weights:Float32Array;retention:number;start:number};
 export type RingProfile={radii:Float32Array;mass:Float32Array;massBands:{weights:Float32Array;uncertainty:number;phase:number}[];energy:Float32Array};
 
 function angularWeight(angle:number,bearing:number,width:number){
