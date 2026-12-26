@@ -344,3 +344,35 @@ pub fn weapon_envelope(request_json: &str) -> String {
         Err(error) => serde_json::json!({"ok":false,"error":error}).to_string(),
     }
 }
+
+#[wasm_bindgen]
+pub fn fitted_weapon_sectors(request_json: &str) -> String {
+    use game::{equipment, sim::AiArchetype};
+    #[derive(serde::Deserialize)]
+    struct Request {
+        archetype: String,
+        modules: Vec<(String, equipment::ModuleKind)>,
+    }
+    let Ok(request) = serde_json::from_str::<Request>(request_json) else {
+        return serde_json::json!({"ok":false,"error":"invalid fitted weapon request"}).to_string();
+    };
+    let mut sockets = std::collections::HashSet::new();
+    if request.modules.iter().any(|(key,_)| !sockets.insert(key)) {
+        return serde_json::json!({"ok":false,"error":"duplicate socket"}).to_string();
+    }
+    let hull = match request.archetype.as_str() {
+        "scout" => AiArchetype::Scout,
+        "dreadnaught" => AiArchetype::Dreadnaught,
+        "capital" => AiArchetype::Capital,
+        _ => return serde_json::json!({"ok":false,"error":"unknown archetype"}).to_string(),
+    };
+    let sectors: Vec<_> = equipment::fitted_weapons(hull,
+        request.modules.iter().map(|(key,kind)| (key.as_str(), *kind)))
+        .map(|weapon| serde_json::json!({
+            "socket": weapon.socket,
+            "yaw_degrees": weapon.yaw_degrees,
+            "arc_degrees": weapon.arc_degrees,
+            "damage_profile": weapon.radial_damage_profile()
+        })).collect();
+    serde_json::json!({"ok":true,"value":sectors}).to_string()
+}
