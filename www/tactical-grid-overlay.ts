@@ -1,3 +1,4 @@
+import { buildMassSurface, animateMassSurface, type MassSurface } from "./mass-surface";
 import { weaponEnvelopeMesh } from "./weapon-envelope-mesh";
 import { referenceToWorld } from "./spatial";
 import { Color3, Mesh, Scene, StandardMaterial, Vector3, VertexData, VertexBuffer } from "@babylonjs/core";
@@ -10,7 +11,7 @@ type ToWorld=(cell:MovementCell,y?:number)=>Vector3;
 const enemySignal=Color3.FromHexString("#EAB45F"),lootSignal=Color3.FromHexString("#C9A2FA");
 export class TacticalGridOverlay {
     private layers:Mesh[]=[];
-    private massAnimation?:{mesh:Mesh;positions:Float32Array;peaks:{index:number;base:number;height:number;amplitude:number;phase:number}[]};
+    private massAnimation?:{mesh:Mesh;surface:MassSurface};
     private extraction:Mesh[]=[];
     private occupancy:Mesh[]=[];
     private selection:Mesh[]=[];
@@ -76,25 +77,15 @@ export class TacticalGridOverlay {
             const circle=(c:MovementCell,r:number)=>Array.from({length:49},(_,i)=>{
                 const a=i*Math.PI/24;return this.world(c,.12).add(new Vector3(Math.cos(a)*r,0,Math.sin(a)*r));
             });
-            const positions:number[]=[],indices:number[]=[],colors:number[]=[];
-            const peaks:{index:number;base:number;height:number;amplitude:number;phase:number}[]=[];
-            for(const signal of data.massSignals){
-                const center=this.world(signal.cell,.18),base=positions.length/3;
-                const height=this.size*signal.magnitude/18*signal.confidence;
-                const phase=signal.cell.q*2.399963+signal.cell.r*1.618034;
-                peaks.push({index:base*3+1,base:center.y,height,amplitude:height*.45*(1-signal.confidence),phase});
-                positions.push(center.x,center.y+height,center.z);colors.push(1,1,1,.85*signal.confidence);
-                for(let i=0;i<24;i++){
-                    const a=i*Math.PI/12;
-                    positions.push(center.x+Math.cos(a)*this.size*.8,center.y,center.z+Math.sin(a)*this.size*.8);
-                    colors.push(1,1,1,0);
-                    indices.push(base,base+1+i,base+1+(i+1)%24);
-                }
-            }
-            if(indices.length){
+            const surface=buildMassSurface(data.massSignals.map(signal=>{
+                const center=this.world(signal.cell,.18);
+                return {x:center.x,z:center.z,height:this.size*signal.magnitude/18*signal.confidence,
+                    confidence:signal.confidence,phase:signal.cell.q*2.399963+signal.cell.r*1.618034};
+            }),this.size);
+            if(surface.indices.length){
                 const mesh=new Mesh("mass-signatures",this.scene),d=new VertexData();
-                d.positions=positions;d.indices=indices;d.colors=colors;d.applyToMesh(mesh,true);
-                this.massAnimation={mesh,positions:new Float32Array(positions),peaks};
+                d.positions=surface.positions;d.indices=surface.indices;d.colors=surface.colors;d.applyToMesh(mesh,true);
+                this.massAnimation={mesh,surface};
                 mesh.alwaysSelectAsActiveMesh=true;
                 const mat=new StandardMaterial(mesh.name+"-material",this.scene);
                 mat.disableLighting=true;mat.emissiveColor=Color3.FromHexString("#619BAD");mat.backFaceCulling=false;mat.disableDepthWrite=true;
@@ -163,10 +154,8 @@ export class TacticalGridOverlay {
     }
     animateMass(now:number,reducedMotion:boolean){
         const animation=this.massAnimation;if(!animation||reducedMotion)return;
-        for(const peak of animation.peaks){
-            animation.positions[peak.index]=peak.base+peak.height+peak.amplitude*Math.sin(now*.002+peak.phase);
-        }
-        animation.mesh.updateVerticesData(VertexBuffer.PositionKind,animation.positions,false,false);
+        animateMassSurface(animation.surface,now);
+        animation.mesh.updateVerticesData(VertexBuffer.PositionKind,animation.surface.positions,false,false);
     }
     movePerception(offset:Vector3){for(const mesh of this.perception)mesh.position.copyFrom(offset);}
     beginMovement(preservePerception=false){this.clear(this.weapons);if(!preservePerception)this.clear(this.perception);this.clear(this.occupancy);this.clear(this.selection);}
