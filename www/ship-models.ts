@@ -5,7 +5,7 @@ import { AbstractMesh, AssetContainer, Color3, LoadAssetContainerAsync, Material
 import "@babylonjs/loaders/glTF";
 import { KHR_materials_variants } from "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants";
 import { equipment_catalogue } from "../pkg/more_space.js";
-import { weaponMountYaw, pulseSurfaceRotation } from "./weapon-mount-yaw.mjs";
+import { mountWeapon } from "./weapon-mount-yaw.mjs";
 import { authoredYaw } from "./ship-component-orientation";
 import { componentGlb } from "./ship-component-glb.mjs";
 import { captureComponentPaint, applyComponentPaint } from "./ship-component-materials.mjs";
@@ -176,19 +176,15 @@ export class ShipModels {
                         const definition=fitted&&authoredEquipmentFor(fitted.kind);
                         if(point.slot==="engine" && definition && "geometry" in definition && definition.geometry==="reinforced-nozzle") reinforceEngine(stock,point.id);
                         if(point.slot==="weapon"){
-                            // Preserve the imported mesh orientation beneath a yaw-only pivot.
-                            const pivot=new TransformNode(root.name+"-"+point.id+"-traverse",this.scene);
-                            pivot.parent=stock.parent;
-                            // Use the authored attachment plane rather than the mesh centroid.
-                            // Preserve the neutral mesh pose and its local muzzle coordinates.
+                            const sourceComponent=ship.components.find(c=>c.id===point.stock_component)!;
                             const contact=Vector3.FromArray(point.position);
                             const parentComponent=ship.components.find(c=>c.id===point.parent_component);
                             if(parentComponent)contact.subtractInPlace(Vector3.FromArray(parentComponent.pivot));
-                            const offset=stock.position.subtract(contact);
-                            pivot.position.copyFrom(contact);
-                            stock.parent=pivot;
-                            stock.position.copyFrom(offset);
-                            pivot.metadata={hardpointId:point.id,weaponNeutralYaw:0,weaponForwardYaw:Math.PI,weaponTraverse:Math.PI/3};
+                            mountWeapon(stock.parent,stock,contact,point.normal,0,{
+                                normal:point.normal,forward:point.forward,fallbackForward:point.forward,
+                                socket:Vector3.FromArray(point.position).subtract(Vector3.FromArray(sourceComponent.pivot)).asArray(),
+                                scale:1,traverse:Math.PI/3
+                            },point.id);
                             attachPulseMuzzle(stock,point.id,point.stock_component==="equipment-positive-x");
                         }
                     }
@@ -206,19 +202,15 @@ export class ShipModels {
                         if(!source||!scout)throw new Error("Missing authored pulse laser asset");
                         const pulse=source.clone(root.name+"-"+point.id+"-pulse",parent,true);
                         if(!pulse)throw new Error("Unable to clone authored pulse laser");
-                        const mount=new TransformNode(root.name+"-"+point.id+"-pulse-traverse",this.scene);
-                        mount.parent=parent;
-                        mount.position.copyFrom(Vector3.FromArray(point.position));
-                        if(component)mount.position.subtractInPlace(Vector3.FromArray(component.pivot));
-                        mount.rotation.y=weaponMountYaw(parent,yaw,Math.PI);
-                        mount.metadata={hardpointId:point.id,weaponNeutralYaw:mount.rotation.y,weaponForwardYaw:Math.PI,weaponTraverse:Math.PI/3};
-                        // The source's inner X face is the authored attachment plane.
-                        pulse.parent=mount;
-                        pulse.rotationQuaternion=pulseSurfaceRotation(mount,yaw,point.normal);
+                        const contact=Vector3.FromArray(point.position);
+                        if(component)contact.subtractInPlace(Vector3.FromArray(component.pivot));
                         const sourcePoint=manifest.ships.scout.hardpoints.find(p=>p.stock_component==="equipment-negative-x")!;
                         const sourceComponent=manifest.ships.scout.components.find(c=>c.id==="equipment-negative-x")!;
-                        const contact=Vector3.FromArray(sourcePoint.position).subtract(Vector3.FromArray(sourceComponent.pivot));
-                        pulse.position.copyFrom(contact.rotateByQuaternionToRef(pulse.rotationQuaternion,new Vector3()).negate());
+                        mountWeapon(parent,pulse,contact,point.normal,yaw,{
+                            normal:sourcePoint.normal,forward:sourcePoint.forward,fallbackForward:point.forward,
+                            socket:Vector3.FromArray(sourcePoint.position).subtract(Vector3.FromArray(sourceComponent.pivot)).asArray(),
+                            scale:1,traverse:Math.PI/3
+                        },point.id);
                         pulse.isPickable=false;
                         pulse.setEnabled(true);
                         applyComponentPaint([pulse],friendly?"Blue":"Red",scout.paints,()=>source.name);
@@ -226,22 +218,20 @@ export class ShipModels {
                         attachPulseMuzzle(pulse,point.id,false);
                         continue;
                     }
-                    const {root:equipment,functional:muzzle}=this.equipmentAssets.instantiate("improved_weapon");
+                    const {root:equipment,mount,functional:muzzle,weapon}=this.equipmentAssets.instantiateWeapon(fitted.kind);
                     if(muzzle)muzzle.metadata={weaponMuzzle:point.id};
-                    equipment.parent=parent;
-                    equipment.position.copyFrom(Vector3.FromArray(point.position));
-                    if(component)equipment.position.subtractInPlace(Vector3.FromArray(component.pivot));
-                    // Procedural weapons point +X. Resolve canonical yaw through the actual parent transform.
-                    equipment.rotation.y=weaponMountYaw(parent,yaw,Math.PI/2);
-                    equipment.scaling.setAll(.4);
-                    equipment.metadata={hardpointId:point.id,weaponNeutralYaw:equipment.rotation.y,weaponForwardYaw:Math.PI/2,weaponTraverse:Math.PI/6};
+                    const contact=Vector3.FromArray(point.position);
+                    if(component)contact.subtractInPlace(Vector3.FromArray(component.pivot));
+                    mountWeapon(parent,equipment,contact,point.normal,yaw,{
+                        ...weapon,socket:mount.position.asArray(),fallbackForward:point.forward
+                    },point.id);
                     // Move the barrel assembly and its muzzle together, leaving the mount fixed.
                     const recoil=new TransformNode(equipment.name+"-recoil",this.scene);
                     recoil.parent=equipment;
                     recoil.metadata={weaponRecoil:point.id};
                     for(const mesh of equipment.getChildMeshes(false)){
                         mesh.metadata={...mesh.metadata,fittedHardpoint:point.id};
-                        if(mesh.name==="barrel"||mesh.name==="muzzle-collar")mesh.parent=recoil;
+                        if(weapon.recoilParts.includes(mesh.name))mesh.parent=recoil;
                     }
                     if(muzzle)muzzle.parent=recoil;
                 }
