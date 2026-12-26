@@ -1,8 +1,9 @@
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
 import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Mesh, Matrix, MeshBuilder, PointerEventTypes, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
-import { weapon_envelope, equipment_catalogue } from "../pkg/more_space.js";
+import { equipment_catalogue } from "../pkg/more_space.js";
 import { weaponEnvelopeMesh } from "./weapon-envelope-mesh";
+import { weaponSectors, type WeaponCatalogue } from "./weapon-envelope-data";
 import { ShipModels, type VisualLoadout } from "./ship-models";
 
 export class CapitalInspection {
@@ -30,10 +31,7 @@ export class CapitalInspection {
     private envelopeRoot?:TransformNode;
     private envelopeKey="";
     private envelopeMaterials:StandardMaterial[]=[];
-    private readonly weaponCatalogue=JSON.parse(equipment_catalogue()) as {
-        modules:{kind:string;weapon_statistics?:{maximum_range:number}|null}[];
-        hardpoints:Record<string,{key:string;firing_yaw_degrees?:number|null}[]>;
-    };
+    private readonly weaponCatalogue=JSON.parse(equipment_catalogue()) as WeaponCatalogue;
     private departing=false;
     private flight?:{from:Vector3;to:Vector3;radius:number;endRadius:number;elapsed:number};
     constructor(private onInspect:(id:number|null)=>void=()=>{}) {
@@ -216,26 +214,14 @@ export class CapitalInspection {
         if(key===this.envelopeKey)return;
         this.clearWeaponEnvelope();this.envelopeKey=key;
         if(!ship||!root)return;
-        const modules=Object.entries(ship.modules).filter(([,m])=>!!m).map(([socket,m])=>[socket,m!.kind]);
-        const radius=Math.ceil(Math.max(0,...modules.map(([,kind])=>this.weaponCatalogue.modules.find(m=>m.kind===kind)?.weapon_statistics?.maximum_range??0)));
-        const targets:number[][]=[];
-        for(let q=-radius;q<=radius;q++)for(let r=-radius;r<=radius;r++){
-            if(Math.abs(q+r)<=radius)targets.push([q,r]);
-        }
-        const query=(fittings:string[][]):number[]=>{
-            const reply=JSON.parse(weapon_envelope(JSON.stringify({ships:[{archetype:ship.archetype,modules:fittings,origin:[0,0],heading:"east"}],targets})));
-            return reply.ok?reply.value:targets.map(()=>0);
-        };
-        const combined=query(modules);
-        const selected=this.selectedMount?query(modules.filter(([socket])=>socket===this.selectedMount)):[];
+        const modules=Object.entries(ship.modules).flatMap(([socket,m])=>m?[[socket,m.kind] as [string,string]]:[]);
+        const sectors=weaponSectors(this.weaponCatalogue,{archetype:ship.archetype,modules,origin:{q:0,r:0},yaw:Math.PI/2},this.selectedMount);
         const overlay=new TransformNode("weapon-envelope",this.scene);
         this.envelopeRoot=overlay;
         overlay.position.copyFrom(root.position);overlay.position.y-=.55;
         // Preview-only scale: one reference cell is 1.25 inspection scene units.
         const spacing=1.25;
-        const mesh=weaponEnvelopeMesh(this.scene,targets.map(([q,r],i)=>({
-            q,r,damage:combined[i]??0,selectedDamage:selected[i]??0
-        })),({q,r})=>new Vector3(-r*Math.sqrt(3)*spacing/2,0,(q+r/2)*spacing));
+        const mesh=weaponEnvelopeMesh(this.scene,sectors,({q,r})=>new Vector3(-r*Math.sqrt(3)*spacing/2,0,(q+r/2)*spacing));
         if(mesh){
             mesh.parent=overlay;
             this.envelopeMaterials.push(mesh.material as StandardMaterial);
