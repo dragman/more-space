@@ -1162,11 +1162,11 @@ function updateWeaponTraverse(plan:CombatPlan,elapsed:number){
  for(const shot of plan.shots){
   if(shot.attackerId===undefined||!shot.firingHardpoint)continue;
   const age=elapsed-shot.start;
-  if(shot.weapon==="railgun"&&age>=0&&age<240){
+  if(shot.weapon==="railgun"&&age>=0&&age<650){
    const recoil=units.get(shot.attackerId)?.getChildTransformNodes(false).find(n=>n.metadata?.weaponRecoil===shot.firingHardpoint);
    if(recoil){
-    const kick=age<35?age/35:Math.pow(1-(age-35)/205,2);
-    recoil.position.x=Math.min(recoil.position.x,-.18*kick);
+    const kick=age<25?age/25:Math.pow(1-(age-25)/625,2);
+    recoil.position.x=Math.min(recoil.position.x,-.28*kick);
    }
   }
   if(!shot.to||elapsed<shot.start-120||elapsed>shot.impact+180)continue;
@@ -1544,6 +1544,14 @@ engine.runRenderLoop(()=>{
    log=p.resolved;recalc(false);setResolvedTrails(p);finishPlayback(p);
    canvas.dataset.error=String(error);
   }
+ }
+ else if(combatEffects.hasAfterglow&&!reducedMotion){
+  const rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),viewport=cam.viewport.toGlobal(rw,rh),transform=scene.getTransformMatrix();
+  combatEffects.drawAfterglow(cell=>{
+   const point=Vector3.Project(world(cell,.55),Matrix.Identity(),transform,viewport);
+   if(point.z<0||point.z>1)return;
+   return {x:point.x*canvas.clientWidth/rw,y:point.y*canvas.clientHeight/rh};
+  });
  }
  // Test-only framing: the smoke still has to pick and click the real cell.
  if(params.has("test")&&canvas.dataset.testCameraFocusCell!==undefined){
