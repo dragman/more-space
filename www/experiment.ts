@@ -5,7 +5,7 @@ import type { LootKind } from "./bindings/LootKind";
 import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Material, AbstractMesh, PostProcess, Effect, ShaderMaterial, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 import { ArcRotateCameraPointersInput } from "@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
-import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe, equipment_catalogue } from "../pkg/more_space.js";
+import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe, fitted_weapon_sectors } from "../pkg/more_space.js";
 import { createPreviewEnvironment } from "./preview-environment";
 import { describeCanonicalEnvironment, describeEnvironment, EnvironmentDescriptor, EnvironmentKind, Universe } from "./environment-descriptor";
 import { MovementOverlay } from "./movement-overlay";
@@ -18,7 +18,7 @@ import { CampaignUI } from "./campaign-ui";
 import { ShipModels } from "./ship-models";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
 import { TacticalGridOverlay } from "./tactical-grid-overlay";
-import { weaponSectors, type WeaponCatalogue } from "./weapon-envelope-data";
+import { createWeaponSectorResolver } from "./weapon-envelope-data";
 import { engagementShips, engagementZones, hasWork, interruption ,stalledRoutes} from "./exploration";
 import { ActivityHud } from "./activity-hud";
 import { CombatEffects } from "./combat-effects";
@@ -69,7 +69,7 @@ hover.textContent="";
 const element=(id:string)=>document.getElementById(id);
 const setText=(id:string,text:string)=>{const e=element(id);if(e)e.textContent=text;};
 const disable=(id:string,value:boolean)=>{const e=element(id) as HTMLButtonElement|null;if(e)e.disabled=value;};
-const weaponCatalogue=JSON.parse(equipment_catalogue()) as WeaponCatalogue;
+const weaponSectors=createWeaponSectorResolver(fitted_weapon_sectors);
 const manoeuvreRadius=log.manoeuvre_radius??log.grid_radius;
 const orderable=(c:Cell)=>Math.max(Math.abs(c.q),Math.abs(c.r),Math.abs(c.q+c.r))<=log.grid_radius;
 const cells=(JSON.parse(hex_window(0,0,manoeuvreRadius)).cells as Cell[]);
@@ -319,7 +319,7 @@ function updateWeaponEnvelope(members:Unit[]){
  const sectors=members.flatMap(u=>{
   const member=geometry?.members.find(m=>m.unit_id===u.id);
   if(pose&&(!geometry||!member))return [];
-  return weaponSectors(weaponCatalogue,{
+  return weaponSectors({
    archetype:u.archetype,modules:Object.entries(u.loadout??{}).flatMap(([socket,kind])=>kind===undefined?[]:[[socket,kind] as [string,string]]),
    origin:pose&&member?{q:pose.pivot.q+member.cell.q,r:pose.pivot.r+member.cell.r}:u.pos,
    yaw:headingYaw(pose&&member?pose.heading:u.heading)
