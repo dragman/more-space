@@ -36,7 +36,7 @@ assert.ok(peak>0&&sustained>0&&height(0)>0);
 assert.ok(color(0)[2]>color(0)[0],"mass is blue");
 assert.ok(color(3*n/4)[0]>color(3*n/4)[2],"transient is amber");
 assert.deepEqual(positions.slice(0,6),positions.slice(n*6),"closed seam");
-assert.equal(writeRingFrame(profile,center,2,1100,false,positions,colors),false);
+assert.equal(writeRingFrame(profile,center,2,1100,false,positions,colors),true);
 assert.ok(height(3*n/4)<peak&&Math.abs(height(3*n/4))<1e-6);
 assert.ok(height(n/4)>sustained);
 for(let i=0;i<n;i++){
@@ -53,3 +53,23 @@ for(let i=0;i<local.length;i+=3){
  assert.ok(Math.abs(local[i+1]+center.y-positions[i+1])<1e-5);
  assert.ok(Math.abs(local[i+2]+center.z-positions[i+2])<1e-5);
 }
+
+const massOnly=buildRingProfile(sensors,mass,[],n);
+assert.equal(writeRingFrame(massOnly,center,2,0,false,positions,colors),true);
+const before=positions.slice();
+writeRingFrame(massOnly,center,2,500,false,positions,colors);
+assert.notEqual(positions[1],before[1]);
+for(let i=0;i<positions.length;i+=3){assert.equal(positions[i],before[i]);assert.equal(positions[i+2],before[i+2]);}
+assert.equal(writeRingFrame(massOnly,center,2,500,true,positions,colors),false);
+assert.deepEqual(positions,before);
+const certain=buildRingProfile(sensors,[{...mass[0],confidence:1}],[],n);
+assert.equal(writeRingFrame(certain,center,2,500,false,positions,colors),false);
+
+const empty=buildRingProfile(sensors,[],[],n);
+assert.equal(writeRingFrame(empty,center,2,0,false,positions,colors),false);
+assert.equal(colors[0],colors[1]);
+assert.equal(colors[1],colors[2]);
+assert.ok(colors[3]<.25,"idle ring is dim");
+const idleAlpha=colors[3];
+writeRingFrame(massOnly,center,2,0,false,positions,colors);
+assert.ok(colors[3]>idleAlpha,"mass increases opacity");

@@ -5,7 +5,7 @@ type Sensor=RingPoint&{radius:number};
 type MassSignal=RingPoint&{magnitude:number;confidence:number};
 type EnergySignal=RingPoint&{intensity:number;confidence:number;retention:number;start:number};
 type EnergyBand={weights:Float32Array;retention:number;start:number};
-export type RingProfile={radii:Float32Array;mass:Float32Array;energy:EnergyBand[]};
+export type RingProfile={radii:Float32Array;mass:Float32Array;massBands:{weights:Float32Array;uncertainty:number;phase:number}[];energy:EnergyBand[]};
 
 export function energyObservationKey(cellId:string,observedTurn:number,retention:number){
     return cellId+":"+(retention>0?"sustained":observedTurn);
@@ -27,11 +27,14 @@ export function buildRingProfile(sensors:readonly Sensor[],mass:readonly MassSig
             return Math.abs(cross)<=sensor.radius?along+Math.sqrt(sensor.radius**2-cross**2):0;
         }));
     }
+    const massBands:RingProfile['massBands']=[];
     for(const signal of mass){
         if(Math.hypot(signal.x,signal.z)<1e-6)continue;
         const bearing=Math.atan2(signal.z,signal.x);
         const strength=Math.min(1,Math.log1p(signal.magnitude/18)*signal.confidence);
-        for(const [i,angle] of angles.entries())massWeights[i]=Math.min(1,massWeights[i]+strength*angularWeight(angle,bearing,Math.PI/8));
+        const weights=Float32Array.from(angles,angle=>strength*angularWeight(angle,bearing,Math.PI/8));
+        massBands.push({weights,uncertainty:Math.max(0,1-signal.confidence),phase:bearing*3});
+        for(let i=0;i<samples;i++)massWeights[i]=Math.min(1,massWeights[i]+weights[i]);
     }
     const bands=energy.flatMap(signal=>{
         if(Math.hypot(signal.x,signal.z)<1e-6)return [];
@@ -40,7 +43,7 @@ export function buildRingProfile(sensors:readonly Sensor[],mass:readonly MassSig
         const width=signal.retention>0?Math.PI/7:Math.PI/22;
         return [{weights:Float32Array.from(angles,angle=>strength*angularWeight(angle,bearing,width)),retention:signal.retention,start:signal.start}];
     });
-    return {radii,mass:massWeights,energy:bands};
+    return {radii,mass:massWeights,massBands,energy:bands};
 }
 
 export function ringEnergyLevel(retention:number,elapsed:number,reducedMotion:boolean){
@@ -58,6 +61,7 @@ export function ringEnergyLevel(retention:number,elapsed:number,reducedMotion:bo
 export function writeRingFrame(profile:RingProfile,center:RingPoint&{y:number},size:number,now:number,reducedMotion:boolean,positions:Float32Array,colors:Float32Array){
     const n=profile.radii.length;
     const levels=profile.energy.map(b=>ringEnergyLevel(b.retention,now-b.start,reducedMotion));
+    const oscillations=profile.massBands.map(b=>reducedMotion?0:.45*b.uncertainty*Math.sin(now*.002+b.phase));
     const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
     for(let i=0;i<=n;i++){
         const index=i%n,angle=index*2*Math.PI/n;
@@ -65,16 +69,18 @@ export function writeRingFrame(profile:RingProfile,center:RingPoint&{y:number},s
         let energy=0;
         for(let j=0;j<levels.length;j++)energy+=levels[j].level*profile.energy[j].weights[index];
         energy=Math.min(1,energy);
-        const height=size*(mass*1.1+energy*1.8),halfWidth=size*(.025+mass*.055+energy*.085);
-        const red=mix(mix(.38,.48,mass),1,energy),green=mix(mix(.61,.87,mass),.69,energy),blue=mix(mix(.68,1,mass),.24,energy);
+        let massHeight=mass;
+        for(let j=0;j<oscillations.length;j++)massHeight+=profile.massBands[j].weights[index]*oscillations[j];
+        const height=size*(Math.max(0,Math.min(1,massHeight))*1.1+energy*1.8),halfWidth=size*(.025+mass*.055+energy*.085);
+        const red=mix(mix(.45,.48,mass),1,energy),green=mix(mix(.45,.87,mass),.69,energy),blue=mix(mix(.45,1,mass),.24,energy);
         for(let edge=0;edge<2;edge++){
             const vertex=i*2+edge,radius=Math.max(0,profile.radii[index]+(edge?halfWidth:-halfWidth));
             positions[vertex*3]=center.x+Math.cos(angle)*radius;
             positions[vertex*3+1]=center.y+height;
             positions[vertex*3+2]=center.z+Math.sin(angle)*radius;
             colors[vertex*4]=red;colors[vertex*4+1]=green;colors[vertex*4+2]=blue;
-            colors[vertex*4+3]=Math.min(1,.7+.3*(mass+energy));
+            colors[vertex*4+3]=Math.min(1,.22+.78*(mass+energy));
         }
     }
-    return levels.some(l=>l.animating);
+    return levels.some(l=>l.animating)||(!reducedMotion&&profile.massBands.some(b=>b.uncertainty>0&&b.weights.some(w=>w>0)));
 }
