@@ -206,23 +206,22 @@ jobs:
             node scripts/campaign-native-3d-smoke.cjs || native_status=$?
             test "$native_status" -eq 0 && test "$preview_status" -eq 0
           else
-            node scripts/campaign-fast-smoke.cjs
+            SMOKE_SHARD=1 node scripts/campaign-fast-smoke.cjs > browser-artifacts/campaign-shard-1.log 2>&1 &
+            shard_one=$!
+            SMOKE_SHARD=2 node scripts/campaign-fast-smoke.cjs > browser-artifacts/campaign-shard-2.log 2>&1 &
+            shard_two=$!
+            status_one=0
+            status_two=0
+            wait "$shard_one" || status_one=$?
+            wait "$shard_two" || status_two=$?
+            cat browser-artifacts/campaign-shard-1.log browser-artifacts/campaign-shard-2.log
+            test "$status_one" -eq 0 && test "$status_two" -eq 0
           fi
-      - name: Desktop control smoke
-        timeout-minutes: 2
-        run: |
-          npm run preview -- --host 127.0.0.1 --port 4173 > browser-artifacts/control-server.log 2>&1 &
-          server_pid=$!
-          trap 'kill "$server_pid" || true' EXIT
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4173/more-space/campaign-3d.html >/dev/null; then break; fi
-            sleep 1
-          done
-          node scripts/control-smoke.cjs
-      - name: Mobile control smoke
+      - name: Desktop and mobile control smoke (parallel)
         if: steps.browser-tooling.outcome == 'success' && (success() || failure())
         timeout-minutes: 2
         run: |
+          mkdir -p browser-artifacts
           npm run preview -- --host 127.0.0.1 --port 4173 > browser-artifacts/control-server.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" || true' EXIT
@@ -230,7 +229,17 @@ jobs:
             if curl -fsS http://127.0.0.1:4173/more-space/campaign-3d.html >/dev/null; then break; fi
             sleep 1
           done
-          node scripts/control-smoke.cjs --mobile
+          curl -fsS http://127.0.0.1:4173/more-space/campaign-3d.html >/dev/null
+          node scripts/control-smoke.cjs > browser-artifacts/control-desktop.log 2>&1 &
+          desktop_pid=$!
+          node scripts/control-smoke.cjs --mobile > browser-artifacts/control-mobile.log 2>&1 &
+          mobile_pid=$!
+          desktop_status=0
+          mobile_status=0
+          wait "$desktop_pid" || desktop_status=$?
+          wait "$mobile_pid" || mobile_status=$?
+          cat browser-artifacts/control-desktop.log browser-artifacts/control-mobile.log
+          test "$desktop_status" -eq 0 && test "$mobile_status" -eq 0
       - name: Upload verified production build
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
