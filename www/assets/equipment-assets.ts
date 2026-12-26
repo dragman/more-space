@@ -47,6 +47,7 @@ export class EquipmentAssets {
         if (!mount) throw new Error("Missing equipment mount " + kind);
         return { root, mount, functional };
     }
+    weaponKinds() { return Object.keys(weaponDefinitions); }
     instantiateWeapon(kind: string) {
         const weapon=weaponDefinitions[kind as ModuleKind];
         if(!weapon)throw new Error("Missing weapon mounting definition: "+kind);
