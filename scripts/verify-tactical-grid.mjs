@@ -60,3 +60,6 @@ const revealed=tacticalGridData({
 },new Set(["d"]),new Map());
 assert.deepEqual(revealed.occupancy.map(o=>o.cell.id),["d","e","f"]);
 console.log("Extended hull occupancy visible only for identified live contacts");
+
+const mass=tacticalGridData({...snapshot,beliefs:[{team_id:0,cells:[{cell_id:"b",mass:{magnitude:18,confidence:.9,observed_turn:1}},{cell_id:"c",mass:{magnitude:98,confidence:.8,observed_turn:2}}]},{team_id:1,cells:[{cell_id:"d",mass:{magnitude:300,confidence:1,observed_turn:2}}]}]},new Set(["b"]),new Map([a,b,c,d].map(c=>[c.id,c])),true);
+assert.deepEqual(mass.massSignals.map(s=>[s.cell.id,s.magnitude,s.confidence]),[["c",98,.8]]);
