@@ -23,7 +23,7 @@ import { engagementShips, engagementZones, hasWork, interruption ,stalledRoutes}
 import { ActivityHud } from "./activity-hud";
 import { CombatEffects } from "./combat-effects";
 import { ExpeditionAudio } from "./expedition-audio";
-import { buildCombatPlan, combatPositions, combatTargetState, REDUCED_COMBAT_MS, type CombatPlan } from "./combat-playback";
+import { buildCombatPlan, combatPositions, combatTargetState, overlapLaserPlayback, REDUCED_COMBAT_MS, type CombatPlan } from "./combat-playback";
 import type { SimEvent } from "./bindings/SimEvent";
 import { unitActivities, type UnitActivity } from "./unit-activities";
 import { edgeIndicator, withinSensorRange, type LastContact } from "./tactical-grid-data";
@@ -1156,7 +1156,7 @@ function resetWeaponTraverse(){
   if(node.metadata?.weaponRecoil)node.position.x=0;
  }
 }
-function updateWeaponTraverse(plan:CombatPlan,elapsed:number){
+function updateWeaponTraverse(plan:CombatPlan,elapsed:number,moving=false){
  resetWeaponTraverse();
  for(const shot of plan.shots){
   if(shot.attackerId===undefined||!shot.firingHardpoint)continue;
@@ -1174,7 +1174,9 @@ function updateWeaponTraverse(plan:CombatPlan,elapsed:number){
   if(!mount||!mount.parent)continue;
   const parent=mount.parent as TransformNode;
   const inverse=parent.computeWorldMatrix(true).clone().invert();
-  const target=Vector3.TransformCoordinates(world(shot.to,.55),inverse).subtract(mount.position);
+  const targetRoot=shot.targetId===undefined?undefined:units.get(shot.targetId);
+   if(moving&&(!root?.isEnabled()||!targetRoot?.isEnabled()))continue;
+   const target=Vector3.TransformCoordinates(moving&&targetRoot?targetRoot.position:world(shot.to,.55),inverse).subtract(mount.position);
   const neutral=mount.metadata.weaponNeutralYaw as number;
   const desired=Math.atan2(target.x,target.z)-mount.metadata.weaponForwardYaw;
   const delta=Math.atan2(Math.sin(desired-neutral),Math.cos(desired-neutral));
@@ -1255,19 +1257,22 @@ function tickPlayback(now:number){
      if(members.length){offset.y=0;tacticalOverlay.movePerception(offset.scale(1/members.length));}
      for(const planned of plannedRoutes)movementOverlay.consumeRouteSteps(planned.unitIds[0],completedRouteSteps(planned,p.tracks,elapsed,stepMs));
     }
-    if(elapsed<p.duration)return;
+    if(elapsed<p.duration){
+      if(!reducedMotion&&p.combat.shots.length)updateWeaponTraverse(p.combat,elapsed,true);
+      return;
+     }
    if(p.combat.shots.length){
     // The movement events include the final positions of ships subsequently
     // destroyed or extracted. Render the observable pre-combat state first.
     syncShips(p.combatUnits,p.combatVisible);
     p.combatStart=now;
-    audio.combat(p.combat,audioPan,reducedMotion);
+     if(reducedMotion)audio.combat(p.combat,audioPan,true);
     canvas.dataset.playbackPhase="combat";
     status.textContent="Resolving combat…";
    }
   }
   if(p.combatStart!==undefined){
-   const elapsed=now-p.combatStart;
+   const elapsed=now-p.start;
    const duration=reducedMotion?REDUCED_COMBAT_MS:p.combat.duration;
    const time=reducedMotion?p.combat.duration:elapsed;
    if(!reducedMotion)updateWeaponTraverse(p.combat,elapsed);
@@ -1333,14 +1338,16 @@ function advanceTurn(){
   // Visibility is independent of valid movement tracks.
   const playbackContacts=previousUnits.filter(u=>u.team_id!==0&&u.hp>0
    &&(!movedIds.has(u.id)||tracks.some(t=>t.unitId===u.id)));
-  const combat=buildCombatPlan(resolved.events,combatUnits,combatVisible);
+  const duration=movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS);
+   const combat=overlapLaserPlayback(buildCombatPlan(resolved.events,combatUnits,combatVisible),duration);
   canvas.dataset.combatRendered="false";
   canvas.dataset.combatShotCount=String(combat.shots.length);
   canvas.dataset.combatHitCount=String(combat.shots.filter(s=>s.hit).length);
   canvas.dataset.combatDestroyedCount=String(combat.shots.filter(s=>s.destroyed).length);
   mark(undefined);
-  playback={resolved,before:log,oldRoutes:groupOrders.values(),wasExploring:!tactical,openingOrders,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS),combat,combatUnits,combatVisible,playbackContacts};
-  if(!campaign)orders.clear();updateOrders();movementOverlay.setTrails([]);
+  playback={resolved,before:log,oldRoutes:groupOrders.values(),wasExploring:!tactical,openingOrders,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration,combat,combatUnits,combatVisible,playbackContacts};
+  if(!reducedMotion&&combat.shots.length)audio.combat({...combat,shots:combat.shots.map(s=>s.start<duration&&s.attackerId!==undefined&&!previousUnits.some(u=>u.id===s.attackerId&&u.team_id===0)?{...s,from:undefined}:s)},audioPan,false);
+   if(!campaign)orders.clear();updateOrders();movementOverlay.setTrails([]);
   clearBodyGhost();displayedReachability=undefined;reachabilityCache=undefined;
   tacticalOverlay.beginMovement(playback.wasExploring);disable("focusSelection",true);
    if(params.has("test")&&playback.wasExploring&&plannedRoutes.length){
@@ -1522,7 +1529,7 @@ engine.runRenderLoop(()=>{
  const enginePan=engineWeight?engineShips.reduce((sum,s,i)=>{const v=s.root.position;return sum+engineWeights[i]*audioPan(worldToAxial(v));},0)/engineWeight:0;
  audio.updateEngines(Math.min(1,engineWeight),engineLoad,enginePan);
  updateEdgeIndicator();projectActivities();
- if(playback?.combatStart!==undefined&&!playback.reconciled){
+ if(playback&&!playback.reconciled&&playback.combat.shots.length&&(playback.combatStart!==undefined||(!reducedMotion&&performance.now()-playback.start>=Math.min(...playback.combat.shots.map(s=>s.start))))){
   const p=playback,rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),viewport=cam.viewport.toGlobal(rw,rh),matrix=Matrix.Identity(),transform=scene.getTransformMatrix();
   try{
    const projectPoint=(v:Vector3)=>{
@@ -1530,12 +1537,15 @@ engine.runRenderLoop(()=>{
     if(point.z<0||point.z>1)return;
     return {x:point.x*canvas.clientWidth/rw,y:point.y*canvas.clientHeight/rh};
    };
-   combatEffects.draw(p.combat,performance.now()-p.combatStart!,reducedMotion,cell=>projectPoint(world(cell,.55)),shot=>{
+   combatEffects.draw(p.combat,performance.now()-p.start,reducedMotion,cell=>projectPoint(world(cell,.55)),shot=>{
     if(shot.attackerId===undefined||!shot.firingHardpoint)return;
     const root=units.get(shot.attackerId);
     const muzzle=root?.getChildTransformNodes(false).find(n=>n.metadata?.weaponMuzzle===shot.firingHardpoint);
     if(muzzle){muzzle.computeWorldMatrix(true);return projectPoint(muzzle.getAbsolutePosition());}
-   });
+   },p.combatStart===undefined?(id)=>{
+    const root=units.get(id);
+    return root?.isEnabled()?projectPoint(root.position):undefined;
+   }:undefined);
    canvas.dataset.combatRendered="true";
   }catch(error){
    console.error("Combat effects failed",error);
