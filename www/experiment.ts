@@ -1330,10 +1330,8 @@ function advanceTurn(){
   const combatVisible=coverage({...log,units:combatUnits});
   const tracks=buildMovementTracks(resolved.events??[],previousUnits,beforeVisible,afterVisible,combatVisible);
   const movedIds=new Set(resolved.events.flatMap(e=>e.type==="unit_moved"&&"unit_id" in e?[e.unit_id]:[]));
-  // Gate contacts crossing either visibility boundary during playback.
-  // Never invent a pose for a discontinuous movement track.
+  // Visibility is independent of valid movement tracks.
   const transitionContacts=previousUnits.filter(u=>u.team_id!==0&&u.hp>0
-   &&combatUnits.some(end=>end.id===u.id&&end.hp>0&&beforeVisible.has(u.pos.id)!==combatVisible.has(end.pos.id))
    &&(!movedIds.has(u.id)||tracks.some(t=>t.unitId===u.id)));
   const combat=buildCombatPlan(resolved.events,combatUnits,combatVisible);
   canvas.dataset.combatRendered="false";
