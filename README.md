@@ -294,3 +294,5 @@ containers only, and does not guarantee later drops.
 
 When adding or changing a campaign URL parameter in `www/campaign-ui.ts`,
 update this table and the relevant browser tests in the same pull request.
+
+For peaceful normal escort testing, use `?test=1&noEnemies=1`. Combine with `epicLoot=1` for [rare equipment without enemy ships](https://dragman.github.io/more-space/campaign-3d.html?test=1&epicLoot=1&noEnemies=1). Other fixed escort fixtures take precedence; All in is unaffected.
