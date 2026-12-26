@@ -1359,11 +1359,14 @@ impl SimState {
 
     fn decay_beliefs(&mut self) {
         let rate = self.config.belief_decay_rate.clamp(0.0, 1.0);
-        if rate <= 0.0 {
-            return;
-        }
         for team_id in self.teams.iter().map(|team| team.view.id) {
             for belief in &mut self.knowledge[team_id as usize].beliefs {
+                if let Some(energy) = &mut belief.energy {
+                    energy.intensity *= 0.25;
+                    if energy.observation.observed_turn.saturating_add(2) <= self.turn {
+                        belief.energy = None;
+                    }
+                }
                 belief.enemy = decay_toward_prior(belief.enemy, BASE_ENEMY_PRIOR, rate);
                 belief.loot = decay_toward_prior(belief.loot, BASE_LOOT_PRIOR, rate);
                 if let Some(contact) = &mut belief.mass {
@@ -1601,6 +1604,31 @@ impl SimState {
         updates
     }
 
+    // Emissions are observed independently of mass, only by teams within sensor reach.
+    fn observe_energy(&mut self, source: &Unit, intensity: f64) {
+        if self.environment.is_none() { return; }
+        let Some(idx) = self.grid.cell_index(pack_id(source.pos.x, source.pos.z)) else { return; };
+        for team_id in self.teams.iter().map(|team| team.view.id) {
+            if team_id == source.team_id { continue; }
+            let confidence = self.units.iter()
+                .filter(|u| u.team_id == team_id && u.hp > 0)
+                .filter_map(|u| {
+                    let distance = self.sensor_distance(&u.pos, &source.pos);
+                    let reach = f64::from(u.stats.scan_range + 10);
+                    (distance <= reach).then_some(1.0 - 0.5 * distance / reach)
+                })
+                .fold(0.0_f64, f64::max);
+            if confidence <= 0.0 { continue; }
+            let belief = &mut self.knowledge[team_id as usize].beliefs[idx];
+            let previous = belief.energy.as_ref().filter(|e| e.observation.observed_turn == self.turn);
+            let intensity = intensity + previous.map_or(0.0, |e| e.intensity);
+            belief.energy = Some(EnergyBelief {
+                observation: Observation { confidence, observed_turn: self.turn },
+                intensity,
+            });
+        }
+    }
+
     fn reveal_active_scan(&mut self, scanner: &Unit, events: &mut Vec<SimEvent>) {
         let center_id = pack_id(scanner.pos.x, scanner.pos.z);
         for team_id in self.teams.iter().map(|team| team.view.id) {
@@ -1808,6 +1836,7 @@ impl SimState {
                 })
                 .map(|unit| (unit.id, unit.pos));
             if let Some((target_id, target_pos)) = target {
+                self.observe_energy(&attacker, f64::from(base_damage));
                 let hit = rng.gen_bool(accuracy_at(&target_pos));
                 let damage = if hit { base_damage } else { 0 };
                 events.push(SimEvent::Attack {
