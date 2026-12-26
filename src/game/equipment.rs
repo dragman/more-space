@@ -204,6 +204,15 @@ pub(crate) struct FittedWeapon {
 }
 
 impl FittedWeapon {
+    fn damage_at_accuracy(self, accuracy: f64) -> f64 {
+        accuracy * f64::from(self.damage) * f64::from(self.statistics.shots_per_turn)
+    }
+
+    pub(crate) fn radial_damage_profile(self) -> [(f64, f64); 3] {
+        [0.0, self.statistics.optimal_range, self.statistics.maximum_range]
+            .map(|range| (range, self.damage_at_accuracy(self.statistics.accuracy_at(range))))
+    }
+
     /// Hit probability at a target cell, using the existing weapon travel metric.
     /// The firing origin is the ship anchor until socket offsets are modelled.
     pub(crate) fn target_accuracy(
@@ -234,8 +243,7 @@ impl FittedWeapon {
         self, origin: &crate::hex::CubeCoord, heading: super::sim::HexHeading,
         target: &crate::hex::CubeCoord,
     ) -> f64 {
-        self.target_accuracy(origin, heading, target)
-            * f64::from(self.damage) * f64::from(self.statistics.shots_per_turn)
+        self.damage_at_accuracy(self.target_accuracy(origin, heading, target))
     }
 }
 
@@ -286,6 +294,21 @@ mod physical_tests {
         assert_eq!(broadside.target_accuracy(&origin,HexHeading::East,&CubeCoord::new(0,-1,1)), 0.0);
         assert_eq!(scout.expected_damage(&origin,HexHeading::East,&CubeCoord::new(2,-2,0)), 3.2);
         assert_eq!(scout.expected_damage(&origin,HexHeading::East,&CubeCoord::new(7,-7,0)), 0.0);
+    }
+
+    #[test]
+    fn radial_profile_matches_canonical_damage() {
+        use crate::hex::CubeCoord;
+        use super::super::sim::HexHeading;
+        let origin = CubeCoord::new(0,0,0);
+        for kind in [ModuleKind::StockWeapon, ModuleKind::ImprovedWeapon] {
+            let weapon = fitted_weapons(AiArchetype::Scout,
+                [("weapon-positive-x", kind)].into_iter()).next().unwrap();
+            for (range, damage) in weapon.radial_damage_profile() {
+                let q = range as i32;
+                assert_eq!(damage, weapon.expected_damage(&origin, HexHeading::East, &CubeCoord::new(q,-q,0)));
+            }
+        }
     }
 
     #[test]
