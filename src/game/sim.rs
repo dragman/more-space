@@ -1094,9 +1094,13 @@ impl SimState {
         node.kind=kind;node.required=kind.required();
         let chance=if formed {match kind{LootKind::FloatingCargo=>0.10,LootKind::SealedContainer=>0.25,_=>0.50}}else{0.20};
         if self.module_salvage && rng.gen_bool(chance) {
-            // Normal salvage only offers equipment with authored stock models.
-            let available = [equipment::ModuleKind::StockWeapon, equipment::ModuleKind::StockEngine];
-            let module_kind = available[rng.gen_range(0..available.len())];
+            // Preserve the container's module chance; 10% of modules are upgrades.
+            let module_kind = match rng.gen_range(0..20) {
+                0 => equipment::ModuleKind::ImprovedWeapon,
+                1 => equipment::ModuleKind::ImprovedPropulsion,
+                2..=10 => equipment::ModuleKind::StockWeapon,
+                _ => equipment::ModuleKind::StockEngine,
+            };
             self.spawn_module(pos, ModuleCargo { kind:module_kind, integrity: rng.gen_range(0..=100), owned_id: None });
             let item=self.loot.last_mut().unwrap();
             item.container_id=container;
