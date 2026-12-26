@@ -12,7 +12,7 @@ const enemySignal=Color3.FromHexString("#EAB45F"),lootSignal=Color3.FromHexStrin
 export class TacticalGridOverlay {
     private layers:Mesh[]=[];
     private massAnimation?:{mesh:Mesh;surface:MassSurface};
-    private energyRipples:{mesh:Mesh;material:StandardMaterial;start:number;strength:number;radius:number}[]=[];
+    private energyRipples:{mesh:Mesh;material:StandardMaterial;start:number;strength:number;radius:number;sustained:boolean}[]=[];
     private energyTurn?:number;
     private energyStarts=new Map<string,number>();
     private extraction:Mesh[]=[];
@@ -100,7 +100,8 @@ export class TacticalGridOverlay {
                 const key=signal.cell.id+":"+signal.observed_turn;
                 const start=this.energyStarts.get(key)??performance.now();
                 this.energyStarts.set(key,start);
-                if(performance.now()-start>=1100)continue;
+                const sustained=signal.retention>0;
+                if(!sustained&&performance.now()-start>=1100)continue;
                 const mesh=new Mesh("energy-ripple",this.scene),d=new VertexData();
                 const positions:number[]=[],indices:number[]=[],colors:number[]=[];
                 for(let i=0;i<=64;i++){
@@ -119,7 +120,7 @@ export class TacticalGridOverlay {
                 mesh.scaling.set(this.size*.3,1,this.size*.3);
                 const strength=Math.min(.85,Math.log1p(signal.intensity)*.35*signal.confidence);
                 material.alpha=strength;
-                this.energyRipples.push({mesh,material,start,strength,radius:this.size*(2+Math.min(4,Math.log1p(signal.intensity)))});
+                this.energyRipples.push({mesh,material,start,strength,sustained,radius:this.size*(2+Math.min(4,Math.log1p(signal.intensity)))});
                 this.layers.push(mesh);
             }
             const ghosts=data.lastContacts;
@@ -185,10 +186,11 @@ export class TacticalGridOverlay {
     }
     animateMass(now:number,reducedMotion:boolean){
         for(const ripple of this.energyRipples){
-            const t=Math.max(0,Math.min(1,(now-ripple.start)/1100));
+            const elapsed=Math.max(0,now-ripple.start);
+            const t=ripple.sustained?(elapsed%2400)/2400:Math.min(1,elapsed/1100);
             const radius=reducedMotion?ripple.radius*.5:this.size*.3+ripple.radius*t;
             ripple.mesh.scaling.set(radius,1,radius);
-            ripple.material.alpha=ripple.strength*(1-t)**2;
+            ripple.material.alpha=ripple.strength*(ripple.sustained?.25+.75*(1-t)**2:(1-t)**2);
             ripple.mesh.setEnabled(t<1);
         }
         const animation=this.massAnimation;if(!animation||reducedMotion)return;

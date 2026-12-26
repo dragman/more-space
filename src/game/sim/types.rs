@@ -258,6 +258,7 @@ pub struct MassBeliefView {
 #[ts(export, export_to = "../www/bindings/")]
 pub struct EnergyBeliefView {
     pub intensity: f64,
+    pub retention: f64,
     pub confidence: f64,
     pub observed_turn: u32,
 }
