@@ -1,7 +1,7 @@
 import { rareEquipmentPaint, equipmentPresentation } from "./assets/rarity-paint";
 // The existing package lock includes the matching Babylon 8.44.1 glTF loader
 // through Inspector's peer dependencies. Keep this trial on the existing lock.
-import { AbstractMesh, AssetContainer, LoadAssetContainerAsync, Material, PBRMaterial, Scene, TransformNode, Vector3 } from "@babylonjs/core";
+import { AbstractMesh, AssetContainer, LoadAssetContainerAsync, Material, MeshBuilder, PBRMaterial, Scene, TransformNode, Vector3 } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
 import { KHR_materials_variants } from "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants";
 import { equipment_catalogue } from "../pkg/more_space.js";
@@ -35,6 +35,34 @@ function attachPulseMuzzle(mesh:TransformNode,hardpoint:string,mirrored:boolean)
     muzzle.parent=mesh;
     muzzle.position.set(mirrored?-.0136830:.0136831,.0031000,-.3705326);
     muzzle.metadata={weaponMuzzle:hardpoint};
+}
+
+// Add an angular exhaust shroud and twin longitudinal ribs in the authored
+// engine's local frame. Keep the mount and original hull scale unchanged.
+function reinforceEngine(stock:AbstractMesh,hardpoint:string){
+    const bounds=stock.getBoundingInfo().boundingBox;
+    const min=bounds.minimum,max=bounds.maximum;
+    const size=max.subtract(min), centre=min.add(max).scale(.5);
+    const add=(name:string,mesh:AbstractMesh)=>{
+        mesh.parent=stock;
+        mesh.material=stock.material;
+        mesh.isPickable=false;
+        mesh.metadata={fittedHardpoint:hardpoint,engineGeometry:"reinforced-nozzle",enginePart:name};
+    };
+    const collar=MeshBuilder.CreateCylinder(stock.name+"-exhaust-shroud",{
+        height:size.z*.18,diameterTop:size.x*1.02,diameterBottom:size.x*.78,tessellation:6
+    },stock.getScene());
+    collar.rotation.x=Math.PI/2;
+    collar.scaling.z=size.y/size.x*.86;
+    collar.position.set(centre.x,centre.y,max.z-size.z*.10);
+    add("shroud",collar);
+    for(const side of [-1,1]){
+        const rib=MeshBuilder.CreateBox(stock.name+"-armour-"+side,{
+            width:size.x*.16,height:size.y*.15,depth:size.z*.55
+        },stock.getScene());
+        rib.position.set(centre.x+side*size.x*.36,max.y-size.y*.06,centre.z+size.z*.12);
+        add("armour",rib);
+    }
 }
 
 export class ShipModels {
@@ -127,6 +155,8 @@ export class ShipModels {
                             }
                             stock.material=paint;
                         }
+                        const definition=fitted&&authoredEquipmentFor(fitted.kind);
+                        if(point.slot==="propulsion" && definition && "geometry" in definition && definition.geometry==="reinforced-nozzle") reinforceEngine(stock,point.id);
                         if(point.slot==="weapon"){
                             // Preserve the imported mesh orientation beneath a yaw-only pivot.
                             const pivot=new TransformNode(root.name+"-"+point.id+"-traverse",this.scene);
