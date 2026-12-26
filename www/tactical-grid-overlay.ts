@@ -1,6 +1,6 @@
 import { weaponEnvelopeMesh } from "./weapon-envelope-mesh";
 import { referenceToWorld } from "./spatial";
-import { Color3, Mesh, Scene, StandardMaterial, Vector3, VertexData } from "@babylonjs/core";
+import { Color3, Mesh, Scene, StandardMaterial, Vector3, VertexData, VertexBuffer } from "@babylonjs/core";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder.js";
 import { headingYaw } from "./ship-heading";
 import type { MovementCell } from "./movement-trails";
@@ -10,6 +10,7 @@ type ToWorld=(cell:MovementCell,y?:number)=>Vector3;
 const enemySignal=Color3.FromHexString("#EAB45F"),lootSignal=Color3.FromHexString("#C9A2FA");
 export class TacticalGridOverlay {
     private layers:Mesh[]=[];
+    private massAnimation?:{mesh:Mesh;positions:Float32Array;peaks:{index:number;base:number;height:number;amplitude:number;phase:number}[]};
     private extraction:Mesh[]=[];
     private occupancy:Mesh[]=[];
     private selection:Mesh[]=[];
@@ -62,6 +63,7 @@ export class TacticalGridOverlay {
         }
     }
     update(snapshot:TacticalSnapshot,visible:ReadonlySet<string>,byId:ReadonlyMap<string,MovementCell>,spatial=false,exploring=false){
+        this.massAnimation=undefined;
         this.clear(this.layers);this.clear(this.occupancy);
         const data=tacticalGridData(snapshot,visible,byId,spatial);
         // Probability has its own inset channels. Occupancy is a perimeter
@@ -75,10 +77,13 @@ export class TacticalGridOverlay {
                 const a=i*Math.PI/24;return this.world(c,.12).add(new Vector3(Math.cos(a)*r,0,Math.sin(a)*r));
             });
             const positions:number[]=[],indices:number[]=[],colors:number[]=[];
+            const peaks:{index:number;base:number;height:number;amplitude:number;phase:number}[]=[];
             for(const signal of data.massSignals){
                 const center=this.world(signal.cell,.18),base=positions.length/3;
                 const height=this.size*signal.magnitude/18*signal.confidence;
-                positions.push(center.x,center.y+height,center.z);colors.push(1,1,1,.85);
+                const phase=signal.cell.q*2.399963+signal.cell.r*1.618034;
+                peaks.push({index:base*3+1,base:center.y,height,amplitude:height*.45*(1-signal.confidence),phase});
+                positions.push(center.x,center.y+height,center.z);colors.push(1,1,1,.85*signal.confidence);
                 for(let i=0;i<24;i++){
                     const a=i*Math.PI/12;
                     positions.push(center.x+Math.cos(a)*this.size*.8,center.y,center.z+Math.sin(a)*this.size*.8);
@@ -88,7 +93,9 @@ export class TacticalGridOverlay {
             }
             if(indices.length){
                 const mesh=new Mesh("mass-signatures",this.scene),d=new VertexData();
-                d.positions=positions;d.indices=indices;d.colors=colors;d.applyToMesh(mesh);
+                d.positions=positions;d.indices=indices;d.colors=colors;d.applyToMesh(mesh,true);
+                this.massAnimation={mesh,positions:new Float32Array(positions),peaks};
+                mesh.alwaysSelectAsActiveMesh=true;
                 const mat=new StandardMaterial(mesh.name+"-material",this.scene);
                 mat.disableLighting=true;mat.emissiveColor=Color3.FromHexString("#619BAD");mat.backFaceCulling=false;mat.disableDepthWrite=true;
                 mesh.hasVertexAlpha=true;mesh.material=mat;mesh.isPickable=false;mesh.applyFog=false;this.layers.push(mesh);
@@ -154,7 +161,14 @@ export class TacticalGridOverlay {
             ({q,r})=>this.world(byCoord.get(q+":"+r)!,.06));
         if(mesh)this.weapons.push(mesh);
     }
+    animateMass(now:number,reducedMotion:boolean){
+        const animation=this.massAnimation;if(!animation||reducedMotion)return;
+        for(const peak of animation.peaks){
+            animation.positions[peak.index]=peak.base+peak.height+peak.amplitude*Math.sin(now*.002+peak.phase);
+        }
+        animation.mesh.updateVerticesData(VertexBuffer.PositionKind,animation.positions,false,false);
+    }
     movePerception(offset:Vector3){for(const mesh of this.perception)mesh.position.copyFrom(offset);}
     beginMovement(preservePerception=false){this.clear(this.weapons);if(!preservePerception)this.clear(this.perception);this.clear(this.occupancy);this.clear(this.selection);}
-    clearAll(){this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
+    clearAll(){this.massAnimation=undefined;this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
 }
