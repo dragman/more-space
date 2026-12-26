@@ -233,7 +233,7 @@ export class ShipModels {
                     if(component)equipment.position.subtractInPlace(Vector3.FromArray(component.pivot));
                     // Procedural weapons point +X. Resolve canonical yaw through the actual parent transform.
                     equipment.rotation.y=weaponMountYaw(parent,yaw,Math.PI/2);
-                    equipment.scaling.setAll(dimensions ? .4 : .32);
+                    equipment.scaling.setAll(.4);
                     equipment.metadata={hardpointId:point.id,weaponNeutralYaw:equipment.rotation.y,weaponForwardYaw:Math.PI/2,weaponTraverse:Math.PI/6};
                     // Move the barrel assembly and its muzzle together, leaving the mount fixed.
                     const recoil=new TransformNode(equipment.name+"-recoil",this.scene);
