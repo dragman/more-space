@@ -180,7 +180,7 @@ export class ShipModels {
                             const contact=Vector3.FromArray(point.position);
                             const parentComponent=ship.components.find(c=>c.id===point.parent_component);
                             if(parentComponent)contact.subtractInPlace(Vector3.FromArray(parentComponent.pivot));
-                            mountWeapon(stock.parent,stock,contact,point.normal,0,{
+                            mountWeapon(stock.parent,stock,contact,point.normal,catalogue.hardpoints[archetype]?.find(p=>p.key===point.id)?.firing_yaw_degrees??0,{
                                 normal:point.normal,forward:point.forward,fallbackForward:point.forward,
                                 socket:Vector3.FromArray(point.position).subtract(Vector3.FromArray(sourceComponent.pivot)).asArray(),
                                 scale:1,traverse:Math.PI/3
@@ -194,8 +194,8 @@ export class ShipModels {
                     const parent=point.parent_component?meshes.find(m=>m.name===prefix+point.parent_component):visual;
                     if(!parent)throw new Error("Missing hardpoint parent");
                     const component=ship.components.find(c=>c.id===point.parent_component);
-                    // Dimensioned models are tactical; unscaled inspection models rest facing forward.
-                    const yaw=dimensions?(catalogue.hardpoints[archetype]?.find(p=>p.key===point.id)?.firing_yaw_degrees??0):0;
+                    // Both inspection and tactical models communicate the canonical firing direction.
+                    const yaw=catalogue.hardpoints[archetype]?.find(p=>p.key===point.id)?.firing_yaw_degrees??0;
                     const scout=this.assets.get("scout");
                     const source=scout?.asset.meshes.find(m=>m.name==="equipment-negative-x");
                     if(fitted.kind==="stock_weapon"){
