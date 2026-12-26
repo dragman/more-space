@@ -21,7 +21,7 @@ const assert = require("node:assert/strict");
   await page.goto("http://127.0.0.1:"+server.address().port+"/asset-render.html");
   await page.waitForFunction(()=>window.renderAsset, null,{timeout:45000});
   for(const id of ["stock_weapon","stock_engine","scout","dreadnaught","dreadnaught_loaded","sealed_container","sealed_container_open","floating_cargo","floating_cargo_open","military_cache","military_cache_open","wreck","wreck_open","improved_weapon","reinforced_armour","advanced_sensors","cargo_expansion","improved_propulsion"]){
-   for(const size of id==="dreadnaught_loaded"?[1024]:[256,1024]){
+   for(const size of [256,1024]){
     const png=await page.evaluate(async ({id,size})=>window.renderAsset(id,size),{id,size});
     const bytes=Buffer.from(png.split(",")[1],"base64");
     assert.equal(bytes.readUInt32BE(16),size);assert.equal(bytes.readUInt32BE(20),size);
