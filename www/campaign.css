@@ -106,3 +106,8 @@ a{color:var(--accent)}
 .fitting-stash-item{border:1px solid var(--line);background:#142236;border-radius:6px;padding:10px;display:grid;gap:8px;grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .fitting-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.fitting-stash-item>.fitting-muted{grid-column:1/-1}
 @media(max-width:520px){.fitting-slots{grid-template-columns:repeat(2,minmax(0,1fr))}.fitting-stash-item{grid-template-columns:1fr}.fitting-actions{justify-content:flex-start}.fitting-actions button{flex:1}.fitting-header select{min-height:42px}}
+
+/* Rarity is visible even when generated equipment icons are unavailable. */
+.fitting-module-epic .fitting-module-text strong,.fitting-module-epic .fitting-rarity{color:#c5a0ff}
+.fitting-module-epic .fitting-module-icon{filter:drop-shadow(0 0 5px rgba(167,105,255,.65))}
+.fitting-rarity{font-size:11px;font-weight:650;letter-spacing:.06em;text-transform:uppercase}
