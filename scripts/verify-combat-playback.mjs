@@ -122,11 +122,15 @@ assert.ok(weapons.length>0);
 for(const weapon of weapons){
  const base=buildCombatPlan([fire(1,2,moved,enemy,weapon,true,4)],atCombat,new Set([enemy.id]));
  const overlap=overlapCombatPlayback(base,500,new Set([1,2]));
- assert.ok(overlap.shots[0].start<500,weapon+" fires during movement");
- assert.equal(overlap.shots[0].impact,base.shots[0].impact+500);
+ assert.equal(overlap.shots[0].start,125,weapon+" fires early during movement");
+ assert.equal(overlap.shots[0].impact,base.shots[0].impact+125);
+ assert.ok(overlap.shots[0].impact<500,weapon+" impacts during movement");
  assert.equal(overlapCombatPlayback(base,500,new Set([1])).shots[0].start,500,"new contact must not fire early");
  assert.equal(overlapCombatPlayback(base,0,new Set([1,2])),base);
 }
 const shared=overlapCombatPlayback(p,500,new Set([1,2]));
-assert.deepEqual(shared.shots.map(s=>s.impact),p.shots.map(s=>s.impact+500));
+assert.ok(shared.shots.every((s,i)=>i===0||s.impact>=shared.shots[i-1].impact),"authoritative impact order preserved");
+assert.ok(shared.shots.every(s=>s.impact>=s.start),"no impact before launch");
+assert.ok(shared.duration>=500,"movement completes before reconciliation");
+assert.deepEqual(shared.shots.map(s=>s.damage),p.shots.map(s=>s.damage));
 assert.equal(shared.shots[2].start,p.shots[2].start+500,"hidden shooter stays hidden");
