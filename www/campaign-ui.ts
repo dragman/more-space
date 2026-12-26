@@ -193,6 +193,10 @@ export class CampaignUI {
             const detail=element("span",module.integrity+"% condition");detail.className="fitting-muted";lines.append(detail);
             if(def){const bonuses=element("span",moduleBonuses(def));bonuses.className="fitting-bonuses";lines.append(bonuses);}
             const row=element("div");row.className="fitting-module-preview";
+            if(module.kind==="improved_weapon"||module.kind==="improved_propulsion"){
+                row.classList.add("fitting-module-epic");
+                const rarity=element("span","Epic");rarity.className="fitting-rarity";lines.append(rarity);
+            }
             const icon=element("img");icon.className="fitting-module-icon";icon.alt="";
             icon.src=`${import.meta.env?.BASE_URL ?? "./"}assets/inventory/${module.kind}.png`;
             icon.addEventListener("error",()=>icon.remove(),{once:true});
