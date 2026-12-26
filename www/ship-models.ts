@@ -1,6 +1,6 @@
 // The existing package lock includes the matching Babylon 8.44.1 glTF loader
 // through Inspector's peer dependencies. Keep this trial on the existing lock.
-import { AbstractMesh, AssetContainer, LoadAssetContainerAsync, Scene, TransformNode, Vector3 } from "@babylonjs/core";
+import { AbstractMesh, AssetContainer, Color3, LoadAssetContainerAsync, Material, PBRMaterial, Scene, TransformNode, Vector3 } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
 import { KHR_materials_variants } from "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants";
 import { equipment_catalogue } from "../pkg/more_space.js";
@@ -39,6 +39,7 @@ function attachPulseMuzzle(mesh:TransformNode,hardpoint:string,mirrored:boolean)
 
 export class ShipModels {
     private assets=new Map<Hull,{asset:AssetContainer,paints:ReturnType<typeof captureComponentPaint>}>();
+    private rareEnginePaint=new Map<Material,Material>();
     private disposed=false;
     constructor(private scene:Scene) {}
     async load(includeCapital=true):Promise<number>{
@@ -115,6 +116,17 @@ export class ShipModels {
                     stock?.setEnabled(useStock);
                     if(stock&&useStock){
                         stock.metadata={...stock.metadata,fittedHardpoint:point.id};
+                        if(point.slot==="propulsion" && fitted?.kind==="improved_propulsion" && stock.material instanceof PBRMaterial){
+                            const original=stock.material;
+                            let paint=this.rareEnginePaint.get(original);
+                            if(!paint){
+                                const tinted=original.clone(original.name+"-rare-engine");
+                                tinted.albedoColor=Color3.Lerp(original.albedoColor,new Color3(.48,.32,.72),.25);
+                                paint=tinted;
+                                this.rareEnginePaint.set(original,paint);
+                            }
+                            stock.material=paint;
+                        }
                         if(point.slot==="weapon"){
                             // Preserve the imported mesh orientation beneath a yaw-only pivot.
                             const pivot=new TransformNode(root.name+"-"+point.id+"-traverse",this.scene);
@@ -206,5 +218,7 @@ export class ShipModels {
         this.disposed=true;
         for(const {asset} of this.assets.values())asset.dispose();
         this.assets.clear();
+        for(const paint of this.rareEnginePaint.values())paint.dispose();
+        this.rareEnginePaint.clear();
     }
 }
