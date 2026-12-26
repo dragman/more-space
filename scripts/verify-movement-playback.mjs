@@ -149,8 +149,17 @@ for(let from=0;from<6;from++)for(let to=0;to<6;to++){
    for(let i=0;i<=100;i++){
      const p=sampleMovement(track,i*duration/100);
      assert.ok([p.q,p.r,p.yaw].every(Number.isFinite));
-     if(previous){const dyaw=Math.atan2(Math.sin(p.yaw-previous.yaw),Math.cos(p.yaw-previous.yaw));assert.ok(Math.abs(dyaw)<.35,"continuous orientation");}
-     previous=p;
+     // Compare physical attitude, not Euler yaw at the vertical pitch pole.
+     const m=sampleShipMotion(track,i*duration/100);
+     const cy=Math.cos(m.yaw/2),sy=Math.sin(m.yaw/2);
+     const cp=Math.cos(m.pitch/2),sp=Math.sin(m.pitch/2);
+     const cr=Math.cos(m.roll/2),sr=Math.sin(m.roll/2);
+     const attitude=[cy*sp*cr+sy*cp*sr,sy*cp*cr-cy*sp*sr,cy*cp*sr-sy*sp*cr,cy*cp*cr+sy*sp*sr];
+     if(previous){
+       const dot=Math.abs(attitude.reduce((sum,v,j)=>sum+v*previous[j],0));
+       assert.ok(2*Math.acos(Math.min(1,dot))<.35,"continuous physical orientation");
+     }
+     previous=attitude;
      if(end===origin){near(p.q,origin.q);near(p.r,origin.r);}
    }
    assert.deepEqual(sampleMovement(track,duration),{q:end.q,r:end.r,yaw:headingYaw(headings[to])});
@@ -261,13 +270,11 @@ const start=sampleShipMotion(turnTrack,0),finish=sampleShipMotion(turnTrack,turn
 near(start.q,.5);near(start.r,0);near(finish.q,.5);near(finish.r,0);
 for(let i=0;i<=100;i++){
  const p=sampleShipMotion(turnTrack,turnDuration*i/100);
- const f=i/100,ease=f*f*(3-2*f);
  near(p.q,.5);near(p.r,0);
- near(Math.cos(p.yaw-headingYaw("east")-Math.PI*ease),1);
- near(Math.cos(p.roll),Math.cos(2*Math.PI*ease));
- near(Math.sin(p.roll),Math.sin(2*Math.PI*ease));
+ assert.ok(p.height>=0);
 }
-near(sampleShipMotion(turnTrack,turnDuration/2).roll,Math.PI);
+assert.ok(sampleShipMotion(turnTrack,turnDuration*.32).height>.5);
+near(sampleShipMotion(turnTrack,turnDuration*.48).roll,Math.PI);
 // All real hull endpoint combinations reconcile exactly with the idle renderer.
 for(const from of headings)for(const to of headings)for(const end of [a,cell(2,-1)]){
  const turn={...leader,from:a,to:end,from_heading:from,to_heading:to};
@@ -286,23 +293,23 @@ for(let i=0;i<6;i++)for(const [dq,dr] of [...dirs,[0,0]])for(const archetype of 
  const track={unitId:1,archetype,hullLength:archetype==="dreadnaught"?2:1,
    steps:[{...leader,from,to,from_heading:headings[i],to_heading:headings[(i+3)%6]}]};
  const duration=movementDuration([track]);
- let prev=sampleShipMotion(track,0),total=0;
+ const start=sampleShipMotion(track,0),end=sampleShipMotion(track,duration);
  for(let j=1;j<=200;j++){
    const p=sampleShipMotion(track,duration*j/200);
-   const delta=Math.atan2(Math.sin(p.yaw-prev.yaw),Math.cos(p.yaw-prev.yaw));
-   assert.ok(delta>=-1e-8,"half turn never reverses its yaw");
-   assert.ok(delta<.03,"half turn advances smoothly");
-   total+=delta;prev=p;
+   assert.ok([p.pitch,p.roll,p.yaw,p.height].every(Number.isFinite));
+   near((p.q-start.q)*(end.r-start.r)-(p.r-start.r)*(end.q-start.q),0);
  }
- near(total,Math.PI);
+ near(end.yaw,headingYaw(headings[(i+3)%6]));
+ near(end.height,0);near(end.pitch,0);near(end.roll,0);
 }
 for(const archetype of ["scout","dreadnaught"]){
  const track={unitId:1,archetype,hullLength:archetype==="dreadnaught"?2:1,
     steps:[{...leader,from:a,to:cell(-1,0),from_heading:"east",to_heading:"west"}]};
  const duration=movementDuration([track]),mid=sampleShipMotion(track,duration/2);
- assert.ok(mid.r<-.05&&mid.r>-.5,"moderate bow follows the side of the turn");
+ near(mid.r,0);
+ assert.ok(mid.height>0,"reversal climbs above the navigation plane");
 }
-console.log("180-degree reversals use one smooth turn without oversteer");
+console.log("180-degree reversals use straight translation and vertical recovery");
 
 // Every opposing heading pair keeps its centre fixed, even when translating.
 for(let i=0;i<6;i++){
