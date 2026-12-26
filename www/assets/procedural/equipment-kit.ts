@@ -1,4 +1,4 @@
-import { Mesh, MeshBuilder, Scene, TransformNode, Material } from "@babylonjs/core";
+import { Color3, Mesh, MeshBuilder, Scene, TransformNode, Material } from "@babylonjs/core";
 import { chamferedBox, hollowTube } from "./geometry";
 import type { ModuleKind } from "../../bindings/ModuleKind";
 import { createSalvageMaterials } from "./materials";
@@ -79,5 +79,8 @@ export function createEquipmentPreview(scene:Scene,kind:ModuleKind){
  const materials=createSalvageMaterials(scene);
  // Equipment finishes use uniform roughness to avoid noisy small-scale detail.
  for(const surface of [materials.hull,materials.frame])surface.metallicTexture=null;
+ if(kind==="improved_propulsion"){
+  materials.hull.albedoColor=Color3.Lerp(materials.hull.albedoColor,new Color3(.48,.32,.72),.25);
+ }
  return buildEquipment(scene,kind,materials).root;
 }
