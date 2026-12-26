@@ -1577,3 +1577,32 @@ fn benchmark_visible_planning() {
         }
     }
 }
+
+#[test]
+fn normal_salvage_equipment_availability_baseline() {
+    use equipment::ModuleKind;
+
+    // Issue #269: document the current stock-only generator independently
+    // of modules recovered from destroyed ships or purchased in the hangar.
+    for formed in [false, true] {
+        for campaign in [false, true] {
+            let mut sim = make_test_state();
+            sim.module_salvage = true;
+            let mut rng = ChaCha8Rng::seed_from_u64(269);
+            let mut weapons = 0;
+            let mut engines = 0;
+            for _ in 0..512 {
+                sim.loot.clear();
+                sim.spawn_loot(&mut rng, CubeCoord::new(0, 0, 0), formed, campaign);
+                for module in sim.loot.iter().filter_map(|item| item.module) {
+                    match module.kind {
+                        ModuleKind::StockWeapon => weapons += 1,
+                        ModuleKind::StockEngine => engines += 1,
+                        other => panic!("unexpected normal salvage module: {:?}", other),
+                    }
+                }
+            }
+            assert!(weapons > 0 && engines > 0);
+        }
+    }
+}
