@@ -38,3 +38,5 @@ await import("./verify-unit-activities.mjs");
 
 await import("./verify-combat-playback.mjs");
 await import("./verify-exploration.mjs");
+
+await import("./verify-weapon-sectors.mjs");

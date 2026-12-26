@@ -1,5 +1,6 @@
 import { buildMassSurface, animateMassSurface, type MassSurface } from "./mass-surface";
 import { weaponEnvelopeMesh } from "./weapon-envelope-mesh";
+import type { WeaponSector } from "./weapon-envelope-data";
 import { referenceToWorld } from "./spatial";
 import { Color3, Mesh, Scene, StandardMaterial, Vector3, VertexData, VertexBuffer } from "@babylonjs/core";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder.js";
@@ -7,7 +8,7 @@ import { headingYaw } from "./ship-heading";
 import type { MovementCell } from "./movement-trails";
 import { tacticalGridData, type TacticalSnapshot } from "./tactical-grid-data";
 
-type ToWorld=(cell:MovementCell,y?:number)=>Vector3;
+type ToWorld=(cell:Pick<MovementCell,"q"|"r">,y?:number)=>Vector3;
 const enemySignal=Color3.FromHexString("#EAB45F"),lootSignal=Color3.FromHexString("#C9A2FA");
 export class TacticalGridOverlay {
     private layers:Mesh[]=[];
@@ -177,11 +178,9 @@ export class TacticalGridOverlay {
         const mesh=CreateGreasedLine("formation-selection",{points:[...edges.values()]},{color:Color3.FromHexString("#D9F8FF"),width:.16},this.scene);
         mesh.isPickable=false;mesh.applyFog=false;this.selection.push(mesh);
     }
-    showWeaponEnvelope(cells:readonly {cell:MovementCell;damage:number}[]){
+    showWeaponEnvelope(sectors:readonly WeaponSector[]){
         this.clear(this.weapons);
-        const byCoord=new Map(cells.map(({cell})=>[cell.q+":"+cell.r,cell]));
-        const mesh=weaponEnvelopeMesh(this.scene,cells.map(({cell,damage})=>({q:cell.q,r:cell.r,damage})),
-            ({q,r})=>this.world(byCoord.get(q+":"+r)!,.06));
+        const mesh=weaponEnvelopeMesh(this.scene,sectors,point=>this.world(point,.06));
         if(mesh)this.weapons.push(mesh);
     }
     animateMass(now:number,reducedMotion:boolean){
