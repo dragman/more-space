@@ -405,12 +405,15 @@ impl SimState {
                 .min()
                 .unwrap_or(u32::MAX)
         };
+        let mass_score = |b: &CellBelief| b.mass.as_ref().map_or(0.0, |m| m.magnitude * m.observation.confidence);
+        let energy_score = |b: &CellBelief| b.energy.as_ref().map_or(0.0, |e| e.intensity * e.observation.confidence);
+        let typed_sensors = self.environment.is_some();
         let hostile_signals: Vec<_> = self
             .grid
             .cells
             .iter()
             .zip(&self.knowledge[team as usize].beliefs)
-            .filter(|(c, b)| b.enemy >= 0.65 && !visible(c.coord))
+            .filter(|(c, b)| !visible(c.coord) && if typed_sensors { energy_score(b) >= 0.5 || mass_score(b) >= 18.0 } else { b.enemy >= 0.65 })
             .map(|(c, _)| c.coord)
             .collect();
         let safe = |p: CubeCoord| {
@@ -668,8 +671,20 @@ impl SimState {
                 }
             } else {
                 let signals = &self.knowledge[team as usize].beliefs;
-                // Hunters investigate only strong hostile evidence, scavengers
-                // prioritise salvage; both discard resolved/false visual signals.
+                // Campaign contacts are unclassified: hunters favour energy and
+                // larger masses, scavengers favour quiet, smaller masses.
+                let interest = |b: &CellBelief| {
+                    if !typed_sensors {
+                        return b.loot.max(if brain.role == Role::Hunter { b.enemy * 0.65 } else { 0.0 });
+                    }
+                    let mass = mass_score(b);
+                    let energy = energy_score(b);
+                    if brain.role == Role::Hunter {
+                        energy * 2.0 + (mass / 18.0).ln_1p()
+                    } else if mass < 18.0 && energy < 0.5 {
+                        mass / (1.0 + energy * 4.0)
+                    } else { 0.0 }
+                };
                 let signal = self
                     .grid
                     .cells
@@ -679,15 +694,11 @@ impl SimState {
                         !visible(c.coord)
                             && not_rejected(c.coord)
                             && safe(c.coord)
-                            && (b.loot >= preferences.loot_signal || (brain.role == Role::Hunter && b.enemy >= 0.8))
+                            && (if typed_sensors { interest(b) >= 0.1 } else { b.loot >= preferences.loot_signal || (brain.role == Role::Hunter && b.enemy >= 0.8) })
                     })
                     .max_by(|(a, ab), (b, bb)| {
                         let score = |c: &GridCell, v: &CellBelief| {
-                            (v.loot.max(if brain.role == Role::Hunter {
-                                v.enemy * 0.65
-                            } else {
-                                0.0
-                            })) / (1.0 + cube_distance(&anchor, &c.coord) as f64 * 0.12)
+                            interest(v) / (1.0 + cube_distance(&anchor, &c.coord) as f64 * 0.12)
                         };
                         score(a, ab)
                             .total_cmp(&score(b, bb))
