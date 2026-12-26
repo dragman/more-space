@@ -241,12 +241,23 @@ pub struct TeamBeliefCell {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub mass: Option<MassBeliefView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub energy: Option<EnergyBeliefView>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export, export_to = "../www/bindings/")]
 pub struct MassBeliefView {
     pub magnitude: f64,
+    pub confidence: f64,
+    pub observed_turn: u32,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct EnergyBeliefView {
+    pub intensity: f64,
     pub confidence: f64,
     pub observed_turn: u32,
 }
