@@ -424,6 +424,9 @@ impl Campaign {
     pub fn deploy_epic_loot(&mut self,seed:u64,ids:&[u32])->Result<TurnLog,&'static str>{
         self.deploy_roster(seed,ids,Some("epic_loot"))
     }
+    pub fn deploy_without_enemies(&mut self,seed:u64,ids:&[u32],epic_loot:bool)->Result<TurnLog,&'static str>{
+        self.deploy_roster(seed,ids,Some(if epic_loot {"epic_loot_peaceful"}else{"peaceful"}))
+    }
     fn deploy_roster(&mut self,seed:u64,ids:&[u32],fixture:Option<&str>)->Result<TurnLog,&'static str>{
         self.require_hangar()?;
         if ids.is_empty() || ids.len() > MAX_FLEET { return Err("invalid deployment size"); }
@@ -443,7 +446,7 @@ impl Campaign {
         if self.rivals.is_empty() {
             self.rivals=(1..=RIVAL_OWNERS).map(|id|Self::rival_owner(id as u8)).collect();
         }
-        let max_rivals=if matches!(fixture,Some("equipment"|"capital_pose")) {0} else {Game::encounter_team_count(seed).saturating_sub(1)};
+        let max_rivals=if matches!(fixture,Some("equipment"|"capital_pose"|"peaceful"|"epic_loot_peaceful")) {0} else {Game::encounter_team_count(seed).saturating_sub(1)};
         let mut rosters=BTreeMap::from([(0,roster)]);
         let mut doctrines=BTreeMap::new();
         let mut participants=Vec::new();
@@ -463,8 +466,8 @@ impl Campaign {
             doctrines.insert(team,(hunter,LIVE_RIVAL_RULE.pressure(rival.credits)));
             participants.push((owner,team,ids));
         }
-        let mut game=Game::new_formed_with_radius(seed,galaxy_seed,&rosters,Some(&groups),self.module_salvage,&doctrines,Some(rosters.len()),if fixture.is_none()||fixture==Some("epic_loot"){Some(48)}else{None});
-        if fixture==Some("epic_loot") {game.epic_loot_override();}
+        let mut game=Game::new_formed_with_radius(seed,galaxy_seed,&rosters,Some(&groups),self.module_salvage,&doctrines,Some(rosters.len()),if fixture.is_none()||matches!(fixture,Some("epic_loot"|"peaceful"|"epic_loot_peaceful")){Some(48)}else{None});
+        if matches!(fixture,Some("epic_loot"|"epic_loot_peaceful")) {game.epic_loot_override();}
         if fixture==Some("equipment") {game.equipment_recovery_fixture();}
         if fixture==Some("contact") {game.contact_fixture();}
         if fixture==Some("extraction") {game.extraction_fixture();}
