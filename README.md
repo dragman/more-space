@@ -273,21 +273,20 @@ flags must have the value `1`. These are test fixtures, not normal gameplay sett
 | Parameter | Example query | Effect |
 | --- | --- | --- |
 | `seed` | `?seed=42` | Set the initial campaign seed (unsigned 64-bit decimal); subsequent deployments increment it. Does not require test mode. |
-| `test` | `?test=1` | Enable test flags and initially open the hangar drawer. |
-| `testFleet` | `?test=1&testFleet=1` | Initialize the capital campaign with the test fleet fixture. |
-| `testContact` | `?test=1&testContact=1` | Escort contact fixture, seed 42, ship 1. |
-| `testSalvage` | `?test=1&testSalvage=1` | Credit-stacking fixture, seed 42, ships 1 and 2, with 30- and 60-credit containers. |
-| `testExtraction` | `?test=1&testExtraction=1` | Extraction fixture, seed 42, ship 1. |
-| `testSalvageApproach` | `?test=1&testSalvageApproach=1` | Salvage approach fixture, seed 42, ships 1 and 2. |
-| `epicLoot` | `?test=1&epicLoot=1` | Normal escort deployment with each initial salvage container holding a fully intact improved weapon or propulsion module, alternating between them. Credits are unchanged. |
-| `testCapitalPose` | `?test=1&testCapitalPose=1` | All in deployment using the capital pose fixture, seed 42. |
+| `test` | `?test=1` | Enable browser test instrumentation and initially open the hangar drawer. |
+| `skipAnimations` | `?skipAnimations=1` | Skip hangar transitions and campaign arrival effects independently of instrumentation; tactical playback retains normal timing. |
+| `testFleet` | `?testFleet=1` | Initialize the capital campaign with the test fleet fixture. |
+| `testContact` | `?testContact=1` | Escort contact fixture, seed 42, ship 1. |
+| `testSalvage` | `?testSalvage=1` | Credit-stacking fixture, seed 42, ships 1 and 2, with 30- and 60-credit containers. |
+| `testExtraction` | `?testExtraction=1` | Extraction fixture, seed 42, ship 1. |
+| `testSalvageApproach` | `?testSalvageApproach=1` | Salvage approach fixture, seed 42, ships 1 and 2. |
+| `epicLoot` | `?epicLoot=1` | Normal escort deployment with each initial salvage container holding a fully intact improved weapon or propulsion module, alternating between them. Credits are unchanged. |
+| `testCapitalPose` | `?testCapitalPose=1` | All in deployment using the capital pose fixture, seed 42. |
 
-**Quick links:** [Rare equipment](https://dragman.github.io/more-space/campaign-3d.html?test=1&epicLoot=1) · [Credit stacking](https://dragman.github.io/more-space/campaign-3d.html?test=1&testSalvage=1) · [Capital pose](https://dragman.github.io/more-space/campaign-3d.html?test=1&testCapitalPose=1).
+**Quick links:** [Rare equipment](https://dragman.github.io/more-space/campaign-3d.html?epicLoot=1) · [Credit stacking](https://dragman.github.io/more-space/campaign-3d.html?testSalvage=1) · [Capital pose](https://dragman.github.io/more-space/campaign-3d.html?testCapitalPose=1).
 
 Launch a normal escort expedition for escort fixtures; choose **All in** only
-for the capital pose fixture. Escort flags take precedence in this order:
-contact, credit stacking, extraction, salvage approach, epic loot. They do
-not combine. The fleet initialization flag is independent of deployment
+for the capital pose fixture. Fixed scenario fixtures are mutually exclusive and cannot combine with loot or enemy overrides. Invalid combinations report an error. The fleet initialization flag is independent of deployment
 fixture selection. Fixed-seed fixtures ignore the selected seed and roster.
 The epic loot override preserves the selected seed and roster, affects initial
 containers only, and does not guarantee later drops.
@@ -295,8 +294,8 @@ containers only, and does not guarantee later drops.
 When adding or changing a campaign URL parameter in `www/campaign-ui.ts`,
 update this table and the relevant browser tests in the same pull request.
 
-For peaceful normal escort testing, use `?test=1&noEnemies=1`. Combine with `epicLoot=1` for [rare equipment without enemy ships](https://dragman.github.io/more-space/campaign-3d.html?test=1&epicLoot=1&noEnemies=1). Other fixed escort fixtures take precedence; All in is unaffected.
+For peaceful normal escort testing, use `?noEnemies=1`. Combine with `epicLoot=1` for [rare equipment without enemy ships](https://dragman.github.io/more-space/campaign-3d.html?epicLoot=1&noEnemies=1). Fixed escort fixtures and All in cannot combine with these overrides.
 
 ### God mode
 
-Use [`?test=1&godMode=1`](https://dragman.github.io/more-space/campaign-3d.html?test=1&godMode=1) for full developer map visibility and immunity to combat damage. Player and enemy tactical detection, weapon range, firing arcs and movement remain unchanged. Developer-visible contacts do not trigger tactical mode until normally detected. Applies to the current expedition, including All in; does not repair existing damage or bypass abandonment or extraction rules. Combine with [epic loot](https://dragman.github.io/more-space/campaign-3d.html?test=1&godMode=1&epicLoot=1) or `noEnemies=1` (normal escort). Requires `test=1`. Loot contents still require normal salvage inspection.
+Use [`?godMode=1`](https://dragman.github.io/more-space/campaign-3d.html?godMode=1) for full developer map visibility and immunity to combat damage. Player and enemy tactical detection, weapon range, firing arcs and movement remain unchanged. Developer-visible contacts do not trigger tactical mode until normally detected. Applies to the current expedition, including All in; does not repair existing damage or bypass abandonment or extraction rules. Combine with [epic loot](https://dragman.github.io/more-space/campaign-3d.html?godMode=1&epicLoot=1) or `noEnemies=1` (normal escort). Does not require `test=1`. Loot contents still require normal salvage inspection.
