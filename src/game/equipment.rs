@@ -129,12 +129,21 @@ pub(crate) fn bonuses<'a>(modules: impl Iterator<Item = &'a OwnedModule>) -> Bon
 }
 
 
+pub(crate) fn hull_mass(hull: AiArchetype) -> u32 {
+    match hull {
+        AiArchetype::Scout => 18,
+        AiArchetype::Dreadnaught => 98,
+        AiArchetype::Capital => 300,
+    }
+}
+
 /// Normalised mass and thrust; integral propulsion belongs to the bare hull.
 pub(crate) fn movement_range(hull: AiArchetype, modules: impl Iterator<Item = ModuleKind>) -> u32 {
-    let (mut mass, mut thrust) = match hull {
-        AiArchetype::Scout => (18, 40),
-        AiArchetype::Dreadnaught => (98, 0),
-        AiArchetype::Capital => (300, 300),
+    let mut mass = hull_mass(hull);
+    let mut thrust = match hull {
+        AiArchetype::Scout => 40,
+        AiArchetype::Dreadnaught => 0,
+        AiArchetype::Capital => 300,
     };
     for kind in modules {
         let d = kind.definition();
