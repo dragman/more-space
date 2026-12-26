@@ -1473,6 +1473,7 @@ engine.runRenderLoop(()=>{
  }
  if(!reducedMotion)for(const {root} of cargoVisuals.values()){root.rotation.x=performance.now()*.00016;root.rotation.y=.32;}
  tickArrival(performance.now());
+ tacticalOverlay.animateMass(performance.now(),reducedMotion);
  scene.render();
  if(params.has("test"))observePersistentVisuals();
  audio.updateCamera(cam.radius);
