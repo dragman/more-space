@@ -1834,6 +1834,12 @@ impl SimState {
         }
     }
 
+    // All deliberate weapon targeting must pass faction knowledge, regardless
+    // of weapon type. Physical collision resolution is a separate concern.
+    fn can_acquire_combat_target(&self, team: TeamId, target: &Unit) -> bool {
+        target.team_id != team && target.hp > 0 && self.is_directly_visible(team, target.pos)
+    }
+
     fn resolve_combat<R: Rng>(&mut self, rng: &mut R, events: &mut Vec<SimEvent>) {
         let attackers = self.units.clone();
         for attacker in attackers {
@@ -1854,11 +1860,8 @@ impl SimState {
                 .units
                 .iter()
                 .find(|unit| {
-                    unit.team_id != attacker.team_id
-                        && unit.hp > 0
+                    self.can_acquire_combat_target(attacker.team_id, unit)
                         && accuracy_at(&unit.pos) > 0.0
-                        && (mount.kind != equipment::ModuleKind::ImprovedWeapon
-                            || self.is_directly_visible(attacker.team_id, unit.pos))
                 })
                 .map(|unit| (unit.id, unit.pos));
             if let Some((target_id, target_pos)) = target {
