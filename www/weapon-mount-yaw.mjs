@@ -49,46 +49,66 @@ export function pulseSurfaceRotation(parent,yawDegrees,normal){
   return traverse;
  }
 
- // Offline verification: sample the actual weapon vertices and recoil poses
- // against hull triangles. A surface contact is permitted; penetration is not.
- // This is a sampled check, not a continuous swept-volume proof.
- import {Ray} from "@babylonjs/core";
+ // Offline clearance: proper segment/triangle crossings in both directions.
+ // Ignore coplanar contact and endpoint touches; use actual mesh triangles,
+ // never bounding-box overlap or an ambiguous inside test as a failure.
+ const clearanceEpsilon=1e-5;
+ function triangles(mesh){
+  const vertices=mesh.getVerticesData("position"),indices=mesh.getIndices();
+  if(!vertices||!indices)return [];
+  const matrix=mesh.computeWorldMatrix(true);
+  const points=[];
+  for(let i=0;i<vertices.length;i+=3)points.push(Vector3.TransformCoordinates(Vector3.FromArray(vertices,i),matrix));
+  const result=[];
+  for(let i=0;i<indices.length;i+=3){
+   const p=[points[indices[i]],points[indices[i+1]],points[indices[i+2]]];
+   result.push({p,min:Vector3.Minimize(Vector3.Minimize(p[0],p[1]),p[2]),max:Vector3.Maximize(Vector3.Maximize(p[0],p[1]),p[2])});
+  }
+  return result;
+ }
+ function overlaps(a,b){
+  const e=clearanceEpsilon;
+  return a.min.x<=b.max.x+e&&a.max.x>=b.min.x-e&&a.min.y<=b.max.y+e&&a.max.y>=b.min.y-e&&a.min.z<=b.max.z+e&&a.max.z>=b.min.z-e;
+ }
+ function tree(items){
+  const min=new Vector3(Infinity,Infinity,Infinity),max=new Vector3(-Infinity,-Infinity,-Infinity);
+  for(const t of items){min.minimizeInPlace(t.min);max.maximizeInPlace(t.max);}
+  if(items.length<=12)return {min,max,items};
+  const size=max.subtract(min),axis=size.x>=size.y&&size.x>=size.z?"x":size.y>=size.z?"y":"z";
+  items.sort((a,b)=>a.min[axis]+a.max[axis]-b.min[axis]-b.max[axis]);
+  const mid=items.length>>1;
+  return {min,max,left:tree(items.slice(0,mid)),right:tree(items.slice(mid))};
+ }
+ function crosses(a,b,t){
+  const [v0,v1,v2]=t.p, d=b.subtract(a),e1=v1.subtract(v0),e2=v2.subtract(v0);
+  const h=Vector3.Cross(d,e2),det=Vector3.Dot(e1,h);
+  if(Math.abs(det)<1e-12)return false;
+  const s=a.subtract(v0),u=Vector3.Dot(s,h)/det;
+  const q=Vector3.Cross(s,e1),v=Vector3.Dot(d,q)/det,k=Vector3.Dot(e2,q)/det;
+  const e=clearanceEpsilon;
+  return u>e&&v>e&&u+v<1-e&&k>e&&k<1-e;
+ }
+ function intersects(a,b){
+  if(!overlaps(a,b))return false;
+  for(let i=0;i<3;i++)if(crosses(a.p[i],a.p[(i+1)%3],b)||crosses(b.p[i],b.p[(i+1)%3],a))return true;
+  return false;
+ }
+ function hits(t,node){
+  if(!overlaps(t,node))return false;
+  return node.items?node.items.some(b=>intersects(t,b)):hits(t,node.left)||hits(t,node.right);
+ }
  export function assertWeaponClearance(traverse,weaponMeshes,hullMeshes,recoil,travel=0){
-  const initial=traverse.rotation.y;
-  const recoilInitial=recoil?.position.x??0;
+  const initial=traverse.rotation.y,recoilInitial=recoil?.position.x??0;
   const limit=traverse.metadata.weaponTraverse;
-  const epsilon=1e-4;
-  const hull=hullMeshes.map(mesh=>{
-   mesh.computeWorldMatrix(true);
-   return {mesh,bounds:mesh.getBoundingInfo().boundingBox};
-  });
-  const direction=new Vector3(1,.371,.193).normalize();
+  const hull=hullMeshes.map(mesh=>({name:mesh.name,tree:tree(triangles(mesh))}));
   try{
    const steps=Math.max(1,Math.ceil(2*limit/(Math.PI/36)));
    for(let i=0;i<=steps;i++){
     traverse.rotation.y=-limit+2*limit*i/steps;
     for(const kick of recoil?[0,travel/2,travel]:[0]){
      if(recoil)recoil.position.x=recoilInitial-kick;
-     for(const mesh of weaponMeshes){
-      const vertices=mesh.getVerticesData("position");
-      if(!vertices)continue;
-      const matrix=mesh.computeWorldMatrix(true);
-      for(let j=0;j<vertices.length;j+=3){
-       const point=Vector3.TransformCoordinates(Vector3.FromArray(vertices,j),matrix);
-       for(const {mesh:body,bounds} of hull){
-        if(point.x<=bounds.minimumWorld.x+epsilon||point.x>=bounds.maximumWorld.x-epsilon||
-           point.y<=bounds.minimumWorld.y+epsilon||point.y>=bounds.maximumWorld.y-epsilon||
-           point.z<=bounds.minimumWorld.z+epsilon||point.z>=bounds.maximumWorld.z-epsilon)continue;
-        // Opposite rays provide a conservative enclosure check; concave hulls
-        // can require a more precise narrow phase.
-        const a=new Ray(point,direction).intersectsMesh(body,false);
-        const b=new Ray(point,direction.negate()).intersectsMesh(body,false);
-        if(!a.hit||!b.hit||a.distance<=epsilon||b.distance<=epsilon)continue;
-        if(a.hit&&b.hit)
-         throw new Error("Weapon clearance: "+traverse.metadata.hardpointId+" intersects "+body.name+" at "+(traverse.rotation.y*180/Math.PI).toFixed(1)+" degrees");
-       }
-      }
-     }
+     for(const mesh of weaponMeshes)for(const t of triangles(mesh))for(const body of hull)
+      if(hits(t,body.tree))throw new Error("Weapon clearance: "+traverse.metadata.hardpointId+" intersects "+body.name+" at "+(traverse.rotation.y*180/Math.PI).toFixed(1)+" degrees");
     }
    }
   }finally{
