@@ -1,9 +1,9 @@
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
 import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Mesh, Matrix, MeshBuilder, PointerEventTypes, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
-import { equipment_catalogue } from "../pkg/more_space.js";
+import { equipment_catalogue, fitted_weapon_sectors } from "../pkg/more_space.js";
 import { weaponEnvelopeMesh } from "./weapon-envelope-mesh";
-import { weaponSectors, type WeaponCatalogue } from "./weapon-envelope-data";
+import { createWeaponSectorResolver, type WeaponCatalogue } from "./weapon-envelope-data";
 import { ShipModels, type VisualLoadout } from "./ship-models";
 
 export class CapitalInspection {
@@ -31,6 +31,7 @@ export class CapitalInspection {
     private envelopeRoot?:TransformNode;
     private envelopeKey="";
     private envelopeMaterials:StandardMaterial[]=[];
+    private readonly weaponSectors=createWeaponSectorResolver(fitted_weapon_sectors);
     private readonly weaponCatalogue=JSON.parse(equipment_catalogue()) as WeaponCatalogue;
     private departing=false;
     private flight?:{from:Vector3;to:Vector3;radius:number;endRadius:number;elapsed:number};
@@ -215,7 +216,7 @@ export class CapitalInspection {
         this.clearWeaponEnvelope();this.envelopeKey=key;
         if(!ship||!root)return;
         const modules=Object.entries(ship.modules).flatMap(([socket,m])=>m?[[socket,m.kind] as [string,string]]:[]);
-        const sectors=weaponSectors(this.weaponCatalogue,{archetype:ship.archetype,modules,origin:{q:0,r:0},yaw:Math.PI/2},this.selectedMount);
+        const sectors=this.weaponSectors({archetype:ship.archetype,modules,origin:{q:0,r:0},yaw:Math.PI/2},this.selectedMount);
         const overlay=new TransformNode("weapon-envelope",this.scene);
         this.envelopeRoot=overlay;
         overlay.position.copyFrom(root.position);overlay.position.y-=.55;
