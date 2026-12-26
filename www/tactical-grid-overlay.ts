@@ -129,7 +129,7 @@ export class TacticalGridOverlay {
         });
         const profile=buildRingProfile(sensors,mass,energy,n);
         const positions=new Float32Array((n+1)*6),colors=new Float32Array((n+1)*8),indices:number[]=[];
-        const active=writeRingFrame(profile,center,this.size,now,reducedMotion,positions,colors);
+        const active=writeRingFrame(profile,Vector3.Zero(),this.size,now,reducedMotion,positions,colors);
         for(let i=0;i<n;i++){const j=i*2;indices.push(j,j+2,j+1,j+1,j+2,j+3);}
         const mesh=new Mesh("perception-ring",this.scene),d=new VertexData();
         d.positions=positions;d.indices=indices;d.colors=colors;d.applyToMesh(mesh,true);
@@ -149,6 +149,7 @@ export class TacticalGridOverlay {
             `
         },{attributes:["position","color"],uniforms:["worldViewProjection"],needAlphaBlending:true});
         material.backFaceCulling=false;material.disableDepthWrite=true;
+        mesh.position.copyFrom(center);
         mesh.material=material;mesh.isPickable=false;mesh.applyFog=false;mesh.alwaysSelectAsActiveMesh=true;
         this.perception.push(mesh);this.ringAnimation={mesh,profile,center,positions,colors,active};
     }
@@ -174,11 +175,11 @@ export class TacticalGridOverlay {
     }
     animatePerception(now:number,reducedMotion:boolean){
         const animation=this.ringAnimation;if(!animation?.active)return;
-        animation.active=writeRingFrame(animation.profile,animation.center,this.size,now,reducedMotion,animation.positions,animation.colors);
+        animation.active=writeRingFrame(animation.profile,Vector3.Zero(),this.size,now,reducedMotion,animation.positions,animation.colors);
         animation.mesh.updateVerticesData(VertexBuffer.PositionKind,animation.positions,false,false);
         animation.mesh.updateVerticesData(VertexBuffer.ColorKind,animation.colors,false,false);
     }
-    movePerception(offset:Vector3){for(const mesh of this.perception)mesh.position.copyFrom(offset);}
+    movePerception(offset:Vector3){const ring=this.ringAnimation;if(ring)ring.mesh.position.copyFrom(ring.center).addInPlace(offset);}
     beginMovement(preservePerception=false){this.clear(this.weapons);if(!preservePerception)this.clearPerception();this.clear(this.occupancy);this.clear(this.selection);}
     clearAll(){this.ringSignals={massSignals:[],energySignals:[]};this.energyStarts.clear();this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
 }
