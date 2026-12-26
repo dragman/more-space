@@ -224,7 +224,9 @@ try {
   barrel.parent=pivot;
   pivot.position.y=2;
   assert.doesNotThrow(()=>assertWeaponClearance(pivot,[barrel],[body]));
-  pivot.position.y=0;
+  pivot.position.y=1.2;
+  assert.doesNotThrow(()=>assertWeaponClearance(pivot,[barrel],[body]));
+  pivot.position.set(.13,.93,.17);
   assert.throws(()=>assertWeaponClearance(pivot,[barrel],[body]),/Weapon clearance/);
   pivot.dispose();body.dispose();
  }
