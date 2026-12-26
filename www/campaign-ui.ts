@@ -1,3 +1,4 @@
+import { equipmentRarity, equipmentPresentation } from "./assets/rarity-paint";
 import {
     init_capital_campaign, init_capital_campaign_fixture, campaign_deploy_contact_fixture, campaign_deploy_extraction_fixture, campaign_deploy_credit_stacking_fixture, campaign_deploy_salvage_approach_fixture, campaign_deploy_capital_pose_fixture, campaign_deploy_all_in, campaign_state, campaign_deploy_formed, campaign_deploy_without_enemies, campaign_enable_god_mode, campaign_deploy_epic_loot, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
     campaign_repair, campaign_buy, campaign_hull_catalogue, equipment_catalogue,
@@ -193,9 +194,10 @@ export class CampaignUI {
             const detail=element("span",module.integrity+"% condition");detail.className="fitting-muted";lines.append(detail);
             if(def){const bonuses=element("span",moduleBonuses(def));bonuses.className="fitting-bonuses";lines.append(bonuses);}
             const row=element("div");row.className="fitting-module-preview";
-            if(module.kind==="improved_weapon"||module.kind==="improved_propulsion"){
-                row.classList.add("fitting-module-epic");
-                const rarity=element("span","Epic");rarity.className="fitting-rarity";lines.append(rarity);
+            const presentation=equipmentPresentation(module.kind);
+            if(presentation.tint){
+                row.classList.add("fitting-module-"+equipmentRarity(module.kind));
+                const rarity=element("span",presentation.label);rarity.className="fitting-rarity";lines.append(rarity);
             }
             const icon=element("img");icon.className="fitting-module-icon";icon.alt="";
             icon.src=`${import.meta.env?.BASE_URL ?? "./"}assets/inventory/${module.kind}.png`;
