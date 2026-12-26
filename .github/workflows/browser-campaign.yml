@@ -206,7 +206,16 @@ jobs:
             node scripts/campaign-native-3d-smoke.cjs || native_status=$?
             test "$native_status" -eq 0 && test "$preview_status" -eq 0
           else
-            node scripts/campaign-fast-smoke.cjs
+            SMOKE_SHARD=1 node scripts/campaign-fast-smoke.cjs > browser-artifacts/campaign-shard-1.log 2>&1 &
+            shard_one=$!
+            SMOKE_SHARD=2 node scripts/campaign-fast-smoke.cjs > browser-artifacts/campaign-shard-2.log 2>&1 &
+            shard_two=$!
+            status_one=0
+            status_two=0
+            wait "$shard_one" || status_one=$?
+            wait "$shard_two" || status_two=$?
+            cat browser-artifacts/campaign-shard-1.log browser-artifacts/campaign-shard-2.log
+            test "$status_one" -eq 0 && test "$status_two" -eq 0
           fi
       - name: Desktop and mobile control smoke (parallel)
         if: steps.browser-tooling.outcome == 'success' && (success() || failure())
