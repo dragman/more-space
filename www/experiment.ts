@@ -77,6 +77,7 @@ const byCoord=new Map(cells.map(c=>[key(c.q,c.r),c]));
 const byId=new Map(cells.map(c=>[c.id,c]));
 
 const params=new URLSearchParams(location.search);
+const godView=params.get('test')==='1'&&params.get('godMode')==='1';
 const lite=params.has("lite");
 const engine=new Engine(canvas,!lite,{preserveDrawingBuffer:true,stencil:true});
 if(lite)engine.setHardwareScalingLevel(2);
@@ -493,8 +494,8 @@ function syncSensorGrid(){
  sensorKey=key;
 }
 function syncShips(ships:readonly Unit[],observed:ReadonlySet<string>){
- for(const [id,u] of units){if(!ships.some(s=>s.id===id&&s.hp>0&&(s.team_id===0||observed.has(s.pos.id)))){u.dispose();units.delete(id);}}
- for(const u of ships.filter(u=>u.hp>0&&(u.team_id===0||observed.has(u.pos.id))))syncShip(u);
+ for(const [id,u] of units){if(!ships.some(s=>s.id===id&&s.hp>0&&(godView||s.team_id===0||observed.has(s.pos.id)))){u.dispose();units.delete(id);}}
+ for(const u of ships.filter(u=>u.hp>0&&(godView||u.team_id===0||observed.has(u.pos.id))))syncShip(u);
 }
 function syncShip(u:Unit){
   let root=units.get(u.id);if(!root){
@@ -522,7 +523,7 @@ const recalc=(rebuildGrid=true)=>{
  if(rebuildGrid)syncSensorGrid();
  // Keep opened containers visible even after their contents have been claimed.
  const confirmed=new Map<string,{pos:Cell;open:boolean;kind:LootKind}>();
- for(const l of log.loot.filter(l=>(!l.claimed||(!!campaign&&l.id===l.container_id))&&visible.has(l.pos.id))){
+ for(const l of log.loot.filter(l=>(!l.claimed||(!!campaign&&l.id===l.container_id))&&(godView||visible.has(l.pos.id)))){
   const open=!!campaign&&l.progress>=l.required;
   const existing=confirmed.get(l.pos.id);
   confirmed.set(l.pos.id,{pos:l.pos,open:open||!!existing?.open,kind:existing?.kind??l.kind});
@@ -1237,7 +1238,7 @@ function tickPlayback(now:number){
    const elapsed=now-p.start;
    const stepMs=reducedMotion?0:MOVE_STEP_MS;
    if(!reducedMotion)for(const contact of p.playbackContacts){
-    if(playbackContactVisible(contact,p.previousUnits,p.tracks,elapsed,stepMs,!!p.before.environment,p.wasExploring))syncShip(contact);
+    if(godView||playbackContactVisible(contact,p.previousUnits,p.tracks,elapsed,stepMs,!!p.before.environment,p.wasExploring))syncShip(contact);
     else units.get(contact.id)?.setEnabled(false);
    }
    for(const track of p.tracks){
