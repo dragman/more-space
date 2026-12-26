@@ -296,3 +296,7 @@ When adding or changing a campaign URL parameter in `www/campaign-ui.ts`,
 update this table and the relevant browser tests in the same pull request.
 
 For peaceful normal escort testing, use `?test=1&noEnemies=1`. Combine with `epicLoot=1` for [rare equipment without enemy ships](https://dragman.github.io/more-space/campaign-3d.html?test=1&epicLoot=1&noEnemies=1). Other fixed escort fixtures take precedence; All in is unaffected.
+
+### God mode
+
+Use [`?test=1&godMode=1`](https://dragman.github.io/more-space/campaign-3d.html?test=1&godMode=1) for full player map detection and immunity to combat damage. Enemy detection, weapon range, firing arcs and movement remain unchanged. Applies to the current expedition, including All in; does not repair existing damage or bypass abandonment or extraction rules. Combine with [epic loot](https://dragman.github.io/more-space/campaign-3d.html?test=1&godMode=1&epicLoot=1) or `noEnemies=1` (normal escort). Requires `test=1`. Loot contents still require normal salvage inspection.
