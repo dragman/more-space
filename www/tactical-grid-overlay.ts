@@ -12,7 +12,7 @@ type ToWorld=(cell:Pick<MovementCell,"q"|"r">,y?:number)=>Vector3;
 const enemySignal=Color3.FromHexString("#EAB45F"),lootSignal=Color3.FromHexString("#C9A2FA");
 export class TacticalGridOverlay {
     private layers:Mesh[]=[];
-    private ringAnimation?:{mesh:Mesh;profile:RingProfile;center:Vector3;positions:Float32Array;colors:Float32Array;active:boolean};
+    private ringAnimation?:{mesh:Mesh;material:ShaderMaterial;profile:RingProfile;center:Vector3;positions:Float32Array;colors:Float32Array;active:boolean};
     private ringSignals:Pick<ReturnType<typeof tacticalGridData>,"massSignals"|"energySignals">={massSignals:[],energySignals:[]};
     private extraction:Mesh[]=[];
     private occupancy:Mesh[]=[];
@@ -136,20 +136,28 @@ export class TacticalGridOverlay {
                 varying vec4 vColor;
                 varying vec2 vRing;
                 varying float vHeight;
-                void main(){vColor=color;vRing=uv;vHeight=position.y;gl_Position=worldViewProjection*vec4(position,1.0);}
+                varying vec2 vLocal;
+                void main(){vLocal=position.xz;vColor=color;vRing=uv;vHeight=position.y;gl_Position=worldViewProjection*vec4(position,1.0);}
             `,
             fragmentSource:`
                 precision highp float;
                 varying vec4 vColor;
                 varying vec2 vRing;
                 varying float vHeight;
+                varying vec2 vLocal;
+                uniform float scanTime;
+                float noise(vec3 p){return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453);}
                 void main(){
                     vec3 rgb=vColor.rgb;
                     float signal=clamp((max(rgb.r,max(rgb.g,rgb.b))-.45)/.55,0.0,1.0);
-                    float stripe=.88+.12*cos(vHeight*18.0);
+                    float energy=signal*clamp((rgb.r-rgb.b)*2.0,0.0,1.0);
+                    float grain=noise(vec3(floor(vLocal*12.0),floor(vHeight*24.0)+floor(scanTime*12.0)*17.0));
+                    float phase=vHeight*18.0-scanTime*9.0+(grain-.5)*energy*1.8;
+                    float stripe=.82+.18*cos(phase);
+                    float interference=1.0-(.06+.24*energy)*grain;
                     float rim=1.0-smoothstep(0.0,.45,abs(vRing.x-.5));
                     if(vRing.y>.5){
-                        rgb*=stripe;
+                        rgb*=stripe*interference;
                     }else{
                         rgb=mix(rgb,vec3(1.0),rim*signal*.28);
                         float fringe=(vRing.x-.5)*2.0*signal*.12;
@@ -158,11 +166,12 @@ export class TacticalGridOverlay {
                     gl_FragColor=vec4(rgb,vColor.a);
                 }
             `
-        },{attributes:["position","color","uv"],uniforms:["worldViewProjection"],needAlphaBlending:true});
+        },{attributes:["position","color","uv"],uniforms:["worldViewProjection","scanTime"],needAlphaBlending:true});
+        material.setFloat("scanTime",reducedMotion?0:now*.001);
         material.backFaceCulling=false;material.disableDepthWrite=true;
         mesh.position.copyFrom(center);
         mesh.material=material;mesh.isPickable=false;mesh.applyFog=false;mesh.alwaysSelectAsActiveMesh=true;
-        this.perception.push(mesh);this.ringAnimation={mesh,profile,center,positions,colors,active};
+        this.perception.push(mesh);this.ringAnimation={mesh,material,profile,center,positions,colors,active};
     }
     select(cells:MovementCell[]){
         this.clear(this.selection);
@@ -185,7 +194,9 @@ export class TacticalGridOverlay {
         if(mesh)this.weapons.push(mesh);
     }
     animatePerception(now:number,reducedMotion:boolean){
-        const animation=this.ringAnimation;if(!animation?.active)return;
+        const animation=this.ringAnimation;if(!animation)return;
+        animation.material.setFloat("scanTime",reducedMotion?0:now*.001);
+        if(!animation.active)return;
         animation.active=writeRingFrame(animation.profile,Vector3.Zero(),this.size,now,reducedMotion,animation.positions,animation.colors);
         animation.mesh.updateVerticesData(VertexBuffer.PositionKind,animation.positions,false,false);
         animation.mesh.updateVerticesData(VertexBuffer.ColorKind,animation.colors,false,false);
