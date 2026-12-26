@@ -486,8 +486,6 @@ impl SimState {
     // Developer-only override: preserve container positions and credit contents.
     pub(crate) fn enable_god_mode(&mut self) {
         self.god_mode = true;
-        self.scan_team_visual(0);
-        self.update_contact_memory();
     }
 
     pub(crate) fn epic_loot_override(&mut self) {
@@ -1330,7 +1328,7 @@ impl SimState {
                     inventory_slots: unit.stats.inventory_slots,
                     cargo:if self.environment.is_none()||unit.team_id==0 {unit.cargo.clone()}else{Vec::new()},
                     inventory_used: unit.inventory_used,
-                    visible_radius: if self.god_mode && unit.team_id == 0 { self.config.grid_radius.saturating_mul(4) } else { unit.stats.scan_range },
+                    visible_radius: unit.stats.scan_range,
                     has_active_scan: unit.stats.has_active_scan,
                 }
             })
@@ -1338,7 +1336,7 @@ impl SimState {
         let loot = self
             .loot
             .iter()
-            .filter(|node| self.environment.is_none() || (self.is_directly_visible(0,node.pos) &&
+            .filter(|node| self.environment.is_none() || ((self.god_mode || self.is_directly_visible(0,node.pos)) &&
                 (node.progress>=node.required || node.id==node.container_id)))
             .map(|node| {
                 let revealed=self.environment.is_none()||node.progress>=node.required;
@@ -1485,7 +1483,7 @@ impl SimState {
     }
 
     fn is_directly_visible(&self, team_id: TeamId, pos: CubeCoord) -> bool {
-        (self.god_mode && team_id == 0) || self.units.iter().any(|u| u.team_id == team_id && u.hp > 0
+        self.units.iter().any(|u| u.team_id == team_id && u.hp > 0
             && self.sensor_distance(&u.pos, &pos) <= f64::from(u.stats.scan_range))
     }
 
@@ -1514,7 +1512,7 @@ impl SimState {
                 .map(|unit| travel_distance(&unit.pos, &cell.coord))
                 .min_by(f64::total_cmp)
                 .unwrap_or(0.0);
-            let visible = if self.god_mode && team_id == 0 { true } else if self.environment.is_some() {
+            let visible = if self.environment.is_some() {
                 team_units.iter().any(|u|self.sensor_distance(&u.pos,&cell.coord)<=f64::from(u.stats.scan_range))
             } else {!team_units.is_empty() && distance<=f64::from(self.config.visible_radius)};
             if !visible {
