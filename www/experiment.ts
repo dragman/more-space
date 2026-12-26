@@ -291,6 +291,20 @@ function projectRotationHandle(){
  const geometry=response.geometry.find(g=>g.heading===heading);
  const extent=Math.max(HEX_SIZE,...(geometry?.members??[]).map(m=>Vector3.Distance(world(m.cell),world({q:0,r:0}))+HEX_SIZE));
  const radius=extent+HEX_SIZE;
+ // Measure the smallest projected gap between adjacent heading anchors in CSS pixels.
+ const projected=rotationHeadings.map(h=>{
+  const yaw=headingYaw(h);
+  const point=centre.add(new Vector3(Math.sin(yaw)*radius,0,Math.cos(yaw)*radius));
+  const p=Vector3.Project(point,Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));
+  return {x:p.x*rect.width/rw,y:p.y*rect.height/rh};
+ });
+ const gap=Math.min(...projected.map((p,i)=>{
+  const next=projected[(i+1)%projected.length];
+  return Math.hypot(p.x-next.x,p.y-next.y);
+ }));
+ const opacity=Math.max(0,Math.min(1,(gap-36)/20));
+ if(opacity===0){rotationOpen=false;return;}
+ rotationHandle.style.opacity=String(opacity);
  const place=(b:HTMLButtonElement,h:HexHeading)=>{
   const yaw=headingYaw(h),point=centre.add(new Vector3(Math.sin(yaw)*radius,0,Math.cos(yaw)*radius));
   const p=Vector3.Project(point,Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));
@@ -299,7 +313,7 @@ function projectRotationHandle(){
   b.style.left=(rect.left+x)+"px";b.style.top=(rect.top+y)+"px";b.hidden=false;
  };
  if(!rotationOpen){place(rotationHandle,heading);return;}
- rotationAnchors.forEach((b,i)=>{b.disabled=!valid[i];b.style.opacity=valid[i]?"1":".35";b.textContent=rotationHeadings[i]===heading?"↻":"•";place(b,rotationHeadings[i]);});
+ rotationAnchors.forEach((b,i)=>{b.disabled=!valid[i];b.style.opacity=String(opacity*(valid[i]?1:.35));b.textContent=rotationHeadings[i]===heading?"↻":"•";place(b,rotationHeadings[i]);});
 }
 const legend=element("tacticalLegend");
 let reachabilityCache:{snapshot:Log;key:string;response:ReturnType<CampaignUI["previewReachability"]>|null}|undefined;
