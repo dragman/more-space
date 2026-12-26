@@ -40,3 +40,5 @@ await import("./verify-combat-playback.mjs");
 await import("./verify-exploration.mjs");
 
 await import("./verify-weapon-sectors.mjs");
+
+await import("./verify-perception-ring.mjs");
