@@ -33,11 +33,10 @@ export function buildMovementTracks(
     const built:MovementTrack[]=previousUnits.flatMap(unit=>{
         const steps=tracks.get(unit.id);
         if (!steps?.length || unit.hp<=0) return [];
-        // Incoming contacts may have a hidden prefix. The renderer gates
-        // their mesh against the moving sensors; other enemy tracks still
-        // require the whole route to be observable.
+        // Contacts crossing visibility boundaries may have a hidden route portion.
         const arriving=!beforeVisible.has(unit.pos.id)&&arrivingVisible.has(steps[steps.length-1].to.id);
-        if (unit.team_id!==0 && !arriving && !steps.every(step=>[step.from.id,step.to.id].every(id=>beforeVisible.has(id)&&afterVisible.has(id)))) return [];
+        const departing=beforeVisible.has(unit.pos.id)&&!arrivingVisible.has(steps[steps.length-1].to.id);
+        if (unit.team_id!==0 && !arriving && !departing && !steps.every(step=>[step.from.id,step.to.id].every(id=>beforeVisible.has(id)&&afterVisible.has(id)))) return [];
         // A discontinuity cannot be animated faithfully; the final snapshot
         // will still be applied by the caller.
         let last=unit.pos, heading=unit.heading;
