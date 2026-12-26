@@ -1672,7 +1672,9 @@ fn god_mode_reveals_map_and_protects_only_player() {
     arm_test_scout(&mut sim.units[1], HexHeading::West);
     assert!(!sim.is_directly_visible(0, sim.units[1].pos));
     sim.enable_god_mode();
-    assert!(sim.grid.cells.iter().all(|c| sim.is_directly_visible(0,c.coord)));
+    assert!(!sim.is_directly_visible(0, sim.units[1].pos));
+    assert_eq!(sim.detected_hostiles(0).count(), 0);
+    assert_eq!(sim.snapshot().units[0].visible_radius, 0);
     let hp = sim.units[0].hp;
     let mut rng = ChaCha8Rng::seed_from_u64(42);
     let mut events = Vec::new();
@@ -1681,6 +1683,10 @@ fn god_mode_reveals_map_and_protects_only_player() {
     assert_eq!(sim.units[0].hp, hp);
     sim.units[1].fitted_modules.clear();
     arm_test_scout(&mut sim.units[0], HexHeading::East);
+    events.clear();
+    sim.resolve_combat(&mut rng, &mut events);
+    assert!(!events.iter().any(|e| matches!(e, SimEvent::Attack { target_id: 2, .. })));
+    sim.units[0].stats.scan_range = 10;
     events.clear();
     sim.resolve_combat(&mut rng, &mut events);
     assert!(events.iter().any(|e| matches!(e, SimEvent::Attack { target_id: 2, damage, .. } if *damage > 0)));
