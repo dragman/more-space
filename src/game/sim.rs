@@ -1857,6 +1857,8 @@ impl SimState {
                     unit.team_id != attacker.team_id
                         && unit.hp > 0
                         && accuracy_at(&unit.pos) > 0.0
+                        && (mount.kind != equipment::ModuleKind::ImprovedWeapon
+                            || self.is_directly_visible(attacker.team_id, unit.pos))
                 })
                 .map(|unit| (unit.id, unit.pos));
             if let Some((target_id, target_pos)) = target {
