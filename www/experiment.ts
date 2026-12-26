@@ -647,13 +647,14 @@ function cancelLootApproaches(ids:readonly number[]){
  for(const a of cancelled)groupOrders.cancel(a.unitIds);
  lootApproaches=lootApproaches.filter(a=>!cancelled.includes(a));
 }
-function issueDestination(c:Cell){
+function issueDestination(c:Cell,heading?:HexHeading){
  clearDrill(true);lastActivation=undefined;
  if(!selectedIds.length)return;
  if(campaign&&!orderable(c)){status.textContent="Manoeuvre clearance · select a destination inside the boundary";return;}
  if(campaign){
   const queued=groupOrders.get(selectedIds);
-  const index=destinationPoseIndex(c);
+  const index=destinationPoseIndex(c,heading);
+  if(heading!==undefined&&index===undefined)return;
   const pose=index===undefined?undefined:reachabilityCache?.response?.poses[index];
   const target=pose?.pivot.id??c.id,arrivalHeading=pose?.heading;
   const current=queued?.targets??[];
@@ -668,9 +669,25 @@ function issueDestination(c:Cell){
   cancelLootApproaches(selectedIds);
   lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));
   extractionOrders=extractionOrders.filter(o=>!o.start||!o.unit_ids.some(id=>selectedIds.includes(id))||groupKey(o.unit_ids)===groupKey(selectedIds));
-  groupOrders.issue(selectedIds,target,false,arrivalHeading);multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
+  if(heading===undefined||!cancelling)groupOrders.issue(selectedIds,target,false,arrivalHeading);multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
  else {const queue=orders.get(selected)??[];if(queue.length===1&&queue[0]===c.id)orders.delete(selected);else orders.set(selected,[c.id]);}
  updateOrders();selectionStatus();
+}
+// Rotation changes the queued pose without changing its canonical pivot.
+function issueArrivalHeading(heading:HexHeading){
+ if(!campaign||playback||!selectedIds.length)return;
+ const queued=groupOrders.get(selectedIds);
+ const anchor=selectedAnchor();
+ const pivot=queued?.targets[0]??anchor?.id;
+ const cell=pivot===undefined?undefined:byId.get(pivot);
+ if(!cell)return;
+ if(pivot===anchor?.id&&selectedUnits().every(u=>u.heading===heading)){
+  if(queued){groupOrders.cancel(selectedIds);clearMovementPreview();updateOrders();selectionStatus();}
+  return;
+ }
+ if(destinationPoseIndex(cell,heading)===undefined)return;
+ issueDestination(cell,heading);
+ showBodyGhost(cell,heading);
 }
 function queueExtraction(start:boolean){
  if(playback||!campaign||!selectedIds.length)return;
