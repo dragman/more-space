@@ -1,8 +1,8 @@
-import { buildMassSurface, animateMassSurface, type MassSurface } from "./mass-surface";
+import { buildRingProfile, energyObservationKey, writeRingFrame, type RingProfile } from "./perception-ring";
 import { weaponEnvelopeMesh } from "./weapon-envelope-mesh";
 import type { WeaponSector } from "./weapon-envelope-data";
 import { referenceToWorld } from "./spatial";
-import { Color3, Mesh, Scene, StandardMaterial, Vector3, VertexData, VertexBuffer } from "@babylonjs/core";
+import { Color3, Mesh, Scene, ShaderMaterial, StandardMaterial, Vector3, VertexData, VertexBuffer } from "@babylonjs/core";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder.js";
 import { headingYaw } from "./ship-heading";
 import type { MovementCell } from "./movement-trails";
@@ -12,9 +12,8 @@ type ToWorld=(cell:Pick<MovementCell,"q"|"r">,y?:number)=>Vector3;
 const enemySignal=Color3.FromHexString("#EAB45F"),lootSignal=Color3.FromHexString("#C9A2FA");
 export class TacticalGridOverlay {
     private layers:Mesh[]=[];
-    private massAnimation?:{mesh:Mesh;surface:MassSurface};
-    private energyRipples:{mesh:Mesh;material:StandardMaterial;start:number;strength:number;radius:number;sustained:boolean}[]=[];
-    private energyTurn?:number;
+    private ringAnimation?:{mesh:Mesh;profile:RingProfile;center:Vector3;positions:Float32Array;colors:Float32Array;active:boolean};
+    private ringSignals:Pick<ReturnType<typeof tacticalGridData>,"massSignals"|"energySignals">={massSignals:[],energySignals:[]};
     private energyStarts=new Map<string,number>();
     private extraction:Mesh[]=[];
     private occupancy:Mesh[]=[];
@@ -68,11 +67,17 @@ export class TacticalGridOverlay {
         }
     }
     update(snapshot:TacticalSnapshot,visible:ReadonlySet<string>,byId:ReadonlyMap<string,MovementCell>,spatial=false,exploring=false){
-        this.massAnimation=undefined;
-        this.energyRipples=[];
-        if(this.energyTurn!==snapshot.turn){this.energyStarts.clear();this.energyTurn=snapshot.turn;}
         this.clear(this.layers);this.clear(this.occupancy);
         const data=tacticalGridData(snapshot,visible,byId,spatial);
+        this.ringSignals=data;
+        // Keep pulse age across refreshes and selection changes. Consecutive
+        // retained observations are one sustained emission, not fresh flashes.
+        const now=performance.now(),starts=new Map<string,number>();
+        for(const signal of data.energySignals){
+            const key=energyObservationKey(signal.cell.id,signal.observed_turn,signal.retention);
+            starts.set(key,this.energyStarts.get(key)??now);
+        }
+        this.energyStarts=starts;
         // Probability has its own inset channels. Occupancy is a perimeter
         // and a subtle outer fill, leaving both signal markers readable.
         if(!spatial)for(const [i,lo,hi] of [[0,.1,.3],[1,.3,.7],[2,.7,1.01]]){
@@ -83,47 +88,6 @@ export class TacticalGridOverlay {
             const circle=(c:MovementCell,r:number)=>Array.from({length:49},(_,i)=>{
                 const a=i*Math.PI/24;return this.world(c,.12).add(new Vector3(Math.cos(a)*r,0,Math.sin(a)*r));
             });
-            const surface=buildMassSurface(data.massSignals.map(signal=>{
-                const center=this.world(signal.cell,.18);
-                return {x:center.x,z:center.z,height:this.size*signal.magnitude/18*signal.confidence,
-                    confidence:signal.confidence,phase:signal.cell.q*2.399963+signal.cell.r*1.618034};
-            }),this.size);
-            if(surface.indices.length){
-                const mesh=new Mesh("mass-signatures",this.scene),d=new VertexData();
-                d.positions=surface.positions;d.indices=surface.indices;d.colors=surface.colors;d.applyToMesh(mesh,true);
-                this.massAnimation={mesh,surface};
-                mesh.alwaysSelectAsActiveMesh=true;
-                const mat=new StandardMaterial(mesh.name+"-material",this.scene);
-                mat.disableLighting=true;mat.emissiveColor=Color3.FromHexString("#619BAD");mat.backFaceCulling=false;mat.disableDepthWrite=true;
-                mesh.hasVertexAlpha=true;mesh.material=mat;mesh.isPickable=false;mesh.applyFog=false;this.layers.push(mesh);
-            }
-            for(const signal of data.energySignals){
-                const key=signal.cell.id+":"+signal.observed_turn;
-                const start=this.energyStarts.get(key)??performance.now();
-                this.energyStarts.set(key,start);
-                const sustained=signal.retention>0;
-                if(!sustained&&performance.now()-start>=1100)continue;
-                const mesh=new Mesh("energy-ripple",this.scene),d=new VertexData();
-                const positions:number[]=[],indices:number[]=[],colors:number[]=[];
-                for(let i=0;i<=64;i++){
-                    const a=i*Math.PI/32;
-                    for(const [radius,alpha] of [[.82,0],[.94,1],[1,0]]){
-                        positions.push(Math.cos(a)*radius,0,Math.sin(a)*radius);colors.push(1,1,1,alpha);
-                    }
-                    if(i<64){const j=i*3;indices.push(j,j+3,j+1,j+1,j+3,j+4,j+1,j+4,j+2,j+2,j+4,j+5);}
-                }
-                d.positions=positions;d.indices=indices;d.colors=colors;d.applyToMesh(mesh);
-                const material=new StandardMaterial(mesh.name+"-material",this.scene);
-                material.disableLighting=true;material.emissiveColor=Color3.FromHexString("#FFB44F");
-                material.backFaceCulling=false;material.disableDepthWrite=true;
-                mesh.material=material;mesh.hasVertexAlpha=true;mesh.isPickable=false;mesh.applyFog=false;
-                mesh.position.copyFrom(this.world(signal.cell,.20));
-                mesh.scaling.set(this.size*.3,1,this.size*.3);
-                const strength=Math.min(.85,Math.log1p(signal.intensity)*.35*signal.confidence);
-                material.alpha=strength;
-                this.energyRipples.push({mesh,material,start,strength,sustained,radius:this.size*(2+Math.min(4,Math.log1p(signal.intensity)))});
-                this.layers.push(mesh);
-            }
             const ghosts=data.lastContacts;
             if(!exploring&&ghosts.length){
                 const lines=ghosts.flatMap(c=>{
@@ -147,21 +111,46 @@ export class TacticalGridOverlay {
         }
         return data;
     }
-    showPerception(_snapshot:TacticalSnapshot,_visible:ReadonlySet<string>,_byId:ReadonlyMap<string,MovementCell>,anchor:MovementCell|undefined,members:readonly {pos:MovementCell;visible_radius:number}[]){
-        this.clear(this.perception);if(!anchor||!members.length)return;
+    private clearPerception(){this.ringAnimation=undefined;this.clear(this.perception);}
+    showPerception(anchor:MovementCell|undefined,members:readonly {pos:MovementCell;visible_radius:number}[],reducedMotion:boolean){
+        this.clearPerception();if(!anchor||!members.length)return;
         const center=this.world(anchor,.18),n=192;
-        const sensors=members.map(u=>({offset:this.world(u.pos,.18).subtract(center),radius:referenceToWorld(u.visible_radius)}));
-        // Outer visual envelope along each bearing from the formation anchor.
-        const radii=Array.from({length:n},(_,i)=>{
-            const a=i*2*Math.PI/n,x=Math.cos(a),z=Math.sin(a);
-            return Math.max(0,...sensors.map(({offset,radius})=>{
-                const along=offset.x*x+offset.z*z,cross=offset.x*z-offset.z*x;
-                return Math.abs(cross)<=radius?along+Math.sqrt(radius*radius-cross*cross):0;
-            }));
+        const offset=(cell:MovementCell)=>this.world(cell,.18).subtract(center);
+        const sensors=members.map(u=>{
+            const p=offset(u.pos);return {x:p.x,z:p.z,radius:referenceToWorld(u.visible_radius)};
         });
-        const point=(i:number,h:number,r:number)=>new Vector3(center.x+Math.cos(i*2*Math.PI/n)*r,center.y+h,center.z+Math.sin(i*2*Math.PI/n)*r);
-        const ring=CreateGreasedLine("perception-ring",{points:[Array.from({length:n+1},(_,i)=>point(i,0,radii[i%n]))]},{color:Color3.FromHexString("#619BAD"),width:.055},this.scene);
-        ring.isPickable=false;ring.applyFog=false;this.perception.push(ring);
+        const mass=this.ringSignals.massSignals.map(signal=>{
+            const p=offset(signal.cell);return {x:p.x,z:p.z,magnitude:signal.magnitude,confidence:signal.confidence};
+        });
+        const now=performance.now();
+        const energy=this.ringSignals.energySignals.map(signal=>{
+            const p=offset(signal.cell),key=energyObservationKey(signal.cell.id,signal.observed_turn,signal.retention);
+            return {x:p.x,z:p.z,intensity:signal.intensity,confidence:signal.confidence,retention:signal.retention,start:this.energyStarts.get(key)??now};
+        });
+        const profile=buildRingProfile(sensors,mass,energy,n);
+        const positions=new Float32Array((n+1)*6),colors=new Float32Array((n+1)*8),indices:number[]=[];
+        const active=writeRingFrame(profile,center,this.size,now,reducedMotion,positions,colors);
+        for(let i=0;i<n;i++){const j=i*2;indices.push(j,j+2,j+1,j+1,j+2,j+3);}
+        const mesh=new Mesh("perception-ring",this.scene),d=new VertexData();
+        d.positions=positions;d.indices=indices;d.colors=colors;d.applyToMesh(mesh,true);
+        const material=new ShaderMaterial("perception-ring-material",this.scene,{
+            vertexSource:`
+                precision highp float;
+                attribute vec3 position;
+                attribute vec4 color;
+                uniform mat4 worldViewProjection;
+                varying vec4 vColor;
+                void main(){vColor=color;gl_Position=worldViewProjection*vec4(position,1.0);}
+            `,
+            fragmentSource:`
+                precision highp float;
+                varying vec4 vColor;
+                void main(){gl_FragColor=vColor;}
+            `
+        },{attributes:["position","color"],uniforms:["worldViewProjection"],needAlphaBlending:true});
+        material.backFaceCulling=false;material.disableDepthWrite=true;
+        mesh.material=material;mesh.isPickable=false;mesh.applyFog=false;mesh.alwaysSelectAsActiveMesh=true;
+        this.perception.push(mesh);this.ringAnimation={mesh,profile,center,positions,colors,active};
     }
     select(cells:MovementCell[]){
         this.clear(this.selection);
@@ -183,20 +172,13 @@ export class TacticalGridOverlay {
         const mesh=weaponEnvelopeMesh(this.scene,sectors,point=>this.world(point,.06));
         if(mesh)this.weapons.push(mesh);
     }
-    animateMass(now:number,reducedMotion:boolean){
-        for(const ripple of this.energyRipples){
-            const elapsed=Math.max(0,now-ripple.start);
-            const t=ripple.sustained?(elapsed%2400)/2400:Math.min(1,elapsed/1100);
-            const radius=reducedMotion?ripple.radius*.5:this.size*.3+ripple.radius*t;
-            ripple.mesh.scaling.set(radius,1,radius);
-            ripple.material.alpha=ripple.strength*(ripple.sustained?.25+.75*(1-t)**2:(1-t)**2);
-            ripple.mesh.setEnabled(t<1);
-        }
-        const animation=this.massAnimation;if(!animation||reducedMotion)return;
-        animateMassSurface(animation.surface,now);
-        animation.mesh.updateVerticesData(VertexBuffer.PositionKind,animation.surface.positions,false,false);
+    animatePerception(now:number,reducedMotion:boolean){
+        const animation=this.ringAnimation;if(!animation?.active)return;
+        animation.active=writeRingFrame(animation.profile,animation.center,this.size,now,reducedMotion,animation.positions,animation.colors);
+        animation.mesh.updateVerticesData(VertexBuffer.PositionKind,animation.positions,false,false);
+        animation.mesh.updateVerticesData(VertexBuffer.ColorKind,animation.colors,false,false);
     }
     movePerception(offset:Vector3){for(const mesh of this.perception)mesh.position.copyFrom(offset);}
-    beginMovement(preservePerception=false){this.clear(this.weapons);if(!preservePerception)this.clear(this.perception);this.clear(this.occupancy);this.clear(this.selection);}
-    clearAll(){this.massAnimation=undefined;this.energyRipples=[];this.energyStarts.clear();this.energyTurn=undefined;this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
+    beginMovement(preservePerception=false){this.clear(this.weapons);if(!preservePerception)this.clearPerception();this.clear(this.occupancy);this.clear(this.selection);}
+    clearAll(){this.ringSignals={massSignals:[],energySignals:[]};this.energyStarts.clear();this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
 }
