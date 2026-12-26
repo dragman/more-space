@@ -161,9 +161,15 @@ export class ShipModels {
                             // Preserve the imported mesh orientation beneath a yaw-only pivot.
                             const pivot=new TransformNode(root.name+"-"+point.id+"-traverse",this.scene);
                             pivot.parent=stock.parent;
-                            pivot.position.copyFrom(stock.position);
+                            // Use the authored attachment plane rather than the mesh centroid.
+                            // Preserve the neutral mesh pose and its local muzzle coordinates.
+                            const contact=Vector3.FromArray(point.position);
+                            const parentComponent=ship.components.find(c=>c.id===point.parent_component);
+                            if(parentComponent)contact.subtractInPlace(Vector3.FromArray(parentComponent.pivot));
+                            const offset=stock.position.subtract(contact);
+                            pivot.position.copyFrom(contact);
                             stock.parent=pivot;
-                            stock.position.setAll(0);
+                            stock.position.copyFrom(offset);
                             pivot.metadata={hardpointId:point.id,weaponNeutralYaw:0,weaponForwardYaw:Math.PI,weaponTraverse:Math.PI/3};
                             attachPulseMuzzle(stock,point.id,point.stock_component==="equipment-positive-x");
                         }
