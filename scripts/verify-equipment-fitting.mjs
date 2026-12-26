@@ -6,6 +6,7 @@ import * as wasm from "../pkg/more_space.js";
 const compile=name=>ts.transpileModule(fs.readFileSync(new URL("../www/"+name+".ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const url=s=>"data:text/javascript;base64,"+Buffer.from(s).toString("base64");
 const fittingUrl=url(compile("equipment-fitting"));
+const rarityUrl=url(compile("assets/rarity-paint").replace('"../../pkg/more_space.js"',JSON.stringify(new URL("../pkg/more_space.js",import.meta.url).href)).replace('"@babylonjs/core"',JSON.stringify(import.meta.resolve("@babylonjs/core"))));
 const {definition,fittingProblem,hullHardpoints,moduleRepairCost,moduleBonuses}=await import(fittingUrl);
 wasm.initSync({module:fs.readFileSync(new URL("../pkg/more_space_bg.wasm",import.meta.url))});
 const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,JSON.stringify(r));return r.value;};
@@ -96,7 +97,7 @@ const previousDocument=globalThis.document;
 globalThis.document={getElementById:id=>find(root,n=>n.id===id),createElement:tag=>new Node(tag),createTextNode:text=>({textContent:text})};
 try{
  const inspectionStub=url("export class CapitalInspection { constructor(){ this.canvas=document.createElement(\"canvas\"); this.markers=document.createElement(\"div\"); } show(){} showFleet(){} focus(){} reset(){} dispose(){} }");
- const source=compile("campaign-ui").replace('"../pkg/more_space.js"',JSON.stringify(new URL("../pkg/more_space.js",import.meta.url).href)).replace('"./equipment-fitting"',JSON.stringify(fittingUrl)).replace('"./capital-inspection"',JSON.stringify(inspectionStub));
+ const source=compile("campaign-ui").replace('"../pkg/more_space.js"',JSON.stringify(new URL("../pkg/more_space.js",import.meta.url).href)).replace('"./equipment-fitting"',JSON.stringify(fittingUrl)).replace('"./assets/rarity-paint"',JSON.stringify(rarityUrl)).replace('"./capital-inspection"',JSON.stringify(inspectionStub));
  const {CampaignUI}=await import(url(source));
  const ui=new CampaignUI(()=>{},()=>{});
  ui.hangar();
@@ -107,6 +108,7 @@ try{
  assert.ok(slot("weapon-positive-x"));
  assert.equal(slot("engine-negative-x"),undefined);
  assert.ok(stash());
+ assert.ok(find(stash(),n=>n.textContent==="Epic"),"recovered epic rarity label");
  assert.equal(find(stash(),n=>n.dataset?.fitHardpoint==="engine-negative-x"),undefined);
  const repairCost=moduleRepairCost(module,catalogue),credits=state().credits;
  const repair=find(stash(),n=>n.tag==="button"&&n.textContent==="Repair ("+repairCost+" CR)");
@@ -124,6 +126,7 @@ try{
  assert.ok(state().stash.every(m=>m.kind==="stock_engine"));
  assert.equal(state().fleet.find(s=>s.id===2).modules["engine-negative-x"].id,module.id);
  assert.equal(slot("engine-negative-x").dataset.moduleId,String(module.id));
+ assert.ok(find(slot("engine-negative-x"),n=>n.textContent==="Epic"),"fitted epic rarity label");
  find(slot("engine-negative-x"),n=>n.tag==="button"&&n.textContent==="Remove").click();
  assert.ok(state().stash.some(m=>m.id===module.id));
  find(stash(),n=>n.dataset?.fitHardpoint==="engine-positive-x").click();
