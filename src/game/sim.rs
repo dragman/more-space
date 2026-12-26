@@ -1834,10 +1834,11 @@ impl SimState {
         }
     }
 
-    // All deliberate weapon targeting must pass faction knowledge, regardless
-    // of weapon type. Physical collision resolution is a separate concern.
-    fn can_acquire_combat_target(&self, team: TeamId, target: &Unit) -> bool {
-        target.team_id != team && target.hp > 0 && self.is_directly_visible(team, target.pos)
+    // The faction contact view is the sole input to deliberate target selection.
+    // Rebuild after each shot so a destroyed observer cannot reveal later targets.
+    fn detected_hostiles(&self, team: TeamId) -> impl Iterator<Item = &Unit> + '_ {
+        self.units.iter().filter(move |u| u.team_id != team && u.hp > 0
+            && self.is_directly_visible(team, u.pos))
     }
 
     fn resolve_combat<R: Rng>(&mut self, rng: &mut R, events: &mut Vec<SimEvent>) {
@@ -1856,14 +1857,10 @@ impl SimState {
             }
             for (mount, base_damage, range) in shots {
             let accuracy_at = |pos: &CubeCoord| mount.target_accuracy(&attacker.pos, attacker.heading, pos);
-            let target = self
-                .units
-                .iter()
-                .find(|unit| {
-                    self.can_acquire_combat_target(attacker.team_id, unit)
-                        && accuracy_at(&unit.pos) > 0.0
-                })
-                .map(|unit| (unit.id, unit.pos));
+            let target = combat_targeting::acquire(
+                self.detected_hostiles(attacker.team_id).map(|u| (u.id, u.pos)),
+                accuracy_at,
+            );
             if let Some((target_id, target_pos)) = target {
                 self.observe_energy(&attacker, f64::from(base_damage), 0.25, 48.0);
                 let hit = rng.gen_bool(accuracy_at(&target_pos));
@@ -2248,5 +2245,17 @@ fn ordered_neighbors_match_sorted_neighbors() {
                 assert_eq!(grid.ordered_neighbors(coord).collect::<Vec<_>>(), expected);
             }
         }
+    }
+}
+
+ // Target selection has no SimState or Unit access. Its input is a contact
+ // projection, not the authoritative roster.
+mod combat_targeting {
+    use super::CubeCoord;
+    pub(super) fn acquire(
+        contacts: impl Iterator<Item = (u32, CubeCoord)>,
+        accuracy: impl Fn(&CubeCoord) -> f64,
+    ) -> Option<(u32, CubeCoord)> {
+        contacts.into_iter().find(|(_, pos)| accuracy(pos) > 0.0)
     }
 }
