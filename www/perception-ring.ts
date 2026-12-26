@@ -3,13 +3,8 @@
 export type RingPoint={x:number;z:number};
 type Sensor=RingPoint&{radius:number};
 type MassSignal=RingPoint&{magnitude:number;confidence:number};
-type EnergySignal=RingPoint&{intensity:number;confidence:number;retention:number;start:number};
-type EnergyBand={weights:Float32Array;retention:number;start:number};
-export type RingProfile={radii:Float32Array;mass:Float32Array;massBands:{weights:Float32Array;uncertainty:number;phase:number}[];energy:EnergyBand[]};
-
-export function energyObservationKey(cellId:string,observedTurn:number,retention:number){
-    return cellId+":"+(retention>0?"sustained":observedTurn);
-}
+type EnergySignal=RingPoint&{intensity:number;confidence:number;retention:number};
+export type RingProfile={radii:Float32Array;mass:Float32Array;massBands:{weights:Float32Array;uncertainty:number;phase:number}[];energy:Float32Array};
 
 function angularWeight(angle:number,bearing:number,width:number){
     const delta=Math.atan2(Math.sin(angle-bearing),Math.cos(angle-bearing));
@@ -36,39 +31,27 @@ export function buildRingProfile(sensors:readonly Sensor[],mass:readonly MassSig
         massBands.push({weights,uncertainty:Math.max(0,1-signal.confidence),phase:bearing*3});
         for(let i=0;i<samples;i++)massWeights[i]=Math.min(1,massWeights[i]+weights[i]);
     }
-    const bands=energy.flatMap(signal=>{
-        if(Math.hypot(signal.x,signal.z)<1e-6)return [];
+    const energyWeights=new Float32Array(samples);
+    for(const signal of energy){
+        if(Math.hypot(signal.x,signal.z)<1e-6)continue;
         const bearing=Math.atan2(signal.z,signal.x);
         const strength=Math.min(1,Math.log1p(signal.intensity)*.35*signal.confidence);
         const width=signal.retention>0?Math.PI/7:Math.PI/22;
-        return [{weights:Float32Array.from(angles,angle=>strength*angularWeight(angle,bearing,width)),retention:signal.retention,start:signal.start}];
-    });
-    return {radii,mass:massWeights,massBands,energy:bands};
-}
-
-export function ringEnergyLevel(retention:number,elapsed:number,reducedMotion:boolean){
-    if(reducedMotion)return {level:1,animating:false};
-    if(retention>0){
-        const t=Math.min(1,Math.max(0,elapsed)/700);
-        return {level:.25+.75*t*t*(3-2*t),animating:t<1};
+        for(let i=0;i<samples;i++)energyWeights[i]=Math.min(1,energyWeights[i]+strength*angularWeight(angles[i],bearing,width));
     }
-    const t=Math.min(1,Math.max(0,elapsed)/1100);
-    return {level:(1-t)**3,animating:t<1};
+    return {radii,mass:massWeights,massBands,energy:energyWeights};
 }
 
 // A single ribbon, centred at the true sensor radius. Signals change its
 // vertical height, thickness and colour, not the apparent detection radius.
 export function writeRingFrame(profile:RingProfile,center:RingPoint&{y:number},size:number,now:number,reducedMotion:boolean,positions:Float32Array,colors:Float32Array){
     const n=profile.radii.length;
-    const levels=profile.energy.map(b=>ringEnergyLevel(b.retention,now-b.start,reducedMotion));
     const oscillations=profile.massBands.map(b=>reducedMotion?0:.45*b.uncertainty*Math.sin(now*.002+b.phase));
     const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
     for(let i=0;i<=n;i++){
         const index=i%n,angle=index*2*Math.PI/n;
         const mass=profile.mass[index];
-        let energy=0;
-        for(let j=0;j<levels.length;j++)energy+=levels[j].level*profile.energy[j].weights[index];
-        energy=Math.min(1,energy);
+        const energy=profile.energy[index];
         let massHeight=mass;
         for(let j=0;j<oscillations.length;j++)massHeight+=profile.massBands[j].weights[index]*oscillations[j];
         const height=size*(Math.max(0,Math.min(1,massHeight))*1.1+energy*1.8),halfWidth=size*(.025+mass*.055+energy*.085);
@@ -82,5 +65,5 @@ export function writeRingFrame(profile:RingProfile,center:RingPoint&{y:number},s
             colors[vertex*4+3]=Math.min(1,.22+.78*(mass+energy));
         }
     }
-    return levels.some(l=>l.animating)||(!reducedMotion&&profile.massBands.some(b=>b.uncertainty>0&&b.weights.some(w=>w>0)));
+    return (!reducedMotion&&profile.massBands.some(b=>b.uncertainty>0&&b.weights.some(w=>w>0)));
 }

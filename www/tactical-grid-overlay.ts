@@ -1,4 +1,4 @@
-import { buildRingProfile, energyObservationKey, writeRingFrame, type RingProfile } from "./perception-ring";
+import { buildRingProfile, writeRingFrame, type RingProfile } from "./perception-ring";
 import { weaponEnvelopeMesh } from "./weapon-envelope-mesh";
 import type { WeaponSector } from "./weapon-envelope-data";
 import { referenceToWorld } from "./spatial";
@@ -14,7 +14,6 @@ export class TacticalGridOverlay {
     private layers:Mesh[]=[];
     private ringAnimation?:{mesh:Mesh;profile:RingProfile;center:Vector3;positions:Float32Array;colors:Float32Array;active:boolean};
     private ringSignals:Pick<ReturnType<typeof tacticalGridData>,"massSignals"|"energySignals">={massSignals:[],energySignals:[]};
-    private energyStarts=new Map<string,number>();
     private extraction:Mesh[]=[];
     private occupancy:Mesh[]=[];
     private selection:Mesh[]=[];
@@ -70,14 +69,6 @@ export class TacticalGridOverlay {
         this.clear(this.layers);this.clear(this.occupancy);
         const data=tacticalGridData(snapshot,visible,byId,spatial);
         this.ringSignals=data;
-        // Keep pulse age across refreshes and selection changes. Consecutive
-        // retained observations are one sustained emission, not fresh flashes.
-        const now=performance.now(),starts=new Map<string,number>();
-        for(const signal of data.energySignals){
-            const key=energyObservationKey(signal.cell.id,signal.observed_turn,signal.retention);
-            starts.set(key,this.energyStarts.get(key)??now);
-        }
-        this.energyStarts=starts;
         // Probability has its own inset channels. Occupancy is a perimeter
         // and a subtle outer fill, leaving both signal markers readable.
         if(!spatial)for(const [i,lo,hi] of [[0,.1,.3],[1,.3,.7],[2,.7,1.01]]){
@@ -124,8 +115,8 @@ export class TacticalGridOverlay {
         });
         const now=performance.now();
         const energy=this.ringSignals.energySignals.map(signal=>{
-            const p=offset(signal.cell),key=energyObservationKey(signal.cell.id,signal.observed_turn,signal.retention);
-            return {x:p.x,z:p.z,intensity:signal.intensity,confidence:signal.confidence,retention:signal.retention,start:this.energyStarts.get(key)??now};
+            const p=offset(signal.cell);
+            return {x:p.x,z:p.z,intensity:signal.intensity,confidence:signal.confidence,retention:signal.retention};
         });
         const profile=buildRingProfile(sensors,mass,energy,n);
         const positions=new Float32Array((n+1)*6),colors=new Float32Array((n+1)*8),indices:number[]=[];
@@ -181,5 +172,5 @@ export class TacticalGridOverlay {
     }
     movePerception(offset:Vector3){const ring=this.ringAnimation;if(ring)ring.mesh.position.copyFrom(ring.center).addInPlace(offset);}
     beginMovement(preservePerception=false){this.clear(this.weapons);if(!preservePerception)this.clearPerception();this.clear(this.occupancy);this.clear(this.selection);}
-    clearAll(){this.ringSignals={massSignals:[],energySignals:[]};this.energyStarts.clear();this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
+    clearAll(){this.ringSignals={massSignals:[],energySignals:[]};this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
 }
