@@ -17,3 +17,35 @@ export function pulseSurfaceRotation(parent,yawDegrees,normal){
  const y=Vector3.Cross(z,x).normalize();
  return Quaternion.RotationQuaternionFromAxis(x,y,z);
 }
+
+ // A weapon's local normal and forward define its asset frame. All traverse
+ // nodes use +Y normal and +Z forward, independent of asset geometry.
+ import {TransformNode} from "@babylonjs/core";
+ export function weaponFrame(normal,forward){
+  const y=Vector3.FromArray(normal).normalize();
+  const f=Vector3.FromArray(forward);
+  const z=f.subtract(y.scale(Vector3.Dot(f,y))).normalize();
+  if(y.lengthSquared()<.99||z.lengthSquared()<.99)throw new Error("Invalid weapon mounting frame");
+  return Quaternion.RotationQuaternionFromAxis(Vector3.Cross(y,z).normalize(),y,z);
+ }
+ export function mountWeapon(parent,mesh,position,normal,yawDegrees,spec,hardpoint){
+  const surface=new TransformNode(mesh.name+"-surface",mesh.getScene());
+  surface.parent=parent;
+  surface.position.copyFrom(position);
+  const yaw=yawDegrees*Math.PI/180;
+  const direction=Vector3.TransformNormal(new Vector3(Math.sin(yaw),0,Math.cos(yaw)),parent.computeWorldMatrix(true).clone().invert());
+  const n=Vector3.FromArray(normal).normalize();
+  let tangent=direction.subtract(n.scale(Vector3.Dot(direction,n)));
+  if(tangent.lengthSquared()<1e-8)tangent=Vector3.FromArray(spec.fallbackForward);
+  surface.rotationQuaternion=weaponFrame(normal,tangent.asArray());
+  const traverse=new TransformNode(mesh.name+"-traverse",mesh.getScene());
+  traverse.parent=surface;
+  traverse.metadata={hardpointId:hardpoint,weaponNeutralYaw:0,weaponForwardYaw:0,weaponTraverse:spec.traverse};
+  mesh.parent=traverse;
+  mesh.rotation.setAll(0);
+  mesh.rotationQuaternion=weaponFrame(spec.normal,spec.forward).conjugate();
+  mesh.scaling.setAll(spec.scale);
+  mesh.position.copyFrom(Vector3.FromArray(spec.socket).scale(spec.scale).rotateByQuaternionToRef(mesh.rotationQuaternion,new Vector3()).negate());
+  return traverse;
+ }
+

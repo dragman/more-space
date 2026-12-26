@@ -202,13 +202,39 @@ for (const [name, ship] of Object.entries(manifest.ships)) {
 
  // Load generated components with the actual Babylon glTF loader, not a
  // second hand-written conversion. NullEngine checks geometry and materials.
-const {weaponMountYaw,pulseSurfaceRotation}=await import("../www/weapon-mount-yaw.mjs");
+const {weaponMountYaw,pulseSurfaceRotation,mountWeapon}=await import("../www/weapon-mount-yaw.mjs");
 const {NullEngine,Scene,LoadAssetContainerAsync,Vector3,TransformNode}=await import("@babylonjs/core");
 await import("@babylonjs/loaders/glTF/index.js");
 const {KHR_materials_variants}=await import("@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants.js");
 const engine=new NullEngine();
 const scene=new Scene(engine);
 try {
+ // Exercise the production mount transform without another scene or browser.
+ for(const normal of [[0,1,0],[1,0,0],[-1,0,0]]){
+  for(const spec of [
+   {normal:[0,1,0],forward:[1,0,0],socket:[.1,.2,.3],scale:.4},
+   {normal:[1,0,0],forward:[0,0,-1],socket:[-.2,0,.1],scale:1}
+  ]){
+   const parent=new TransformNode("mount-test-parent",scene);
+   parent.rotation.y=.4;
+   const mesh=new TransformNode("mount-test-asset",scene);
+   const position=new Vector3(.2,.3,.4);
+   const traverse=mountWeapon(parent,mesh,position,normal,0,{...spec,fallbackForward:[0,0,1],traverse:Math.PI/3},"test");
+   for(const angle of [0,.4,-.4]){
+    traverse.rotation.y=angle;
+    const matrix=mesh.computeWorldMatrix(true);
+    const parentMatrix=parent.computeWorldMatrix(true);
+    const socket=Vector3.TransformCoordinates(Vector3.FromArray(spec.socket),matrix);
+    assert.ok(Vector3.Distance(socket,Vector3.TransformCoordinates(position,parentMatrix))<1e-5,"mount socket remains fixed during traverse");
+    const actual=Vector3.TransformNormal(Vector3.FromArray(spec.normal),matrix).normalize();
+    const expected=Vector3.TransformNormal(Vector3.FromArray(normal),parentMatrix).normalize();
+    assert.ok(Vector3.Dot(actual,expected)>.99999,"weapon normal follows surface");
+    const forward=Vector3.TransformNormal(Vector3.FromArray(spec.forward),matrix).normalize();
+    assert.ok(Vector3.Dot(forward,Vector3.TransformNormal(Vector3.Forward(),traverse.computeWorldMatrix(true)).normalize())>.99999,"weapon forward follows traverse");
+   }
+   parent.dispose();
+  }
+ }
  for(const [name,ship] of Object.entries(manifest.ships)){
   const source=fs.readFileSync(new URL("../www/assets/ships/"+ship.asset,import.meta.url));
   const generated=componentGlb(source,ship);
