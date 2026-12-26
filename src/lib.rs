@@ -187,6 +187,14 @@ pub fn campaign_set_loadout_group(ship_id:u32,group:u32)->String{
 }
 
 #[wasm_bindgen]
+pub fn campaign_deploy_without_enemies(seed:u64,ship_ids_json:&str,epic_loot:bool)->String{
+    campaign_json(|c|{
+        let ids:Vec<u32>=serde_json::from_str(ship_ids_json).map_err(|_|"invalid ship IDs")?;
+        c.deploy_without_enemies(seed,&ids,epic_loot)
+    })
+}
+
+#[wasm_bindgen]
 pub fn campaign_deploy_epic_loot(seed:u64,ship_ids_json:&str)->String{
     campaign_json(|c|{
         let ids:Vec<u32>=serde_json::from_str(ship_ids_json).map_err(|_|"invalid ship IDs")?;
