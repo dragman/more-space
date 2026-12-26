@@ -6,7 +6,7 @@ import { createSalvageMaterials } from "./procedural/materials";
 export const authoredEquipment = {
     stock_weapon: { hull: "scout", hardpoint: "weapon-negative-x", alpha: Math.PI/4, beta: Math.PI/3 },
     stock_engine: { hull: "dreadnaught", hardpoint: "engine-negative-x", alpha: -Math.PI/4, beta: Math.PI/3 },
-    improved_propulsion: { hull: "dreadnaught", hardpoint: "engine-negative-x", alpha: -Math.PI/4, beta: Math.PI/3 },
+    improved_propulsion: { geometry: "reinforced-nozzle", hull: "dreadnaught", hardpoint: "engine-negative-x", alpha: -Math.PI/4, beta: Math.PI/3 },
 } as const;
 export function authoredEquipmentFor(kind: string) {
     return Object.prototype.hasOwnProperty.call(authoredEquipment, kind)
