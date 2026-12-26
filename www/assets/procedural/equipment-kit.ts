@@ -11,6 +11,8 @@ export type EquipmentMaterials = ReturnType<typeof createSalvageMaterials>;
 export function buildEquipment(scene:Scene,kind:ModuleKind,materials:EquipmentMaterials) {
  const root=new Mesh(kind,scene);root.isPickable=false;
  const {hull,frame,sealed,open}=materials;
+ const rareHull=kind==="improved_weapon"||kind==="improved_propulsion";
+ if(rareHull)hull.albedoColor=Color3.Lerp(hull.albedoColor,new Color3(.48,.32,.72),.25);
  const part=(m:Mesh,x:number,y:number,z:number,mat:Material)=>{
   m.parent=root;m.position.set(x,y,z);m.material=mat;m.isPickable=false;return m;
  };
@@ -79,8 +81,5 @@ export function createEquipmentPreview(scene:Scene,kind:ModuleKind){
  const materials=createSalvageMaterials(scene);
  // Equipment finishes use uniform roughness to avoid noisy small-scale detail.
  for(const surface of [materials.hull,materials.frame])surface.metallicTexture=null;
- if(kind==="improved_propulsion"){
-  materials.hull.albedoColor=Color3.Lerp(materials.hull.albedoColor,new Color3(.48,.32,.72),.25);
- }
  return buildEquipment(scene,kind,materials).root;
 }
