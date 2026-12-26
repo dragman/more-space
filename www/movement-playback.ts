@@ -19,9 +19,6 @@ export type PlaybackPose = { q: number; r: number; yaw: number };
 export function buildMovementTracks(
     events: readonly ({ type: string } | MovementStep)[],
     previousUnits: readonly PlaybackUnit[],
-    beforeVisible: ReadonlySet<string>,
-    afterVisible: ReadonlySet<string>,
-    arrivingVisible: ReadonlySet<string> = afterVisible,
 ): MovementTrack[] {
     const tracks = new Map<number,MovementStep[]>();
     for (const event of events) {
@@ -33,10 +30,6 @@ export function buildMovementTracks(
     const built:MovementTrack[]=previousUnits.flatMap(unit=>{
         const steps=tracks.get(unit.id);
         if (!steps?.length || unit.hp<=0) return [];
-        // Contacts crossing visibility boundaries may have a hidden route portion.
-        const arriving=!beforeVisible.has(unit.pos.id)&&arrivingVisible.has(steps[steps.length-1].to.id);
-        const departing=beforeVisible.has(unit.pos.id)&&!arrivingVisible.has(steps[steps.length-1].to.id);
-        if (unit.team_id!==0 && !arriving && !departing && !steps.every(step=>[step.from.id,step.to.id].every(id=>beforeVisible.has(id)&&afterVisible.has(id)))) return [];
         // A discontinuity cannot be animated faithfully; the final snapshot
         // will still be applied by the caller.
         let last=unit.pos, heading=unit.heading;

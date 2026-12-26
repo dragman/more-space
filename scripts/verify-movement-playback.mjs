@@ -45,9 +45,9 @@ assert.equal(buildMovementTracks([],[ship],all,all).length,0);
 const enemy={...ship,team_id:1};
 assert.equal(buildMovementTracks([first,second],[enemy],all,all).length,1);
 assert.equal(buildMovementTracks([first,second],[enemy],all,new Set([a.id,b.id])).length,1);
-assert.equal(buildMovementTracks([first,second],[enemy],new Set([a.id,c.id]),all).length,0);
+assert.equal(buildMovementTracks([first,second],[enemy],new Set([a.id,c.id]),all).length,1);
 assert.equal(buildMovementTracks([first,second],[enemy],new Set([c.id]),new Set([c.id])).length,1);
-assert.equal(buildMovementTracks([first,second],[enemy],new Set([b.id]),new Set([b.id])).length,0);
+assert.equal(buildMovementTracks([first,second],[enemy],new Set([b.id]),new Set([b.id])).length,1);
 // A stationary contact is revealed by a moving observer, and a moving contact
 // is revealed by a stationary observer. Both use the same playback clock.
 const sensor={...ship,visible_radius:1};
