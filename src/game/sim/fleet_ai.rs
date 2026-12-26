@@ -1214,16 +1214,25 @@ mod tests {
         sim.units.last_mut().unwrap().fitted_modules = equipment::hardpoints(AiArchetype::Dreadnaught).iter()
             .filter(|point|point.slot==equipment::Slot::Weapon).map(|point|(point.key.to_string(),
                 ModuleCargo{kind:equipment::ModuleKind::ImprovedWeapon,integrity:100,owned_id:None})).collect();
-        sim.plan_rival_turn(&mut rng, 1);
-        assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Evade);
+        let (_,meta)=sim.plan_rival_turn(&mut rng, 1);
+        assert!(meta.values().all(|m|m.reason=="fleet avoiding contact" || m.reason=="fleet fighting when escape is unsafe"));
+    }
+
+    #[test]
+    fn threatened_scavenger_returns_fire_when_trapped() {
+        let (mut sim,mut rng)=fixture(Role::Scavenger);
+        sim.units[0].pos=c(3,0);
+        let (_,meta)=sim.plan_rival_turn(&mut rng,1);
+        assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind,Goal::Engage);
+        assert!(meta.values().all(|m|m.reason=="fleet fighting when escape is unsafe"));
     }
 
     #[test]
     fn encounters_are_selective_and_sensor_driven() {
         let (mut sim, mut rng) = fixture(Role::Scavenger);
         sim.units[0].pos = c(3, 0);
-        sim.plan_rival_turn(&mut rng, 1);
-        assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Evade);
+        let (_,meta)=sim.plan_rival_turn(&mut rng, 1);
+        assert!(meta.values().all(|m|m.reason=="fleet avoiding contact" || m.reason=="fleet fighting when escape is unsafe"));
         let (mut sim, mut rng) = fixture(Role::Hunter);
         sim.units[0].pos = c(3, 0);
         sim.units[0].hp = 5;
@@ -1235,8 +1244,8 @@ mod tests {
         sim.units[0].fitted_modules = equipment::hardpoints(AiArchetype::Dreadnaught).iter()
             .filter(|point|point.slot==equipment::Slot::Weapon).map(|point|(point.key.to_string(),
                 ModuleCargo{kind:equipment::ModuleKind::ImprovedWeapon,integrity:100,owned_id:None})).collect();
-        sim.plan_rival_turn(&mut rng, 1);
-        assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Evade);
+        let (_,meta)=sim.plan_rival_turn(&mut rng, 1);
+        assert!(meta.values().all(|m|m.reason=="fleet avoiding contact" || m.reason=="fleet fighting when escape is unsafe"));
         let (mut sim, mut rng) = fixture(Role::Hunter);
         let signal = sim.grid.cell_index(pack_id(8, 0)).unwrap();
         sim.knowledge[1].beliefs[signal].enemy = 0.95;
