@@ -263,3 +263,7 @@ impact feedback without a trajectory to their location. Visible combat adds
 at most 940 ms to the turn, none when there are no observable shots. Reduced
 motion displays a brief static outcome instead of weapon/particle animation.
 No combat calculations or AI decisions are modified.
+
+### Developer rare salvage override
+
+Open `campaign-3d.html?test=1&epicLoot=1` and launch a normal escort expedition (not All in). Each initial salvage container receives a fully intact improved weapon or improved propulsion module, alternating between the two. Normal campaign generation and credit contents are unchanged; other test fixtures take precedence.

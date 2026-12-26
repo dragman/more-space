@@ -481,6 +481,21 @@ impl SimState {
         state
     }
 
+    // Developer-only override: preserve container positions and credit contents.
+    pub(crate) fn epic_loot_override(&mut self) {
+        let containers: Vec<_> = self.loot.iter().filter(|n| n.id == n.container_id && !n.claimed)
+            .map(|n| (n.id, n.pos, n.kind, n.required)).collect();
+        self.loot.retain(|n| n.module.is_none());
+        for (index, (id, pos, kind, required)) in containers.into_iter().enumerate() {
+            let module_kind = if index % 2 == 0 { equipment::ModuleKind::ImprovedWeapon } else { equipment::ModuleKind::ImprovedPropulsion };
+            self.spawn_module(pos, ModuleCargo { kind: module_kind, integrity: 100, owned_id: None });
+            let item = self.loot.last_mut().unwrap();
+            item.container_id = id;
+            item.kind = kind;
+            item.required = required;
+        }
+    }
+
     pub(crate) fn equipment_recovery_fixture<R:Rng>(&mut self,rng:&mut R) {
         let pos=self.units.iter().find(|u|u.team_id==0).expect("fixture scout").pos;
         self.loot.clear();
