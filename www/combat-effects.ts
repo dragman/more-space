@@ -11,6 +11,9 @@ const blend=(a:Point,b:Point,t:number)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
 export class CombatEffects {
     readonly layer:HTMLCanvasElement;
     private ctx:CanvasRenderingContext2D;
+    private tails=new Map<CombatShot,number>();
+    get hasAfterglow(){return this.tails.size>0;}
+
     constructor(parent:HTMLElement){
         this.layer=document.createElement("canvas");
         this.layer.className="combat-effects";
@@ -53,6 +56,28 @@ export class CombatEffects {
         if(this.layer.width!==width||this.layer.height!==height){this.layer.width=width;this.layer.height=height;}
         const c=this.ctx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
         const time=reduced?plan.duration:elapsed;
+        const now=performance.now();
+        if(reduced)this.tails.clear();
+        else for(const s of plan.shots)if(s.weapon==='railgun'&&time>=s.impact&&time-s.impact<1200&&!this.tails.has(s))this.tails.set(s,now-(time-s.impact));
+        for(const [s,impact] of this.tails){
+            const age=now-impact;
+            if(age>=1200){this.tails.delete(s);continue;}
+            const a=s.from&&project(s.from),b=s.to&&project(s.to);
+            const trail=Math.max(0,1-age/700),glow=Math.max(0,1-age/1200);
+            if(a&&b&&trail>0){
+                const dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy)||1;
+                const end=s.hit?b:{x:b.x+dx/length*14-dy/length*17,y:b.y+dy/length*14+dx/length*17};
+                this.line(a,end,'#8055ff',18,trail*trail*.22);
+                this.line(a,end,'#bbaaff',4,trail*.65);
+                this.line(a,end,'#ffffff',1,trail*trail*.8);
+            }
+            if(a&&age<350){const t=1-age/350;this.circle(a,8+18*(1-t),'#bbaaff',t*.25);this.circle(a,8*t,'#ffffff',t*.75);}
+            if(b&&s.hit){
+                this.circle(b,12+24*(1-glow),'#8055ff',glow*glow*.24);
+                this.circle(b,8+65*(1-glow),'#c9b4ff',glow*.55,true);
+                this.circle(b,9*glow,'#e9ddff',glow*glow*.8);
+            }
+        }
         if(!reduced)for(const [i,s] of plan.shots.entries()){
             if(time<s.start)continue;
             const a=s.from&&(projectMuzzle?.(s)??project(s.from)),b=s.to&&project(s.to);
@@ -123,5 +148,10 @@ export class CombatEffects {
         c.globalAlpha=1;
     }
     clear(){this.layer.hidden=true;this.ctx.clearRect(0,0,this.layer.width,this.layer.height);}
-    dispose(){this.clear();this.layer.remove();}
+    drawAfterglow(project:(p:CellRef)=>Point|undefined){
+        if(!this.hasAfterglow)return;
+        this.draw({shots:[],targets:[],duration:0},0,false,project);
+        if(!this.hasAfterglow)this.clear();
+    }
+    dispose(){this.tails.clear();this.clear();this.layer.remove();}
 }
