@@ -1,7 +1,7 @@
 import type { FormationMotion } from "./bindings/FormationMotion";
 import type { HexHeading } from "./bindings/HexHeading";
 import { headingYaw } from "./ship-heading";
-import { hullCentre } from "./spatial";
+import { hullCentre, travelDistance, withinSensorRange } from "./spatial";
 import type { MovementCell, MovementUnit } from "./movement-trails";
 import type { PlannedRoute } from "./formation-orders";
 
@@ -21,6 +21,7 @@ export function buildMovementTracks(
     previousUnits: readonly PlaybackUnit[],
     beforeVisible: ReadonlySet<string>,
     afterVisible: ReadonlySet<string>,
+    arrivingVisible: ReadonlySet<string> = afterVisible,
 ): MovementTrack[] {
     const tracks = new Map<number,MovementStep[]>();
     for (const event of events) {
@@ -32,9 +33,11 @@ export function buildMovementTracks(
     const built:MovementTrack[]=previousUnits.flatMap(unit=>{
         const steps=tracks.get(unit.id);
         if (!steps?.length || unit.hp<=0) return [];
-        // Only animate a contact when its complete route was observable. Do
-        // not interpolate through an unseen segment or reveal a hidden ship.
-        if (unit.team_id!==0 && !steps.every(step=>[step.from.id,step.to.id].every(id=>beforeVisible.has(id)&&afterVisible.has(id)))) return [];
+        // Incoming contacts may have a hidden prefix. The renderer gates
+        // their mesh against the moving sensors; other enemy tracks still
+        // require the whole route to be observable.
+        const arriving=!beforeVisible.has(unit.pos.id)&&arrivingVisible.has(steps[steps.length-1].to.id);
+        if (unit.team_id!==0 && !arriving && !steps.every(step=>[step.from.id,step.to.id].every(id=>beforeVisible.has(id)&&afterVisible.has(id)))) return [];
         // A discontinuity cannot be animated faithfully; the final snapshot
         // will still be applied by the caller.
         let last=unit.pos, heading=unit.heading;
@@ -255,6 +258,17 @@ function sampleFlight(track:MovementTrack,elapsedMs:number,stepMs:number,cruisin
 // Both samplers return the visual hull centre, never the simulation anchor.
 export function sampleMovement(track: MovementTrack, elapsedMs: number, stepMs=MOVE_STEP_MS, cruising=false): PlaybackPose {
     return sampleFlight(track,elapsedMs,stepMs,cruising).pose;
+}
+
+// Use the same movement timing and sensor geometry as the renderer, but
+// sample navigation anchors rather than the offset physical hull centres.
+export function playbackContactVisible(contact:PlaybackUnit, observers:readonly (PlaybackUnit & {visible_radius:number})[], tracks:readonly MovementTrack[], elapsedMs:number, stepMs:number, campaign:boolean, cruising:boolean):boolean {
+    const position=(unit:PlaybackUnit)=>{
+        const track=tracks.find(t=>t.unitId===unit.id);
+        return track?sampleMovement({...track,hullLength:1},elapsedMs,stepMs,cruising&&unit.team_id===0):unit.pos;
+    };
+    const target=position(contact);
+    return observers.some(u=>u.team_id===0&&u.hp>0&&(campaign?withinSensorRange(target,position(u),u.visible_radius):travelDistance(target,position(u))<=u.visible_radius));
 }
 
 // Flight stays on the navigation plane. Roll comes from the curve itself.
