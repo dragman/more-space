@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import ts from "typescript";
 const source=fs.readFileSync(new URL("../www/perception-ring.ts",import.meta.url),"utf8");
 const url="data:text/javascript;base64,"+Buffer.from(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString("base64");
-const {buildRingProfile,ringEnergyLevel,energyObservationKey,writeRingFrame}=await import(url);
+const {buildRingProfile,writeRingFrame}=await import(url);
 const n=192,sensors=[{x:0,z:0,radius:10},{x:4,z:0,radius:8}];
 const mass=[{x:15,z:0,magnitude:36,confidence:.8}];
 const energy=[
- {x:0,z:-15,intensity:10,confidence:.9,retention:0,start:0},
- {x:0,z:15,intensity:8,confidence:.9,retention:.8,start:0}
+ {x:0,z:-15,intensity:10,confidence:.9,retention:0},
+ {x:0,z:15,intensity:8,confidence:.9,retention:.8}
 ];
 const profile=buildRingProfile(sensors,mass,energy,n);
 assert.equal(profile.radii[0],12);
@@ -17,16 +17,9 @@ assert.deepEqual(profile.radii,buildRingProfile(sensors,[],[],n).radii,"signals 
 assert.ok(profile.mass[0]>profile.mass[5]&&profile.mass[5]>0,"mass is broad");
 assert.ok(profile.mass[n-1]>0,"mass wraps around the ring seam");
 assert.equal(profile.mass[n/2],0);
-assert.ok(profile.energy[0].weights[3*n/4]>0);
-assert.equal(profile.energy[0].weights[3*n/4+5],0,"transient energy has a sharp angular peak");
-assert.ok(profile.energy[1].weights[n/4+5]>0,"retained energy is broad");
-assert.ok(ringEnergyLevel(0,0,false).level>ringEnergyLevel(0,400,false).level);
-assert.deepEqual(ringEnergyLevel(0,1100,false),{level:0,animating:false});
-assert.ok(ringEnergyLevel(.8,400,false).level>ringEnergyLevel(.8,0,false).level);
-assert.deepEqual(ringEnergyLevel(.8,1100,false),{level:1,animating:false});
-assert.equal(ringEnergyLevel(0,1100,true).level,1,"reduced motion uses a static observation");
-assert.notEqual(energyObservationKey("a",1,0),energyObservationKey("a",2,0));
-assert.equal(energyObservationKey("a",1,.8),energyObservationKey("a",2,.8));
+assert.ok(profile.energy[3*n/4]>0);
+assert.equal(profile.energy[3*n/4+5],0,"transient energy has a sharp angular peak");
+assert.ok(profile.energy[n/4+5]>0,"retained energy is broad");
 const center={x:4,y:.18,z:5},positions=new Float32Array((n+1)*6),colors=new Float32Array((n+1)*8);
 const height=i=>positions[i*6+1]-center.y;
 const color=i=>Array.from(colors.slice(i*8,i*8+3));
@@ -37,13 +30,13 @@ assert.ok(color(0)[2]>color(0)[0],"mass is blue");
 assert.ok(color(3*n/4)[0]>color(3*n/4)[2],"transient is amber");
 assert.deepEqual(positions.slice(0,6),positions.slice(n*6),"closed seam");
 assert.equal(writeRingFrame(profile,center,2,1100,false,positions,colors),true);
-assert.ok(height(3*n/4)<peak&&Math.abs(height(3*n/4))<1e-6);
-assert.ok(height(n/4)>sustained);
+assert.equal(height(3*n/4),peak);
+assert.equal(height(n/4),sustained);
 for(let i=0;i<n;i++){
  const x=(positions[i*6]+positions[i*6+3])/2-center.x,z=(positions[i*6+2]+positions[i*6+5])/2-center.z;
  assert.ok(Math.abs(Math.hypot(x,z)-profile.radii[i])<1e-5,"ribbon centre preserves visual envelope");
 }
-console.log("Perception ring: formation envelope, bearings, colour, pulse and sustained lifetimes verified");
+console.log("Perception ring: formation envelope, bearings, colour, persistent energy verified");
 
 // Local geometry must be independent of the formation's world translation.
 const local=new Float32Array(positions.length);
@@ -73,3 +66,13 @@ assert.ok(colors[3]<.25,"idle ring is dim");
 const idleAlpha=colors[3];
 writeRingFrame(massOnly,center,2,0,false,positions,colors);
 assert.ok(colors[3]>idleAlpha,"mass increases opacity");
+
+const energyOnly=buildRingProfile(sensors,[],energy,n);
+assert.equal(writeRingFrame(energyOnly,center,2,0,false,positions,colors),false);
+const energyPositions=positions.slice(),energyColors=colors.slice();
+writeRingFrame(energyOnly,center,2,60000,false,positions,colors);
+assert.deepEqual(positions,energyPositions);
+assert.deepEqual(colors,energyColors);
+const decayed=buildRingProfile(sensors,[],energy.map(e=>({...e,intensity:e.intensity*.25})),n);
+writeRingFrame(decayed,center,2,60000,false,positions,colors);
+assert.ok(positions[3*n/4*6+1]<energyPositions[3*n/4*6+1]);
