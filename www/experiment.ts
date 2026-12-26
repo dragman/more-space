@@ -1,3 +1,4 @@
+import { parseCampaignOptions } from "./campaign-options";
 import { WORLD_UNIT_TO_SCENE, HEX_SIZE, hullCentre, axialToWorld, worldToAxial, roundAxial, cellDistance as distance, travelDistance } from "./spatial";
 import { createSalvageMaterials } from "./assets/procedural/materials";
 import { buildSalvage } from "./assets/procedural/salvage-kit";
@@ -77,7 +78,8 @@ const byCoord=new Map(cells.map(c=>[key(c.q,c.r),c]));
 const byId=new Map(cells.map(c=>[c.id,c]));
 
 const params=new URLSearchParams(location.search);
-const godView=params.get('test')==='1'&&params.get('godMode')==='1';
+const options=parseCampaignOptions(params);
+ const godView=options.godMode;
 const lite=params.has("lite");
 const engine=new Engine(canvas,!lite,{preserveDrawingBuffer:true,stencil:true});
 if(lite)engine.setHardwareScalingLevel(2);
@@ -131,7 +133,7 @@ const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
 let lensPosition:Vector3|undefined;
 let lensScale=0;
  // Arrival lens enabled by default; retain an explicit opt-out for comparison.
- const arrivalLensEnabled=!!campaign&&!reducedMotion&&!params.has("test")&&params.get("lens")!=="0";
+ const arrivalLensEnabled=!!campaign&&!reducedMotion&&!options.skipAnimations&&params.get("lens")!=="0";
  let arrivalLens:PostProcess|undefined;
  if(arrivalLensEnabled){
   Effect.ShadersStore["expeditionLensFragmentShader"]=`
@@ -346,7 +348,7 @@ function updateTacticalGrid(){
  canvas.dataset.occupancyCount=String(data.occupancy.length);
  canvas.dataset.signalCount=String(campaign?data.massSignals.length+data.energySignals.length:data.signals.length);
  canvas.dataset.lastContactCount=String(data.lastContacts.length);
- if(params.has("test"))canvas.dataset.testOccupancy=JSON.stringify(data.occupancy.map(o=>({id:o.unitId,team:o.teamId,cell:o.cell.id})));
+ if(options.instrumentation)canvas.dataset.testOccupancy=JSON.stringify(data.occupancy.map(o=>({id:o.unitId,team:o.teamId,cell:o.cell.id})));
  if(legend){
   legend.replaceChildren();
   if(manoeuvreRadius>log.grid_radius){const label=document.createElement("span");label.textContent="⬡ Manoeuvre clearance";label.style.color="#A65359";legend.append(label);}
@@ -389,7 +391,7 @@ function updateOrders(){
    plannedRoutes=playback?[]:groupOrders.values().map(g=>({unitIds:g.unitIds,route:campaign.previewRoute(g)}));
    movementOverlay.setRoutes(plannedRoutes);
   }
-  if(params.has("test"))canvas.dataset.testRoutes=JSON.stringify(plannedRoutes);
+  if(options.instrumentation)canvas.dataset.testRoutes=JSON.stringify(plannedRoutes);
  }else movementOverlay.setOrders(playback?[]:queued);
  canvas.dataset.orderCount=String(queued.length);
  const chosen=currentQueue()?.[0];
@@ -576,7 +578,7 @@ function mark(c:Cell|undefined){
 }
 // A projection is only valid for the camera/selection that rendered it.
 function invalidateTestTargets(){
- if(!params.has("test"))return;
+ if(!options.instrumentation)return;
  for(const key of ["testTarget","testGroupTarget","testExit","testDestination","testShipPositions"])delete canvas.dataset[key];
 }
 function selectMembers(ids:readonly number[],primary?:number){
@@ -1349,7 +1351,7 @@ function advanceTurn(){
   if(!campaign)orders.clear();updateOrders();movementOverlay.setTrails([]);
   clearBodyGhost();displayedReachability=undefined;reachabilityCache=undefined;
   tacticalOverlay.beginMovement(playback.wasExploring);disable("focusSelection",true);
-   if(params.has("test")&&playback.wasExploring&&plannedRoutes.length){
+   if(options.instrumentation&&playback.wasExploring&&plannedRoutes.length){
     const previous=JSON.parse(canvas.dataset.testTravelOverlays??"[]");
     const hasMesh=(name:string)=>scene.meshes.some(m=>m.name.startsWith(name)&&m.isEnabled());
     previous.push({turn:resolved.turn,perception:hasMesh("perception-ring"),route:hasMesh("route-")});
@@ -1358,7 +1360,7 @@ function advanceTurn(){
   canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
   canvas.dataset.playing="true";canvas.dataset.playbackPhase="movement";
   canvas.dataset.playbackDuration=String(playback.duration);
-  if(params.has("test"))canvas.dataset.testTrackDurations=JSON.stringify(tracks.filter(track=>!playbackContacts.some(u=>u.id===track.unitId)).map(track=>({id:track.unitId,duration:movementDuration([track],reducedMotion?0:MOVE_STEP_MS)})));
+  if(options.instrumentation)canvas.dataset.testTrackDurations=JSON.stringify(tracks.filter(track=>!playbackContacts.some(u=>u.id===track.unitId)).map(track=>({id:track.unitId,duration:movementDuration([track],reducedMotion?0:MOVE_STEP_MS)})));
   disable("scout",true);disable("dread",true);
   status.textContent="Resolving movement…";
  }catch(error){if(campaign)setTactical("Turn interrupted");status.textContent="Unable to resolve turn: "+String(error);}
@@ -1383,7 +1385,7 @@ let arrivalStarted=false;
 let arrivalStart=0;
 const arrivals=new Map<TransformNode,{end:Vector3;offset:Vector3;disc:Mesh;material:ShaderMaterial;delay:number;duration:number;clipped:{mesh:AbstractMesh;original:Material;temporary:Material}[]}>();
 function tickArrival(now:number){
- if(!campaign||reducedMotion||params.has("test"))return;
+ if(!campaign||reducedMotion||options.skipAnimations)return;
  if(!arrivalStarted){
   if(!modelsSettled||!scene.isReady())return;
   arrivalStarted=true;arrivalStart=now;
@@ -1516,7 +1518,7 @@ engine.runRenderLoop(()=>{
  tickArrival(performance.now());
  tacticalOverlay.animatePerception(performance.now(),reducedMotion);
  scene.render();
- if(params.has("test"))observePersistentVisuals();
+ if(options.instrumentation)observePersistentVisuals();
  audio.updateCamera(cam.radius);
  // Use rendered positions, not hidden canonical contacts. Blend the nearest
  // four hulls into a single engine bed rather than allocating per-ship voices.
@@ -1559,7 +1561,7 @@ engine.runRenderLoop(()=>{
   });
  }
  // Test-only framing: the smoke still has to pick and click the real cell.
- if(params.has("test")&&canvas.dataset.testCameraFocusCell!==undefined){
+ if(options.instrumentation&&canvas.dataset.testCameraFocusCell!==undefined){
   const cell=byId.get(canvas.dataset.testCameraFocusCell);
   delete canvas.dataset.testCameraFocusCell;
   if(cell){
@@ -1567,7 +1569,7 @@ engine.runRenderLoop(()=>{
    cam.target.copyFrom(world(cell));cam.getViewMatrix(true);
   }
  }
- if(params.has("test")&&canvas.dataset.testCameraRadius!==undefined){
+ if(options.instrumentation&&canvas.dataset.testCameraRadius!==undefined){
   const radius=Number(canvas.dataset.testCameraRadius);
   delete canvas.dataset.testCameraRadius;
   if(Number.isFinite(radius)){cam.inertialRadiusOffset=0;cam.radius=Math.max(7,Math.min(maxZoom,radius));cam.getViewMatrix(true);}
@@ -1575,7 +1577,7 @@ engine.runRenderLoop(()=>{
  canvas.dataset.camera=[cam.alpha,cam.beta,cam.radius,cam.target.x,cam.target.z].join(":");
  if(!ready&&modelsSettled&&scene.isReady()){ready=true;canvas.dataset.ready="true";}
  // Expose a projected, adjacent destination only in the test harness.
- if(params.has("test")){
+ if(options.instrumentation){
    canvas.dataset.testModels=JSON.stringify(Object.fromEntries([...units].map(([id,root])=>[id,root.metadata?.shipModel??"placeholder"])));
    canvas.dataset.testModelForward=JSON.stringify(Object.fromEntries([...units].flatMap(([id,root])=>{
     const nose=root.getDescendants(false,n=>n.name.endsWith("NoseReference"))[0];
