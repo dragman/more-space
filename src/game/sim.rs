@@ -1516,9 +1516,9 @@ impl SimState {
 
             let (has_enemy, has_loot) = self.cell_truth(cell.coord, team_id);
             let (p_detect, mut p_false) = self.scan_params(mode, distance);
-            // With hundreds of cells in the bounded search, false positives
-            // must be rare rather than painting every empty hex.
-            if self.environment.is_some(){p_false=0.001;}
+            // Campaign contacts must originate from real objects. Missed detections
+            // and the existing belief cap/decay still preserve uncertainty.
+            if self.environment.is_some(){p_false=0.0;}
             let enemy_hit = sample_detection(rng, has_enemy, p_detect, p_false);
             let loot_hit = sample_detection(rng, has_loot, p_detect, p_false);
 
