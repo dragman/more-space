@@ -32,6 +32,10 @@ console_error_panic_hook = { version = "0.1.7", optional = true }
 [dev-dependencies]
 wasm-bindgen-test = "0.3.34"
 
+[profile.test]
+# Speed up simulation-heavy tests while retaining debug assertions and overflow checks.
+opt-level = 2
+
 [profile.release]
 # Tell `rustc` to optimize for small code size.
 opt-level = "s"
