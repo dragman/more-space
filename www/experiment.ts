@@ -1346,7 +1346,7 @@ function advanceTurn(){
   canvas.dataset.combatDestroyedCount=String(combat.shots.filter(s=>s.destroyed).length);
   mark(undefined);
   playback={resolved,before:log,oldRoutes:groupOrders.values(),wasExploring:!tactical,openingOrders,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration,combat,combatUnits,combatVisible,playbackContacts};
-  if(!reducedMotion&&combat.shots.length)audio.combat({...combat,shots:combat.shots.map(s=>s.start<duration&&s.attackerId!==undefined&&!previousUnits.some(u=>u.id===s.attackerId&&u.team_id===0)?{...s,from:undefined}:s)},audioPan,false);
+  if(!reducedMotion&&combat.shots.length)audio.combat({...combat,shots:combat.shots.map(s=>s.start<duration&&s.attackerId!==undefined&&!previousUnits.some(u=>u.id===s.attackerId&&u.team_id===0)?{...s,start:duration}:s)},audioPan,false);
    if(!campaign)orders.clear();updateOrders();movementOverlay.setTrails([]);
   clearBodyGhost();displayedReachability=undefined;reachabilityCache=undefined;
   tacticalOverlay.beginMovement(playback.wasExploring);disable("focusSelection",true);
