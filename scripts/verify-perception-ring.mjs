@@ -64,3 +64,12 @@ assert.equal(writeRingFrame(massOnly,center,2,500,true,positions,colors),false);
 assert.deepEqual(positions,before);
 const certain=buildRingProfile(sensors,[{...mass[0],confidence:1}],[],n);
 assert.equal(writeRingFrame(certain,center,2,500,false,positions,colors),false);
+
+const empty=buildRingProfile(sensors,[],[],n);
+assert.equal(writeRingFrame(empty,center,2,0,false,positions,colors),false);
+assert.equal(colors[0],colors[1]);
+assert.equal(colors[1],colors[2]);
+assert.ok(colors[3]<.25,"idle ring is dim");
+const idleAlpha=colors[3];
+writeRingFrame(massOnly,center,2,0,false,positions,colors);
+assert.ok(colors[3]>idleAlpha,"mass increases opacity");
