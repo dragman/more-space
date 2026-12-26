@@ -202,6 +202,13 @@ async function waitTurn(page,turn) {
    await waitOrder(page,target.id);
    console.log(`[smoke] long route order: ${((performance.now()-start)/1000).toFixed(2)}s, distance ${distance(target,scout.pos)}`);
    assert.equal(await canvas.getAttribute("data-turn"),"0");
+   const selected=await canvas.getAttribute("data-selected-units");
+   await page.keyboard.press("Escape");
+   assert.equal(await canvas.getAttribute("data-order-count"),"0");
+   assert.deepEqual(JSON.parse(await canvas.getAttribute("data-test-routes")),[]);
+   assert.equal(await canvas.getAttribute("data-selected-units"),selected);
+   assert.equal(await canvas.getAttribute("data-turn"),"0");
+   assert.equal(await page.locator("#holdBtn").isDisabled(),true);
    assert.equal(await canvas.getAttribute("data-error"),null);
    assert.equal(crashed,false);
    assert.deepEqual(errors,[]);
@@ -261,8 +268,19 @@ async function waitTurn(page,turn) {
    await assertCapitalPose(canvas,capitalId,fixture.capital);
    await positionCampaignCamera(page,canvas,fixture.target);
    const destination=await projectedTarget(page,"testDestination");
+   if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").click();
    await page.mouse.click(destination.x,destination.y);
-   if(await canvas.getAttribute("data-mode")==="tactical"){await waitOrder(page,fixture.pivot);await page.locator("#endTurn").click();}
+   await waitOrder(page,fixture.pivot);
+   // Submit and cancel in the same task, before playback has a chance to
+   // complete. The committed canonical pose must still be reconciled.
+   await canvas.evaluate(c=>{
+    document.querySelector("#endTurn").click();
+    if(c.dataset.playing!=="true")throw Error("Expected committed playback");
+    const cancel=document.querySelector("#holdBtn");
+    if(cancel.disabled)throw Error("Cancellation disabled during playback");
+    cancel.click();
+    if(c.dataset.orderCount!=="0")throw Error("Order not cancelled");
+   });
    await waitTurn(page,1);
    await assertCapitalPose(canvas,capitalId,fixture.moved);
    await page.screenshot({path:"browser-artifacts/capital-moved.png"});
@@ -291,7 +309,13 @@ async function waitTurn(page,turn) {
    await page.locator("#fleetToggleBtn").tap();
    await page.locator("#unitList .fleet-row").first().tap();
    await page.locator("#lootBtn").tap();
-   await page.locator(`[data-container-id="${item.container_id}"] button`).filter({hasText:/Open with.*scout/i}).tap();
+   const opening=page.locator(`[data-container-id="${item.container_id}"] button`).filter({hasText:/Open with.*scout/i});
+   await opening.tap();
+   await page.locator("#holdBtn").tap();
+   assert.equal(await canvas.getAttribute("data-turn"),"0");
+   assert.equal(await page.locator("#holdBtn").isDisabled(),true);
+   await page.locator("#lootBtn").tap();
+   await opening.tap();
    for(let turn=1;turn<=item.required;turn++){
     await page.locator("#endTurn").tap();
     await waitTurn(page,turn);
@@ -332,6 +356,12 @@ async function waitTurn(page,turn) {
    await page.locator("#chargeBtn").click();
    const charging=page.locator('.unit-activity[data-unit-id="1"][data-kind="charge"]');
    await charging.waitFor({state:"visible"});
+   // Escape also works when the charge button, not the canvas, has focus.
+   await page.keyboard.press("Escape");
+   assert.equal(await charging.count(),0);
+   assert.deepEqual(JSON.parse(await canvas.getAttribute("data-extraction-orders")),[]);
+   assert.equal(await canvas.getAttribute("data-turn"),"1");
+   await page.locator("#chargeBtn").click();
    await page.locator("#cancelChargeBtn").click();
    assert.equal(await charging.count(),0);
    await page.locator("#chargeBtn").click();
