@@ -847,6 +847,8 @@ mod tests {
                 *b = CellBelief {
                     enemy: BASE_ENEMY_PRIOR,
                     loot: BASE_LOOT_PRIOR,
+                    mass: None,
+                    energy: None,
                 };
             }
         }
