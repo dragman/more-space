@@ -1577,3 +1577,36 @@ fn benchmark_visible_planning() {
         }
     }
 }
+
+#[test]
+fn normal_salvage_includes_rare_equipment() {
+    use equipment::ModuleKind;
+
+    for formed in [false, true] {
+        for campaign in [false, true] {
+            let mut sim = make_test_state();
+            sim.module_salvage = true;
+            let mut rng = ChaCha8Rng::seed_from_u64(269);
+            let mut counts = [0u32; 4];
+            for _ in 0..4096 {
+                sim.loot.clear();
+                sim.spawn_loot(&mut rng, CubeCoord::new(0, 0, 0), formed, campaign);
+                for module in sim.loot.iter().filter_map(|item| item.module) {
+                    let index = match module.kind {
+                        ModuleKind::StockWeapon => 0,
+                        ModuleKind::StockEngine => 1,
+                        ModuleKind::ImprovedWeapon => 2,
+                        ModuleKind::ImprovedPropulsion => 3,
+                        other => panic!("unexpected normal salvage module: {:?}", other),
+                    };
+                    counts[index] += 1;
+                }
+            }
+            assert!(counts.iter().all(|&count| count > 0), "{:?}", counts);
+            let total: u32 = counts.iter().sum();
+            let rare = counts[2] + counts[3];
+            // Broad bounds around the intended 10% conditional upgrade rate.
+            assert!(rare * 20 >= total && rare * 5 <= total, "{:?}", counts);
+        }
+    }
+}
