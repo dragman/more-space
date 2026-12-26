@@ -172,7 +172,7 @@ let lensScale=0;
  }
 
 type GridFade={common:Mesh|null;leaving:Mesh|null;entering:Mesh|null;start:number};
-type Playback={resolved:Log;before:Log;oldRoutes:ReturnType<FormationOrders["values"]>;wasExploring:boolean;openingOrders:LootOrder[];activities:UnitActivity[];previousUnits:Unit[];beforeVisible:Set<string>;afterVisible:Set<string>;tracks:MovementTrack[];start:number;duration:number;combat:CombatPlan;combatUnits:Unit[];combatVisible:Set<string>;arrivingContacts:Unit[];combatStart?:number;reconciled?:boolean;fade?:GridFade};
+type Playback={resolved:Log;before:Log;oldRoutes:ReturnType<FormationOrders["values"]>;wasExploring:boolean;openingOrders:LootOrder[];activities:UnitActivity[];previousUnits:Unit[];beforeVisible:Set<string>;afterVisible:Set<string>;tracks:MovementTrack[];start:number;duration:number;combat:CombatPlan;combatUnits:Unit[];combatVisible:Set<string>;transitionContacts:Unit[];combatStart?:number;reconciled?:boolean;fade?:GridFade};
 let playback:Playback|null=null;
 let tactical=!campaign,modeReason="",autoTimer:number|undefined,gridRevealStart:number|undefined;
 const clearAuto=()=>{if(autoTimer!==undefined)window.clearTimeout(autoTimer);autoTimer=undefined;};
@@ -1236,7 +1236,7 @@ function tickPlayback(now:number){
   if(p.combatStart===undefined){
    const elapsed=now-p.start;
    const stepMs=reducedMotion?0:MOVE_STEP_MS;
-   if(!reducedMotion)for(const contact of p.arrivingContacts){
+   if(!reducedMotion)for(const contact of p.transitionContacts){
     if(playbackContactVisible(contact,p.previousUnits,p.tracks,elapsed,stepMs,!!p.before.environment,p.wasExploring))syncShip(contact);
     else units.get(contact.id)?.setEnabled(false);
    }
@@ -1330,10 +1330,10 @@ function advanceTurn(){
   const combatVisible=coverage({...log,units:combatUnits});
   const tracks=buildMovementTracks(resolved.events??[],previousUnits,beforeVisible,afterVisible,combatVisible);
   const movedIds=new Set(resolved.events.flatMap(e=>e.type==="unit_moved"&&"unit_id" in e?[e.unit_id]:[]));
-  // Only contacts observed in the committed pre-combat snapshot can arrive
-  // during playback. Never invent a pose for a discontinuous movement track.
-  const arrivingContacts=previousUnits.filter(u=>u.team_id!==0&&u.hp>0&&!beforeVisible.has(u.pos.id)
-   &&combatUnits.some(end=>end.id===u.id&&end.hp>0&&combatVisible.has(end.pos.id))
+  // Gate contacts crossing either visibility boundary during playback.
+  // Never invent a pose for a discontinuous movement track.
+  const transitionContacts=previousUnits.filter(u=>u.team_id!==0&&u.hp>0
+   &&combatUnits.some(end=>end.id===u.id&&end.hp>0&&beforeVisible.has(u.pos.id)!==combatVisible.has(end.pos.id))
    &&(!movedIds.has(u.id)||tracks.some(t=>t.unitId===u.id)));
   const combat=buildCombatPlan(resolved.events,combatUnits,combatVisible);
   canvas.dataset.combatRendered="false";
@@ -1341,7 +1341,7 @@ function advanceTurn(){
   canvas.dataset.combatHitCount=String(combat.shots.filter(s=>s.hit).length);
   canvas.dataset.combatDestroyedCount=String(combat.shots.filter(s=>s.destroyed).length);
   mark(undefined);
-  playback={resolved,before:log,oldRoutes:groupOrders.values(),wasExploring:!tactical,openingOrders,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS),combat,combatUnits,combatVisible,arrivingContacts};
+  playback={resolved,before:log,oldRoutes:groupOrders.values(),wasExploring:!tactical,openingOrders,activities,previousUnits,beforeVisible,afterVisible,tracks,start:performance.now(),duration:movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS),combat,combatUnits,combatVisible,transitionContacts};
   if(!campaign)orders.clear();updateOrders();movementOverlay.setTrails([]);
   clearBodyGhost();displayedReachability=undefined;reachabilityCache=undefined;
   tacticalOverlay.beginMovement(playback.wasExploring);disable("focusSelection",true);
@@ -1354,7 +1354,7 @@ function advanceTurn(){
   canvas.dataset.trailCount="0";canvas.dataset.friendlyTrailCount="0";canvas.dataset.friendlyTrailSteps="0";
   canvas.dataset.playing="true";canvas.dataset.playbackPhase="movement";
   canvas.dataset.playbackDuration=String(playback.duration);
-  if(params.has("test"))canvas.dataset.testTrackDurations=JSON.stringify(tracks.filter(track=>!arrivingContacts.some(u=>u.id===track.unitId)).map(track=>({id:track.unitId,duration:movementDuration([track],reducedMotion?0:MOVE_STEP_MS)})));
+  if(params.has("test"))canvas.dataset.testTrackDurations=JSON.stringify(tracks.filter(track=>!transitionContacts.some(u=>u.id===track.unitId)).map(track=>({id:track.unitId,duration:movementDuration([track],reducedMotion?0:MOVE_STEP_MS)})));
   disable("scout",true);disable("dread",true);
   status.textContent="Resolving movement…";
  }catch(error){if(campaign)setTactical("Turn interrupted");status.textContent="Unable to resolve turn: "+String(error);}
