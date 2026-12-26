@@ -23,6 +23,7 @@ export const MAX_LAUNCH_SPAN_MS=1300;
 export const PULSE_CADENCE_MS=140;
 export const RAILGUN_CADENCE_MS=280;
 export const REDUCED_COMBAT_MS=320;
+const weaponTiming={pulse_laser:{travel:SHOT_TRAVEL_MS,cadence:PULSE_CADENCE_MS},railgun:{travel:RAILGUN_TRAVEL_MS,cadence:RAILGUN_CADENCE_MS}} satisfies Record<WeaponType,{travel:number;cadence:number}>;
 
 export function combatPositions<T extends CombatUnit>(previous:readonly T[],events:readonly Event[]):T[]{
     const moved=new Map<number,Move>();
@@ -47,7 +48,7 @@ export function buildCombatPlan(events:readonly Event[],units:readonly CombatUni
             const targetVisible=target?.team_id===0||visible.has(e.target_pos.id);
             if(!sourceVisible&&!targetVisible)continue;
             // Never expose a hidden endpoint (including its ID or direction).
-            const cadence=e.weapon_type==="pulse_laser"?PULSE_CADENCE_MS:RAILGUN_CADENCE_MS;
+            const cadence=weaponTiming[e.weapon_type].cadence;
             const start=sourceVisible?(nextLaunch.get(e.attacker_id)??0):hiddenLaunch;
             if(sourceVisible)nextLaunch.set(e.attacker_id,start+cadence);
             else hiddenLaunch+=cadence;
@@ -74,7 +75,7 @@ export function buildCombatPlan(events:readonly Event[],units:readonly CombatUni
     // Keep authoritative impact order even when compressed launches overlap.
     let previousImpact=0;
     for(const shot of shots){
-        const travel=shot.weapon==="railgun"?RAILGUN_TRAVEL_MS:SHOT_TRAVEL_MS;
+        const travel=weaponTiming[shot.weapon].travel;
         shot.impact=Math.max(previousImpact,shot.start+travel);
         previousImpact=shot.impact;
     }
@@ -87,4 +88,12 @@ export function combatTargetState(plan:CombatPlan,target:CombatTarget,elapsed:nu
     const destroyed=shots.some(s=>s.destroyed);
     return {hp:destroyed?0:Math.max(0,target.hp-damage),damage,misses:shots.filter(s=>!s.hit).length,
         destroyed,lastImpact:shots.at(-1)?.impact??null};
+}
+
+// Every weapon shares this clock. Only already observable endpoints may fire early.
+export function overlapCombatPlayback(plan:CombatPlan,movementMs:number,observable:ReadonlySet<number>):CombatPlan{
+ if(movementMs<=0||!plan.shots.length)return plan;
+ return {...plan,duration:plan.duration+movementMs,shots:plan.shots.map(s=>({...s,
+ start:s.start+movementMs-(s.attackerId!==undefined&&observable.has(s.attackerId)&&(s.targetId===undefined||observable.has(s.targetId))?Math.min(movementMs,weaponTiming[s.weapon].travel):0),
+ impact:s.impact+movementMs}))};
 }
