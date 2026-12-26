@@ -72,14 +72,14 @@ export function writeRingFrame(profile:RingProfile,center:RingPoint&{y:number},s
         let massHeight=mass;
         for(let j=0;j<oscillations.length;j++)massHeight+=profile.massBands[j].weights[index]*oscillations[j];
         const height=size*(Math.max(0,Math.min(1,massHeight))*1.1+energy*1.8),halfWidth=size*(.025+mass*.055+energy*.085);
-        const red=mix(mix(.38,.48,mass),1,energy),green=mix(mix(.61,.87,mass),.69,energy),blue=mix(mix(.68,1,mass),.24,energy);
+        const red=mix(mix(.45,.48,mass),1,energy),green=mix(mix(.45,.87,mass),.69,energy),blue=mix(mix(.45,1,mass),.24,energy);
         for(let edge=0;edge<2;edge++){
             const vertex=i*2+edge,radius=Math.max(0,profile.radii[index]+(edge?halfWidth:-halfWidth));
             positions[vertex*3]=center.x+Math.cos(angle)*radius;
             positions[vertex*3+1]=center.y+height;
             positions[vertex*3+2]=center.z+Math.sin(angle)*radius;
             colors[vertex*4]=red;colors[vertex*4+1]=green;colors[vertex*4+2]=blue;
-            colors[vertex*4+3]=Math.min(1,.7+.3*(mass+energy));
+            colors[vertex*4+3]=Math.min(1,.22+.78*(mass+energy));
         }
     }
     return levels.some(l=>l.animating)||(!reducedMotion&&profile.massBands.some(b=>b.uncertainty>0&&b.weights.some(w=>w>0)));
