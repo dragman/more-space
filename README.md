@@ -264,6 +264,33 @@ at most 940 ms to the turn, none when there are no observable shots. Reduced
 motion displays a brief static outcome instead of weapon/particle animation.
 No combat calculations or AI decisions are modified.
 
-### Developer rare salvage override
+### Developer campaign URL parameters
 
-Open `campaign-3d.html?test=1&epicLoot=1` and launch a normal escort expedition (not All in). Each initial salvage container receives a fully intact improved weapon or improved propulsion module, alternating between the two. Normal campaign generation and credit contents are unchanged; other test fixtures take precedence.
+Use [the deployed campaign](https://dragman.github.io/more-space/campaign-3d.html)
+or the equivalent local development URL. Parameters are case-sensitive; test
+flags must have the value `1`. These are test fixtures, not normal gameplay settings.
+
+| Parameter | Example query | Effect |
+| --- | --- | --- |
+| `seed` | `?seed=42` | Set the initial campaign seed (unsigned 64-bit decimal); subsequent deployments increment it. Does not require test mode. |
+| `test` | `?test=1` | Enable test flags and initially open the hangar drawer. |
+| `testFleet` | `?test=1&testFleet=1` | Initialize the capital campaign with the test fleet fixture. |
+| `testContact` | `?test=1&testContact=1` | Escort contact fixture, seed 42, ship 1. |
+| `testSalvage` | `?test=1&testSalvage=1` | Credit-stacking fixture, seed 42, ships 1 and 2, with 30- and 60-credit containers. |
+| `testExtraction` | `?test=1&testExtraction=1` | Extraction fixture, seed 42, ship 1. |
+| `testSalvageApproach` | `?test=1&testSalvageApproach=1` | Salvage approach fixture, seed 42, ships 1 and 2. |
+| `epicLoot` | `?test=1&epicLoot=1` | Normal escort deployment with each initial salvage container holding a fully intact improved weapon or propulsion module, alternating between them. Credits are unchanged. |
+| `testCapitalPose` | `?test=1&testCapitalPose=1` | All in deployment using the capital pose fixture, seed 42. |
+
+**Quick links:** [Rare equipment](https://dragman.github.io/more-space/campaign-3d.html?test=1&epicLoot=1) · [Credit stacking](https://dragman.github.io/more-space/campaign-3d.html?test=1&testSalvage=1) · [Capital pose](https://dragman.github.io/more-space/campaign-3d.html?test=1&testCapitalPose=1).
+
+Launch a normal escort expedition for escort fixtures; choose **All in** only
+for the capital pose fixture. Escort flags take precedence in this order:
+contact, credit stacking, extraction, salvage approach, epic loot. They do
+not combine. The fleet initialization flag is independent of deployment
+fixture selection. Fixed-seed fixtures ignore the selected seed and roster.
+The epic loot override preserves the selected seed and roster, affects initial
+containers only, and does not guarantee later drops.
+
+When adding or changing a campaign URL parameter in `www/campaign-ui.ts`,
+update this table and the relevant browser tests in the same pull request.
