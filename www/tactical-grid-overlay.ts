@@ -105,7 +105,7 @@ export class TacticalGridOverlay {
     private clearPerception(){this.ringAnimation=undefined;this.clear(this.perception);}
     showPerception(anchor:MovementCell|undefined,members:readonly {pos:MovementCell;visible_radius:number}[],reducedMotion:boolean){
         this.clearPerception();if(!anchor||!members.length)return;
-        const center=this.world(anchor,.18),n=192;
+        const center=this.world(anchor,.18),n=384;
         const offset=(cell:MovementCell)=>this.world(cell,.18).subtract(center);
         const sensors=members.map(u=>{
             const p=offset(u.pos);return {x:p.x,z:p.z,radius:referenceToWorld(u.visible_radius)};
@@ -119,26 +119,46 @@ export class TacticalGridOverlay {
             return {x:p.x,z:p.z,intensity:signal.intensity,confidence:signal.confidence,retention:signal.retention};
         });
         const profile=buildRingProfile(sensors,mass,energy,n);
-        const positions=new Float32Array((n+1)*6),colors=new Float32Array((n+1)*8),indices:number[]=[];
+        const positions=new Float32Array((n+1)*12),colors=new Float32Array((n+1)*16),indices:number[]=[];
         const active=writeRingFrame(profile,Vector3.Zero(),this.size,now,reducedMotion,positions,colors);
-        for(let i=0;i<n;i++){const j=i*2;indices.push(j,j+2,j+1,j+1,j+2,j+3);}
+        for(const base of [0,(n+1)*2])for(let i=0;i<n;i++){const j=base+i*2;indices.push(j,j+2,j+1,j+1,j+2,j+3);}
         const mesh=new Mesh("perception-ring",this.scene),d=new VertexData();
-        d.positions=positions;d.indices=indices;d.colors=colors;d.applyToMesh(mesh,true);
+        d.positions=positions;d.indices=indices;d.colors=colors;
+        d.uvs=Float32Array.from({length:(n+1)*8},(_,i)=>i%2===0?(Math.floor(i/2)%2):Math.floor(i/2)<(n+1)*2?0:1);
+        d.applyToMesh(mesh,true);
         const material=new ShaderMaterial("perception-ring-material",this.scene,{
             vertexSource:`
                 precision highp float;
                 attribute vec3 position;
                 attribute vec4 color;
+                attribute vec2 uv;
                 uniform mat4 worldViewProjection;
                 varying vec4 vColor;
-                void main(){vColor=color;gl_Position=worldViewProjection*vec4(position,1.0);}
+                varying vec2 vRing;
+                varying float vHeight;
+                void main(){vColor=color;vRing=uv;vHeight=position.y;gl_Position=worldViewProjection*vec4(position,1.0);}
             `,
             fragmentSource:`
                 precision highp float;
                 varying vec4 vColor;
-                void main(){gl_FragColor=vColor;}
+                varying vec2 vRing;
+                varying float vHeight;
+                void main(){
+                    vec3 rgb=vColor.rgb;
+                    float signal=clamp((max(rgb.r,max(rgb.g,rgb.b))-.45)/.55,0.0,1.0);
+                    float stripe=.88+.12*cos(vHeight*18.0);
+                    float rim=1.0-smoothstep(0.0,.45,abs(vRing.x-.5));
+                    if(vRing.y>.5){
+                        rgb*=stripe;
+                    }else{
+                        rgb=mix(rgb,vec3(1.0),rim*signal*.28);
+                        float fringe=(vRing.x-.5)*2.0*signal*.12;
+                        rgb=clamp(rgb+vec3(fringe,0.0,-fringe),0.0,1.0);
+                    }
+                    gl_FragColor=vec4(rgb,vColor.a);
+                }
             `
-        },{attributes:["position","color"],uniforms:["worldViewProjection"],needAlphaBlending:true});
+        },{attributes:["position","color","uv"],uniforms:["worldViewProjection"],needAlphaBlending:true});
         material.backFaceCulling=false;material.disableDepthWrite=true;
         mesh.position.copyFrom(center);
         mesh.material=material;mesh.isPickable=false;mesh.applyFog=false;mesh.alwaysSelectAsActiveMesh=true;

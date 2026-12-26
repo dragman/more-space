@@ -12,7 +12,7 @@ function angularWeight(angle:number,bearing:number,width:number){
     return t>=1?0:(1-t*t)**2;
 }
 
-export function buildRingProfile(sensors:readonly Sensor[],mass:readonly MassSignal[],energy:readonly EnergySignal[],samples=192):RingProfile{
+export function buildRingProfile(sensors:readonly Sensor[],mass:readonly MassSignal[],energy:readonly EnergySignal[],samples=384):RingProfile{
     const radii=new Float32Array(samples),massWeights=new Float32Array(samples);
     const angles=Array.from({length:samples},(_,i)=>i*2*Math.PI/samples);
     for(const [i,angle] of angles.entries()){
@@ -46,6 +46,7 @@ export function buildRingProfile(sensors:readonly Sensor[],mass:readonly MassSig
 // vertical height, thickness and colour, not the apparent detection radius.
 export function writeRingFrame(profile:RingProfile,center:RingPoint&{y:number},size:number,now:number,reducedMotion:boolean,positions:Float32Array,colors:Float32Array){
     const n=profile.radii.length;
+    const curtainOffset=(n+1)*2;
     const oscillations=profile.massBands.map(b=>reducedMotion?0:.45*b.uncertainty*Math.sin(now*.002+b.phase));
     const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
     for(let i=0;i<=n;i++){
@@ -62,7 +63,17 @@ export function writeRingFrame(profile:RingProfile,center:RingPoint&{y:number},s
             positions[vertex*3+1]=center.y+height;
             positions[vertex*3+2]=center.z+Math.sin(angle)*radius;
             colors[vertex*4]=red;colors[vertex*4+1]=green;colors[vertex*4+2]=blue;
-            colors[vertex*4+3]=Math.min(1,.22+.78*(mass+energy));
+            colors[vertex*4+3]=Math.min(1,.32+.68*(mass+energy));
+        }
+        if(positions.length>curtainOffset*3){
+            for(let edge=0;edge<2;edge++){
+                const vertex=curtainOffset+i*2+edge;
+                positions[vertex*3]=center.x+Math.cos(angle)*profile.radii[index];
+                positions[vertex*3+1]=center.y+(edge?height:0);
+                positions[vertex*3+2]=center.z+Math.sin(angle)*profile.radii[index];
+                colors[vertex*4]=red;colors[vertex*4+1]=green;colors[vertex*4+2]=blue;
+                colors[vertex*4+3]=edge?Math.min(.65,.65*(mass+energy)):0;
+            }
         }
     }
     return (!reducedMotion&&profile.massBands.some(b=>b.uncertainty>0&&b.weights.some(w=>w>0)));
