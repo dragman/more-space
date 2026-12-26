@@ -74,25 +74,23 @@ export class TacticalGridOverlay {
             const circle=(c:MovementCell,r:number)=>Array.from({length:49},(_,i)=>{
                 const a=i*Math.PI/24;return this.world(c,.12).add(new Vector3(Math.cos(a)*r,0,Math.sin(a)*r));
             });
-            if(!exploring)for(const kind of ["enemy","loot"] as const){
-                const color=kind==="enemy"?enemySignal:lootSignal;
-                const positions:number[]=[],indices:number[]=[],colors:number[]=[];
-                for(const s of data.signals){
-                    const p=s[kind];if(p<.1)continue;
-                    const c=this.world(s.cell,.075),base=positions.length/3;
-                    positions.push(c.x,c.y,c.z);colors.push(1,1,1,p*.45);
-                    for(let i=0;i<24;i++){
-                        const a=i*Math.PI/12;
-                        positions.push(c.x+Math.cos(a)*this.size*1.7,c.y,c.z+Math.sin(a)*this.size*1.7);
-                        colors.push(1,1,1,0);
-                        indices.push(base,base+1+i,base+1+(i+1)%24);
-                    }
+            const positions:number[]=[],indices:number[]=[],colors:number[]=[];
+            for(const signal of data.massSignals){
+                const center=this.world(signal.cell,.18),base=positions.length/3;
+                const height=this.size*signal.magnitude/18*signal.confidence;
+                positions.push(center.x,center.y+height,center.z);colors.push(1,1,1,.85);
+                for(let i=0;i<24;i++){
+                    const a=i*Math.PI/12;
+                    positions.push(center.x+Math.cos(a)*this.size*.8,center.y,center.z+Math.sin(a)*this.size*.8);
+                    colors.push(1,1,1,0);
+                    indices.push(base,base+1+i,base+1+(i+1)%24);
                 }
-                if(!indices.length)continue;
-                const mesh=new Mesh("belief-haze-"+kind,this.scene),d=new VertexData();
+            }
+            if(indices.length){
+                const mesh=new Mesh("mass-signatures",this.scene),d=new VertexData();
                 d.positions=positions;d.indices=indices;d.colors=colors;d.applyToMesh(mesh);
                 const mat=new StandardMaterial(mesh.name+"-material",this.scene);
-                mat.disableLighting=true;mat.emissiveColor=color;mat.backFaceCulling=false;mat.disableDepthWrite=true;mat.alpha=.95;
+                mat.disableLighting=true;mat.emissiveColor=Color3.FromHexString("#619BAD");mat.backFaceCulling=false;mat.disableDepthWrite=true;
                 mesh.hasVertexAlpha=true;mesh.material=mat;mesh.isPickable=false;mesh.applyFog=false;this.layers.push(mesh);
             }
             const ghosts=data.lastContacts;
@@ -118,7 +116,7 @@ export class TacticalGridOverlay {
         }
         return data;
     }
-    showPerception(snapshot:TacticalSnapshot,visible:ReadonlySet<string>,byId:ReadonlyMap<string,MovementCell>,anchor:MovementCell|undefined,members:readonly {pos:MovementCell;visible_radius:number}[]){
+    showPerception(_snapshot:TacticalSnapshot,_visible:ReadonlySet<string>,_byId:ReadonlyMap<string,MovementCell>,anchor:MovementCell|undefined,members:readonly {pos:MovementCell;visible_radius:number}[]){
         this.clear(this.perception);if(!anchor||!members.length)return;
         const center=this.world(anchor,.18),n=192;
         const sensors=members.map(u=>({offset:this.world(u.pos,.18).subtract(center),radius:referenceToWorld(u.visible_radius)}));
@@ -130,35 +128,9 @@ export class TacticalGridOverlay {
                 return Math.abs(cross)<=radius?along+Math.sqrt(radius*radius-cross*cross):0;
             }));
         });
-        const signals=tacticalGridData(snapshot,visible,byId,true).signals;
         const point=(i:number,h:number,r:number)=>new Vector3(center.x+Math.cos(i*2*Math.PI/n)*r,center.y+h,center.z+Math.sin(i*2*Math.PI/n)*r);
         const ring=CreateGreasedLine("perception-ring",{points:[Array.from({length:n+1},(_,i)=>point(i,0,radii[i%n]))]},{color:Color3.FromHexString("#619BAD"),width:.055},this.scene);
         ring.isPickable=false;ring.applyFog=false;this.perception.push(ring);
-        for(const kind of ["enemy","loot"] as const){
-            const bins=Array(n).fill(0) as number[];
-            for(const s of signals){
-                const p=s[kind];if(p<.1)continue;
-                const delta=this.world(s.cell).subtract(center),angle=Math.atan2(delta.z,delta.x);
-                for(let i=0;i<n;i++){
-                    const diff=Math.atan2(Math.sin(i*2*Math.PI/n-angle),Math.cos(i*2*Math.PI/n-angle));
-                    bins[i]=Math.max(bins[i],p*Math.exp(-.5*(diff/.16)**2));
-                }
-            }
-            if(!bins.some(p=>p>.1))continue;
-            const positions:number[]=[],indices:number[]=[],colors:number[]=[];
-            for(let i=0;i<=n;i++){
-                const h=bins[i%n]*this.size*2.8,r=radii[i%n]+(kind==="loot"?this.size*.18:0);
-                for(const [v,alpha] of [[point(i,0,r),.04],[point(i,h,r),.75*bins[i%n]]] as const){
-                    positions.push(v.x,v.y,v.z);colors.push(1,1,1,alpha);
-                }
-                if(i<n){const j=i*2;indices.push(j,j+1,j+2,j+1,j+3,j+2);}
-            }
-            const mesh=new Mesh("perception-"+kind,this.scene),d=new VertexData();
-            d.positions=positions;d.indices=indices;d.colors=colors;d.applyToMesh(mesh);
-            const mat=new StandardMaterial(mesh.name+"-material",this.scene);
-            mat.disableLighting=true;mat.emissiveColor=kind==="enemy"?enemySignal:lootSignal;mat.backFaceCulling=false;mat.disableDepthWrite=true;mat.alpha=.95;
-            mesh.hasVertexAlpha=true;mesh.material=mat;mesh.isPickable=false;mesh.applyFog=false;this.perception.push(mesh);
-        }
     }
     select(cells:MovementCell[]){
         this.clear(this.selection);

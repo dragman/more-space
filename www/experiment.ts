@@ -330,7 +330,7 @@ function updateSelectionHighlight(){
  tacticalOverlay.select(members.flatMap(u=>u.occupied_cells??[u.pos]));
  updateReachability(members);
  updateWeaponEnvelope(members);
- tacticalOverlay.showPerception(log,visible,byId,campaign&&!tactical?selectedAnchor():undefined,members);
+ tacticalOverlay.showPerception(log,visible,byId,campaign?selectedAnchor():undefined,members);
  canvas.dataset.selected=String(members.some(u=>u.id===selected)?selected:(members[0]?.id??0));
  canvas.dataset.selectedCell=selectedAnchor()?.id??"";
  canvas.dataset.selectedUnits=JSON.stringify(members.map(u=>u.id));
@@ -341,7 +341,7 @@ function updateTacticalGrid(){
  const data=tacticalOverlay.update(log,visible,byId,!!campaign,!!campaign&&!tactical);
  updateSelectionHighlight();
  canvas.dataset.occupancyCount=String(data.occupancy.length);
- canvas.dataset.signalCount=String(campaign?data.spatialSignals.length:data.signals.length);
+ canvas.dataset.signalCount=String(campaign?data.massSignals.length:data.signals.length);
  canvas.dataset.lastContactCount=String(data.lastContacts.length);
  if(params.has("test"))canvas.dataset.testOccupancy=JSON.stringify(data.occupancy.map(o=>({id:o.unitId,team:o.teamId,cell:o.cell.id})));
  if(legend){
