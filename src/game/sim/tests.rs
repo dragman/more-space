@@ -60,10 +60,7 @@ fn make_test_state() -> SimState {
         },
     ];
     let base_beliefs = vec![
-        CellBelief {
-            enemy: BASE_ENEMY_PRIOR,
-            loot: BASE_LOOT_PRIOR,
-        };
+        CellBelief::prior();
         sim.grid.cells.len()
     ];
     sim.knowledge = sim
@@ -557,7 +554,7 @@ fn campaign_sensor_range_is_bounded_and_active_scan_is_local() {
     sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
     sim.grid=Grid::new(22);
     for team in &mut sim.knowledge {
-        team.beliefs=vec![CellBelief{enemy:BASE_ENEMY_PRIOR,loot:BASE_LOOT_PRIOR};sim.grid.cells.len()];
+        team.beliefs=vec![CellBelief::prior();sim.grid.cells.len()];
     }
     sim.units[1].pos=CubeCoord::new(22,-22,0);
     let mut second=sim.units[0].clone();
@@ -620,7 +617,7 @@ fn campaign_visibility_is_circular_and_uses_fitted_range() {
     sim.units[0].stats.scan_range=7;
     sim.grid=Grid::new(12);
     let size=sim.grid.cells.len();
-    for k in &mut sim.knowledge { k.beliefs=vec![CellBelief{enemy:BASE_ENEMY_PRIOR,loot:BASE_LOOT_PRIOR};size]; }
+    for k in &mut sim.knowledge { k.beliefs=vec![CellBelief::prior();size]; }
     sim.units[1].pos=CubeCoord::new(4,-8,4);
     assert_eq!(cube_distance(&sim.units[0].pos,&sim.units[1].pos),8);
     assert!(sim.is_directly_visible(0,sim.units[1].pos));
