@@ -1576,10 +1576,20 @@ impl SimState {
             let new_loot = bayes_update(belief.loot, loot_hit, p_detect, p_false);
             let cap=if self.environment.is_some(){0.95}else{1.0};
             if self.environment.is_some() {
-                if enemy_hit && mass > 0 {
+                // Only successful observations contribute to the measured mass.
+                // Loose salvage uses one mass unit until it has authored mass.
+                let cargo_mass: u32 = if loot_hit {
+                    self.loot.iter()
+                        .filter(|node| !node.claimed && node.pos == cell.coord)
+                        .map(|node| node.module.map_or(1, |module| module.kind.definition().mass))
+                        .sum()
+                } else { 0 };
+                let observed_mass = if enemy_hit { mass } else { 0 } + cargo_mass;
+                if observed_mass > 0 {
+                    let confidence = if enemy_hit && mass > 0 { enemy_detect } else { p_detect };
                     belief.mass = Some(MassBelief {
-                        observation: Observation { confidence: enemy_detect, observed_turn: self.turn },
-                        magnitude: f64::from(mass),
+                        observation: Observation { confidence, observed_turn: self.turn },
+                        magnitude: f64::from(observed_mass),
                     });
                 } else if let Some(contact) = &mut belief.mass {
                     contact.observation.confidence *= 1.0 - p_detect;
