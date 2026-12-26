@@ -210,6 +210,9 @@ const {KHR_materials_variants}=await import("@babylonjs/loaders/glTF/2.0/Extensi
 const {createServer}=await import("vite");
 const loader=await createServer({configFile:false,server:{middlewareMode:true,watch:null},appType:"custom"});
 const {EquipmentAssets}=await loader.ssrLoadModule("/www/assets/equipment-assets.ts");
+const wasm=await import("../pkg/more_space.js");
+await wasm.default({module_or_path:fs.readFileSync(new URL("../pkg/more_space_bg.wasm",import.meta.url))});
+const catalogue=JSON.parse(wasm.equipment_catalogue());
 await loader.close();
 const engine=new NullEngine();
 const scene=new Scene(engine);
@@ -278,7 +281,7 @@ try {
     for(const point of ship.hardpoints.filter(p=>p.slot==="weapon")){
      const component=ship.components.find(c=>c.id===point.parent_component);
      const socket=Vector3.TransformCoordinates(Vector3.FromArray(point.position).subtract(Vector3.FromArray(component.pivot)),chassis.computeWorldMatrix(true));
-     const yaw=point.id.endsWith("positive-x")?-90:90;
+     const yaw=catalogue.hardpoints.dreadnaught.find(p=>p.key===point.id).firing_yaw_degrees??0;
      for(const forward of [Math.PI,Math.PI/2]){
       const mount=new TransformNode("test-mount",scene);mount.parent=chassis;
       mount.rotation.y=weaponMountYaw(chassis,yaw,forward);
@@ -298,7 +301,7 @@ try {
     root.parent=null;visual.dispose();
    }
    // Verify every registered procedural weapon and authored pulse at every
-   // weapon hardpoint, in both inspection and tactical resting poses.
+   // weapon hardpoint, using the shared canonical resting orientation.
    if(ship.hardpoints.some(p=>p.slot==="weapon")){
     const equipmentAssets=new EquipmentAssets(scene);
     const visual=new TransformNode("clearance-visual",scene);
@@ -314,8 +317,10 @@ try {
       const component=ship.components.find(c=>c.id===point.parent_component);
       const contact=Vector3.FromArray(point.position);
       if(component)contact.subtractInPlace(Vector3.FromArray(component.pivot));
-      const tacticalYaw=name==="dreadnought"?(point.id.endsWith("positive-x")?-90:90):0;
-      for(const yaw of new Set([0,tacticalYaw])){
+      const canonical=catalogue.hardpoints[name==="dreadnought"?"dreadnaught":name]?.find(p=>p.key===point.id);
+      assert.ok(canonical,point.id+" missing canonical hardpoint");
+      const yaw=canonical.firing_yaw_degrees??0;
+      {
        const sourcePoint=scoutShip.hardpoints.find(p=>p.stock_component===(point.stock_component??"equipment-negative-x"));
        const sourceComponent=scoutShip.components.find(c=>c.id===sourcePoint.stock_component);
        const pulse=scoutAsset.meshes.find(m=>m.name===sourceComponent.id).clone("clearance-pulse",parent,true);
