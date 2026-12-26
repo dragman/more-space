@@ -1,3 +1,4 @@
+import { campaignOptions } from "./campaign-options";
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
 import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Mesh, Matrix, MeshBuilder, PointerEventTypes, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
@@ -42,7 +43,7 @@ export class CapitalInspection {
         this.canvas.tabIndex=0;
         this.engine=new Engine(this.canvas,true,{stencil:true});
         this.scene=new Scene(this.engine);
-        this.animateHighlights=!matchMedia("(prefers-reduced-motion: reduce)").matches&&new URLSearchParams(location.search).get("test")!=="1";
+        this.animateHighlights=!matchMedia("(prefers-reduced-motion: reduce)").matches&&!campaignOptions().skipAnimations;
         this.scene.clearColor=new Color4(.012,.022,.055,1);
         const hyperspace=MeshBuilder.CreateSphere("hyperspace",{diameter:240,segments:32},this.scene);
         hyperspace.isPickable=false;
@@ -87,7 +88,7 @@ export class CapitalInspection {
         warp.backFaceCulling=false;warp.disableDepthWrite=true;
         hyperspace.material=warp;hyperspace.infiniteDistance=true;hyperspace.renderingGroupId=0;
         let warpTime=0;
-        const animateWarp=!matchMedia("(prefers-reduced-motion: reduce)").matches&&new URLSearchParams(location.search).get("test")!=="1";
+        const animateWarp=!matchMedia("(prefers-reduced-motion: reduce)").matches&&!campaignOptions().skipAnimations;
         warp.setFloat("time",0);
         this.scene.onBeforeRenderObservable.add(()=>{
             if(animateWarp)warpTime+=Math.min(this.engine.getDeltaTime(),50)/1000;
@@ -276,7 +277,7 @@ export class CapitalInspection {
         const radius=i<0?42:this.escorts[i].archetype==="scout"?3:7;
         this.camera.lowerRadiusLimit=2;this.camera.upperRadiusLimit=84;
         this.camera.inertialRadiusOffset=0;
-        if(matchMedia("(prefers-reduced-motion: reduce)").matches||new URLSearchParams(location.search).get("test")==="1"){
+        if(matchMedia("(prefers-reduced-motion: reduce)").matches||campaignOptions().skipAnimations){
             this.flight=undefined;this.camera.target.copyFrom(target);this.camera.radius=radius;return;
         }
         this.flight={from:this.camera.target.clone(),to:target,radius:this.camera.radius,endRadius:radius,elapsed:0};
