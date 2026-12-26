@@ -41,7 +41,11 @@ export function tacticalGridData(snapshot:TacticalSnapshot, visible:ReadonlySet<
         const cell=byId.get(b.cell_id);
         return cell&&!visible.has(cell.id)&&b.mass&&b.mass.confidence>=.05?[{cell,...b.mass}]:[];
     });
-    return {occupancy,signals,massSignals,spatialSignals:spatial?clusterSignals(signals):[],lastContacts:spatial?(snapshot.last_contacts??[]):[]};
+    const energySignals=(snapshot.beliefs?.find(b=>b.team_id===0)?.cells??[]).flatMap(b=>{
+        const cell=byId.get(b.cell_id);
+        return cell&&b.energy?[{cell,...b.energy}]:[];
+    });
+    return {occupancy,signals,massSignals,energySignals,spatialSignals:spatial?clusterSignals(signals):[],lastContacts:spatial?(snapshot.last_contacts??[]):[]};
 }
 
 // Clip a ray from the centre of the canvas to an inset rectangle.
