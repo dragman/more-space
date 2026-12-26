@@ -264,8 +264,10 @@ for(let i=0;i<=100;i++){
  const f=i/100,ease=f*f*(3-2*f);
  near(p.q,.5);near(p.r,0);
  near(Math.cos(p.yaw-headingYaw("east")-Math.PI*ease),1);
- near(p.roll,0);
+ near(Math.cos(p.roll),Math.cos(2*Math.PI*ease));
+ near(Math.sin(p.roll),Math.sin(2*Math.PI*ease));
 }
+near(sampleShipMotion(turnTrack,turnDuration/2).roll,Math.PI);
 // All real hull endpoint combinations reconcile exactly with the idle renderer.
 for(const from of headings)for(const to of headings)for(const end of [a,cell(2,-1)]){
  const turn={...leader,from:a,to:end,from_heading:from,to_heading:to};
