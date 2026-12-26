@@ -159,9 +159,27 @@ function endpoint(track:MovementTrack,step:MovementStep,heading:HexHeading,style
     return add(d,mul(side,size*style.curve));
 }
 
-type CurveSample={pose:PlaybackPose;bank:number};
+type CurveSample={pose:PlaybackPose;bank:number;height?:number;pitch?:number};
+// Script a pitch-over followed by a roll upright. At the Euler pole the
+// equivalent yaw/roll representation changes, without changing attitude.
+function sampleReversal(track:MovementTrack,step:MovementStep,t:number):CurveSample {
+    const a=headingYaw(step.from_heading),b=headingYaw(step.to_heading);
+    const from=centre(track,step.from,step.from_heading),to=centre(track,step.to,step.to_heading);
+    const phase=(lo:number,hi:number)=>smooth(Math.max(0,Math.min(1,(t-lo)/(hi-lo))));
+    const flip=phase(.12,.48),recover=phase(.48,.70);
+    const angle=Math.PI*flip;
+    const heavy=track.archetype==="dreadnaught";
+    const wobble=t>.70?Math.sin((t-.70)/.30*4*Math.PI)*Math.pow((1-t)/.30,2):0;
+    const height=(heavy?.65:1.05)*phase(.05,.32)*(1-phase(.42,.78));
+    const pitch=flip<.5?-angle:angle-Math.PI;
+    const bank=flip<.5?0:Math.PI*(1-recover);
+    const travel=smooth(t);
+    return {pose:{q:from.q+(to.q-from.q)*travel,r:from.r+(to.r-from.r)*travel,yaw:flip<.5?a:b},
+        height,pitch:pitch+wobble*(heavy?.05:.12),bank:bank+wobble*(heavy?.09:.20)};
+}
 function sampleCurve(track:MovementTrack,index:number,fraction:number,cruising:boolean,stepMs:number):CurveSample {
     const step=track.steps[index],last=index===track.steps.length-1;
+    if(isHalfTurn(step))return sampleReversal(track,step,fraction);
     const style=styleFor(track);
     const a=headingYaw(step.from_heading),b=headingYaw(step.to_heading);
     const from=centre(track,step.from,step.from_heading),to=centre(track,step.to,step.to_heading);
@@ -206,9 +224,7 @@ function sampleCurve(track:MovementTrack,index:number,fraction:number,cruising:b
     // final heading and then unwind. A half turn uses one monotonic yaw.
     const yaw=isHalfTurn(step)?baseYaw:baseYaw+(facing-baseYaw)*blend;
     const curvature=speed2>1e-8?(tangent.z*acceleration.x-tangent.x*acceleration.z)/speed2:0;
-    // A reversal performs one full axial roll, inverted at mid-turn.
-    // Keep the canonical positional curve and yaw unchanged.
-    const bank=isHalfTurn(step)?2*Math.PI*smooth(fraction):-style.bank*Math.tanh(curvature*.65)*blend;
+    const bank=-style.bank*Math.tanh(curvature*.65)*blend;
     return {pose:{q:pos.x/Math.sqrt(3)-r/2,r,yaw},bank};
 }
 
@@ -269,8 +285,8 @@ export function playbackContactVisible(contact:PlaybackUnit, observers:readonly 
 // Flight stays on the navigation plane. Roll comes from the curve itself.
 export type ShipMotionPose=PlaybackPose & {height:number;pitch:number;roll:number};
 export function sampleShipMotion(track:MovementTrack,elapsedMs:number,stepMs=MOVE_STEP_MS,cruising=false):ShipMotionPose {
-    const {pose,bank}=sampleFlight(track,elapsedMs,stepMs,cruising);
-    return {...pose,height:0,pitch:0,roll:bank};
+    const {pose,bank,height=0,pitch=0}=sampleFlight(track,elapsedMs,stepMs,cruising);
+    return {...pose,height,pitch,roll:bank};
 }
 
 // Retire only the executed prefix of the current preview leg. A canonical
