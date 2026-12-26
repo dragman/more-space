@@ -105,7 +105,7 @@ export class TacticalGridOverlay {
     private clearPerception(){this.ringAnimation=undefined;this.clear(this.perception);}
     showPerception(anchor:MovementCell|undefined,members:readonly {pos:MovementCell;visible_radius:number}[],reducedMotion:boolean){
         this.clearPerception();if(!anchor||!members.length)return;
-        const center=this.world(anchor,.18),n=192;
+        const center=this.world(anchor,.18),n=384;
         const offset=(cell:MovementCell)=>this.world(cell,.18).subtract(center);
         const sensors=members.map(u=>{
             const p=offset(u.pos);return {x:p.x,z:p.z,radius:referenceToWorld(u.visible_radius)};
@@ -119,9 +119,9 @@ export class TacticalGridOverlay {
             return {x:p.x,z:p.z,intensity:signal.intensity,confidence:signal.confidence,retention:signal.retention};
         });
         const profile=buildRingProfile(sensors,mass,energy,n);
-        const positions=new Float32Array((n+1)*6),colors=new Float32Array((n+1)*8),indices:number[]=[];
+        const positions=new Float32Array((n+1)*12),colors=new Float32Array((n+1)*16),indices:number[]=[];
         const active=writeRingFrame(profile,Vector3.Zero(),this.size,now,reducedMotion,positions,colors);
-        for(let i=0;i<n;i++){const j=i*2;indices.push(j,j+2,j+1,j+1,j+2,j+3);}
+        for(const base of [0,(n+1)*2])for(let i=0;i<n;i++){const j=base+i*2;indices.push(j,j+2,j+1,j+1,j+2,j+3);}
         const mesh=new Mesh("perception-ring",this.scene),d=new VertexData();
         d.positions=positions;d.indices=indices;d.colors=colors;d.applyToMesh(mesh,true);
         const material=new ShaderMaterial("perception-ring-material",this.scene,{
