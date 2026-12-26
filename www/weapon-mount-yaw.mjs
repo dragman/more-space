@@ -48,3 +48,52 @@ export function pulseSurfaceRotation(parent,yawDegrees,normal){
   mesh.position.copyFrom(Vector3.FromArray(spec.socket).scale(spec.scale).rotateByQuaternionToRef(mesh.rotationQuaternion,new Vector3()).negate());
   return traverse;
  }
+
+ // Offline verification: sample the actual weapon vertices and recoil poses
+ // against hull triangles. A surface contact is permitted; penetration is not.
+ // This is a sampled check, not a continuous swept-volume proof.
+ import {Ray} from "@babylonjs/core";
+ export function assertWeaponClearance(traverse,weaponMeshes,hullMeshes,recoil,travel=0){
+  const initial=traverse.rotation.y;
+  const recoilInitial=recoil?.position.x??0;
+  const limit=traverse.metadata.weaponTraverse;
+  const epsilon=1e-4;
+  const hull=hullMeshes.map(mesh=>{
+   mesh.computeWorldMatrix(true);
+   return {mesh,bounds:mesh.getBoundingInfo().boundingBox};
+  });
+  const direction=new Vector3(1,.371,.193).normalize();
+  try{
+   const steps=Math.max(1,Math.ceil(2*limit/(Math.PI/36)));
+   for(let i=0;i<=steps;i++){
+    traverse.rotation.y=-limit+2*limit*i/steps;
+    for(const kick of recoil?[0,travel/2,travel]:[0]){
+     if(recoil)recoil.position.x=recoilInitial-kick;
+     for(const mesh of weaponMeshes){
+      const vertices=mesh.getVerticesData("position");
+      if(!vertices)continue;
+      const matrix=mesh.computeWorldMatrix(true);
+      for(let j=0;j<vertices.length;j+=3){
+       const point=Vector3.TransformCoordinates(Vector3.FromArray(vertices,j),matrix);
+       for(const {mesh:body,bounds} of hull){
+        if(point.x<=bounds.minimumWorld.x+epsilon||point.x>=bounds.maximumWorld.x-epsilon||
+           point.y<=bounds.minimumWorld.y+epsilon||point.y>=bounds.maximumWorld.y-epsilon||
+           point.z<=bounds.minimumWorld.z+epsilon||point.z>=bounds.maximumWorld.z-epsilon)continue;
+        // Opposite rays must both encounter an outward-facing exit before
+        // entering another surface. This avoids counting an open mesh as solid.
+        const a=new Ray(point,direction).intersectsMesh(body,false);
+        const b=new Ray(point,direction.negate()).intersectsMesh(body,false);
+        if(!a.hit||!b.hit||a.distance<=epsilon||b.distance<=epsilon)continue;
+        const an=a.getNormal(true,false),bn=b.getNormal(true,false);
+        if(an&&bn&&Vector3.Dot(an,direction)>0&&Vector3.Dot(bn,direction)<0)
+         throw new Error("Weapon clearance: "+traverse.metadata.hardpointId+" intersects "+body.name+" at "+(traverse.rotation.y*180/Math.PI).toFixed(1)+" degrees");
+       }
+      }
+     }
+    }
+   }
+  }finally{
+   traverse.rotation.y=initial;
+   if(recoil)recoil.position.x=recoilInitial;
+  }
+ }
