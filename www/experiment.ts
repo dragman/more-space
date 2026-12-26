@@ -332,7 +332,7 @@ function updateSelectionHighlight(){
  tacticalOverlay.select(members.flatMap(u=>u.occupied_cells??[u.pos]));
  updateReachability(members);
  updateWeaponEnvelope(members);
- tacticalOverlay.showPerception(log,visible,byId,campaign?selectedAnchor():undefined,members);
+ tacticalOverlay.showPerception(campaign?selectedAnchor():undefined,members,reducedMotion);
  canvas.dataset.selected=String(members.some(u=>u.id===selected)?selected:(members[0]?.id??0));
  canvas.dataset.selectedCell=selectedAnchor()?.id??"";
  canvas.dataset.selectedUnits=JSON.stringify(members.map(u=>u.id));
@@ -343,7 +343,7 @@ function updateTacticalGrid(){
  const data=tacticalOverlay.update(log,visible,byId,!!campaign,!!campaign&&!tactical);
  updateSelectionHighlight();
  canvas.dataset.occupancyCount=String(data.occupancy.length);
- canvas.dataset.signalCount=String(campaign?data.massSignals.length:data.signals.length);
+ canvas.dataset.signalCount=String(campaign?data.massSignals.length+data.energySignals.length:data.signals.length);
  canvas.dataset.lastContactCount=String(data.lastContacts.length);
  if(params.has("test"))canvas.dataset.testOccupancy=JSON.stringify(data.occupancy.map(o=>({id:o.unitId,team:o.teamId,cell:o.cell.id})));
  if(legend){
@@ -351,7 +351,7 @@ function updateTacticalGrid(){
   if(manoeuvreRadius>log.grid_radius){const label=document.createElement("span");label.textContent="⬡ Manoeuvre clearance";label.style.color="#A65359";legend.append(label);}
   if(zones.length){const label=document.createElement("span");label.textContent="⬡ Extraction zone";label.style.color="#68E4E9";legend.append(label);}
   if(campaign){
-   for(const [label,color] of [["Unidentified signal","#EAB45F"],["Possible salvage","#C9A2FA"],["Last known position","#829BB5"]]){
+   for(const [label,color] of [["Mass signature","#7BDDFC"],["Energy emission","#FFB44F"],["Last known position","#829BB5"]]){
     const e=document.createElement("span");e.textContent="◌ "+label;e.style.color=color;legend.append(e);
    }
   }
@@ -1499,7 +1499,7 @@ engine.runRenderLoop(()=>{
  }
  if(!reducedMotion)for(const {root} of cargoVisuals.values()){root.rotation.x=performance.now()*.00016;root.rotation.y=.32;}
  tickArrival(performance.now());
- tacticalOverlay.animateMass(performance.now(),reducedMotion);
+ tacticalOverlay.animatePerception(performance.now(),reducedMotion);
  scene.render();
  if(params.has("test"))observePersistentVisuals();
  audio.updateCamera(cam.radius);
