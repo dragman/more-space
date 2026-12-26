@@ -535,11 +535,12 @@ function setCombatLogOpen(open:boolean){
 }
 function setFleetOpen(open:boolean){if(open)setCombatLogOpen(false);if(fleetPanel)fleetPanel.hidden=!open;element("fleetToggleBtn")?.setAttribute("aria-expanded",String(open));engine.resize();}
 function showCombat(events:Log["events"]){
- const notice=element("combatNotice");if(!notice)return;
- const messages=campaignMessages(events,deploymentNames);
+ const notice=element("combatNotice");
+ const isCombat=(event:Log["events"][number])=>event.type==="attack"||event.type==="unit_destroyed";
+ const messages=campaignMessages(events.filter(event=>!isCombat(event)),deploymentNames);
  for(const event of events)if(event.type==="extraction_signature"&&"team_id" in event&&event.team_id===0)messages.push("Extraction signature · Zone "+event.zone_id);
- notice.textContent=messages.join("\n");notice.hidden=!messages.length;
- const combatMessages=campaignMessages(events.filter(e=>e.type==="attack"||e.type==="unit_destroyed"),deploymentNames);
+ if(notice){notice.textContent=messages.join("\n");notice.hidden=!messages.length;}
+ const combatMessages=campaignMessages(events.filter(isCombat),deploymentNames);
  if(combatLogEntries&&combatMessages.length){
   for(const message of combatMessages){const entry=document.createElement("li");entry.textContent=`Turn ${log.turn} · ${message}`;combatLogEntries.append(entry);}
   const empty=element("combatLogEmpty");if(empty)empty.hidden=true;
