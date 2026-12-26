@@ -1663,3 +1663,25 @@ fn every_fitted_weapon_requires_live_faction_detection() {
         assert_eq!(sim.units[1].hp, hp);
     }
 }
+
+#[test]
+fn god_mode_reveals_map_and_protects_only_player() {
+    let mut sim = make_test_state();
+    sim.units[0].stats.scan_range = 0;
+    sim.units[1].pos = CubeCoord::new(1,-1,0);
+    arm_test_scout(&mut sim.units[1], HexHeading::West);
+    assert!(!sim.is_directly_visible(0, sim.units[1].pos));
+    sim.enable_god_mode();
+    assert!(sim.grid.cells.iter().all(|c| sim.is_directly_visible(0,c.coord)));
+    let hp = sim.units[0].hp;
+    let mut rng = ChaCha8Rng::seed_from_u64(42);
+    let mut events = Vec::new();
+    sim.resolve_combat(&mut rng, &mut events);
+    assert!(events.iter().any(|e| matches!(e, SimEvent::Attack { target_id: 1, hit: true, damage: 0, .. })));
+    assert_eq!(sim.units[0].hp, hp);
+    sim.units[1].fitted_modules.clear();
+    arm_test_scout(&mut sim.units[0], HexHeading::East);
+    events.clear();
+    sim.resolve_combat(&mut rng, &mut events);
+    assert!(events.iter().any(|e| matches!(e, SimEvent::Attack { target_id: 2, damage, .. } if *damage > 0)));
+}
