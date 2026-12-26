@@ -1,3 +1,4 @@
+import { campaignOptions } from "./campaign-options";
 import { equipmentRarity, equipmentPresentation } from "./assets/rarity-paint";
 import {
     init_capital_campaign, init_capital_campaign_fixture, campaign_deploy_contact_fixture, campaign_deploy_extraction_fixture, campaign_deploy_credit_stacking_fixture, campaign_deploy_salvage_approach_fixture, campaign_deploy_capital_pose_fixture, campaign_deploy_all_in, campaign_state, campaign_deploy_formed, campaign_deploy_without_enemies, campaign_enable_god_mode, campaign_deploy_epic_loot, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
@@ -55,8 +56,7 @@ export class CampaignUI {
     start():void {
         this.seed=this.initialSeed();
         this.closeInspection();
-        const params=new URLSearchParams(location.search);
-        const fixture=params.get("test")==="1"&&params.get("testFleet")==="1";
+        const fixture=campaignOptions().testFleet;
         const s=unwrap<State>(fixture?init_capital_campaign_fixture():init_capital_campaign());
         this.selected=new Set(s.fleet.filter(x=>x.id!==s.capital_ship_id).map(x=>x.id));
         this.fittingShipId=s.capital_ship_id;
@@ -77,9 +77,22 @@ export class CampaignUI {
             if(allIn&&!confirm("ALL IN: Deploy your capital ship and selected escorts? Losing or abandoning your capital ship ends the campaign permanently."))return;
             const ids=[...this.selected].sort((a,b)=>a-b);
             const seed=this.seed;
-            let log=unwrap<TurnLog>(allIn?(new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testCapitalPose')==='1'?campaign_deploy_capital_pose_fixture():campaign_deploy_all_in(seed,JSON.stringify(ids))):(new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testContact')==='1'?campaign_deploy_contact_fixture():new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testSalvage')==='1'?campaign_deploy_credit_stacking_fixture():new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testExtraction')==='1'?campaign_deploy_extraction_fixture():new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('testSalvageApproach')==='1'?campaign_deploy_salvage_approach_fixture():new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('noEnemies')==='1'?campaign_deploy_without_enemies(seed,JSON.stringify(ids),new URLSearchParams(location.search).get('epicLoot')==='1'):new URLSearchParams(location.search).get('test')==='1'&&new URLSearchParams(location.search).get('epicLoot')==='1'?campaign_deploy_epic_loot(seed,JSON.stringify(ids)):campaign_deploy_formed(seed,JSON.stringify(ids))));
-            const testParams = new URLSearchParams(location.search);
-            if(testParams.get('test')==='1' && testParams.get('godMode')==='1') log=unwrap<TurnLog>(campaign_enable_god_mode());
+            const options=campaignOptions();
+            if(options.conflictingFixtures) throw new Error("Choose only one scenario fixture.");
+            const fixture=options.fixture;
+            if(fixture && (allIn !== (fixture==="testCapitalPose"))) throw new Error("Scenario fixture does not match deployment type.");
+            if(fixture && (options.epicLoot || options.noEnemies)) throw new Error("Fixed scenario fixtures cannot combine with loot or enemy overrides.");
+            if(allIn && (options.epicLoot || options.noEnemies)) throw new Error("Loot and enemy overrides require escort deployment.");
+            const roster=JSON.stringify(ids);
+            let log=unwrap<TurnLog>(
+                allIn ? (fixture==="testCapitalPose" ? campaign_deploy_capital_pose_fixture() : campaign_deploy_all_in(seed,roster)) :
+                fixture==="testContact" ? campaign_deploy_contact_fixture() :
+                fixture==="testSalvage" ? campaign_deploy_credit_stacking_fixture() :
+                fixture==="testExtraction" ? campaign_deploy_extraction_fixture() :
+                fixture==="testSalvageApproach" ? campaign_deploy_salvage_approach_fixture() :
+                options.noEnemies ? campaign_deploy_without_enemies(seed,roster,options.epicLoot) :
+                options.epicLoot ? campaign_deploy_epic_loot(seed,roster) : campaign_deploy_formed(seed,roster));
+            if(options.godMode) log=unwrap<TurnLog>(campaign_enable_god_mode());
             this.before=state;this.seed++;
             const finish=()=>{this.launching=false;this.closeInspection();this.panel.hidden=true;this.app.hidden=false;this.refresh();this.onDeploy(log,seed);};
             this.launching=true;
@@ -164,7 +177,7 @@ export class CampaignUI {
         this.renderFitting(s);
         // Keep the existing controls and selectors, but give the scene priority.
         const drawer=element("details");drawer.className="hangar-drawer";
-        drawer.open=this.hangarDrawerOpen||typeof location==="undefined"||new URLSearchParams(location.search).get("test")==="1";
+        drawer.open=this.hangarDrawerOpen||typeof location==="undefined"||campaignOptions().instrumentation;
         drawer.addEventListener("toggle",()=>{this.hangarDrawerOpen=drawer.open;});
         drawer.append(element("summary","Fleet & equipment"));
         const drawerBody=element("div");drawerBody.className="hangar-drawer-body";
