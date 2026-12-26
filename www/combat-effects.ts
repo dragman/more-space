@@ -46,7 +46,7 @@ export class CombatEffects {
         const c=this.ctx;c.globalAlpha=alpha;c.font="700 "+size+"px system-ui, sans-serif";c.textAlign="center";
         c.strokeStyle="#070d18";c.lineWidth=3;c.lineJoin="round";c.strokeText(value,p.x,p.y);c.fillStyle=colour;c.fillText(value,p.x,p.y);
     }
-    draw(plan:CombatPlan,elapsed:number,reduced:boolean,project:(p:CellRef)=>Point|undefined,projectMuzzle?:(shot:CombatShot)=>Point|undefined){
+    draw(plan:CombatPlan,elapsed:number,reduced:boolean,project:(p:CellRef)=>Point|undefined,projectMuzzle?:(shot:CombatShot)=>Point|undefined,projectUnit?:(id:number,cell:CellRef)=>Point|undefined){
         this.layer.hidden=false;
         const w=this.layer.clientWidth,h=this.layer.clientHeight;if(!w||!h)return;
         const dpr=Math.min(2,window.devicePixelRatio||1),width=Math.round(w*dpr),height=Math.round(h*dpr);
@@ -55,7 +55,9 @@ export class CombatEffects {
         const time=reduced?plan.duration:elapsed;
         if(!reduced)for(const [i,s] of plan.shots.entries()){
             if(time<s.start)continue;
-            const a=s.from&&(projectMuzzle?.(s)??project(s.from)),b=s.to&&project(s.to);
+            const endpoint=(id:number|undefined,cell:CellRef)=>id!==undefined&&projectUnit?projectUnit(id,cell):project(cell);
+            const source=s.from&&endpoint(s.attackerId,s.from);
+            const a=source&&(projectMuzzle?.(s)??source),b=s.to&&endpoint(s.targetId,s.to);
             const f=clamp((time-s.start)/(s.impact-s.start)),after=time-s.impact;
             if(a&&after<0){
                 if(s.weapon==="railgun"){
@@ -97,7 +99,8 @@ export class CombatEffects {
             }
         }
         for(const target of plan.targets){
-            const p=project(target.pos);if(!p)continue;
+            const p=projectUnit?projectUnit(target.id,target.pos):project(target.pos);if(!p)continue;
+            if(!reduced&&!plan.shots.some(s=>s.targetId===target.id&&s.start<=time))continue;
             const state=combatTargetState(plan,target,time);
             const width=48,x=p.x-width/2,y=p.y+18;
             c.globalAlpha=1;c.fillStyle="#07101ce8";c.fillRect(x-2,y-2,width+4,8);
