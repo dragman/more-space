@@ -149,8 +149,17 @@ for(let from=0;from<6;from++)for(let to=0;to<6;to++){
    for(let i=0;i<=100;i++){
      const p=sampleMovement(track,i*duration/100);
      assert.ok([p.q,p.r,p.yaw].every(Number.isFinite));
-     if(previous){const dyaw=Math.atan2(Math.sin(p.yaw-previous.yaw),Math.cos(p.yaw-previous.yaw));assert.ok(Math.abs(dyaw)<.35,"continuous orientation");}
-     previous=p;
+     // Compare physical attitude, not Euler yaw at the vertical pitch pole.
+     const m=sampleShipMotion(track,i*duration/100);
+     const cy=Math.cos(m.yaw/2),sy=Math.sin(m.yaw/2);
+     const cp=Math.cos(m.pitch/2),sp=Math.sin(m.pitch/2);
+     const cr=Math.cos(m.roll/2),sr=Math.sin(m.roll/2);
+     const attitude=[cy*sp*cr+sy*cp*sr,sy*cp*cr-cy*sp*sr,cy*cp*sr-sy*sp*cr,cy*cp*cr+sy*sp*sr];
+     if(previous){
+       const dot=Math.abs(attitude.reduce((sum,v,j)=>sum+v*previous[j],0));
+       assert.ok(2*Math.acos(Math.min(1,dot))<.35,"continuous physical orientation");
+     }
+     previous=attitude;
      if(end===origin){near(p.q,origin.q);near(p.r,origin.r);}
    }
    assert.deepEqual(sampleMovement(track,duration),{q:end.q,r:end.r,yaw:headingYaw(headings[to])});
