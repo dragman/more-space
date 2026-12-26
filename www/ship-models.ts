@@ -1,7 +1,7 @@
 import { rareEquipmentPaint, equipmentPresentation } from "./assets/rarity-paint";
 // The existing package lock includes the matching Babylon 8.44.1 glTF loader
 // through Inspector's peer dependencies. Keep this trial on the existing lock.
-import { AbstractMesh, AssetContainer, LoadAssetContainerAsync, Material, MeshBuilder, PBRMaterial, Scene, TransformNode, Vector3 } from "@babylonjs/core";
+import { AbstractMesh, AssetContainer, Color3, LoadAssetContainerAsync, Material, MeshBuilder, PBRMaterial, Scene, TransformNode, Vector3 } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
 import { KHR_materials_variants } from "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants";
 import { equipment_catalogue } from "../pkg/more_space.js";
@@ -62,6 +62,24 @@ function reinforceEngine(stock:AbstractMesh,hardpoint:string){
         },stock.getScene());
         rib.position.set(centre.x+side*size.x*.36,max.y+size.y*.04,centre.z+size.z*.12);
         add("armour",rib);
+        const conduit=MeshBuilder.CreateBox(stock.name+"-energy-conduit-"+side,{
+            width:size.x*.065,height:size.y*.045,depth:size.z*.48
+        },stock.getScene());
+        conduit.position.copyFrom(rib.position);
+        conduit.position.y+=size.y*.15;
+        add("energy-conduit",conduit);
+        const scene=stock.getScene();
+        const materialName="epic-engine-energy";
+        let energy=scene.getMaterialByName(materialName);
+        if(!energy){
+            const glow=new PBRMaterial(materialName,scene);
+            glow.albedoColor=new Color3(.24,.06,.48);
+            glow.emissiveColor=new Color3(.65,.18,1);
+            glow.metallic=0;
+            glow.roughness=.35;
+            energy=glow;
+        }
+        conduit.material=energy;
     }
 }
 
