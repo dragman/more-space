@@ -392,7 +392,7 @@ function updateOrders(){
  const chosen=currentQueue()?.[0];
  if(chosen!==undefined)canvas.dataset.order=chosen;else delete canvas.dataset.order;
  button("endTurn").disabled=playback!==null||!friendly().length||(!campaign&&queued.length===0)||Boolean(campaign?.deployment?.ready);
- disable("holdBtn",!!playback||!(campaign?selectedIds.some(id=>!!groupOrders.forUnit(id)):orders.has(selected)));
+ disable("holdBtn",!hasSelectionOrders());
  disable("multiSelect",!!playback);
  disable("abandonBtn",!!playback);
  if(campaign){
@@ -403,7 +403,6 @@ function updateOrders(){
   disable("lootBtn",!!playback||!friendly().length);
   setText("lootBtn",ready?"Loot ready · "+ready:lootOrders.some(o=>selectedIds.includes(o.unit_id))?"Opening salvage":"Cargo / loot");
   element("lootBtn")?.classList.toggle("loot-ready",ready>0);
-  disable("holdBtn",!!playback||!selectedIds.some(id=>groupOrders.forUnit(id)||lootOrders.some(o=>o.unit_id===id)));
   disable("cancelChargeBtn",!!playback||!selectedIds.some(id=>chargeState(id)?.zone_id!=null||extractionOrders.some(o=>o.start&&o.unit_ids.includes(id))));
   setText("chargeBtn",pending?.start?"Undo charge order":"Charge drive");
   setText("cancelChargeBtn",pending&&!pending.start?"Undo cancel order":"Cancel charge");
@@ -951,10 +950,25 @@ if(element("modeBtn"))button("modeBtn").onclick=()=>{
  const readyLoot=progressLootApproaches(true);updateOrders();
  if(readyLoot)openLootPanel(readyLoot.cellId,readyLoot.unitId);
 };
+function hasSelectionOrders(){
+ return campaign?selectedIds.some(id=>groupOrders.forUnit(id)||lootOrders.some(o=>o.unit_id===id)||lootApproaches.some(a=>a.unitIds.includes(id))||extractionOrders.some(o=>o.unit_ids.includes(id))):orders.has(selected);
+}
 function cancelSelectionOrders(){
- clearMovementPreview();
- if(campaign){cancelLootApproaches(selectedIds);groupOrders.cancel(selectedIds);lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));}else orders.delete(selected);
- updateOrders();selectionStatus();
+ clearDrill();lastActivation=undefined;
+ mark(undefined);clearMovementPreview();
+ if(campaign){
+  cancelLootApproaches(selectedIds);groupOrders.cancel(selectedIds);
+  lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));
+  extractionOrders=extractionOrders.flatMap(o=>{
+   const remaining=o.unit_ids.filter(id=>!selectedIds.includes(id));
+   return remaining.length?[{...o,unit_ids:remaining}]:[];
+  });
+  // The submitted turn is authoritative. Stop exploration before it can
+  // automatically submit another turn, but let its playback reconcile.
+  if(playback&&!tactical)setTactical("Orders cancelled");
+ }else orders.delete(selected);
+ updateOrders();
+ if(!playback)selectionStatus();
 }
 let down:{x:number;y:number;id:number}|undefined;
 const pointers=new Set<number>();
@@ -1080,16 +1094,26 @@ window.addEventListener("keyup",e=>cameraKeys.delete(e.key.toLowerCase()),{signa
 window.addEventListener("keydown",e=>{
  const dialog=document.querySelector<HTMLDialogElement>("dialog[open]");
  if(dialog){cameraKeys.clear();if(e.key==="Escape"){e.preventDefault();dialog.close();}return;}
- if(document.activeElement!==canvas||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.ctrlKey||e.metaKey||e.altKey)return;
  const key=e.key.toLowerCase();
+ if(key==="escape"){
+  if(e.repeat||document.activeElement?.matches("input,textarea,select,[contenteditable=true]"))return;
+  e.preventDefault();
+  if(hasSelectionOrders())cancelSelectionOrders();
+  else if(!playback){
+   if(ghostPoseIndex!==undefined){mark(undefined);}
+   else {clearDrill();mark(undefined);selectMembers([]);}
+  }
+  return;
+ }
+ if(document.activeElement!==canvas)return;
+ if(key==="h"&&!e.repeat&&hasSelectionOrders()){e.preventDefault();cancelSelectionOrders();return;}
  if(movementKeys.has(key)){e.preventDefault();cameraKeys.add(key);return;}
  if(playback)return;
  if(key==="tab"&&!e.shiftKey&&element("modeBtn")){e.preventDefault();if(!e.repeat)button("modeBtn").click();return;}
  if(key===" "){e.preventDefault();if(!e.repeat&&tactical&&!button("endTurn").disabled)button("endTurn").click();return;}
  if(e.repeat)return;
  if(key==="f"){e.preventDefault();focusSelection();}
- else if(key==="h"||(key==="escape"&&(campaign?selectedIds.some(id=>groupOrders.forUnit(id)):orders.has(selected)))){e.preventDefault();cancelSelectionOrders();}
- else if(key==="escape"){e.preventDefault();clearDrill();selectMembers([]);}
 },{signal});
 function tickKeyboardCamera(){
  if(!cameraKeys.size||document.activeElement!==canvas||document.querySelector("dialog[open]"))return;
@@ -1110,7 +1134,7 @@ if(element("focusSelection"))button("focusSelection").onclick=()=>focusSelection
 if(element("multiSelect"))button("multiSelect").onclick=()=>{clearDrill();multiSelect=!multiSelect;button("multiSelect").setAttribute("aria-pressed",String(multiSelect));if(multiSelect)selectMembers([]);};
 if(element("scout"))button("scout").onclick=()=>focus(1);
 if(element("dread"))button("dread").onclick=()=>focus(2);
-if(element("holdBtn"))button("holdBtn").onclick=()=>{if(!playback)cancelSelectionOrders();};
+if(element("holdBtn"))button("holdBtn").onclick=()=>{if(hasSelectionOrders())cancelSelectionOrders();};
 
 if(element("fleetToggleBtn"))button("fleetToggleBtn").onclick=()=>setFleetOpen(!!fleetPanel?.hidden);
 if(campaign)setFleetOpen(false);
