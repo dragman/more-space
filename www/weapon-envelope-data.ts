@@ -13,7 +13,7 @@ export function createWeaponSectorResolver(resolve:(request:string)=>string){
         let capabilities=cache.get(key);
         if(!capabilities){
             const reply=JSON.parse(resolve(key)) as {ok:true;value:Capability[]}|{ok:false;error:string};
-            if(!reply.ok)throw new Error(reply.error);
+            if(reply.ok===false)throw new Error(reply.error);
             capabilities=reply.value;
             if(cache.size>=128)cache.clear();
             cache.set(key,capabilities);
