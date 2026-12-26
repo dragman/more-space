@@ -6,6 +6,7 @@ import * as wasm from "../pkg/more_space.js";
 const compile=name=>ts.transpileModule(fs.readFileSync(new URL("../www/"+name+".ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const url=s=>"data:text/javascript;base64,"+Buffer.from(s).toString("base64");
 const fittingUrl=url(compile("equipment-fitting"));
+const optionsUrl=url(compile("campaign-options"));
 const rarityUrl=url(compile("assets/rarity-paint").replace('"../../pkg/more_space.js"',JSON.stringify(new URL("../pkg/more_space.js",import.meta.url).href)).replace('"@babylonjs/core"',JSON.stringify(import.meta.resolve("@babylonjs/core"))));
 const {definition,fittingProblem,hullHardpoints,moduleRepairCost,moduleBonuses}=await import(fittingUrl);
 wasm.initSync({module:fs.readFileSync(new URL("../pkg/more_space_bg.wasm",import.meta.url))});
@@ -97,7 +98,7 @@ const previousDocument=globalThis.document;
 globalThis.document={getElementById:id=>find(root,n=>n.id===id),createElement:tag=>new Node(tag),createTextNode:text=>({textContent:text})};
 try{
  const inspectionStub=url("export class CapitalInspection { constructor(){ this.canvas=document.createElement(\"canvas\"); this.markers=document.createElement(\"div\"); } show(){} showFleet(){} focus(){} reset(){} dispose(){} }");
- const source=compile("campaign-ui").replace('"../pkg/more_space.js"',JSON.stringify(new URL("../pkg/more_space.js",import.meta.url).href)).replace('"./equipment-fitting"',JSON.stringify(fittingUrl)).replace('"./assets/rarity-paint"',JSON.stringify(rarityUrl)).replace('"./capital-inspection"',JSON.stringify(inspectionStub));
+ const source=compile("campaign-ui").replace('"./campaign-options"',JSON.stringify(optionsUrl)).replace('"../pkg/more_space.js"',JSON.stringify(new URL("../pkg/more_space.js",import.meta.url).href)).replace('"./equipment-fitting"',JSON.stringify(fittingUrl)).replace('"./assets/rarity-paint"',JSON.stringify(rarityUrl)).replace('"./capital-inspection"',JSON.stringify(inspectionStub));
  const {CampaignUI}=await import(url(source));
  const ui=new CampaignUI(()=>{},()=>{});
  ui.hangar();
