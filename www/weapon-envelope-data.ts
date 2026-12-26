@@ -1,26 +1,26 @@
 import { travelDistance } from "./spatial";
 
 type Point={q:number;r:number};
-type Statistics={shots_per_turn:number;optimal_accuracy:number;optimal_range:number;maximum_range:number};
-export type WeaponCatalogue={
-    modules:readonly {kind:string;slot:string;damage:number;firing_arc_degrees:number|null;weapon_statistics:Statistics|null}[];
-    hardpoints:Record<string,readonly {key:string;slot:string;firing_yaw_degrees:number|null}[]>;
-};
+export type WeaponCatalogue={hardpoints:Record<string,readonly {key:string;slot:string;firing_yaw_degrees:number|null}[]>};
 export type WeaponPose={archetype:string;modules:readonly (readonly [string,string])[];origin:Point;yaw:number};
-export type WeaponSector={origin:Point;yaw:number;halfArc:number;optimalRange:number;maximumRange:number;peakDamage:number;selected:boolean};
-
-// The WASM catalogue supplies the fittings and capabilities. Combat measures
-// from the canonical ship anchor, not from the visual mount.
-export function weaponSectors(catalogue:WeaponCatalogue,pose:WeaponPose,selectedMount?:string|null):WeaponSector[]{
-    return pose.modules.flatMap(([socket,kind])=>{
-        const mount=catalogue.hardpoints[pose.archetype]?.find(p=>p.key===socket&&p.slot==="weapon");
-        const def=catalogue.modules.find(m=>m.kind===kind&&m.slot==="weapon");
-        const stats=def?.weapon_statistics;
-        if(mount?.firing_yaw_degrees==null||def?.firing_arc_degrees==null||!stats||def.damage<=0||stats.shots_per_turn<=0||stats.optimal_accuracy<=0)return [];
-        return [{origin:pose.origin,yaw:pose.yaw+mount.firing_yaw_degrees*Math.PI/180,
-            halfArc:def.firing_arc_degrees*Math.PI/360,optimalRange:stats.optimal_range,maximumRange:stats.maximum_range,
-            peakDamage:def.damage*stats.shots_per_turn*stats.optimal_accuracy,selected:socket===selectedMount}];
-    });
+type DamageKnot=readonly [number,number];
+type Capability={socket:string;yaw_degrees:number;arc_degrees:number;damage_profile:readonly DamageKnot[]};
+export type WeaponSector={origin:Point;yaw:number;halfArc:number;damageProfile:readonly DamageKnot[];selected:boolean};
+export function createWeaponSectorResolver(resolve:(request:string)=>string){
+    const cache=new Map<string,Capability[]>();
+    return (pose:WeaponPose,selectedMount?:string|null):WeaponSector[]=>{
+        const key=JSON.stringify({archetype:pose.archetype,modules:pose.modules});
+        let capabilities=cache.get(key);
+        if(!capabilities){
+            const reply=JSON.parse(resolve(key)) as {ok:true;value:Capability[]}|{ok:false;error:string};
+            if(!reply.ok)throw new Error(reply.error);
+            capabilities=reply.value;
+            if(cache.size>=128)cache.clear();
+            cache.set(key,capabilities);
+        }
+        return capabilities.map(c=>({origin:pose.origin,yaw:pose.yaw+c.yaw_degrees*Math.PI/180,
+            halfArc:c.arc_degrees*Math.PI/360,damageProfile:c.damage_profile,selected:c.socket===selectedMount}));
+    };
 }
 
 export type SectorVertex=Point&{damage:number;selected:boolean};
@@ -42,17 +42,18 @@ export function sectorGeometry(sectors:readonly WeaponSector[]){
             return {q:q/scale,r:r/scale};
         });
         const centre=vertices.length;
-        vertices.push({...sector.origin,damage:sector.peakDamage,selected:sector.selected});
-        for(const range of [sector.optimalRange,sector.maximumRange]){
+        vertices.push({...sector.origin,damage:sector.damageProfile[0][1],selected:sector.selected});
+        for(const [range,damage] of sector.damageProfile.slice(1)){
             for(const ray of rays){
                 const target={q:sector.origin.q+range*ray.q,r:sector.origin.r+range*ray.r};
-                vertices.push({...target,damage:range===sector.optimalRange?sector.peakDamage:0,selected:sector.selected});
+                vertices.push({...target,damage,selected:sector.selected});
             }
         }
-        const inner=centre+1,outer=inner+rays.length;
-        for(let i=0;i<rays.length-1;i++){
-            indices.push(centre,inner+i,inner+i+1,
-                inner+i,outer+i,outer+i+1,inner+i,outer+i+1,inner+i+1);
+        const inner=centre+1;
+        for(let i=0;i<rays.length-1;i++)indices.push(centre,inner+i,inner+i+1);
+        for(let ring=1;ring<sector.damageProfile.length-1;ring++){
+            const a=inner+(ring-1)*rays.length,b=a+rays.length;
+            for(let i=0;i<rays.length-1;i++)indices.push(a+i,b+i,b+i+1,a+i,b+i+1,a+i+1);
         }
     }
     return {vertices,indices};
