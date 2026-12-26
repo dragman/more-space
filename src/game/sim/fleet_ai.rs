@@ -380,11 +380,7 @@ impl SimState {
         }
         let positions: Vec<_> = members.iter().map(|u| u.pos).collect();
         let visible = |p| self.is_directly_visible(team, p);
-        let contacts: Vec<_> = self
-            .units
-            .iter()
-            .filter(|u| u.team_id != team && u.hp > 0 && visible(u.pos))
-            .collect();
+        let contacts: Vec<_> = self.detected_hostiles(team).collect();
         let occupied = self.movement_blockers(&ids, BlockerKnowledge::FleetAi(team));
         let body=self.body_for_members(&members,&occupied).ok();
         let anchor=fleet_reference(&members,body.as_ref());
