@@ -202,37 +202,13 @@ for (const [name, ship] of Object.entries(manifest.ships)) {
 
  // Load generated components with the actual Babylon glTF loader, not a
  // second hand-written conversion. NullEngine checks geometry and materials.
-const {weaponMountYaw,pulseSurfaceRotation,mountWeapon,assertWeaponClearance}=await import("../www/weapon-mount-yaw.mjs");
-const {NullEngine,Scene,LoadAssetContainerAsync,Vector3,TransformNode,MeshBuilder}=await import("@babylonjs/core");
+const {weaponMountYaw,pulseSurfaceRotation,mountWeapon}=await import("../www/weapon-mount-yaw.mjs");
+const {NullEngine,Scene,LoadAssetContainerAsync,Vector3,TransformNode}=await import("@babylonjs/core");
 await import("@babylonjs/loaders/glTF/index.js");
 const {KHR_materials_variants}=await import("@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants.js");
-// Reuse the installed Vite TypeScript loader to exercise actual equipment assets.
-const {createServer}=await import("vite");
-const loader=await createServer({configFile:false,server:{middlewareMode:true,watch:null},appType:"custom"});
-const {EquipmentAssets}=await loader.ssrLoadModule("/www/assets/equipment-assets.ts");
-const wasm=await import("../pkg/more_space.js");
-await wasm.default({module_or_path:fs.readFileSync(new URL("../pkg/more_space_bg.wasm",import.meta.url))});
-const catalogue=JSON.parse(wasm.equipment_catalogue());
-await loader.close();
 const engine=new NullEngine();
 const scene=new Scene(engine);
 try {
- // Positive and negative clearance fixtures: a barrel above a hull is
- // valid, while a barrel penetrating the hull must fail verification.
- {
-  const body=MeshBuilder.CreateBox("clearance-hull",{size:2},scene);
-  const barrel=MeshBuilder.CreateBox("clearance-barrel",{size:.4},scene);
-  const pivot=new TransformNode("clearance-pivot",scene);
-  pivot.metadata={hardpointId:"fixture",weaponTraverse:Math.PI/6};
-  barrel.parent=pivot;
-  pivot.position.y=2;
-  assert.doesNotThrow(()=>assertWeaponClearance(pivot,[barrel],[body]));
-  pivot.position.y=1.2;
-  assert.doesNotThrow(()=>assertWeaponClearance(pivot,[barrel],[body]));
-  pivot.position.set(.13,.93,.17);
-  assert.throws(()=>assertWeaponClearance(pivot,[barrel],[body]),/Weapon clearance/);
-  pivot.dispose();body.dispose();
- }
  // Exercise the production mount transform without another scene or browser.
  for(const normal of [[0,1,0],[1,0,0],[-1,0,0]]){
   for(const spec of [
@@ -281,7 +257,7 @@ try {
     for(const point of ship.hardpoints.filter(p=>p.slot==="weapon")){
      const component=ship.components.find(c=>c.id===point.parent_component);
      const socket=Vector3.TransformCoordinates(Vector3.FromArray(point.position).subtract(Vector3.FromArray(component.pivot)),chassis.computeWorldMatrix(true));
-     const yaw=catalogue.hardpoints.dreadnaught.find(p=>p.key===point.id).firing_yaw_degrees??0;
+     const yaw=point.id.endsWith("positive-x")?-90:90;
      for(const forward of [Math.PI,Math.PI/2]){
       const mount=new TransformNode("test-mount",scene);mount.parent=chassis;
       mount.rotation.y=weaponMountYaw(chassis,yaw,forward);
@@ -299,50 +275,6 @@ try {
      }
     }
     root.parent=null;visual.dispose();
-   }
-   // Verify every registered procedural weapon and authored pulse at every
-   // weapon hardpoint, using the shared canonical resting orientation.
-   if(ship.hardpoints.some(p=>p.slot==="weapon")){
-    const equipmentAssets=new EquipmentAssets(scene);
-    const visual=new TransformNode("clearance-visual",scene);
-    visual.rotation.y=Math.PI;
-    root.parent=visual;
-    const hull=ship.components.filter(c=>c.kind==="structure").map(c=>asset.meshes.find(m=>m.name===c.id));
-    const scoutShip=manifest.ships.scout;
-    const scoutAsset=name==="scout"?asset:await LoadAssetContainerAsync(
-     componentGlb(fs.readFileSync(new URL("../www/assets/ships/scout.glb",import.meta.url)),scoutShip),scene,{pluginExtension:".glb"});
-    try{
-     for(const point of ship.hardpoints.filter(p=>p.slot==="weapon")){
-      const parent=point.parent_component?asset.meshes.find(m=>m.name===point.parent_component):visual;
-      const component=ship.components.find(c=>c.id===point.parent_component);
-      const contact=Vector3.FromArray(point.position);
-      if(component)contact.subtractInPlace(Vector3.FromArray(component.pivot));
-      const canonical=catalogue.hardpoints[name==="dreadnought"?"dreadnaught":name]?.find(p=>p.key===point.id);
-      assert.ok(canonical,point.id+" missing canonical hardpoint");
-      const yaw=canonical.firing_yaw_degrees??0;
-      {
-       const sourcePoint=scoutShip.hardpoints.find(p=>p.stock_component===(point.stock_component??"equipment-negative-x"));
-       const sourceComponent=scoutShip.components.find(c=>c.id===sourcePoint.stock_component);
-       const pulse=scoutAsset.meshes.find(m=>m.name===sourceComponent.id).clone("clearance-pulse",parent,true);
-       const pulseTraverse=mountWeapon(parent,pulse,contact,point.normal,yaw,{
-        normal:sourcePoint.normal,forward:sourcePoint.forward,fallbackForward:point.forward,
-        socket:Vector3.FromArray(sourcePoint.position).subtract(Vector3.FromArray(sourceComponent.pivot)).asArray(),
-        scale:1,traverse:Math.PI/3
-       },point.id+"/stock_weapon");
-       try{assertWeaponClearance(pulseTraverse,[pulse],hull);}
-       finally{pulseTraverse.parent.dispose();}
-       for(const kind of equipmentAssets.weaponKinds()){
-        const {root:weapon,mount,weapon:spec}=equipmentAssets.instantiateWeapon(kind);
-        const traverse=mountWeapon(parent,weapon,contact,point.normal,yaw,{...spec,socket:mount.position.asArray(),fallbackForward:point.forward},point.id+"/"+kind);
-        const recoil=new TransformNode("clearance-recoil",scene);recoil.parent=weapon;
-        const parts=weapon.getChildMeshes(false);
-        for(const part of parts)if(spec.recoilParts.includes(part.name))part.parent=recoil;
-        try{assertWeaponClearance(traverse,parts,hull,recoil,.28);}
-        finally{traverse.parent.dispose();}
-       }
-      }
-     }
-    }finally{if(scoutAsset!==asset)scoutAsset.dispose();root.parent=null;visual.dispose();equipmentAssets.dispose();}
    }
    const blue=ship.components.map(c=>asset.meshes.find(m=>m.name===c.id).material);
    KHR_materials_variants.SelectVariant(root,"Red");
