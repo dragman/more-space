@@ -44,3 +44,12 @@ for(let i=0;i<n;i++){
  assert.ok(Math.abs(Math.hypot(x,z)-profile.radii[i])<1e-5,"ribbon centre preserves visual envelope");
 }
 console.log("Perception ring: formation envelope, bearings, colour, pulse and sustained lifetimes verified");
+
+// Local geometry must be independent of the formation's world translation.
+const local=new Float32Array(positions.length);
+writeRingFrame(profile,{x:0,y:0,z:0},2,1100,false,local,colors);
+for(let i=0;i<local.length;i+=3){
+ assert.ok(Math.abs(local[i]+center.x-positions[i])<1e-5);
+ assert.ok(Math.abs(local[i+1]+center.y-positions[i+1])<1e-5);
+ assert.ok(Math.abs(local[i+2]+center.z-positions[i+2])<1e-5);
+}
