@@ -4,8 +4,8 @@
     {
       "id": "dorsal_port",
       "position": [
-        -0.38,
-        0.55,
+        -0.48,
+        0.7,
         0.2
       ],
       "equipment": "weapon",
@@ -15,8 +15,8 @@
     {
       "id": "dorsal_starboard",
       "position": [
-        0.38,
-        0.55,
+        0.48,
+        0.7,
         0.2
       ],
       "equipment": "weapon",
@@ -26,8 +26,8 @@
     {
       "id": "forward_port",
       "position": [
-        -0.38,
-        1.25,
+        -0.48,
+        1.4,
         0.2
       ],
       "equipment": "weapon",
@@ -37,8 +37,8 @@
     {
       "id": "forward_starboard",
       "position": [
-        0.38,
-        1.25,
+        0.48,
+        1.4,
         0.2
       ],
       "equipment": "weapon",

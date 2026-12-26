@@ -7,9 +7,11 @@ const files = fs.readdirSync("asset-previews").filter(f => /^[a-z0-9_-]+\.png$/.
 assert(files.length > 0, "No asset previews");
 fs.mkdirSync(out,{recursive:true});
 const cards = files.map(file => {
- assert(fs.existsSync(path.join("generated-assets",file)), "Missing inventory icon: "+file);
+ const galleryOnly=["dreadnaught_loaded.png","dreadnaught_improved.png"].includes(file);
+ if(!galleryOnly)assert(fs.existsSync(path.join("generated-assets",file)), "Missing inventory icon: "+file);
  fs.copyFileSync(path.join("asset-previews",file),path.join(out,file));
- const name = file.slice(0,-4).replaceAll("_"," ");
+ const name = galleryOnly?(file==="dreadnaught_improved.png"?"Dreadnought — improved weapons":"Fully loaded dreadnought"):file.slice(0,-4).replaceAll("_"," ");
+ if(galleryOnly)return '<article><h2>'+escape(name)+'</h2><a href="'+file+'"><img class="preview" loading="lazy" src="'+file+'" alt="'+escape(name)+'"></a><p>Gameplay-mounted weapons and stock engines</p></article>';
  return '<article><h2>'+escape(name)+'</h2><a href="'+file+'"><img class="preview" loading="lazy" src="'+file+'" alt="'+escape(name)+' render"></a><div class="icon"><img loading="lazy" src="../assets/inventory/'+file+'" alt="'+escape(name)+' inventory icon"><span>256 px inventory icon</span></div></article>';
 });
 const sha = escape(process.env.GITHUB_SHA || "local build");

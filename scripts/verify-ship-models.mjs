@@ -274,6 +274,35 @@ try {
       mount.dispose();
      }
     }
+    // Exercise the current production mount with the actual authored pulse mesh.
+    const scout=manifest.ships.scout;
+    const sourcePoint=scout.hardpoints.find(p=>p.stock_component==="equipment-negative-x");
+    const sourceComponent=scout.components.find(c=>c.id===sourcePoint.stock_component);
+    const pulseAsset=await LoadAssetContainerAsync(componentGlb(fs.readFileSync(new URL("../www/assets/ships/"+scout.asset,import.meta.url)),scout),scene,{pluginExtension:".glb"});
+    try {
+     const source=pulseAsset.meshes.find(m=>m.name===sourceComponent.id);
+     const spec={normal:sourcePoint.normal,forward:sourcePoint.forward,socket:Vector3.FromArray(sourcePoint.position).subtract(Vector3.FromArray(sourceComponent.pivot)).asArray(),scale:1,traverse:Math.PI/3};
+     const results=[];
+     for(const point of ship.hardpoints.filter(p=>p.slot==="weapon")){
+      const pulse=source.clone("test-fitted-"+point.id,chassis,true);
+      const component=ship.components.find(c=>c.id===point.parent_component);
+      const contact=Vector3.FromArray(point.position).subtract(Vector3.FromArray(component.pivot));
+      const yaw=point.id.endsWith("positive-x")?-90:90;
+      const traverse=mountWeapon(chassis,pulse,contact,point.normal,yaw,{...spec,fallbackForward:point.forward},point.id);
+      const matrix=pulse.computeWorldMatrix(true), parentMatrix=chassis.computeWorldMatrix(true);
+      const socketError=Vector3.Distance(Vector3.TransformCoordinates(Vector3.FromArray(spec.socket),matrix),Vector3.TransformCoordinates(contact,parentMatrix));
+      const normalDot=Vector3.Dot(Vector3.TransformNormal(Vector3.FromArray(spec.normal),matrix).normalize(),Vector3.TransformNormal(Vector3.FromArray(point.normal),parentMatrix).normalize());
+      const forwardDot=Vector3.Dot(Vector3.TransformNormal(Vector3.FromArray(spec.forward),matrix).normalize(),new Vector3(Math.sin(yaw*Math.PI/180),0,Math.cos(yaw*Math.PI/180)));
+      results.push({id:point.id,socketError,normalDot,forwardDot});
+      traverse.parent.dispose();
+     }
+     console.log("Fitted dreadnought pulse mount diagnostics",JSON.stringify(results));
+     for(const result of results){
+      assert.ok(result.socketError<1e-5,result.id+" socket contact");
+      assert.ok(result.normalDot>.99999,result.id+" surface normal");
+      assert.ok(result.forwardDot>.99999,result.id+" canonical barrel direction");
+     }
+    } finally {pulseAsset.dispose();}
     root.parent=null;visual.dispose();
    }
    const blue=ship.components.map(c=>asset.meshes.find(m=>m.name===c.id).material);

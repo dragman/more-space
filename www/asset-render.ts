@@ -1,4 +1,5 @@
 import init from "../pkg/more_space.js";
+import { ShipModels } from "./ship-models";
 import { EquipmentAssets, authoredEquipmentFor } from "./assets/equipment-assets";
 import { rareEquipmentPaint, equipmentPresentation } from "./assets/rarity-paint";
 import { equipmentKinds } from "./assets/procedural/equipment-kit";
@@ -21,7 +22,7 @@ function orientAsset(scene: Scene, roots: readonly import("@babylonjs/core").Nod
 }
 const canvas = document.querySelector<HTMLCanvasElement>("#asset")!;
 const engine = new Engine(canvas,true,{preserveDrawingBuffer:true,alpha:true,premultipliedAlpha:false});
-Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKind|`${LootKind}_open`,size:number)=>{
+Object.assign(window,{renderAsset:async(id:keyof typeof assets|"dreadnaught_loaded"|"dreadnaught_improved"|ModuleKind|LootKind|`${LootKind}_open`,size:number)=>{
  await init();
  const scene=new Scene(engine);
  try {
@@ -34,7 +35,14 @@ Object.assign(window,{renderAsset:async(id:keyof typeof assets|ModuleKind|LootKi
   const rim=new DirectionalLight("rim",new Vector3(1,-.5,1),scene);rim.intensity=.9;
   const bounce=new HemisphericLight("bounce",new Vector3(0,-1,0),scene);bounce.intensity=.18;
   const authored=authoredEquipmentFor(id);
-  if(authored){
+  if(id==="dreadnaught_loaded"||id==="dreadnaught_improved"){
+   const models=new ShipModels(scene);
+   await models.load(false);
+   const root=new TransformNode("loaded-dreadnaught",scene);
+   const loadout=Object.fromEntries(manifest.ships.dreadnought.hardpoints.map(point=>[point.id,{kind:point.slot==="weapon"?(id==="dreadnaught_improved"?"improved_weapon":"stock_weapon"):"stock_engine"}]));
+   if(!models.attach(root,"dreadnaught",true,undefined,loadout))throw Error("Unable to attach loaded dreadnaught");
+   scene.onDisposeObservable.addOnce(()=>models.dispose());
+  }else if(authored){
    const weapon=authored.hull==="scout";
    const ship=weapon?manifest.ships.scout:manifest.ships.dreadnought;
    const preference=authored;
