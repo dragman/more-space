@@ -421,6 +421,9 @@ impl Campaign {
     pub fn deploy_combat_fixture(&mut self)->Result<TurnLog,&'static str>{
         self.deploy_roster(42,&[1,2],Some("combat"))
     }
+    pub fn deploy_epic_loot(&mut self,seed:u64,ids:&[u32])->Result<TurnLog,&'static str>{
+        self.deploy_roster(seed,ids,Some("epic_loot"))
+    }
     fn deploy_roster(&mut self,seed:u64,ids:&[u32],fixture:Option<&str>)->Result<TurnLog,&'static str>{
         self.require_hangar()?;
         if ids.is_empty() || ids.len() > MAX_FLEET { return Err("invalid deployment size"); }
@@ -460,7 +463,8 @@ impl Campaign {
             doctrines.insert(team,(hunter,LIVE_RIVAL_RULE.pressure(rival.credits)));
             participants.push((owner,team,ids));
         }
-        let mut game=Game::new_formed_with_radius(seed,galaxy_seed,&rosters,Some(&groups),self.module_salvage,&doctrines,Some(rosters.len()),if fixture.is_none(){Some(48)}else{None});
+        let mut game=Game::new_formed_with_radius(seed,galaxy_seed,&rosters,Some(&groups),self.module_salvage,&doctrines,Some(rosters.len()),if fixture.is_none()||fixture==Some("epic_loot"){Some(48)}else{None});
+        if fixture==Some("epic_loot") {game.epic_loot_override();}
         if fixture==Some("equipment") {game.equipment_recovery_fixture();}
         if fixture==Some("contact") {game.contact_fixture();}
         if fixture==Some("extraction") {game.extraction_fixture();}
