@@ -1519,12 +1519,22 @@ impl SimState {
             // Campaign contacts must originate from real objects. Missed detections
             // and the existing belief cap/decay still preserve uncertainty.
             if self.environment.is_some(){p_false=0.0;}
-            let enemy_hit = sample_detection(rng, has_enemy, p_detect, p_false);
+            let enemy_detect = if self.environment.is_some() && has_enemy {
+                let mass: u32 = self.units.iter()
+                    .filter(|u| u.team_id != team_id && u.hp > 0 && u.pos == cell.coord)
+                    .map(|u| equipment::hull_mass(u.archetype)
+                        + u.fitted_modules.iter().map(|(_, m)| m.kind.definition().mass).sum::<u32>())
+                    .sum();
+                // A scout-sized mass retains the baseline detection probability.
+                // Independent scout-equivalent contributions saturate smoothly.
+                (1.0 - (1.0 - p_detect).powf(f64::from(mass) / 18.0)).min(0.95)
+            } else { p_detect };
+            let enemy_hit = sample_detection(rng, has_enemy, enemy_detect, p_false);
             let loot_hit = sample_detection(rng, has_loot, p_detect, p_false);
 
             let idx = self.grid.cell_index(cell.id).unwrap();
             let belief = &mut self.knowledge[team_id as usize].beliefs[idx];
-            let new_enemy = bayes_update(belief.enemy, enemy_hit, p_detect, p_false);
+            let new_enemy = bayes_update(belief.enemy, enemy_hit, enemy_detect, p_false);
             let new_loot = bayes_update(belief.loot, loot_hit, p_detect, p_false);
             let cap=if self.environment.is_some(){0.95}else{1.0};
             update_belief(belief, new_enemy.min(cap), new_loot.min(cap), &mut updates, cell.id);
