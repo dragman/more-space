@@ -1610,3 +1610,22 @@ fn normal_salvage_includes_rare_equipment() {
         }
     }
 }
+
+#[test]
+fn epic_loot_override_preserves_credits_and_guarantees_upgrades() {
+    let mut sim = make_test_state();
+    sim.loot.clear();
+    let pos = CubeCoord::new(0, 0, 0);
+    let first = sim.spawn_loot_with_value(pos, 30);
+    let second = sim.spawn_loot_with_value(pos, 60);
+    sim.epic_loot_override();
+    assert_eq!(sim.loot.iter().map(|n| n.value).sum::<u32>(), 90);
+    for (id, kind) in [(first, equipment::ModuleKind::ImprovedWeapon), (second, equipment::ModuleKind::ImprovedPropulsion)] {
+        let items: Vec<_> = sim.loot.iter().filter(|n| n.container_id == id).filter_map(|n| n.module).collect();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind, kind);
+        assert_eq!(items[0].integrity, 100);
+    }
+    sim.epic_loot_override();
+    assert_eq!(sim.loot.iter().filter(|n| n.module.is_some()).count(), 2);
+}
