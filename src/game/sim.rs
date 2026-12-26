@@ -1628,12 +1628,13 @@ impl SimState {
             belief.energy = Some(EnergyBelief {
                 observation: Observation { confidence, observed_turn: self.turn },
                 intensity,
-                retention,
+                retention: previous.map_or(retention, |e| e.retention.max(retention)),
             });
         }
     }
 
     fn reveal_active_scan(&mut self, scanner: &Unit, events: &mut Vec<SimEvent>) {
+        self.observe_energy(scanner, 8.0, 0.0);
         let center_id = pack_id(scanner.pos.x, scanner.pos.z);
         for team_id in self.teams.iter().map(|team| team.view.id) {
             if team_id == scanner.team_id || (self.environment.is_some()
@@ -2123,6 +2124,7 @@ impl SimState {
                             loot: belief.loot,
                             energy: belief.energy.as_ref().map(|contact| EnergyBeliefView {
                                 intensity: contact.intensity,
+                                retention: contact.retention,
                                 confidence: contact.observation.confidence,
                                 observed_turn: contact.observation.observed_turn,
                             }),
