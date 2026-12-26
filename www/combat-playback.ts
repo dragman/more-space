@@ -88,3 +88,12 @@ export function combatTargetState(plan:CombatPlan,target:CombatTarget,elapsed:nu
     return {hp:destroyed?0:Math.max(0,target.hp-damage),damage,misses:shots.filter(s=>!s.hit).length,
         destroyed,lastImpact:shots.at(-1)?.impact??null};
 }
+
+// Share the movement clock while preserving authoritative impact order.
+export function overlapLaserPlayback(plan:CombatPlan,movementMs:number):CombatPlan{
+    if(movementMs<=0||!plan.shots.length)return plan;
+    return {...plan,duration:plan.duration+movementMs,shots:plan.shots.map(shot=>({
+        ...shot,start:shot.start+movementMs-(shot.weapon==="pulse_laser"&&shot.from?Math.min(movementMs,SHOT_TRAVEL_MS):0),
+        impact:shot.impact+movementMs,
+    }))};
+}
