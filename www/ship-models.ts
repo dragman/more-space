@@ -198,7 +198,8 @@ export class ShipModels {
                     const parent=point.parent_component?meshes.find(m=>m.name===prefix+point.parent_component):visual;
                     if(!parent)throw new Error("Missing hardpoint parent");
                     const component=ship.components.find(c=>c.id===point.parent_component);
-                    const yaw=catalogue.hardpoints[archetype]?.find(p=>p.key===point.id)?.firing_yaw_degrees??0;
+                    // Dimensioned models are tactical; unscaled inspection models rest facing forward.
+                    const yaw=dimensions?(catalogue.hardpoints[archetype]?.find(p=>p.key===point.id)?.firing_yaw_degrees??0):0;
                     const scout=this.assets.get("scout");
                     const source=scout?.asset.meshes.find(m=>m.name==="equipment-negative-x");
                     if(fitted.kind==="stock_weapon"){
@@ -213,7 +214,7 @@ export class ShipModels {
                         mount.metadata={hardpointId:point.id,weaponNeutralYaw:mount.rotation.y,weaponForwardYaw:Math.PI,weaponTraverse:Math.PI/3};
                         // The source's inner X face is the authored attachment plane.
                         pulse.parent=mount;
-                        pulse.rotationQuaternion=pulseSurfaceRotation(mount,yaw,[0,1,0]);
+                        pulse.rotationQuaternion=pulseSurfaceRotation(mount,yaw,point.normal);
                         const sourcePoint=manifest.ships.scout.hardpoints.find(p=>p.stock_component==="equipment-negative-x")!;
                         const sourceComponent=manifest.ships.scout.components.find(c=>c.id==="equipment-negative-x")!;
                         const contact=Vector3.FromArray(sourcePoint.position).subtract(Vector3.FromArray(sourceComponent.pivot));
