@@ -206,7 +206,9 @@ function sampleCurve(track:MovementTrack,index:number,fraction:number,cruising:b
     // final heading and then unwind. A half turn uses one monotonic yaw.
     const yaw=isHalfTurn(step)?baseYaw:baseYaw+(facing-baseYaw)*blend;
     const curvature=speed2>1e-8?(tangent.z*acceleration.x-tangent.x*acceleration.z)/speed2:0;
-    const bank=-style.bank*Math.tanh(curvature*.65)*blend;
+    // A reversal performs one full axial roll, inverted at mid-turn.
+    // Keep the canonical positional curve and yaw unchanged.
+    const bank=isHalfTurn(step)?2*Math.PI*smooth(fraction):-style.bank*Math.tanh(curvature*.65)*blend;
     return {pose:{q:pos.x/Math.sqrt(3)-r/2,r,yaw},bank};
 }
 
@@ -239,6 +241,7 @@ function sampleFlight(track:MovementTrack,elapsedMs:number,stepMs:number,cruisin
         const window=.22*Math.min(before,after);
         const offset=index===left?(fraction-1)*duration:fraction*duration;
         if(Math.abs(offset)>window)continue;
+        if(isHalfTurn(track.steps[left])||isHalfTurn(track.steps[left+1]))continue;
         const a=sampleCurve(track,left,1-window/before,cruising,stepMs).bank;
         const b=sampleCurve(track,left+1,window/after,cruising,stepMs).bank;
         const weight=smooth((offset+window)/(2*window));
