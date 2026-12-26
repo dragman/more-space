@@ -18,6 +18,11 @@ const { performance } = require("node:perf_hooks");
 
 const base = "http://127.0.0.1:4173/more-space";
 const timeout = 45000;
+const shard = process.env.SMOKE_SHARD || "all";
+assert.ok(["all","1","2"].includes(shard), "Invalid SMOKE_SHARD");
+const artifactDir = shard === "all" ? "browser-artifacts" : "browser-artifacts/shard-"+shard;
+const shardOne = new Set(["standalone preview boot","all-in capital deployment and permanent loss","deterministic scene salvage approach"]);
+
 const distance = (a, b) => Math.max(Math.abs(a.q-b.q), Math.abs(a.r-b.r), Math.abs(a.q+a.r-b.q-b.r));
 
 async function capitalPoseFixture(){
@@ -54,6 +59,7 @@ async function assertCapitalPose(canvas,id,unit){
  assert.ok(Math.cos(pose.yaw-yaw)>.99999,"capital heading matches canonical pose");
 }
 async function phase(name, run) {
+ if(shard !== "all" && (shardOne.has(name) ? "1" : "2") !== shard) return;
  const start = performance.now();
  try { return await run(); }
  finally { console.log(`[smoke] ${name}: ${((performance.now()-start)/1000).toFixed(1)}s`); }
@@ -105,7 +111,7 @@ async function waitTurn(page,turn) {
 }
 
 (async()=>{
- fs.mkdirSync("browser-artifacts",{recursive:true});
+ fs.mkdirSync(artifactDir,{recursive:true});
  let browser,page;
  const diagnostics=[];
  async function tracedPage(options){
@@ -283,7 +289,7 @@ async function waitTurn(page,turn) {
    });
    await waitTurn(page,1);
    await assertCapitalPose(canvas,capitalId,fixture.moved);
-   await page.screenshot({path:"browser-artifacts/capital-moved.png"});
+   await page.screenshot({path:path.join(artifactDir,"capital-moved.png")});
    page.once("dialog",d=>d.accept());
    await page.locator("#abandonBtn").click();
    assert.equal(await page.locator("#campaignPanel h1").textContent(),"Campaign over");
@@ -409,13 +415,13 @@ async function waitTurn(page,turn) {
  } catch(e) {
   // No success screenshots or arbitrary sleeps: only collect visual evidence
   // when a test fails, and bound how long capture can delay a failure.
-  fs.writeFileSync("browser-artifacts/fast-smoke-console.json",JSON.stringify(diagnostics,null,2));
+  fs.writeFileSync(path.join(artifactDir,"fast-smoke-console.json"),JSON.stringify(diagnostics,null,2));
   if(page&&!page.isClosed()){
    const state=await page.evaluate(()=>({url:location.href,scene:{...document.querySelector("#scene")?.dataset},status:document.body.innerText.slice(0,12000)})).catch(e=>({error:String(e)}));
-   fs.writeFileSync("browser-artifacts/fast-smoke-state.json",JSON.stringify(state,null,2));
+   fs.writeFileSync(path.join(artifactDir,"fast-smoke-state.json"),JSON.stringify(state,null,2));
    console.error("[smoke] failure state",JSON.stringify(state));
-   await page.screenshot({path:"browser-artifacts/fast-smoke-failure.png",timeout:5000}).catch(()=>{});
-   await page.context().tracing.stop({path:"browser-artifacts/fast-smoke-trace.zip"}).catch(e=>console.error("Trace capture failed",e));
+   await page.screenshot({path:path.join(artifactDir,"fast-smoke-failure.png"),timeout:5000}).catch(()=>{});
+   await page.context().tracing.stop({path:path.join(artifactDir,"fast-smoke-trace.zip")}).catch(e=>console.error("Trace capture failed",e));
   }
   throw e;
  } finally { if(browser) await browser.close(); }
