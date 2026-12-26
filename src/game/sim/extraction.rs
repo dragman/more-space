@@ -156,6 +156,7 @@ impl SimState {
         self.charges.retain(|id,_|self.units.iter().any(|u|u.id==*id));
         let mut exited=Vec::new();
         let mut signatures=std::collections::BTreeSet::new();
+        let mut emissions=Vec::new();
         for group in groups {
             let zone=self.group_zone(&group);
             // Check the complete recorded route, not merely the final tile.
@@ -185,6 +186,7 @@ impl SimState {
                 if let Some(active)=c.zone {
                     c.progress=c.progress.saturating_add(1).min(need);
                     signatures.insert((unit.team_id,active));
+                    emissions.push((unit.clone(), 2.0+6.0*f64::from(c.progress)/f64::from(need.max(1))));
                     all_ready &= c.progress>=need;
                 } else {
                     c.progress=c.progress.saturating_sub(1);
@@ -195,6 +197,7 @@ impl SimState {
                 for id in group {exited.push((id,zone.expect("ready zone")));}
             }
         }
+        for (unit,intensity) in emissions { self.observe_energy(&unit,intensity,0.25); }
         // One detection roll per emitting team and zone, based on nearest
         // observer. Only a zone-level clue is emitted; no ship ID or progress.
         for (source,zone) in signatures {
