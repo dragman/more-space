@@ -12,6 +12,9 @@ const enemySignal=Color3.FromHexString("#EAB45F"),lootSignal=Color3.FromHexStrin
 export class TacticalGridOverlay {
     private layers:Mesh[]=[];
     private massAnimation?:{mesh:Mesh;surface:MassSurface};
+    private energyRipples:{mesh:Mesh;material:StandardMaterial;start:number;strength:number;radius:number}[]=[];
+    private energyTurn?:number;
+    private energyStarts=new Map<string,number>();
     private extraction:Mesh[]=[];
     private occupancy:Mesh[]=[];
     private selection:Mesh[]=[];
@@ -65,6 +68,8 @@ export class TacticalGridOverlay {
     }
     update(snapshot:TacticalSnapshot,visible:ReadonlySet<string>,byId:ReadonlyMap<string,MovementCell>,spatial=false,exploring=false){
         this.massAnimation=undefined;
+        this.energyRipples=[];
+        if(this.energyTurn!==snapshot.turn){this.energyStarts.clear();this.energyTurn=snapshot.turn;}
         this.clear(this.layers);this.clear(this.occupancy);
         const data=tacticalGridData(snapshot,visible,byId,spatial);
         // Probability has its own inset channels. Occupancy is a perimeter
@@ -90,6 +95,32 @@ export class TacticalGridOverlay {
                 const mat=new StandardMaterial(mesh.name+"-material",this.scene);
                 mat.disableLighting=true;mat.emissiveColor=Color3.FromHexString("#619BAD");mat.backFaceCulling=false;mat.disableDepthWrite=true;
                 mesh.hasVertexAlpha=true;mesh.material=mat;mesh.isPickable=false;mesh.applyFog=false;this.layers.push(mesh);
+            }
+            for(const signal of data.energySignals){
+                const key=signal.cell.id+":"+signal.observed_turn;
+                const start=this.energyStarts.get(key)??performance.now();
+                this.energyStarts.set(key,start);
+                if(performance.now()-start>=1100)continue;
+                const mesh=new Mesh("energy-ripple",this.scene),d=new VertexData();
+                const positions:number[]=[],indices:number[]=[],colors:number[]=[];
+                for(let i=0;i<=64;i++){
+                    const a=i*Math.PI/32;
+                    for(const [radius,alpha] of [[.82,0],[.94,1],[1,0]]){
+                        positions.push(Math.cos(a)*radius,0,Math.sin(a)*radius);colors.push(1,1,1,alpha);
+                    }
+                    if(i<64){const j=i*3;indices.push(j,j+3,j+1,j+1,j+3,j+4,j+1,j+4,j+2,j+2,j+4,j+5);}
+                }
+                d.positions=positions;d.indices=indices;d.colors=colors;d.applyToMesh(mesh);
+                const material=new StandardMaterial(mesh.name+"-material",this.scene);
+                material.disableLighting=true;material.emissiveColor=Color3.FromHexString("#FFB44F");
+                material.backFaceCulling=false;material.disableDepthWrite=true;
+                mesh.material=material;mesh.hasVertexAlpha=true;mesh.isPickable=false;mesh.applyFog=false;
+                mesh.position.copyFrom(this.world(signal.cell,.20));
+                mesh.scaling.set(this.size*.3,1,this.size*.3);
+                const strength=Math.min(.85,Math.log1p(signal.intensity)*.35*signal.confidence);
+                material.alpha=strength;
+                this.energyRipples.push({mesh,material,start,strength,radius:this.size*(2+Math.min(4,Math.log1p(signal.intensity)))});
+                this.layers.push(mesh);
             }
             const ghosts=data.lastContacts;
             if(!exploring&&ghosts.length){
@@ -153,11 +184,18 @@ export class TacticalGridOverlay {
         if(mesh)this.weapons.push(mesh);
     }
     animateMass(now:number,reducedMotion:boolean){
+        for(const ripple of this.energyRipples){
+            const t=Math.max(0,Math.min(1,(now-ripple.start)/1100));
+            const radius=reducedMotion?ripple.radius*.5:this.size*.3+ripple.radius*t;
+            ripple.mesh.scaling.set(radius,1,radius);
+            ripple.material.alpha=ripple.strength*(1-t)**2;
+            ripple.mesh.setEnabled(t<1);
+        }
         const animation=this.massAnimation;if(!animation||reducedMotion)return;
         animateMassSurface(animation.surface,now);
         animation.mesh.updateVerticesData(VertexBuffer.PositionKind,animation.surface.positions,false,false);
     }
     movePerception(offset:Vector3){for(const mesh of this.perception)mesh.position.copyFrom(offset);}
     beginMovement(preservePerception=false){this.clear(this.weapons);if(!preservePerception)this.clear(this.perception);this.clear(this.occupancy);this.clear(this.selection);}
-    clearAll(){this.massAnimation=undefined;this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
+    clearAll(){this.massAnimation=undefined;this.energyRipples=[];this.energyStarts.clear();this.energyTurn=undefined;this.clear(this.extraction);this.clear(this.layers);this.beginMovement();}
 }
