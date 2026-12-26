@@ -187,8 +187,12 @@ fn traverse_poses(grid:&Grid,origin:CubeCoord,start_pose:usize,targets:Option<&[
         }
         let cost=costs[&(current,pose)];
         if budget.is_some_and(|limit|cost>=limit){continue;}
-        for next in grid.ordered_neighbors(current){
-            let next_pose=heading_index(HexHeading::from_step(&current,&next).expect("adjacent body step"));
+        let translations=grid.ordered_neighbors(current).into_iter().map(|next|{
+            let heading=heading_index(HexHeading::from_step(&current,&next).expect("adjacent body step"));
+            (next,heading)
+        });
+        let rotations=[(current,(pose+1)%6),(current,(pose+5)%6)];
+        for (next,next_pose) in translations.chain(rotations){
             let node=(next,next_pose);
             if costs.contains_key(&node)
                 ||!transition_fits(current,pose,next,next_pose){continue;}
@@ -407,3 +411,29 @@ impl SimState {
     }
 }
 
+
+
+#[cfg(test)]
+mod stationary_rotation_tests {
+    use super::*;
+
+    #[test]
+    fn exact_stationary_rotation_costs_one_step_per_sixty_degrees() {
+        let grid=Grid::new(4);
+        let pivot=CubeCoord::new(0,0,0);
+        let fits=|a:CubeCoord,_:usize,b:CubeCoord,_:usize|a==b;
+        let route=search_exact_pose_with(&grid,(pivot,0),(pivot,2),fits).unwrap();
+        assert_eq!(route,vec![(pivot,1),(pivot,2)]);
+        let reachable=reachable_poses_with(&grid,pivot,0,1,fits);
+        assert_eq!(reachable.get(&(pivot,1)),Some(&1));
+        assert_eq!(reachable.get(&(pivot,5)),Some(&1));
+        assert!(!reachable.contains_key(&(pivot,2)));
+    }
+
+    #[test]
+    fn blocked_stationary_rotation_is_not_reachable() {
+        let grid=Grid::new(4);
+        let pivot=CubeCoord::new(0,0,0);
+        assert!(search_exact_pose_with(&grid,(pivot,0),(pivot,1),|_,_,_,_|false).is_none());
+    }
+}

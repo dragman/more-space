@@ -202,6 +202,10 @@ impl FormationBody {
         Self::transition_fits_with(from,to,|pose|self.fits(grid,pose,blocked))
     }
     fn transition_fits_with(from:BodyPose,to:BodyPose,fits:impl Fn(BodyPose)->bool)->bool{
+        if from.anchor()==to.anchor(){
+            let delta=heading_index(from.heading).abs_diff(heading_index(to.heading));
+            return (delta==1||delta==5)&&fits(to);
+        }
         if HexHeading::from_step(&from.anchor(),&to.anchor())!=Some(to.heading){return false;}
         rotation_path(from.heading,to.heading).into_iter().all(|heading|
             fits(BodyPose{position:from.position,heading}))
