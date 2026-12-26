@@ -8,7 +8,7 @@ const headingUrl=url(compile("ship-heading"));
 const {headingYaw}=await import(headingUrl);
 const spatialUrl=url(compile("spatial"));
 const {hullCentre}=await import(spatialUrl);
-const {buildMovementTracks,movementDuration,movementStepDuration,sampleMovement,sampleShipMotion,completedRouteSteps,coverageChanges,MOVE_STEP_MS}=await import(url(compile("movement-playback").replace('"./ship-heading"',JSON.stringify(headingUrl)).replace('"./spatial"',JSON.stringify(spatialUrl))));
+const {buildMovementTracks,movementDuration,movementStepDuration,sampleMovement,sampleShipMotion,playbackContactVisible,completedRouteSteps,coverageChanges,MOVE_STEP_MS}=await import(url(compile("movement-playback").replace('"./ship-heading"',JSON.stringify(headingUrl)).replace('"./spatial"',JSON.stringify(spatialUrl))));
 const cell=(q,r)=>({id:q+","+r,q,r});
 const near=(a,b,tolerance=1e-8)=>assert.ok(Math.abs(a-b)<tolerance,`${a} != ${b}`);
 const a=cell(0,0),b=cell(0,-1),c=cell(1,-2);
@@ -46,6 +46,20 @@ const enemy={...ship,team_id:1};
 assert.equal(buildMovementTracks([first,second],[enemy],all,all).length,1);
 assert.equal(buildMovementTracks([first,second],[enemy],all,new Set([a.id,b.id])).length,0);
 assert.equal(buildMovementTracks([first,second],[enemy],new Set([a.id,c.id]),all).length,0);
+assert.equal(buildMovementTracks([first,second],[enemy],new Set([c.id]),new Set([c.id])).length,1);
+assert.equal(buildMovementTracks([first,second],[enemy],new Set([b.id]),new Set([b.id])).length,0);
+// A stationary contact is revealed by a moving observer, and a moving contact
+// is revealed by a stationary observer. Both use the same playback clock.
+const sensor={...ship,visible_radius:1};
+const arrival={...enemy,id:2,pos:cell(3,0),heading:"east"};
+const route={...first,from:a,to:cell(3,0),from_heading:"east",to_heading:"east"};
+const approach={unitId:1,steps:[route]};
+assert.equal(playbackContactVisible(arrival,[sensor],[approach],0,MOVE_STEP_MS,true,false),false);
+assert.equal(playbackContactVisible(arrival,[sensor],[approach],MOVE_STEP_MS*.75,MOVE_STEP_MS,true,false),true);
+const incoming={unitId:2,steps:[{...route,unit_id:2,from:arrival.pos,to:a}]};
+assert.equal(playbackContactVisible(arrival,[sensor],[incoming],0,MOVE_STEP_MS,true,false),false);
+assert.equal(playbackContactVisible(arrival,[sensor],[incoming],MOVE_STEP_MS*.75,MOVE_STEP_MS,true,false),true);
+assert.equal(playbackContactVisible(arrival,[sensor],[incoming],0,0,true,false),true);
 assert.deepEqual(coverageChanges(new Set([a.id,b.id]),new Set([b.id,c.id])),{common:new Set([b.id]),leaving:new Set([a.id]),entering:new Set([c.id])});
 export function verifyMovementPlayback(previous,resolved,before,after,scout){
  const tracks=buildMovementTracks(resolved.events,previous.units,before,after);
