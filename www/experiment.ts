@@ -1538,12 +1538,26 @@ engine.runRenderLoop(()=>{
     if(point.z<0||point.z>1)return;
     return {x:point.x*canvas.clientWidth/rw,y:point.y*canvas.clientHeight/rh};
    };
+   const hullPoint=(id:number|undefined)=>{
+    const root=id===undefined?undefined:units.get(id);
+    if(!root?.isEnabled())return;
+    const bounds=root.getHierarchyBoundingVectors(true);
+    const centre=bounds.min.add(bounds.max).scale(.5);
+    return Number.isFinite(centre.x+centre.y+centre.z)?centre:root.position.clone();
+   };
+   const muzzlePoint=(shot:import("./combat-playback").CombatShot)=>{
+    const root=shot.attackerId===undefined?undefined:units.get(shot.attackerId);
+    if(!root?.isEnabled())return;
+    const muzzle=root.getChildTransformNodes(false).find(n=>n.metadata?.weaponMuzzle===shot.firingHardpoint);
+    if(muzzle){muzzle.computeWorldMatrix(true);return muzzle.getAbsolutePosition().clone();}
+    return hullPoint(shot.attackerId);
+   };
+   const projectAnchor=(v:{x:number;y:number;z:number})=>projectPoint(new Vector3(v.x,v.y,v.z));
    combatEffects.draw(p.combat,performance.now()-p.start,reducedMotion,cell=>projectPoint(world(cell,.55)),shot=>{
-    if(shot.attackerId===undefined||!shot.firingHardpoint)return;
-    const root=units.get(shot.attackerId);
-    const muzzle=root?.getChildTransformNodes(false).find(n=>n.metadata?.weaponMuzzle===shot.firingHardpoint);
-    if(muzzle){muzzle.computeWorldMatrix(true);return projectPoint(muzzle.getAbsolutePosition());}
-   },p.combatStart===undefined?(id)=>{const root=units.get(id);return root?.isEnabled()?projectPoint(root.position):undefined;}:undefined);
+    const v=muzzlePoint(shot);return v&&projectPoint(v);
+   },id=>{const v=hullPoint(id);return v&&projectPoint(v);},shot=>({
+    a:shot.from?muzzlePoint(shot):undefined,b:shot.to?hullPoint(shot.targetId):undefined
+   }),projectAnchor);
    canvas.dataset.combatRendered="true";
   }catch(error){
    console.error("Combat effects failed",error);
@@ -1554,11 +1568,12 @@ engine.runRenderLoop(()=>{
  }
  else if(combatEffects.hasAfterglow&&!reducedMotion){
   const rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),viewport=cam.viewport.toGlobal(rw,rh),transform=scene.getTransformMatrix();
-  combatEffects.drawAfterglow(cell=>{
-   const point=Vector3.Project(world(cell,.55),Matrix.Identity(),transform,viewport);
+  const projectAfterglow=(v:Vector3)=>{
+   const point=Vector3.Project(v,Matrix.Identity(),transform,viewport);
    if(point.z<0||point.z>1)return;
    return {x:point.x*canvas.clientWidth/rw,y:point.y*canvas.clientHeight/rh};
-  });
+  };
+  combatEffects.drawAfterglow(cell=>projectAfterglow(world(cell,.55)),v=>projectAfterglow(new Vector3(v.x,v.y,v.z)));
  }
  // Test-only framing: the smoke still has to pick and click the real cell.
  if(options.instrumentation&&canvas.dataset.testCameraFocusCell!==undefined){

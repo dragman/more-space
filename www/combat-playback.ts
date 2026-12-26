@@ -93,7 +93,14 @@ export function combatTargetState(plan:CombatPlan,target:CombatTarget,elapsed:nu
 // Every weapon shares this clock. Only already observable endpoints may fire early.
 export function overlapCombatPlayback(plan:CombatPlan,movementMs:number,observable:ReadonlySet<number>):CombatPlan{
  if(movementMs<=0||!plan.shots.length)return plan;
- return {...plan,duration:plan.duration+movementMs,shots:plan.shots.map(s=>({...s,
- start:s.start+movementMs-(s.attackerId!==undefined&&observable.has(s.attackerId)&&(s.targetId===undefined||observable.has(s.targetId))?Math.min(movementMs,weaponTiming[s.weapon].travel):0),
- impact:s.impact+movementMs}))};
+ let previousImpact=0;
+ const shots=plan.shots.map(s=>{
+  const early=s.attackerId!==undefined&&observable.has(s.attackerId)&&s.targetId!==undefined&&observable.has(s.targetId);
+  const offset=early?movementMs*.25:movementMs;
+  const start=s.start+offset;
+  const impact=Math.max(previousImpact,s.impact+offset);
+  previousImpact=impact;
+  return {...s,start,impact};
+ });
+ return {...plan,shots,duration:Math.max(movementMs,shots.at(-1)!.impact+COMBAT_TAIL_MS)};
 }
