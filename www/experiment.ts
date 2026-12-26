@@ -471,12 +471,24 @@ function renderFleet(){
   row.append(head,bar,detail,cargo,drive);row.onclick=()=>{if(multiSelect)toggleMember(u.id);else {activateShip(u.id,true);if(matchMedia("(pointer:coarse)").matches)setFleetOpen(false);}};fleetList.append(row);
  }}
 }
-function setFleetOpen(open:boolean){if(fleetPanel)fleetPanel.hidden=!open;element("fleetToggleBtn")?.setAttribute("aria-expanded",String(open));engine.resize();}
+const combatLogPanel=element("combatLogPanel");
+const combatLogEntries=element("combatLogEntries");
+function setCombatLogOpen(open:boolean){
+ if(!combatLogPanel)return;
+ combatLogPanel.hidden=!open;element("combatLogBtn")?.setAttribute("aria-expanded",String(open));
+ if(open)setFleetOpen(false);
+}
+function setFleetOpen(open:boolean){if(open)setCombatLogOpen(false);if(fleetPanel)fleetPanel.hidden=!open;element("fleetToggleBtn")?.setAttribute("aria-expanded",String(open));engine.resize();}
 function showCombat(events:Log["events"]){
  const notice=element("combatNotice");if(!notice)return;
  const messages=campaignMessages(events,deploymentNames);
  for(const event of events)if(event.type==="extraction_signature"&&"team_id" in event&&event.team_id===0)messages.push("Extraction signature · Zone "+event.zone_id);
  notice.textContent=messages.join("\n");notice.hidden=!messages.length;
+ const combatMessages=campaignMessages(events.filter(e=>e.type==="attack"||e.type==="unit_destroyed"),deploymentNames);
+ if(combatLogEntries&&combatMessages.length){
+  for(const message of combatMessages){const entry=document.createElement("li");entry.textContent=`Turn ${log.turn} · ${message}`;combatLogEntries.append(entry);}
+  const empty=element("combatLogEmpty");if(empty)empty.hidden=true;
+ }
 }
 const loops=(locations:Cell[])=>locations.map(c=>{const center=world(c,.02);return Array.from({length:7},(_,i)=>{const a=Math.PI/6+i*Math.PI/3;return center.add(new Vector3(Math.cos(a)*HEX_SIZE,0,Math.sin(a)*HEX_SIZE));});});
 const makeGrid=(name:string,locations:Cell[],color:Color3,width:number)=>{if(!locations.length)return null;const m=CreateGreasedLine(name,{points:loops(locations)},{color,width},scene);m.isPickable=false;m.applyFog=true;return m;};
@@ -1149,6 +1161,12 @@ if(element("dread"))button("dread").onclick=()=>focus(2);
 if(element("holdBtn"))button("holdBtn").onclick=()=>{if(hasSelectionOrders())cancelSelectionOrders();};
 
 if(element("fleetToggleBtn"))button("fleetToggleBtn").onclick=()=>setFleetOpen(!!fleetPanel?.hidden);
+if(combatLogPanel){
+ combatLogEntries?.replaceChildren();const empty=element("combatLogEmpty");if(empty)empty.hidden=false;
+ setCombatLogOpen(false);
+ button("combatLogBtn").onclick=()=>setCombatLogOpen(combatLogPanel.hidden);
+ button("closeCombatLog").onclick=()=>{setCombatLogOpen(false);button("combatLogBtn").focus();};
+}
 if(campaign)setFleetOpen(false);
 button("overview").onclick=()=>{cam.target.set(0,0,0);cam.radius=campaign?maxZoom:100;};
 
@@ -1656,8 +1674,9 @@ engine.runRenderLoop(()=>{
 });
 window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
+ setCombatLogOpen(false);combatLogEntries?.replaceChildren();
  clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();activityHud?.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
- for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","chargeBtn","cancelChargeBtn","fleetToggleBtn","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
+ for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","chargeBtn","cancelChargeBtn","fleetToggleBtn","combatLogBtn","closeCombatLog","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
 async function boot(){
