@@ -270,14 +270,20 @@ function clearBodyGhost(){
  for(const root of ghostRoots)root.dispose(false,false);
  ghostRoots=[];ghostMaterial?.dispose();ghostMaterial=undefined;ghostPoseIndex=undefined;
 }
-function destinationPoseIndex(cell:Cell|undefined){
+function destinationPoseIndex(cell:Cell|undefined,heading?:HexHeading){
+ if(heading!==undefined){
+  if(!cell||playback||!orderable(cell)||!visible.has(cell.id))return undefined;
+  const response=reachabilityCache?.response;
+  const index=response?.poses.findIndex(p=>p.pivot.id===cell.id&&p.heading===heading&&!p.uncertain&&p.steps>0);
+  return index===undefined||index<0?undefined:index;
+ }
  if(!cell||playback||!orderable(cell)||!visible.has(cell.id)||friendlyAtCell(cell.id)|| (visible.has(cell.id)&&log.loot.some(l=>!l.claimed&&l.pos.id===cell.id)))return undefined;
  const response=reachabilityCache?.response;
  return response?.destinations.find(d=>d.cell.id===cell.id)?.pose_indices.find(i=>!response.poses[i].uncertain);
 }
-function showBodyGhost(cell:Cell|undefined){
+function showBodyGhost(cell:Cell|undefined,heading?:HexHeading){
  const response=reachabilityCache?.response;
- const index=destinationPoseIndex(cell);
+ const index=destinationPoseIndex(cell,heading);
  if(index===ghostPoseIndex)return;
  clearBodyGhost();
  if(index===undefined||!response){updateWeaponEnvelope(selectedUnits());return;}
