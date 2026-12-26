@@ -252,9 +252,10 @@ do not intercept camera or map input.
 
 ### Combat playback
 
-After movement, observable fire resolves as a short concurrent volley: cyan
+Observable pulse lasers begin firing during the closing portion of movement;
+railguns and authoritative impacts retain their post-movement timing. Cyan
 pulse-laser beams, amber railgun trails, miss paths, impact sparks, and
-destruction bursts. Floating damage numbers and temporary hull bars use
+destruction bursts follow the rendered ships during movement. Floating damage numbers and temporary hull bars use
 canonical attack events and actual fitted hull maximums. Destroyed ships remain
 until their impact, then the resolved snapshot displays the resulting wreck.
 Combat effects project into the current camera and never intercept map input.
