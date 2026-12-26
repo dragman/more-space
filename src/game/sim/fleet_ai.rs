@@ -522,24 +522,36 @@ impl SimState {
         };
         let own_zone = members.iter().find_map(|u| self.unit_zone_at(u,u.pos));
         let goal = if avoid {
-            // Evade a directly observed danger, not an unseen ship. Choose a
-            // nearby displacement that maximises separation from all contacts.
-            let target = self
-                .grid
-                .cells
-                .iter()
-                .map(|c| c.coord)
-                .filter(|&p| fits(p) && within_travel_range(&p, &anchor, range.max(1) * 2))
-                .max_by_key(|p| {
-                    (
-                        separation(*p),
-                        std::cmp::Reverse(cube_distance(p, &anchor)),
-                        p.x,
-                        p.z,
-                    )
-                })
-                .unwrap_or(anchor);
-            goal_at(Goal::Evade, target)
+            // Evaluate actual reachable poses against the same directional
+            // threat envelopes used for offensive manoeuvres.
+            let no_blockers=HashSet::new();
+            let threats:Vec<_>=contacts.iter().map(|enemy|threat_envelope(&self.grid,enemy,&no_blockers)).collect();
+            let b=body.as_ref().expect("cohesive evading fleet");
+            let best=b.reachable_poses(&self.grid,&occupied,movement_steps(range) as u32)
+                .into_iter().filter_map(|((p,h),cost)|{
+                    if cost>0 && (p==anchor || !self.grid.orderable(&p) || !not_rejected(p)) {return None;}
+                    let cells=b.member_cells(super::formation_body::BodyPose::at(p,HexHeading::ALL[h]));
+                    let risk:f64=threats.iter().map(|threat|cells.iter()
+                        .map(|(_,at,_)|threat.get(at).copied().unwrap_or(0.0))
+                        .fold(0.0_f64,f64::max)).sum();
+                    Some((p,h,cost,risk))
+                }).min_by(|(a,ha,ca,ra),(b,hb,cb,rb)|ra.total_cmp(rb)
+                    .then_with(||separation(*b).cmp(&separation(*a)))
+                    .then_with(||(ca,a.x,a.z,ha).cmp(&(cb,b.x,b.z,hb))));
+            let defensive=if best.as_ref().is_some_and(|p|p.3>0.0) && own_power>0.0 {
+                contacts.iter().filter_map(|enemy|best_firing_pose(
+                    &self.grid,b,&members,&occupied,range,&enemy.pos,&threats,preferences,not_rejected))
+                    .max_by(|a,b|a.3.total_cmp(&b.3))
+            } else {None};
+            if let Some((p,h,cost,_))=defensive {
+                if cost>0 {arrival_heading=Some(HexHeading::ALL[h]);}
+                goal_at(Goal::Engage,p)
+            } else if let Some((p,h,cost,_))=best {
+                if cost>0 {arrival_heading=Some(HexHeading::ALL[h]);}
+                goal_at(Goal::Evade,p)
+            } else {
+                goal_at(Goal::Evade,anchor)
+            }
         } else if extracting {
             let zone = self
                 .extraction_zones
@@ -747,6 +759,7 @@ impl SimState {
             (_, Goal::Evade) => "fleet avoiding contact",
             (_, Goal::Salvage) => "fleet salvaging",
             (_, Goal::Investigate) => "fleet investigating sensor signal",
+            (_, Goal::Engage) if avoid => "fleet fighting when escape is unsafe",
             (_, Goal::Engage) => "hunter exploiting favourable contact",
             (Role::Hunter, Goal::Search) => "hunter searching sector",
             (Role::Scavenger, Goal::Search) => "scavenger surveying sector",
