@@ -304,9 +304,40 @@ struct LootNode {
 }
 
 #[derive(Debug, Clone)]
+struct Observation {
+    confidence: f64,
+    observed_turn: u32,
+}
+
+#[derive(Debug, Clone)]
+struct MassBelief {
+    observation: Observation,
+    magnitude: f64,
+}
+
+#[derive(Debug, Clone)]
+struct EnergyBelief {
+    observation: Observation,
+    intensity: f64,
+}
+
+#[derive(Debug, Clone)]
 struct CellBelief {
     enemy: f64,
     loot: f64,
+    mass: Option<MassBelief>,
+    energy: Option<EnergyBelief>,
+}
+
+impl CellBelief {
+    fn prior() -> Self {
+        Self {
+            enemy: BASE_ENEMY_PRIOR,
+            loot: BASE_LOOT_PRIOR,
+            mass: None,
+            energy: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -391,10 +422,7 @@ impl SimState {
         let default_groups=deployment.as_ref().map(|_|vec![1;teams[0].unit_count]);
         let groups=groups.or(default_groups.as_deref());
         let beliefs = vec![
-            CellBelief {
-                enemy: BASE_ENEMY_PRIOR,
-                loot: BASE_LOOT_PRIOR,
-            };
+            CellBelief::prior();
             grid.cells.len()
         ];
         let knowledge = (0..teams.len())
