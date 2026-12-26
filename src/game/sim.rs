@@ -1366,6 +1366,12 @@ impl SimState {
             for belief in &mut self.knowledge[team_id as usize].beliefs {
                 belief.enemy = decay_toward_prior(belief.enemy, BASE_ENEMY_PRIOR, rate);
                 belief.loot = decay_toward_prior(belief.loot, BASE_LOOT_PRIOR, rate);
+                if let Some(contact) = &mut belief.mass {
+                    contact.observation.confidence *= 1.0 - rate;
+                    if contact.observation.confidence < 0.05 {
+                        belief.mass = None;
+                    }
+                }
             }
         }
     }
@@ -1491,6 +1497,8 @@ impl SimState {
 
             let idx = self.grid.cell_index(cell.id).unwrap();
             let belief = &mut self.knowledge[team_id as usize].beliefs[idx];
+            // Direct visibility supersedes the uncertain sensor contact.
+            belief.mass = None;
             update_belief(belief, enemy_prob, loot_prob, &mut updates, cell.id);
         }
 
@@ -1547,12 +1555,14 @@ impl SimState {
             // Campaign contacts must originate from real objects. Missed detections
             // and the existing belief cap/decay still preserve uncertainty.
             if self.environment.is_some(){p_false=0.0;}
-            let enemy_detect = if self.environment.is_some() && has_enemy {
-                let mass: u32 = self.units.iter()
+            let mass: u32 = if self.environment.is_some() && has_enemy {
+                self.units.iter()
                     .filter(|u| u.team_id != team_id && u.hp > 0 && u.pos == cell.coord)
                     .map(|u| equipment::hull_mass(u.archetype)
                         + u.fitted_modules.iter().map(|(_, m)| m.kind.definition().mass).sum::<u32>())
-                    .sum();
+                    .sum()
+            } else { 0 };
+            let enemy_detect = if mass > 0 {
                 // A scout-sized mass retains the baseline detection probability.
                 // Independent scout-equivalent contributions saturate smoothly.
                 (1.0 - (1.0 - p_detect).powf(f64::from(mass) / 18.0)).min(0.95)
@@ -1565,6 +1575,16 @@ impl SimState {
             let new_enemy = bayes_update(belief.enemy, enemy_hit, enemy_detect, p_false);
             let new_loot = bayes_update(belief.loot, loot_hit, p_detect, p_false);
             let cap=if self.environment.is_some(){0.95}else{1.0};
+            if self.environment.is_some() {
+                if enemy_hit && mass > 0 {
+                    belief.mass = Some(MassBelief {
+                        observation: Observation { confidence: enemy_detect, observed_turn: self.turn },
+                        magnitude: f64::from(mass),
+                    });
+                } else if let Some(contact) = &mut belief.mass {
+                    contact.observation.confidence *= 1.0 - p_detect;
+                }
+            }
             update_belief(belief, new_enemy.min(cap), new_loot.min(cap), &mut updates, cell.id);
         }
 
