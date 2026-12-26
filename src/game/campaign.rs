@@ -1003,6 +1003,23 @@ mod tests {
     }
 
     #[test]
+    fn upgraded_engines_change_actual_deployed_movement() {
+        for (upgrades, expected) in [(1, 4), (2, 6)] {
+            let mut c = Campaign::default();
+            for point in ["engine-negative-x", "engine-positive-x"].iter().take(upgrades) {
+                c.unfit(2, point).unwrap();
+                let engine = c.buy_module(ModuleKind::ImprovedPropulsion).unwrap();
+                c.fit(2, engine, point).unwrap();
+            }
+            let snap = c.deploy(42, &[2]).unwrap();
+            assert_eq!(
+                snap.units.iter().find(|u| u.team_id == 0).unwrap().movement_range,
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn deployed_movement_follows_mass_and_thrust() {
         for (removed, expected) in [(0, 3), (1, 1), (2, 0)] {
             let mut c = Campaign::default();
