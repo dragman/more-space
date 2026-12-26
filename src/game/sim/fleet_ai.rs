@@ -1227,6 +1227,15 @@ mod tests {
         let (mut sim, mut rng) = fixture(Role::Hunter);
         let signal = sim.grid.cell_index(pack_id(8, 0)).unwrap();
         sim.knowledge[1].beliefs[signal].enemy = 0.95;
+        let (mut legacy_only, mut legacy_rng) = fixture(Role::Hunter);
+        legacy_only.knowledge[1].beliefs[signal].enemy = 0.95;
+        legacy_only.plan_rival_turn(&mut legacy_rng, 1);
+        assert_eq!(legacy_only.rival_fleets[&1].goal.unwrap().kind, Goal::Search);
+        sim.knowledge[1].beliefs[signal].energy = Some(super::super::EnergyBelief {
+            observation: super::super::Observation { confidence: 0.95, observed_turn: sim.turn },
+            intensity: 4.0,
+            retention: 0.0,
+        });
         sim.plan_rival_turn(&mut rng, 1);
         assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind, Goal::Investigate);
     }
