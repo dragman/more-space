@@ -238,6 +238,17 @@ pub struct TeamBeliefCell {
     pub cell_id: String,
     pub enemy: f64,
     pub loot: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mass: Option<MassBeliefView>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, export_to = "../www/bindings/")]
+pub struct MassBeliefView {
+    pub magnitude: f64,
+    pub confidence: f64,
+    pub observed_turn: u32,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

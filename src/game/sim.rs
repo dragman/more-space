@@ -2088,6 +2088,11 @@ impl SimState {
                             cell_id: cell.id.to_string(),
                             enemy: belief.enemy,
                             loot: belief.loot,
+                            mass: belief.mass.as_ref().map(|contact| MassBeliefView {
+                                magnitude: contact.magnitude,
+                                confidence: contact.observation.confidence,
+                                observed_turn: contact.observation.observed_turn,
+                            }),
                         }
                     })
                     .collect(),
