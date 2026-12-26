@@ -5,7 +5,7 @@ const source=fs.readFileSync(new URL("../www/combat-playback.ts",import.meta.url
 const compile=s=>ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const url=s=>"data:text/javascript;base64,"+Buffer.from(s).toString("base64");
 const playbackUrl=url(compile(source));
-const {combatPositions,buildCombatPlan,combatTargetState,SHOT_TRAVEL_MS,RAILGUN_TRAVEL_MS,COMBAT_TAIL_MS}=await import(playbackUrl);
+const {combatPositions,buildCombatPlan,combatTargetState,overlapCombatPlayback,SHOT_TRAVEL_MS,RAILGUN_TRAVEL_MS,COMBAT_TAIL_MS}=await import(playbackUrl);
 const cell=(q,r)=>({id:q+","+r,q,r});
 const own=cell(0,0),moved=cell(1,0),enemy=cell(2,0),unknown=cell(8,0),unknown2=cell(9,0);
 const units=[
@@ -114,3 +114,19 @@ try {
  if(previousWindow===undefined)delete globalThis.window;else globalThis.window=previousWindow;
 }
 console.log("Combat playback: movement endpoints, hits, misses, destruction, hidden contacts, health, effects and duration verified");
+
+// Discover every generated weapon variant, so additions automatically enter this regression.
+const weaponSource=fs.readFileSync(new URL("../www/bindings/WeaponType.ts",import.meta.url),"utf8");
+const weapons=[...weaponSource.split("export type WeaponType =")[1].matchAll(/"([^"]+)"/g)].map(m=>m[1]);
+assert.ok(weapons.length>0);
+for(const weapon of weapons){
+ const base=buildCombatPlan([fire(1,2,moved,enemy,weapon,true,4)],atCombat,new Set([enemy.id]));
+ const overlap=overlapCombatPlayback(base,500,new Set([1,2]));
+ assert.ok(overlap.shots[0].start<500,weapon+" fires during movement");
+ assert.equal(overlap.shots[0].impact,base.shots[0].impact+500);
+ assert.equal(overlapCombatPlayback(base,500,new Set([1])).shots[0].start,500,"new contact must not fire early");
+ assert.equal(overlapCombatPlayback(base,0,new Set([1,2])),base);
+}
+const shared=overlapCombatPlayback(p,500,new Set([1,2]));
+assert.deepEqual(shared.shots.map(s=>s.impact),p.shots.map(s=>s.impact+500));
+assert.equal(shared.shots[2].start,p.shots[2].start+500,"hidden shooter stays hidden");
