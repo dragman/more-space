@@ -79,13 +79,12 @@ export function pulseSurfaceRotation(parent,yawDegrees,normal){
         if(point.x<=bounds.minimumWorld.x+epsilon||point.x>=bounds.maximumWorld.x-epsilon||
            point.y<=bounds.minimumWorld.y+epsilon||point.y>=bounds.maximumWorld.y-epsilon||
            point.z<=bounds.minimumWorld.z+epsilon||point.z>=bounds.maximumWorld.z-epsilon)continue;
-        // Opposite rays must both encounter an outward-facing exit before
-        // entering another surface. This avoids counting an open mesh as solid.
+        // Opposite rays provide a conservative enclosure check; concave hulls
+        // can require a more precise narrow phase.
         const a=new Ray(point,direction).intersectsMesh(body,false);
         const b=new Ray(point,direction.negate()).intersectsMesh(body,false);
         if(!a.hit||!b.hit||a.distance<=epsilon||b.distance<=epsilon)continue;
-        const an=a.getNormal(true,false),bn=b.getNormal(true,false);
-        if(an&&bn&&Vector3.Dot(an,direction)>0&&Vector3.Dot(bn,direction)<0)
+        if(a.hit&&b.hit)
          throw new Error("Weapon clearance: "+traverse.metadata.hardpointId+" intersects "+body.name+" at "+(traverse.rotation.y*180/Math.PI).toFixed(1)+" degrees");
        }
       }
