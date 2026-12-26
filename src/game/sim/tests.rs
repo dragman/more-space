@@ -1629,3 +1629,37 @@ fn epic_loot_override_preserves_credits_and_guarantees_upgrades() {
     sim.epic_loot_override();
     assert_eq!(sim.loot.iter().filter(|n| n.module.is_some()).count(), 2);
 }
+
+#[test]
+fn every_fitted_weapon_requires_live_faction_detection() {
+    for kind in [equipment::ModuleKind::StockWeapon, equipment::ModuleKind::ImprovedWeapon] {
+        let mut sim = make_test_state();
+        arm_test_scout(&mut sim.units[0], HexHeading::East);
+        for (_, module) in &mut sim.units[0].fitted_modules {
+            if module.kind == equipment::ModuleKind::StockWeapon { module.kind = kind; }
+        }
+        sim.units[0].stats.scan_range = 0;
+        sim.units[1].pos = CubeCoord::new(1,-1,0);
+        sim.units[1].hp = 1000;
+        let mut scout = sim.units[0].clone();
+        scout.id = 3;
+        scout.fitted_modules.clear();
+        scout.stats.scan_range = 3;
+        scout.hp = 0;
+        sim.units.push(scout);
+        let mut rng = ChaCha8Rng::seed_from_u64(42);
+        let mut events = Vec::new();
+        sim.resolve_combat(&mut rng, &mut events);
+        assert!(events.is_empty(), "hidden targets must not be acquired: {:?}", kind);
+        assert_eq!(sim.units[1].hp, 1000);
+        sim.units[2].hp = 16;
+        sim.resolve_combat(&mut rng, &mut events);
+        assert!(events.iter().any(|e| matches!(e, SimEvent::Attack { attacker_id: 1, target_id: 2, .. })), "shared detection enables firing: {:?}", kind);
+        sim.units[2].hp = 0;
+        events.clear();
+        let hp = sim.units[1].hp;
+        sim.resolve_combat(&mut rng, &mut events);
+        assert!(events.is_empty(), "destroyed scout must not provide detection");
+        assert_eq!(sim.units[1].hp, hp);
+    }
+}
