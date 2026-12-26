@@ -59,8 +59,9 @@ export class CombatEffects {
             const f=clamp((time-s.start)/(s.impact-s.start)),after=time-s.impact;
             if(a&&after<0){
                 if(s.weapon==="railgun"){
-                    this.circle(a,16*(1-f)+2,"#fff1bd",(1-f)*.9);
-                    this.circle(a,5+f*24,"#ffce85",(1-f)*.65,true);
+                    this.circle(a,22*(1-f)+2,"#a98aff",(1-f)*.35);
+                    this.circle(a,10*(1-f)+2,"#ffffff",(1-f)*.95);
+                    this.circle(a,5+f*30,"#c9b4ff",(1-f)*.8,true);
                 }else this.circle(a,5*(1-f)+1,"#a8fbff",(1-f)*.85);
                 if(b){
                     // A visible miss passes beside the hull, never terminates
@@ -74,16 +75,24 @@ export class CombatEffects {
                         this.line(tail,head,"#60eaff",3,alpha);
                         this.line(tail,head,"#e3ffff",1,alpha);
                     }else{
-                        const head=blend(a,end,f),tail=blend(a,end,Math.max(0,f-.3));
-                        this.line(tail,head,"#ffb25a",8,.24);
-                        this.line(tail,head,"#ffce85",3,.91);
-                        this.circle(head,2.8,"#fff8dc",1);
+                        const flight=clamp((time-s.start)/55);
+                        const head=blend(a,end,flight),tail=blend(a,end,Math.max(0,flight-.85));
+                        const alpha=Math.max(.15,1-f*.7);
+                        this.line(tail,head,"#8055ff",14,alpha*.22);
+                        this.line(tail,head,"#bbaaff",5,alpha*.85);
+                        this.line(tail,head,"#ffffff",1.8,alpha);
+                        this.circle(head,3.5,"#ffffff",alpha);
                     }
                 }
             }
             if(b&&s.hit&&after>=0&&after<=(s.destroyed?540:300)){
                 if(s.destroyed||s.weapon==="railgun"){
                     this.burst(b,clamp(after/(s.destroyed?540:300)),i,true);
+                    if(s.weapon==="railgun"){
+                        const t=clamp(after/300);
+                        this.circle(b,8+58*t,"#c9b4ff",(1-t)*.8,true);
+                        this.circle(b,13*(1-t),"#ffffff",(1-t)*.9);
+                    }
                     if(s.destroyed)this.circle(b,30+after*.10,"#ffb36b",Math.max(0,1-after/540)*.8,true);
                 }else{
                     const t=clamp(after/300);
