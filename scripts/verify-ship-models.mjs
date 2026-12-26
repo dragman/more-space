@@ -202,13 +202,27 @@ for (const [name, ship] of Object.entries(manifest.ships)) {
 
  // Load generated components with the actual Babylon glTF loader, not a
  // second hand-written conversion. NullEngine checks geometry and materials.
-const {weaponMountYaw,pulseSurfaceRotation,mountWeapon}=await import("../www/weapon-mount-yaw.mjs");
-const {NullEngine,Scene,LoadAssetContainerAsync,Vector3,TransformNode}=await import("@babylonjs/core");
+const {weaponMountYaw,pulseSurfaceRotation,mountWeapon,assertWeaponClearance}=await import("../www/weapon-mount-yaw.mjs");
+const {NullEngine,Scene,LoadAssetContainerAsync,Vector3,TransformNode,MeshBuilder}=await import("@babylonjs/core");
 await import("@babylonjs/loaders/glTF/index.js");
 const {KHR_materials_variants}=await import("@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants.js");
 const engine=new NullEngine();
 const scene=new Scene(engine);
 try {
+ // Positive and negative clearance fixtures: a barrel above a hull is
+ // valid, while a barrel penetrating the hull must fail verification.
+ {
+  const body=MeshBuilder.CreateBox("clearance-hull",{size:2},scene);
+  const barrel=MeshBuilder.CreateBox("clearance-barrel",{size:.4},scene);
+  const pivot=new TransformNode("clearance-pivot",scene);
+  pivot.metadata={hardpointId:"fixture",weaponTraverse:Math.PI/6};
+  barrel.parent=pivot;
+  pivot.position.y=2;
+  assert.doesNotThrow(()=>assertWeaponClearance(pivot,[barrel],[body]));
+  pivot.position.y=0;
+  assert.throws(()=>assertWeaponClearance(pivot,[barrel],[body]),/Weapon clearance/);
+  pivot.dispose();body.dispose();
+ }
  // Exercise the production mount transform without another scene or browser.
  for(const normal of [[0,1,0],[1,0,0],[-1,0,0]]){
   for(const spec of [
