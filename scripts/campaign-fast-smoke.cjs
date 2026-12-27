@@ -256,7 +256,7 @@ async function waitTurn(page,turn) {
    await page.goto(base+`/campaign-3d.html?seed=${fixture.seed}&test=1&lite=1&testCapitalPose=1&testTargetCell=${fixture.target}`);
    await page.locator("#allInBtn").waitFor();
    assert.equal(await page.locator('input[data-ship-id]').count(),0);
-   assert.match(await page.locator("#campaignContent").innerText(),/Credits: 200 CR/);
+   assert.match(await page.locator("#campaignContent").innerText(),/◈ 200 CR/);
    assert.equal(await page.locator("#deployBtn").isDisabled(),true);
    page.once("dialog",d=>d.dismiss());
    await page.locator("#allInBtn").click();
@@ -375,7 +375,8 @@ async function waitTurn(page,turn) {
    await page.locator("#campaignPanel").waitFor({state:"visible"});
    assert.match(await page.locator("#campaignPanel h1").textContent(),/Expedition 1 settled/);
    await page.locator("#returnHangarBtn").click();
-   assert.match(await page.locator("#campaignContent").innerText(),/Expeditions: 1/);
+   assert.equal(await page.locator(".hangar-account").getAttribute("aria-label"),"Credits: 200 CR");
+   assert.equal(await page.locator(".campaign-header").isVisible(),false);
    assert.equal(await page.locator('input[data-ship-id="1"]').isEnabled(),true);
    assert.deepEqual(errors,[]);
    await page.close();

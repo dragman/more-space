@@ -134,7 +134,7 @@ export class CampaignUI {
             this.message.textContent="Your capital ship was lost. There is no base to return to.";
             this.content.append(button("Start new campaign",()=>this.start()));return;
         }
-        this.message.textContent="Progress is held in memory until you leave or reload.";
+        this.message.textContent="";
         const capital=s.fleet.find(x=>x.id===s.capital_ship_id)!;
         const escorts=s.fleet.filter(x=>x.id!==s.capital_ship_id);
         this.selected=new Set([...this.selected].filter(id=>escorts.some(x=>x.id===id)));
@@ -142,7 +142,7 @@ export class CampaignUI {
         this.fittingShipId=inspected.id;
         const capitalValue=this.value(capital);
         const risk=escorts.filter(x=>this.selected.has(x.id)).reduce((n,x)=>n+this.value(x),0);
-        const account=element("p",`Credits: ${s.credits} CR · Asset value: ${s.asset_value} CR · Expeditions: ${s.expeditions}`);
+        const account=element("p",`◈ ${s.credits} CR`);account.setAttribute("aria-label",`Credits: ${s.credits} CR`);
         account.className="hangar-account";this.content.append(account);
         const bridge=element("section");bridge.className="capital-bridge";
         const viewport=element("div");viewport.className="capital-viewport";
@@ -164,11 +164,12 @@ export class CampaignUI {
         caption.append(button("Reset view",()=>this.inspection?.reset(),!this.inspection));
         viewport.append(caption);
         const details=element("div");details.className="capital-controls";
-        details.append(element("h2",inspected.id===capital.id?"Your mobile base":equipmentName(inspected.archetype)+" #"+inspected.id));
+        const contextual=element("div");contextual.className="ship-context-controls";
+
         const health=element("progress");health.max=this.maxHp(inspected);health.value=inspected.hp;health.setAttribute("aria-label","Hull condition");
-        details.append(element("p",`Hull ${inspected.hp}/${this.maxHp(inspected)} · ${this.value(inspected)} CR`),health);
+        contextual.append(health);
         const cost=(this.maxHp(inspected)-inspected.hp)*this.hulls.repair_per_hp;
-        details.append(button(`Repair inspected hull (${cost} CR)`,()=>this.safely(()=>{unwrap(campaign_repair(inspected.id));this.hangar();}),cost===0||cost>s.credits));
+        const repair=button(`⚒ ${cost} CR`,()=>this.safely(()=>{unwrap(campaign_repair(inspected.id));this.hangar();}),cost===0||cost>s.credits);repair.setAttribute("aria-label",`Repair inspected hull (${cost} CR)`);contextual.append(repair);
 
         const deploy=button("Launch expedition",()=>this.deploy(false),!this.selected.size);deploy.id="deployBtn";
         const allIn=button("All in · Deploy capital ship",()=>this.deploy(true));allIn.id="allInBtn";allIn.className="all-in";
@@ -176,20 +177,14 @@ export class CampaignUI {
             allIn,element("p",`Capital ship + ${this.selected.size} escorts · ${capitalValue+risk} CR in deployed hulls and fittings. Loss of capital ship ends campaign.`));
         bridge.append(viewport,details);this.content.append(bridge);
         const selector=fleetSelector(s.fleet.map(ship=>({id:ship.id,name:equipmentName(ship.archetype)+" #"+ship.id,archetype:ship.archetype,hp:ship.hp,maxHp:this.maxHp(ship),focused:inspected.id===ship.id,selected:ship.id===capital.id?undefined:this.selected.has(ship.id)})),id=>{this.fittingShipId=id;this.hangar();},(id,checked)=>{if(checked)this.selected.add(id);else this.selected.delete(id);this.hangar();});
-        this.content.append(element("h2","Docked escort fleet"));
-        for(const ship of escorts){
-            const card=element("div");card.className="fleet-card";
-            const repair=(this.maxHp(ship)-ship.hp)*this.hulls.repair_per_hp;
-            card.append(element("strong",equipmentName(ship.archetype)+" #"+ship.id));
-            const group=element("select");group.dataset.formationShip=String(ship.id);group.setAttribute("aria-label","Formation for "+ship.archetype+" #"+ship.id);
+        if(inspected.id!==capital.id){
+            const group=element("select");group.dataset.formationShip=String(inspected.id);group.setAttribute("aria-label","Formation for "+inspected.archetype+" #"+inspected.id);
             for(let i=1;i<=this.hulls.max_fleet;i++){const option=element("option","Formation "+i);option.value=String(i);group.append(option);}
-            group.value=String(s.formation_groups[ship.id]??1);
-            group.onchange=()=>this.safely(()=>{unwrap(campaign_set_loadout_group(ship.id,Number(group.value)));});
-            const advanced=element("details");advanced.append(element("summary","Formation"),group);card.append(advanced);
-            card.append(button(`Repair (${repair} CR)`,()=>this.safely(()=>{unwrap(campaign_repair(ship.id));this.hangar();}),repair===0||repair>s.credits));
-            this.content.append(card);
+            group.value=String(s.formation_groups[inspected.id]??1);
+            group.onchange=()=>this.safely(()=>{unwrap(campaign_set_loadout_group(inspected.id,Number(group.value)));});
+            contextual.append(group);
         }
-        if(!escorts.length)this.content.append(element("p","No escorts docked. Buy a replacement or deploy the capital ship alone."));
+        viewport.append(contextual);
         const actions=element("div");actions.className="actions";
         for(const h of this.hulls.hulls.filter(h=>h.purchasable))actions.append(button(`Buy ${h.archetype} (${h.price} CR)`,()=>this.safely(()=>{const id=unwrap<number>(campaign_buy(h.archetype));this.selected.add(id);this.hangar();}),s.credits<h.price||s.fleet.length>=this.hulls.max_fleet));
         this.content.append(actions);
@@ -257,7 +252,7 @@ export class CampaignUI {
         this.fittingShipId=ship?.id;
         const update=(message:string,action:()=>void)=>this.safely(()=>{
             action();this.hangar();
-            this.message.textContent=message+" · Campaign progress is held in memory.";
+            this.message.textContent=message;
         });
         const moduleText=(module:Module)=>{
             const def=definition(this.catalogue,module.kind);
