@@ -1112,6 +1112,9 @@ function resetMapPointers(){
 }
 canvas.style.userSelect="none";
 canvas.addEventListener("dragstart",e=>e.preventDefault(),{signal});
+ const gameRoot=canvas.closest("#app")??canvas.parentElement;
+ const nativeInput=(target:EventTarget|null)=>target instanceof Element&&!!target.closest("input,textarea,select,[contenteditable]:not([contenteditable=false]),dialog");
+ for(const event of ["selectstart","dragstart"])gameRoot?.addEventListener(event,e=>{if(!nativeInput(e.target))e.preventDefault();},{signal});
 canvas.addEventListener("lostpointercapture",e=>cancelMapPointer(e.pointerId),{signal});
 window.addEventListener("pointercancel",e=>cancelMapPointer(e.pointerId),{capture:true,signal});
 window.addEventListener("pointerup",e=>{
@@ -1206,17 +1209,17 @@ window.addEventListener("keydown",e=>{
   }
   return;
  }
- if(document.activeElement!==canvas)return;
+ if(nativeInput(document.activeElement)||gameRoot?.closest("[hidden]"))return;
+ if(key==="tab"&&!e.shiftKey&&element("modeBtn")){e.preventDefault();if(!playback&&!e.repeat)button("modeBtn").click();return;}
+ if(key===" "){e.preventDefault();if(!playback&&!e.repeat&&tactical&&!button("endTurn").disabled)button("endTurn").click();return;}
  if(key==="h"&&!e.repeat&&hasSelectionOrders()){e.preventDefault();cancelSelectionOrders();return;}
  if(movementKeys.has(key)){e.preventDefault();cameraKeys.add(key);return;}
  if(playback)return;
- if(key==="tab"&&!e.shiftKey&&element("modeBtn")){e.preventDefault();if(!e.repeat)button("modeBtn").click();return;}
- if(key===" "){e.preventDefault();if(!e.repeat&&tactical&&!button("endTurn").disabled)button("endTurn").click();return;}
  if(e.repeat)return;
  if(key==="f"){e.preventDefault();focusSelection();}
 },{signal});
 function tickKeyboardCamera(){
- if(!cameraKeys.size||document.activeElement!==canvas||document.querySelector("dialog[open]"))return;
+ if(!cameraKeys.size||nativeInput(document.activeElement)||gameRoot?.closest("[hidden]")||document.querySelector("dialog[open]"))return;
  const dt=Math.min(.05,engine.getDeltaTime()/1000);
  const x=Number(cameraKeys.has("d"))-Number(cameraKeys.has("a"));
  const z=Number(cameraKeys.has("w"))-Number(cameraKeys.has("s"));
