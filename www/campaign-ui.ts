@@ -163,6 +163,11 @@ export class CampaignUI {
         caption.append(element("strong",inspected.id===capital.id?"Capital ship · #"+capital.id:equipmentName(inspected.archetype)+" · #"+inspected.id));
         caption.append(button("Reset view",()=>this.inspection?.reset(),!this.inspection));
         viewport.append(caption);
+        const rosterIndex=s.fleet.findIndex(ship=>ship.id===inspected.id);
+        for(const [direction,label,glyph] of [[-1,"Previous ship","‹"],[1,"Next ship","›"]] as const){
+            const arrow=button(glyph,()=>{this.fittingShipId=s.fleet[(rosterIndex+direction+s.fleet.length)%s.fleet.length].id;this.hangar();},s.fleet.length<2);
+            arrow.className="roster-arrow "+(direction<0?"roster-prev":"roster-next");arrow.setAttribute("aria-label",label);arrow.title=label;viewport.append(arrow);
+        }
         const details=element("div");details.className="capital-controls";
         const contextual=element("div");contextual.className="ship-context-controls";
 
@@ -229,7 +234,7 @@ export class CampaignUI {
         const fitted=ship.modules[id];
         if(fitted){
             const remove=tile(fitted,()=>update(()=>{unwrap(campaign_unfit(ship.id,id));}),"Remove "+equipmentName(fitted.kind));
-            remove.append(element("span","−"));panel.append(remove);
+            remove.className+=" context-remove";remove.append(element("span","Remove"));panel.append(remove);
         }else{
             const compatible=state.stash.filter(m=>definition(this.catalogue,m.kind)?.slot===point.slot);
             const grid=element("div");grid.className="context-module-grid";
