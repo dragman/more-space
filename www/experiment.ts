@@ -459,19 +459,25 @@ function updateOrders(){
  if(chosen!==undefined)canvas.dataset.order=chosen;else delete canvas.dataset.order;
  button("endTurn").disabled=playback!==null||!friendly().length||(!campaign&&queued.length===0)||Boolean(campaign?.deployment?.ready);
  disable("holdBtn",!hasSelectionOrders());
+ if(campaign&&element("holdBtn"))button("holdBtn").hidden=!hasSelectionOrders();
  disable("multiSelect",!!playback);
  disable("abandonBtn",!!playback);
  if(campaign){
   const touched=extractionGroupZone(selectedUnits(),zones);
   const pending=extractionOrders.find(o=>groupKey(o.unit_ids)===groupKey(selectedIds));
-  disable("chargeBtn",!!playback||touched===undefined);
+  const charging=selectedIds.some(id=>chargeState(id)?.zone_id!=null||extractionOrders.some(o=>o.start&&o.unit_ids.includes(id)));
+  const chargeAction=pending?pending.start:!charging;
+  const chargeLabel=pending?(pending.start?"Undo charge order":"Undo cancel order"):charging?"Cancel charge":"Charge drive";
+  const charge=button("chargeBtn");
+  charge.hidden=!pending&&!charging&&touched===undefined;
+  charge.disabled=!!playback;
+  charge.dataset.start=String(chargeAction);
+  charge.dataset.cancel=String(!!pending||charging);
+  charge.setAttribute("aria-label",chargeLabel);charge.title=chargeLabel;
   const ready=new Set(log.loot.filter(l=>!l.claimed&&l.progress>=l.required&&friendly().some(u=>distance(u.pos,l.pos)<=1)).map(l=>l.container_id)).size;
   disable("lootBtn",!!playback||!friendly().length);
   setText("lootBtn",ready?"Loot ready · "+ready:lootOrders.some(o=>selectedIds.includes(o.unit_id))?"Opening salvage":"Cargo / loot");
   element("lootBtn")?.classList.toggle("loot-ready",ready>0);
-  disable("cancelChargeBtn",!!playback||!selectedIds.some(id=>chargeState(id)?.zone_id!=null||extractionOrders.some(o=>o.start&&o.unit_ids.includes(id))));
-  setText("chargeBtn",pending?.start?"Undo charge order":"Charge drive");
-  setText("cancelChargeBtn",pending&&!pending.start?"Undo cancel order":"Cancel charge");
   canvas.dataset.extractionOrders=JSON.stringify(extractionOrders);
  }
  renderFleet();
@@ -760,8 +766,7 @@ function queueExtraction(start:boolean){
  }
  updateOrders();
 }
-if(element("chargeBtn"))button("chargeBtn").onclick=()=>queueExtraction(true);
-if(element("cancelChargeBtn"))button("cancelChargeBtn").onclick=()=>queueExtraction(false);
+if(element("chargeBtn"))button("chargeBtn").onclick=()=>queueExtraction(button("chargeBtn").dataset.start==="true");
 // Opening is a tactical order. Revealed inventory is manipulated directly in
 // the planning phase, using the same authoritative action API for pointer and keyboard.
 const lootDialog=element("lootDialog") as HTMLDialogElement|null;
@@ -1750,7 +1755,7 @@ window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
  setCombatLogOpen(false);combatLogEntries?.replaceChildren();
  clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();rotationHandle.remove();rotationAnchors.forEach(b=>b.remove());activityHud?.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
- for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","chargeBtn","cancelChargeBtn","combatLogBtn","closeCombatLog","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
+ for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","chargeBtn","combatLogBtn","closeCombatLog","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
 async function boot(){
