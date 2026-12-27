@@ -310,7 +310,7 @@ export class CampaignUI {
             }
             card.append(actions);
             stash.append(card);
-            const manualCard=element("div");manualCard.className="fitting-stash-item";
+            const manualCard=element("div");manualCard.className="fitting-stash-item";manualCard.dataset.manualModule=String(module.id);
             manualCard.append(moduleText(module),manualActions);manualStash.append(manualCard);
         }
         manual.append(manualStash);
