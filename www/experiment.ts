@@ -197,7 +197,8 @@ function updateMode(){
  button("modeBtn").dataset.resumeReady=String(tactical&&!engaged&&!ready&&!playback);
  button("modeBtn").title=engaged?"Move beyond hostile tactical range before resuming exploration":tactical?"Resume exploration (Tab)":"Tactical mode (Tab)";
  if(engaged&&!modeReason){modeReason="Hostiles within tactical range";setText("modeReason",modeReason);}
- setText("endTurn",tactical?"End turn":busy?"Pause":"Wait 1 turn");
+ button("endTurn").hidden=!tactical;
+ setText("endTurn","End turn");
  disable("endTurn",ready||(tactical&&!!playback));
  clearAuto();
  if(!tactical&&workPending()&&!playback&&!ready&&!document.hidden&&!lootDialog?.open)
@@ -1400,7 +1401,7 @@ function tickPlayback(now:number){
 }
 let command=1n;
 button("endTurn").onclick=()=>{
- if(campaign&&!tactical&&(playback||workPending())){setTactical("Travel paused");return;}
+ if(campaign&&!tactical)return;
  advanceTurn();
 };
 function advanceTurn(){
