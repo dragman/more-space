@@ -1,0 +1,4 @@
+/* Prevent document gestures from interrupting game input. */
+body{user-select:none;-webkit-user-select:none}
+img,a{-webkit-user-drag:none}
+:is(input,textarea,select,[contenteditable]:not([contenteditable=false]),dialog,dialog *){user-select:auto;-webkit-user-select:auto}
