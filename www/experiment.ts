@@ -274,6 +274,28 @@ const rotationAnchors=rotationHeadings.map(heading=>{
  const b=rotationButton("Face "+heading.replaceAll("_"," "),"•");
  b.onclick=()=>{issueArrivalHeading(heading);rotationOpen=false;};return b;
 });
+function projectActionPoint(point:Vector3){
+ const rect=canvas.getBoundingClientRect(),rw=engine.getRenderWidth(),rh=engine.getRenderHeight();
+ if(!rect.width||!rect.height||!rw||!rh)return;
+ if(Vector3.Dot(point.subtract(cam.position),cam.getForwardRay().direction)<=0)return;
+ const p=Vector3.Project(point,Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));
+ if(p.z<0||p.z>1)return;
+ return {x:rect.left+p.x*rect.width/rw,y:rect.top+p.y*rect.height/rh,rect};
+}
+function projectDriveAction(){
+ const charge=element("chargeBtn");if(!charge)return;
+ charge.hidden=true;
+ if(charge.dataset.available!=="true"||playback)return;
+ const roots=selectedIds.map(id=>units.get(id)).filter((root):root is TransformNode=>!!root&&root.isEnabled());
+ if(!roots.length)return;
+ const points=roots.map(root=>projectActionPoint(root.getAbsolutePosition()));
+ if(points.some(p=>!p))return;
+ const projected=points.filter((p):p is NonNullable<typeof p>=>!!p);
+ const x=projected.reduce((sum,p)=>sum+p.x,0)/projected.length,y=Math.min(...projected.map(p=>p.y))-52;
+ const rect=projected[0].rect;
+ if(x<rect.left+22||x>rect.right-22||y<rect.top+22||y>rect.bottom-22)return;
+ charge.style.left=x+"px";charge.style.top=y+"px";charge.hidden=false;
+}
 function projectRotationHandle(){
  const queued=groupOrders.get(selectedIds),anchor=selectedAnchor();
  const pivot=queued?.targets[0]??anchor?.id;
@@ -307,10 +329,9 @@ function projectRotationHandle(){
  rotationHandle.style.opacity=String(opacity);
  const place=(b:HTMLButtonElement,h:HexHeading)=>{
   const yaw=headingYaw(h),point=centre.add(new Vector3(Math.sin(yaw)*radius,0,Math.cos(yaw)*radius));
-  const p=Vector3.Project(point,Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));
-  const x=p.x*rect.width/rw,y=p.y*rect.height/rh;
-  if(p.z<0||p.z>1||x<18||y<18||x>rect.width-18||y>rect.height-18)return;
-  b.style.left=(rect.left+x)+"px";b.style.top=(rect.top+y)+"px";b.hidden=false;
+  const p=projectActionPoint(point);if(!p)return;
+  if(p.x<rect.left+18||p.y<rect.top+18||p.x>rect.right-18||p.y>rect.bottom-18)return;
+  b.style.left=p.x+"px";b.style.top=p.y+"px";b.hidden=false;
  };
  if(!rotationOpen){place(rotationHandle,heading);return;}
  rotationAnchors.forEach((b,i)=>{b.disabled=!valid[i];b.style.opacity=String(opacity*(valid[i]?1:.35));b.textContent=rotationHeadings[i]===heading?"↻":"•";place(b,rotationHeadings[i]);});
@@ -469,7 +490,8 @@ function updateOrders(){
   const chargeAction=pending?pending.start:!charging;
   const chargeLabel=pending?(pending.start?"Undo charge order":"Undo cancel order"):charging?"Cancel charge":"Charge drive";
   const charge=button("chargeBtn");
-  charge.hidden=!pending&&!charging&&touched===undefined;
+  charge.dataset.available=String(!!pending||charging||touched!==undefined);
+  if(charge.dataset.available!=="true")charge.hidden=true;
   charge.disabled=!!playback;
   charge.dataset.start=String(chargeAction);
   charge.dataset.cancel=String(!!pending||charging);
@@ -1632,7 +1654,7 @@ engine.runRenderLoop(()=>{
  const engineLoad=engineWeight?engineShips.reduce((sum,s,i)=>sum+(movingIds.has(s.id)?engineWeights[i]:0),0)/engineWeight:0;
  const enginePan=engineWeight?engineShips.reduce((sum,s,i)=>{const v=s.root.position;return sum+engineWeights[i]*audioPan(worldToAxial(v));},0)/engineWeight:0;
  audio.updateEngines(Math.min(1,engineWeight),engineLoad,enginePan);
- updateEdgeIndicator();projectActivities();projectRotationHandle();
+ updateEdgeIndicator();projectActivities();projectRotationHandle();projectDriveAction();
  if(playback&&!playback.reconciled&&playback.combat.shots.length&&(playback.combatStart!==undefined||(!reducedMotion&&playback.combat.shots.some(s=>performance.now()-playback!.start>=s.start)))){
   const p=playback,rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),viewport=cam.viewport.toGlobal(rw,rh),matrix=Matrix.Identity(),transform=scene.getTransformMatrix();
   try{
@@ -1754,6 +1776,7 @@ engine.runRenderLoop(()=>{
 window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
  setCombatLogOpen(false);combatLogEntries?.replaceChildren();
+ if(element("chargeBtn"))button("chargeBtn").hidden=true;
  clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();rotationHandle.remove();rotationAnchors.forEach(b=>b.remove());activityHud?.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
  for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","chargeBtn","combatLogBtn","closeCombatLog","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
