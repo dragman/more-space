@@ -220,7 +220,7 @@ const movementOverlay=new MovementOverlay(scene,world,HEX_SIZE);
 const tacticalOverlay=new TacticalGridOverlay(scene,world,HEX_SIZE);
 const activityHud=campaign?new ActivityHud(canvas.parentElement!):undefined;
 const combatEffects=new CombatEffects(canvas.parentElement!);
-const audio=new ExpeditionAudio(element("overview")!.parentElement!);
+const audio=new ExpeditionAudio();
 const audioPan=(cell:{q:number;r:number})=>{const rw=engine.getRenderWidth(),rh=engine.getRenderHeight();if(!rw||!rh)return 0;const p=Vector3.Project(world(cell,.55),Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));return p.z<0||p.z>1?0:Math.max(-1,Math.min(1,p.x/rw*2-1));};
 document.addEventListener("visibilitychange",()=>{if(document.hidden)audio.stop();},{signal});
 const plannedActivities=()=>campaign?unitActivities(log,lootOrders,extractionOrders):[];
@@ -508,7 +508,7 @@ function updateOrders(){
  updateMode();
 }
 function selectionStatus(){
- const anchor=selectedAnchor(),members=selectedUnits();if(!anchor||!members.length){status.textContent="Select a friendly ship or formation";return;}
+ const anchor=selectedAnchor(),members=selectedUnits();if(!anchor||!members.length){status.textContent="";return;}
  const id=currentQueue()?.[0], target=id===undefined?undefined:byId.get(id);
  const speed=Math.min(...members.map(u=>u.movement_range));
  const used=members.reduce((sum,u)=>sum+u.inventory_used,0),capacity=members.reduce((sum,u)=>sum+u.inventory_slots,0);
@@ -1284,7 +1284,7 @@ if(combatLogPanel){
  button("combatLogBtn").onclick=()=>setCombatLogOpen(combatLogPanel.hidden);
  button("closeCombatLog").onclick=()=>{setCombatLogOpen(false);button("combatLogBtn").focus();};
 }
-button("overview").onclick=()=>{cam.target.set(0,0,0);cam.radius=campaign?maxZoom:100;};
+if(element("overview"))button("overview").onclick=()=>{cam.target.set(0,0,0);cam.radius=campaign?maxZoom:100;};
 
 function setResolvedTrails(p:Playback){
  const trails=collectMovementTrails(p.resolved.events??[],p.previousUnits,p.beforeVisible,p.afterVisible);
