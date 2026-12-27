@@ -528,7 +528,7 @@ function renderFleet(){
    const detail=document.createElement("p");detail.className="fleet-selection-status";detail.textContent=tile.name+" · "+tile.status;fleetList.append(detail);
   }
  }
-}}
+}
 const combatLogPanel=element("combatLogPanel");
 const combatLogEntries=element("combatLogEntries");
 function setCombatLogOpen(open:boolean){
