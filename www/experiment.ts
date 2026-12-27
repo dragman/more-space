@@ -269,7 +269,7 @@ function rotationButton(label:string,glyph:string){
  document.body.append(b);return b;
 }
 const rotationHandle=rotationButton("Choose arrival heading","↻");
-rotationHandle.onclick=()=>{rotationOpen=!rotationOpen;};
+rotationHandle.onclick=()=>{if(tactical)rotationOpen=!rotationOpen;};
 const rotationAnchors=rotationHeadings.map(heading=>{
  const b=rotationButton("Face "+heading.replaceAll("_"," "),"•");
  b.onclick=()=>{issueArrivalHeading(heading);rotationOpen=false;};return b;
@@ -283,7 +283,7 @@ function projectRotationHandle(){
  const context=groupKey(selectedIds)+":"+pivot;
  if(context!==rotationContext){rotationContext=context;rotationOpen=false;}
  rotationHandle.hidden=true;for(const b of rotationAnchors)b.hidden=true;
- if(!campaign||playback||!cell||!heading||!response||!visible.has(cell.id)){rotationOpen=false;return;}
+ if(!campaign||!tactical||playback||!cell||!heading||!response||!visible.has(cell.id)){rotationOpen=false;return;}
  const valid=rotationHeadings.map(h=>destinationPoseIndex(cell,h)!==undefined||(pivot===anchor?.id&&selectedUnits().every(u=>u.heading===h)));
  if(!valid.some((v,i)=>v&&rotationHeadings[i]!==heading)){rotationOpen=false;return;}
  const rect=canvas.getBoundingClientRect(),rw=engine.getRenderWidth(),rh=engine.getRenderHeight();
@@ -731,7 +731,7 @@ function issueDestination(c:Cell,heading?:HexHeading){
 }
 // Rotation changes the queued pose without changing its canonical pivot.
 function issueArrivalHeading(heading:HexHeading){
- if(!campaign||playback||!selectedIds.length)return;
+ if(!campaign||!tactical||playback||!selectedIds.length)return;
  const queued=groupOrders.get(selectedIds);
  const anchor=selectedAnchor();
  const pivot=queued?.targets[0]??anchor?.id;
