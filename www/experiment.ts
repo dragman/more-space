@@ -15,7 +15,7 @@ import { buildMovementTracks, completedRouteSteps, coverageChanges, MOVE_STEP_MS
 import type { HexHeading } from "./bindings/HexHeading";
 import type { HullDimensions } from "./bindings/HullDimensions";
 import { headingYaw } from "./ship-heading";
-import { CampaignUI } from "./campaign-ui";
+import { CampaignUI, fleetSelector } from "./campaign-ui";
 import { ShipModels } from "./ship-models";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
 import { TacticalGridOverlay } from "./tactical-grid-overlay";
@@ -507,25 +507,28 @@ function renderFleet(){
   heading.setAttribute("aria-pressed",String(selectedFormation()?.id===formation.id));heading.disabled=!!playback;
   heading.onclick=()=>{clearDrill();selectMembers(formation.unit_ids);if(matchMedia("(pointer:coarse)").matches)setFleetOpen(false);};
   fleetList.append(heading);
-  for(const u of own.filter(u=>formation.unit_ids.includes(u.id))){
-  const ship=d!.ships.find(x=>x.unit_id===u.id)!;
-  const row=document.createElement("button");row.className="fleet-row";row.dataset.shipId=String(ship.ship_id);row.dataset.unitId=String(u.id);row.disabled=!!playback;
-  row.setAttribute("aria-pressed",String(selectedIds.includes(u.id)));
-  const head=document.createElement("span");head.className="fleet-row-head";head.textContent=(ship.ship_id===campaign?.deployment?.capital_ship_id?"Capital ship":u.archetype)+" #"+ship.ship_id+" · "+(groupOrders.forUnit(u.id)?.targets.length?"Moving ("+groupOrders.forUnit(u.id)!.targets.length+")":"Idle");
-  const bar=document.createElement("span");bar.className="hull-track";const fill=document.createElement("span");fill.className="hull-fill";const ratio=Math.max(0,Math.min(1,u.hp/ship.max_hp));fill.style.width=ratio*100+"%";fill.style.background=ratio<.33?"#f26363":ratio<.66?"#f4c97a":"#81eca2";bar.append(fill);
-  const detail=document.createElement("span");detail.className="fleet-row-detail";detail.textContent="Hull "+u.hp+"/"+ship.max_hp+" · Cargo "+u.inventory_used+"/"+u.inventory_slots;
-  const cargo=document.createElement("span");cargo.className="fleet-row-detail";cargo.textContent=ship.cash_cargo+" CR · "+ship.modules.length+" modules unsecured";
-  const drive=document.createElement("span");drive.className="fleet-row-detail";const charge=chargeState(u.id);
-  const queuedCharge=extractionOrders.find(o=>o.unit_ids.includes(u.id));
-  drive.textContent=queuedCharge?(queuedCharge.start?"Extraction ordered":"Cancel ordered"):charge?.zone_id!=null?
+  const members=own.filter(u=>formation.unit_ids.includes(u.id));
+  const tiles=members.map(u=>{
+   const ship=d!.ships.find(x=>x.unit_id===u.id)!;
+   const charge=chargeState(u.id),queuedCharge=extractionOrders.find(o=>o.unit_ids.includes(u.id));
+   const drive=queuedCharge?(queuedCharge.start?"Extraction ordered":"Cancel ordered"):charge?.zone_id!=null?
     "Drive "+charge.progress+"/"+charge.required+(charge.progress>=charge.required?" · Ready, awaiting formation":" · "+(charge.required-charge.progress)+" turns"):
     charge?.progress?"Residual charge "+charge.progress:"Drive idle"+(charge?" · "+charge.required+" turns":"");
-  const loot=lootOrders.find(o=>o.unit_id===u.id);
-  if(loot)head.textContent=u.archetype+" #"+ship.ship_id+" · Opening salvage";
-  else if(log.loot.some(l=>!l.claimed&&l.progress>=l.required&&distance(u.pos,l.pos)<=1))head.textContent=u.archetype+" #"+ship.ship_id+" · Loot ready";
-  row.append(head,bar,detail,cargo,drive);row.onclick=()=>{if(multiSelect)toggleMember(u.id);else {activateShip(u.id,true);if(matchMedia("(pointer:coarse)").matches)setFleetOpen(false);}};fleetList.append(row);
- }}
-}
+   const activity=lootOrders.some(o=>o.unit_id===u.id)?"Opening salvage":log.loot.some(l=>!l.claimed&&l.progress>=l.required&&distance(u.pos,l.pos)<=1)?"Loot ready":groupOrders.forUnit(u.id)?.targets.length?"Moving ("+groupOrders.forUnit(u.id)!.targets.length+")":"Idle";
+   const capital=ship.ship_id===d!.capital_ship_id;
+   const name=(capital?"Capital ship":u.archetype)+" #"+ship.ship_id;
+   const status=activity+" · Hull "+u.hp+"/"+ship.max_hp+" · Cargo "+u.inventory_used+"/"+u.inventory_slots+" · "+ship.cash_cargo+" CR · "+ship.modules.length+" modules unsecured · "+drive;
+   return {id:ship.ship_id,unitId:u.id,name,archetype:capital?"capital":u.archetype,hp:u.hp,maxHp:ship.max_hp,focused:selectedIds.includes(u.id),disabled:!!playback,status};
+  });
+  fleetList.append(fleetSelector(tiles,id=>{
+   const unit=tiles.find(t=>t.id===id)!.unitId;
+   if(multiSelect)toggleMember(unit);else {activateShip(unit,true);if(matchMedia("(pointer:coarse)").matches)setFleetOpen(false);}
+  },()=>{}));
+  for(const tile of tiles.filter(t=>t.focused)){
+   const detail=document.createElement("p");detail.className="fleet-selection-status";detail.textContent=tile.name+" · "+tile.status;fleetList.append(detail);
+  }
+ }
+}}
 const combatLogPanel=element("combatLogPanel");
 const combatLogEntries=element("combatLogEntries");
 function setCombatLogOpen(open:boolean){
