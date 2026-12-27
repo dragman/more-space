@@ -129,8 +129,12 @@ export class CapitalInspection {
         this.models=new ShipModels(this.scene);
         this.resizeObserver=new ResizeObserver(()=>{if(!this.disposed)this.engine.resize();});
         this.resizeObserver.observe(this.canvas);
-        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){if(!this.departing){this.advanceCamera();this.updateHighlights();this.updateWeaponEnvelope();}this.scene.render();if(!this.departing){this.updateMarkers();this.onZoom(this.camera.radius);}}});
+        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){if(!this.departing){this.advanceCamera();this.updateHighlights();this.updateWeaponEnvelope();}this.scene.render();if(!this.departing){this.updateMarkers();this.onZoom(this.normalisedZoom());}}});
         void this.models.load().then(()=>{if(!this.disposed){this.show(this.archetype,this.loadout,true);this.renderEscorts();this.updateModelMarker();}});
+    }
+    private normalisedZoom(){
+        const near=this.camera.lowerRadiusLimit!,far=this.camera.upperRadiusLimit!;
+        return Math.max(0,Math.min(1,Math.log(this.camera.radius/near)/Math.log(far/near)));
     }
     show(archetype:string,loadout?:VisualLoadout,force=false) {
         const key=JSON.stringify(loadout);

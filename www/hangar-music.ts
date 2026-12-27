@@ -6,16 +6,16 @@ export class HangarMusic {
  private detail?:BiquadFilterNode;
  private space?:GainNode;
  private zoom=0;
- updateCamera(radius:number){
-  const z=Math.max(0,Math.min(1,Math.log(Math.max(7,radius)/7)/Math.log(42/7)));
+ updateCamera(zoom:number){
+  const z=Math.max(0,Math.min(1,zoom));
   if(Math.abs(z-this.zoom)<.005)return;
   this.zoom=z;this.applyMix();
  }
  private applyMix(){
   if(!this.context||!this.detail||!this.space)return;
   const t=this.context.currentTime;
-  this.detail.frequency.setTargetAtTime(850*Math.pow(16000/850,this.zoom),t,.13);
-  this.space.gain.setTargetAtTime(.04+.96*this.zoom,t,.13);
+  this.detail.frequency.setTargetAtTime(350*Math.pow(16000/350,this.zoom),t,.13);
+  this.space.gain.setTargetAtTime(.015+.985*this.zoom,t,.13);
  }
  private timer?:ReturnType<typeof setInterval>;
  private next=0;
@@ -116,7 +116,7 @@ export class HangarMusic {
   o.type="sawtooth";o.frequency.value=hz;
   f.type="lowpass";f.Q.value=1.2;
   f.frequency.setValueAtTime(780,t);f.frequency.exponentialRampToValueAtTime(150,t+.11);
-  o.connect(f);this.voice(o,f,t,.12,level,.004,"rhythm");
+  o.connect(f);this.voice(o,f,t,.12,level,.004,"detail");
  }
  private percussion(t:number,duration:number,hz:number,level:number,type:BiquadFilterType){
   const c=this.context!,s=c.createBufferSource(),f=c.createBiquadFilter();
