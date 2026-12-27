@@ -1821,7 +1821,7 @@ async function boot(){
    document.getElementById("campaignPanel")!.hidden=false;
    campaign.start();
   };
-  if(campaignOptions().instrumentation){enter();}
+  if(parseCampaignOptions(new URLSearchParams(location.search)).instrumentation){enter();}
   else{
    const start=button("startGame");
    document.getElementById("startStatus")!.textContent="";
