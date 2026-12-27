@@ -110,6 +110,7 @@ try{
  assert.ok(picker("weapon-negative-x"));
  assert.ok(picker("weapon-positive-x"));
  assert.equal(picker("engine-negative-x"),undefined);
+ ui.selectHardpoint("storage");
  assert.ok(stash());
  assert.ok(find(stash(),n=>n.textContent==="Epic"),"recovered epic rarity label");
  const repairCost=moduleRepairCost(module,catalogue),credits=state().credits;
