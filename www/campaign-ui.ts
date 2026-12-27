@@ -28,18 +28,19 @@ function element<K extends keyof HTMLElementTagNameMap>(tag:K, text?:string):HTM
 function button(text:string, action:()=>void, disabled=false):HTMLButtonElement {
     const b=element("button",text); b.disabled=disabled; b.addEventListener("click",action); return b;
 }
-export type FleetTile={id:number;name:string;archetype:string;hp:number;maxHp:number;focused:boolean;selected?:boolean};
+export type FleetTile={id:number;name:string;archetype:string;hp:number;maxHp:number;focused:boolean;selected?:boolean;unitId?:number;disabled?:boolean;status?:string};
 export function fleetSelector(ships:readonly FleetTile[],focus:(id:number)=>void,select:(id:number,checked:boolean)=>void):HTMLElement {
     const strip=element("section");strip.className="fleet-selector";strip.setAttribute("aria-label","Fleet");
     for(const ship of ships){
         const tile=element("div");tile.className="fleet-tile";
-        const inspect=button("",()=>focus(ship.id));inspect.dataset.inspectShip=String(ship.id);
-        inspect.setAttribute("aria-label","Inspect "+ship.name);inspect.setAttribute("aria-pressed",String(ship.focused));inspect.title=ship.name;
+        const inspect=button("",()=>focus(ship.id),ship.disabled);inspect.dataset.inspectShip=String(ship.id);
+        if(ship.unitId!==undefined){inspect.dataset.unitId=String(ship.unitId);inspect.dataset.shipId=String(ship.id);}
+        inspect.setAttribute("aria-label","Inspect "+ship.name);inspect.setAttribute("aria-pressed",String(ship.focused));inspect.title=ship.status?ship.name+" · "+ship.status:ship.name;
         const asset=ship.archetype==="dreadnought"?"dreadnaught":ship.archetype;
         if(asset==="scout"||asset==="dreadnaught"){
             const img=element("img");img.alt="";img.src=`${import.meta.env?.BASE_URL ?? "./"}assets/inventory/${asset}.png`;inspect.append(img);
         }else inspect.append(element("span","◇"));
-        inspect.append(element("small","#"+ship.id));
+        inspect.append(element("small",ship.archetype==="capital"?"Capital ship #"+ship.id:"#"+ship.id));
         const health=element("progress");health.max=ship.maxHp;health.value=ship.hp;health.setAttribute("aria-label",ship.name+" hull condition");inspect.append(health);
         tile.append(inspect);
         if(ship.selected!==undefined){
