@@ -299,6 +299,11 @@ export function playbackContactVisible(contact:PlaybackUnit, observers:readonly 
     return observers.some(u=>u.team_id===0&&u.hp>0&&(campaign?withinSensorRange(target,position(u),u.visible_radius):travelDistance(target,position(u))<=u.visible_radius));
 }
 
+// Completion depends only on tracks currently observable by the renderer.
+export function observableMovementDuration(tracks:readonly MovementTrack[], visible:(id:number)=>boolean, stepMs=MOVE_STEP_MS):number {
+    return movementDuration(tracks.filter(t=>visible(t.unitId)),stepMs);
+}
+
 // Flight stays on the navigation plane. Roll comes from the curve itself.
 export type ShipMotionPose=PlaybackPose & {height:number;pitch:number;roll:number};
 export function sampleShipMotion(track:MovementTrack,elapsedMs:number,stepMs=MOVE_STEP_MS,cruising=false):ShipMotionPose {

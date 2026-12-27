@@ -11,7 +11,7 @@ import { createPreviewEnvironment } from "./preview-environment";
 import { describeCanonicalEnvironment, describeEnvironment, EnvironmentDescriptor, EnvironmentKind, Universe } from "./environment-descriptor";
 import { MovementOverlay } from "./movement-overlay";
 import { collectMovementTrails } from "./movement-trails";
-import { buildMovementTracks, completedRouteSteps, coverageChanges, MOVE_STEP_MS, COVERAGE_FADE_MS, movementDuration, playbackContactVisible, sampleShipMotion, MovementStep, MovementTrack } from "./movement-playback";
+import { buildMovementTracks, completedRouteSteps, coverageChanges, MOVE_STEP_MS, COVERAGE_FADE_MS, movementDuration, observableMovementDuration, playbackContactVisible, sampleShipMotion, MovementStep, MovementTrack } from "./movement-playback";
 import type { HexHeading } from "./bindings/HexHeading";
 import type { HullDimensions } from "./bindings/HullDimensions";
 import { headingYaw } from "./ship-heading";
@@ -1403,7 +1403,7 @@ function tickPlayback(now:number){
      if(members.length){offset.y=0;tacticalOverlay.movePerception(offset.scale(1/members.length));}
      for(const planned of plannedRoutes)movementOverlay.consumeRouteSteps(planned.unitIds[0],completedRouteSteps(planned,p.tracks,elapsed,stepMs));
     }
-    if(elapsed<p.duration){if(!reducedMotion)updateWeaponTraverse(p.combat,elapsed,true);return;}
+    if(elapsed<observableMovementDuration(p.tracks,id=>units.get(id)?.isEnabled()===true,stepMs)){if(!reducedMotion)updateWeaponTraverse(p.combat,elapsed,true);return;}
    if(p.combat.shots.length){
     // The movement events include the final positions of ships subsequently
     // destroyed or extracted. Render the observable pre-combat state first.
@@ -1481,7 +1481,7 @@ function advanceTurn(){
   // Visibility is independent of valid movement tracks.
   const playbackContacts=previousUnits.filter(u=>u.team_id!==0&&u.hp>0
    &&(!movedIds.has(u.id)||tracks.some(t=>t.unitId===u.id)));
-  const duration=movementDuration(tracks,reducedMotion?0:MOVE_STEP_MS);
+  const duration=observableMovementDuration(tracks,id=>godView||previousUnits.some(u=>u.id===id&&(u.team_id===0||beforeVisible.has(u.pos.id))),reducedMotion?0:MOVE_STEP_MS);
   const observable=new Set(previousUnits.filter(u=>u.hp>0&&(u.team_id===0||beforeVisible.has(u.pos.id))).map(u=>u.id));
   const combat=overlapCombatPlayback(buildCombatPlan(resolved.events,combatUnits,combatVisible),duration,observable);
   canvas.dataset.combatRendered="false";
