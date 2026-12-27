@@ -529,9 +529,11 @@ function renderFleet(){
  setText("fleetOutcomes",[d?.returned.length?"Extracted: "+d.returned.map(id=>"#"+id).join(", "):"",d?.destroyed.length?"Lost: "+d.destroyed.map(id=>"#"+id).join(", "):""].filter(Boolean).join(" · "));
  for(const formation of formations()){
   const heading=document.createElement("button");heading.className="formation-heading";heading.dataset.formationId=String(formation.id);
-  heading.textContent="Formation "+formation.id+" · "+formation.unit_ids.length+" ships · "+formation.movement_range+"/turn";
+  heading.textContent="F"+formation.id+" · "+formation.movement_range+"/turn";
+  heading.title="Formation "+formation.id+" · "+formation.unit_ids.length+" ships · "+formation.movement_range+"/turn";
   const charging=formation.unit_ids.map(chargeState).filter(s=>s?.zone_id!=null);
-  if(charging.length)heading.textContent+=" · "+charging.length+"/"+formation.unit_ids.length+" charging"+(charging.length===formation.unit_ids.length?" · "+Math.max(...charging.map(s=>Math.max(0,s!.required-s!.progress)))+" turns":"");
+  if(charging.length)heading.title+=" · "+charging.length+"/"+formation.unit_ids.length+" charging"+(charging.length===formation.unit_ids.length?" · "+Math.max(...charging.map(s=>Math.max(0,s!.required-s!.progress)))+" turns":"");
+  heading.setAttribute("aria-label",heading.title);
   heading.setAttribute("aria-pressed",String(selectedFormation()?.id===formation.id));heading.disabled=!!playback;
   heading.onclick=()=>{clearDrill();selectMembers(formation.unit_ids);};
   const group=document.createElement("section");group.className="expedition-formation";group.append(heading);fleetList.append(group);
@@ -553,7 +555,10 @@ function renderFleet(){
    if(multiSelect)toggleMember(unit);else {activateShip(unit,true);}
   },()=>{}));
   for(const tile of tiles.filter(t=>t.focused)){
-   const detail=document.createElement("p");detail.className="fleet-selection-status";detail.textContent=tile.name+" · "+tile.status;group.append(detail);
+   const detail=document.createElement("p");detail.className="fleet-selection-status";
+   const unit=members.find(u=>u.id===tile.unitId)!;
+   detail.textContent="#"+tile.id+" · ▣ "+unit.inventory_used+"/"+unit.inventory_slots;
+   detail.title=tile.status;group.append(detail);
   }
  }
 }
