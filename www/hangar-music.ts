@@ -60,6 +60,13 @@ export class HangarMusic {
  private beat(t:number,step:number){
   const s=step%16,bar=Math.floor(step/16);
   if(s%4===0)this.kick(t);
+  if(s===0)this.clap(t,.18);
+  if(s===15&&bar%2===0)this.clap(t,.10);
+  // Descending A minor / B-flat major arpeggios over the A pedal.
+  const notes=bar%4===3?[77,74,70,65]:[76,72,69,64];
+  const hz=440*Math.pow(2,(notes[s%4]-69)/12);
+  this.arp(t,hz,.085,0);
+  this.arp(t+this.interval*3,hz,.023,s%2?.65:-.65);
   if(s===4||s===12)this.percussion(t,.16,1800,.22,"bandpass");
   if(s%2===0)this.percussion(t,s%4===2?.085:.035,7800,s%4===2?.095:.045,"highpass");
   if(s===15&&bar%4===3)this.percussion(t,.05,6500,.07,"highpass");
@@ -94,6 +101,18 @@ export class HangarMusic {
   const c=this.context!,s=c.createBufferSource(),f=c.createBiquadFilter();
   s.buffer=this.noise!;f.type=type;f.frequency.value=hz;
   s.connect(f);this.voice(s,f,t,duration,level);
+ }
+ private clap(t:number,level:number){
+  for(let i=0;i<3;i++)this.percussion(t+i*.012,i===2?.12:.025,2400,level*(i===2?1:.65),"bandpass");
+ }
+ private arp(t:number,hz:number,level:number,pan:number){
+  const c=this.context!,o=c.createOscillator(),f=c.createBiquadFilter(),p=c.createStereoPanner();
+  o.type="square";o.frequency.value=hz;
+  f.type="lowpass";f.Q.value=.8;
+  f.frequency.setValueAtTime(2200,t);f.frequency.exponentialRampToValueAtTime(650,t+.09);
+  p.pan.value=pan;o.connect(f);f.connect(p);
+  this.voice(o,p,t,.115,level,.006);
+  o.addEventListener("ended",()=>f.disconnect(),{once:true});
  }
  private stopClock(){
   if(this.timer!==undefined){clearInterval(this.timer);this.timer=undefined;}
