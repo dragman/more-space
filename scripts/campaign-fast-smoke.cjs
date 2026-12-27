@@ -315,19 +315,22 @@ async function waitTurn(page,turn) {
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
    await page.locator("#unitList .fleet-tile button").first().tap();
    await page.locator("#lootBtn").tap();
+   assert.equal(await page.locator("#lootList").isVisible(),false);
+   await page.locator("#closeLoot").tap();
+   await page.locator("#salvageBtn").tap();
    const opening=page.locator(`[data-container-id="${item.container_id}"] button`).filter({hasText:/Open with.*scout/i});
    await opening.tap();
    await page.locator("#holdBtn").tap();
    assert.equal(await canvas.getAttribute("data-turn"),"0");
    assert.equal(await page.locator("#holdBtn").isDisabled(),true);
    assert.equal(await page.locator("#holdBtn").isVisible(),false);
-   await page.locator("#lootBtn").tap();
+   await page.locator("#salvageBtn").tap();
    await opening.tap();
    for(let turn=1;turn<=item.required;turn++){
     await page.locator("#endTurn").tap();
     await waitTurn(page,turn);
    }
-   if(!await page.locator("#lootDialog").isVisible())await page.locator("#lootBtn").tap();
+   if(!await page.locator("#lootDialog").isVisible())await page.locator("#salvageBtn").tap();
    await page.locator("#lootDialog").waitFor({state:"visible"});
    const source=page.locator(`[data-source="loot:${item.id}"]`);
    const dread=page.locator('[data-cargo-unit="2"][data-cell="0"]');
