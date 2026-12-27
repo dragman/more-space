@@ -156,7 +156,7 @@ export class CampaignUI {
                 const shipId=id??this.state().capital_ship_id;
                 if(this.fittingShipId===shipId)return;
                 this.fittingShipId=shipId;this.hangar();
-            },id=>this.selectHardpoint(id),radius=>this.hangarMusic.updateCamera(radius));
+            },id=>this.selectHardpoint(id),zoom=>this.hangarMusic.updateCamera(zoom));
             viewport.append(this.inspection.canvas,this.inspection.markers);
             this.inspection.show("capital",capital.modules);
             this.inspection.showFleet(escorts);
