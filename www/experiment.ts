@@ -282,8 +282,8 @@ function projectActionPoint(point:Vector3){
  if(p.z<0||p.z>1)return;
  return {x:rect.left+p.x*rect.width/rw,y:rect.top+p.y*rect.height/rh,rect};
 }
-function projectDriveAction(){
- const charge=element("chargeBtn");if(!charge)return;
+function projectFormationAction(id:string,offset:number){
+ const charge=element(id);if(!charge)return;
  charge.hidden=true;
  if(charge.dataset.available!=="true"||playback)return;
  const roots=selectedIds.map(id=>units.get(id)).filter((root):root is TransformNode=>!!root&&root.isEnabled());
@@ -291,7 +291,7 @@ function projectDriveAction(){
  const points=roots.map(root=>projectActionPoint(root.getAbsolutePosition()));
  if(points.some(p=>!p))return;
  const projected=points.filter((p):p is NonNullable<typeof p>=>!!p);
- const x=projected.reduce((sum,p)=>sum+p.x,0)/projected.length,y=Math.min(...projected.map(p=>p.y))-52;
+ const x=projected.reduce((sum,p)=>sum+p.x,0)/projected.length+offset,y=Math.min(...projected.map(p=>p.y))-52;
  const rect=projected[0].rect;
  if(x<rect.left+22||x>rect.right-22||y<rect.top+22||y>rect.bottom-22)return;
  charge.style.left=x+"px";charge.style.top=y+"px";charge.hidden=false;
@@ -496,10 +496,11 @@ function updateOrders(){
   charge.dataset.start=String(chargeAction);
   charge.dataset.cancel=String(!!pending||charging);
   charge.setAttribute("aria-label",chargeLabel);charge.title=chargeLabel;
-  const ready=new Set(log.loot.filter(l=>!l.claimed&&l.progress>=l.required&&friendly().some(u=>distance(u.pos,l.pos)<=1)).map(l=>l.container_id)).size;
   disable("lootBtn",!!playback||!friendly().length);
-  setText("lootBtn",ready?"Loot ready · "+ready:lootOrders.some(o=>selectedIds.includes(o.unit_id))?"Opening salvage":"Cargo / loot");
-  element("lootBtn")?.classList.toggle("loot-ready",ready>0);
+  const salvage=button("salvageBtn");
+  salvage.dataset.available=String(log.loot.some(l=>!l.claimed&&selectedUnits().some(u=>distance(u.pos,l.pos)<=1)));
+  salvage.disabled=!!playback;
+  if(salvage.dataset.available!=="true")salvage.hidden=true;
   canvas.dataset.extractionOrders=JSON.stringify(extractionOrders);
  }
  renderFleet();
@@ -860,7 +861,7 @@ function progressLootApproaches(allowDialog:boolean){
  }
  return ready;
 }
-function openLootPanel(focusCell?:string,preferredUnit?:number){
+function openLootPanel(focusCell?:string,preferredUnit?:number,cargoOnly=false){
  if(!campaign||playback||!lootDialog||!friendly().length)return;
  const primary=friendly().find(u=>u.id===preferredUnit)??focusedCargoShip(focusCell);
  const grid=element("cargoGrid")!,nearbyGrid=element("nearbyCargo")!,list=element("lootList")!,info=element("lootInfo")!,jettison=element("cargoActions")!;
@@ -887,7 +888,7 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
    const detail=document.createElement("span");detail.className="cargo-quantity";detail.textContent=item.module?item.module.integrity+"%":String(item.value);button.append(detail);
  };
  const itemId=(source:CargoSource)=>source.kind==="loot"?source.item.id:source.item.loot_id;
- const accessible=()=>log.loot.filter(l=>!l.claimed&&friendly().some(u=>distance(u.pos,l.pos)<=1));
+ const accessible=()=>cargoOnly?[]:log.loot.filter(l=>!l.claimed&&friendly().some(u=>distance(u.pos,l.pos)<=1));
  const allowed=(source:CargoSource,target:HTMLElement):CargoAction|undefined=>{
    const id=itemId(source);
    if(target.dataset.jettison!==undefined)return source.kind==="cargo"?{type:"move",unit_id:source.unitId,loot_id:id,cell:null}:undefined;
@@ -1015,7 +1016,8 @@ function openLootPanel(focusCell?:string,preferredUnit?:number){
  const render=()=>{
    const current=friendly().find(u=>u.id===primary.id)??friendly()[0];
    if(!current)return;
-   element("lootTitle")!.textContent="Cargo / salvage";
+   element("lootTitle")!.textContent=cargoOnly?"Cargo":"Cargo / salvage";
+   list.parentElement!.hidden=cargoOnly;
    element("primaryCargoTitle")!.textContent=label(current)+" · "+current.inventory_used+"/"+current.inventory_slots;
    renderHold(current,grid);nearbyGrid.replaceChildren();
    const items=accessible();
@@ -1062,7 +1064,8 @@ function focusedCargoShip(cellId?:string):Unit{
  const cell=cellId===undefined?undefined:byId.get(cellId);
  return (cell&&friendly().find(u=>distance(u.pos,cell)<=1))||selectedUnits()[0]||friendly()[0];
 }
-if(element("lootBtn"))button("lootBtn").onclick=()=>openLootPanel();
+if(element("lootBtn"))button("lootBtn").onclick=()=>openLootPanel(undefined,undefined,true);
+if(element("salvageBtn"))button("salvageBtn").onclick=()=>openLootPanel();
 if(element("closeLoot"))button("closeLoot").onclick=()=>lootDialog?.close();
 lootDialog?.addEventListener("close",updateMode,{signal});
 document.addEventListener("visibilitychange",updateMode,{signal});
@@ -1654,7 +1657,7 @@ engine.runRenderLoop(()=>{
  const engineLoad=engineWeight?engineShips.reduce((sum,s,i)=>sum+(movingIds.has(s.id)?engineWeights[i]:0),0)/engineWeight:0;
  const enginePan=engineWeight?engineShips.reduce((sum,s,i)=>{const v=s.root.position;return sum+engineWeights[i]*audioPan(worldToAxial(v));},0)/engineWeight:0;
  audio.updateEngines(Math.min(1,engineWeight),engineLoad,enginePan);
- updateEdgeIndicator();projectActivities();projectRotationHandle();projectDriveAction();
+ updateEdgeIndicator();projectActivities();projectRotationHandle();projectFormationAction("chargeBtn",0);projectFormationAction("salvageBtn",element("chargeBtn")?.hidden===false?50:0);
  if(playback&&!playback.reconciled&&playback.combat.shots.length&&(playback.combatStart!==undefined||(!reducedMotion&&playback.combat.shots.some(s=>performance.now()-playback!.start>=s.start)))){
   const p=playback,rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),viewport=cam.viewport.toGlobal(rw,rh),matrix=Matrix.Identity(),transform=scene.getTransformMatrix();
   try{
@@ -1776,9 +1779,9 @@ engine.runRenderLoop(()=>{
 window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
  setCombatLogOpen(false);combatLogEntries?.replaceChildren();
- if(element("chargeBtn"))button("chargeBtn").hidden=true;
+ for(const id of ["chargeBtn","salvageBtn"])if(element(id))button(id).hidden=true;
  clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();rotationHandle.remove();rotationAnchors.forEach(b=>b.remove());activityHud?.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
- for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","chargeBtn","combatLogBtn","closeCombatLog","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
+ for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","chargeBtn","salvageBtn","combatLogBtn","closeCombatLog","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
 async function boot(){
