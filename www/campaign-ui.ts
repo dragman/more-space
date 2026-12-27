@@ -190,9 +190,23 @@ export class CampaignUI {
             contextual.append(group);
         }
         viewport.append(contextual);
-        const actions=element("div");actions.className="actions";
-        for(const h of this.hulls.hulls.filter(h=>h.purchasable))actions.append(button(`Buy ${h.archetype} (${h.price} CR)`,()=>this.safely(()=>{const id=unwrap<number>(campaign_buy(h.archetype));this.selected.add(id);this.hangar();}),s.credits<h.price||s.fleet.length>=this.hulls.max_fleet));
-        this.content.append(actions);
+        const buy=button("♢+",()=>{
+            const existing=this.content.querySelector(".context-purchase");
+            if(existing){existing.remove();return;}
+            this.content.querySelector(".context-fitting")?.remove();this.inspection?.clearMountSelection();
+            const panel=element("section");panel.className="context-fitting context-purchase";panel.setAttribute("aria-label","Purchase ship");
+            const header=element("div");header.className="context-fitting-header";
+            const close=button("×",()=>panel.remove());close.setAttribute("aria-label","Close ship purchasing");
+            header.append(element("strong","Purchase ship"),close);panel.append(header);
+            const grid=element("div");grid.className="context-module-grid";
+            for(const h of this.hulls.hulls.filter(h=>h.purchasable)){
+                const tile=button("",()=>this.safely(()=>{const id=unwrap<number>(campaign_buy(h.archetype));this.selected.add(id);this.fittingShipId=id;this.hangar();}),s.credits<h.price||s.fleet.length>=this.hulls.max_fleet);
+                tile.className="context-module";tile.setAttribute("aria-label",`Buy ${h.archetype} (${h.price} CR)`);
+                const icon=element("img");icon.alt="";icon.src=`${import.meta.env?.BASE_URL ?? "./"}assets/inventory/${h.archetype==="dreadnought"?"dreadnaught":h.archetype}.png`;
+                tile.append(icon,element("span",equipmentName(h.archetype)),element("small",h.price+" CR"));grid.append(tile);
+            }
+            panel.append(grid);this.content.append(panel);
+        });buy.className="ship-purchase-trigger";buy.setAttribute("aria-label","Buy ship");buy.title="Buy ship";viewport.append(buy);
         this.renderFitting(s);
         // Keep the existing controls and selectors, but give the scene priority.
         const drawer=element("details");drawer.className="hangar-drawer";
