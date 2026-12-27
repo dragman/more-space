@@ -28,6 +28,28 @@ function element<K extends keyof HTMLElementTagNameMap>(tag:K, text?:string):HTM
 function button(text:string, action:()=>void, disabled=false):HTMLButtonElement {
     const b=element("button",text); b.disabled=disabled; b.addEventListener("click",action); return b;
 }
+export type FleetTile={id:number;name:string;archetype:string;hp:number;maxHp:number;focused:boolean;selected?:boolean};
+export function fleetSelector(ships:readonly FleetTile[],focus:(id:number)=>void,select:(id:number,checked:boolean)=>void):HTMLElement {
+    const strip=element("section");strip.className="fleet-selector";strip.setAttribute("aria-label","Fleet");
+    for(const ship of ships){
+        const tile=element("div");tile.className="fleet-tile";
+        const inspect=button("",()=>focus(ship.id));inspect.dataset.inspectShip=String(ship.id);
+        inspect.setAttribute("aria-label","Inspect "+ship.name);inspect.setAttribute("aria-pressed",String(ship.focused));inspect.title=ship.name;
+        const asset=ship.archetype==="dreadnought"?"dreadnaught":ship.archetype;
+        if(asset==="scout"||asset==="dreadnaught"){
+            const img=element("img");img.alt="";img.src=`${import.meta.env?.BASE_URL ?? "./"}assets/inventory/${asset}.png`;inspect.append(img);
+        }else inspect.append(element("span","◇"));
+        inspect.append(element("small","#"+ship.id));
+        const health=element("progress");health.max=ship.maxHp;health.value=ship.hp;health.setAttribute("aria-label",ship.name+" hull condition");inspect.append(health);
+        tile.append(inspect);
+        if(ship.selected!==undefined){
+            const check=element("input");check.type="checkbox";check.checked=ship.selected;check.dataset.shipId=String(ship.id);
+            check.setAttribute("aria-label","Select "+ship.name);check.addEventListener("change",()=>select(ship.id,check.checked));tile.append(check);
+        }
+        strip.append(tile);
+    }
+    return strip;
+}
 export class CampaignUI {
     private panel=document.getElementById("campaignPanel")!;
     private content=document.getElementById("campaignContent")!;
@@ -146,22 +168,18 @@ export class CampaignUI {
         details.append(element("p",`Hull ${inspected.hp}/${this.maxHp(inspected)} · ${this.value(inspected)} CR`),health);
         const cost=(this.maxHp(inspected)-inspected.hp)*this.hulls.repair_per_hp;
         details.append(button(`Repair inspected hull (${cost} CR)`,()=>this.safely(()=>{unwrap(campaign_repair(inspected.id));this.hangar();}),cost===0||cost>s.credits));
-        if(inspected.id!==capital.id)details.append(button("Inspect capital ship",()=>{this.fittingShipId=capital.id;this.hangar();}));
+
         const deploy=button("Launch expedition",()=>this.deploy(false),!this.selected.size);deploy.id="deployBtn";
         const allIn=button("All in · Deploy capital ship",()=>this.deploy(true));allIn.id="allInBtn";allIn.className="all-in";
         details.append(element("h2","Deployment"),deploy,element("p",`${this.selected.size} escorts · ${risk} CR at risk. Capital ship stays safe.`),
             allIn,element("p",`Capital ship + ${this.selected.size} escorts · ${capitalValue+risk} CR in deployed hulls and fittings. Loss of capital ship ends campaign.`));
         bridge.append(viewport,details);this.content.append(bridge);
+        const selector=fleetSelector(s.fleet.map(ship=>({id:ship.id,name:equipmentName(ship.archetype)+" #"+ship.id,archetype:ship.archetype,hp:ship.hp,maxHp:this.maxHp(ship),focused:inspected.id===ship.id,selected:ship.id===capital.id?undefined:this.selected.has(ship.id)})),id=>{this.fittingShipId=id;this.hangar();},(id,checked)=>{if(checked)this.selected.add(id);else this.selected.delete(id);this.hangar();});
         this.content.append(element("h2","Docked escort fleet"));
         for(const ship of escorts){
             const card=element("div");card.className="fleet-card";
-            const label=element("label");const check=element("input");check.type="checkbox";check.checked=this.selected.has(ship.id);check.dataset.shipId=String(ship.id);
-            check.addEventListener("change",()=>{if(check.checked)this.selected.add(ship.id);else this.selected.delete(ship.id);this.hangar();});
-            label.append(check,document.createTextNode(` ${equipmentName(ship.archetype)} #${ship.id} · Hull ${ship.hp}/${this.maxHp(ship)} · ${this.value(ship)} CR`));
             const repair=(this.maxHp(ship)-ship.hp)*this.hulls.repair_per_hp;
-            card.append(label);
-            const inspect=button("Inspect",()=>{this.fittingShipId=ship.id;this.hangar();});
-            inspect.dataset.inspectShip=String(ship.id);inspect.setAttribute("aria-label","Inspect "+equipmentName(ship.archetype)+" #"+ship.id);inspect.setAttribute("aria-pressed",String(inspected.id===ship.id));card.append(inspect);
+            card.append(element("strong",equipmentName(ship.archetype)+" #"+ship.id));
             const group=element("select");group.dataset.formationShip=String(ship.id);group.setAttribute("aria-label","Formation for "+ship.archetype+" #"+ship.id);
             for(let i=1;i<=this.hulls.max_fleet;i++){const option=element("option","Formation "+i);option.value=String(i);group.append(option);}
             group.value=String(s.formation_groups[ship.id]??1);
@@ -188,7 +206,7 @@ export class CampaignUI {
             if(child!==account&&child!==bridge)drawerBody.append(child);
         }
         drawer.append(drawerBody);
-        this.content.append(toolbar,drawer);
+        this.content.append(toolbar,selector,drawer);
     }
     private selectHardpoint(id:string):void {
         if(this.launching)return;
