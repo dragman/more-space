@@ -103,7 +103,7 @@ a{color:var(--accent)}
 .fitting-rarity{font-size:11px;font-weight:650;letter-spacing:.06em;text-transform:uppercase}
 
 
-.context-fitting{position:fixed;z-index:3;right:12px;bottom:76px;width:min(340px,calc(100vw - 24px));max-height:45vh;overflow:auto;box-sizing:border-box;padding:12px;background:var(--instrument);border:1px solid #69c6e8;border-radius:1px;pointer-events:auto}
+.context-fitting{position:fixed;z-index:3;right:12px;bottom:76px;width:min(340px,calc(100vw - 24px));max-height:45vh;overflow:auto;box-sizing:border-box;padding:12px;pointer-events:auto}
 .context-fitting-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 .context-fitting-header button{min-width:44px;min-height:44px}
 .context-module-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -115,8 +115,13 @@ a{color:var(--accent)}
 #unitList .fleet-selector{max-width:100%;align-self:stretch}
 #unitList .fleet-tile button small{font-size:10px;line-height:11px}
 
-.combat-log-panel{flex:0 0 250px;min-height:0;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:1px;padding:10px}
+.combat-log-panel{flex:0 0 250px;min-height:0;overflow:auto;padding:10px}
 
-@media(max-width:850px){.combat-log-panel{position:absolute;right:0;top:0;bottom:0;width:min(240px,40vw);z-index:4;box-shadow:-8px 0 24px #0008}}
+@media(max-width:850px){.combat-log-panel{position:absolute;right:0;top:0;bottom:0;width:min(240px,40vw);z-index:4}}
 
 @media(max-width:550px){.combat-log-panel{width:min(280px,85vw)}}
+
+/* Shared instrument surfaces and header rails. */
+.context-fitting,.combat-log-panel,.loot-dialog{background:var(--instrument);border:1px solid var(--line);border-top:2px solid var(--accent);border-radius:1px;box-shadow:none}
+.context-fitting-header,.fleet-heading,.loot-header{border-bottom:1px solid var(--line);padding-bottom:6px}
+.context-fitting-header h2,.context-fitting-header h3,.loot-header h2,.panel-tabs button{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text)}

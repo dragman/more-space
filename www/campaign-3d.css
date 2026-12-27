@@ -15,8 +15,8 @@
 .formation-heading{display:block;width:100%;text-align:left;font-size:12px;color:#b8d6e7;margin-top:6px}
 .formation-selection-box{position:fixed;z-index:6;pointer-events:none;border:1px solid #b5efff;background:#72d3ff22}
 
-.loot-dialog{width:min(620px,94vw);max-height:85dvh;overflow:auto;color:var(--text);background:#111e2d;border:1px solid #45627a;border-radius:1px;padding:16px}
-.loot-dialog::backdrop{background:#030810b5}.loot-header{display:flex;align-items:center;justify-content:space-between;gap:12px}.loot-header h2{margin:0;font-size:18px}
+.loot-dialog{width:min(620px,94vw);max-height:85dvh;overflow:auto;color:var(--text);padding:16px}
+.loot-dialog::backdrop{background:#030810b5}.loot-header{display:flex;align-items:center;justify-content:space-between;gap:12px}.loot-header h2{margin:0}
 .loot-dialog p{color:#b9d0e0;font-size:13px}.loot-layout{display:grid;grid-template-columns:1fr 1fr;gap:16px}.loot-layout h3{font-size:13px;color:#a9c2d5;margin:8px 0}
 .cargo-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.cargo-cell{min-height:54px;padding:8px;font-size:12px;text-transform:capitalize}.cargo-cell:disabled{opacity:.8}
 .loot-list{display:grid;gap:7px}.loot-item{text-align:left;text-transform:capitalize}.cargo-shiny{border-color:#b597ee!important;color:#d8bfff!important;background:#33254e!important}
@@ -27,8 +27,8 @@
 .cargo-cell.cargo-protected{outline:1px solid #62b9a3;outline-offset:-3px}
 
 .legend-open-loot{color:#7af4df}.loot-ready{border-color:#7af4df!important;color:#7af4df!important;background:#183c3a!important}
-.loot-dialog{width:min(780px,94vw)}.loot-container{border:1px solid #3c5268;border-radius:1px;padding:9px;display:grid;gap:6px}.loot-container h3{margin:0 0 3px}
-.loot-container-open{border-color:#4da998}.loot-container-open h3{color:#7af4df}
+.loot-dialog{width:min(780px,94vw)}.loot-container{border-top:1px solid var(--line);padding:9px;display:grid;gap:6px}.loot-container h3{margin:0 0 3px}
+.loot-container-open{border-top-color:#4da998}.loot-container-open h3{color:#7af4df}
 .cargo-draggable{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}.cargo-draggable:active{cursor:grabbing}
 .cargo-selected{outline:2px solid #8be4ff!important}.drop-valid{border-color:#70c6b3!important;background:#1d403d!important}.drop-hover{box-shadow:0 0 0 2px #a1ffe9!important}
 .cargo-drag-ghost{position:fixed;z-index:99;pointer-events:none;padding:10px 14px;border:1px solid #7af4df;border-radius:1px;background:#193740;color:#e5fffa;font-size:13px;box-shadow:0 4px 12px #0009}
@@ -168,7 +168,6 @@ body[data-native-campaign] .hangar-toolbar #allInBtn{background:#481f27;border-c
 /* Combat history shares the fleet drawer footprint; only one drawer is open. */
 body[data-native-campaign] #combatLogBtn{--hud-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='16' height='18' rx='2'/%3E%3Cpath d='M8 8h8M8 12h8M8 16h5'/%3E%3C/svg%3E")}
 body[data-native-campaign] #combatLogBtn[aria-expanded=true]{background:var(--selected);border-color:var(--accent)}
-body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:border-box}
 #combatLogEntries{list-style:none;padding:0;margin:0;font-size:13px;overflow-wrap:anywhere}
 #combatLogEntries li{padding:8px 0;border-bottom:1px solid var(--line)}
 
@@ -231,16 +230,15 @@ body[data-native-campaign] #salvageBtn,body[data-native-campaign] #chargeBtn{pos
 
 body[data-native-campaign] #salvageBtn{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2010l8%204%208-4v10H4zM4%2010l3-6%208%204-3%206M15%208l5%202%22%2F%3E%3C%2Fsvg%3E")}
 
-body[data-native-campaign] .combat-log-panel{position:absolute;z-index:4;right:max(8px,env(safe-area-inset-right));top:76px;bottom:76px;width:min(250px,85vw);background:var(--instrument);border-radius:1px;box-shadow:none}
+body[data-native-campaign] .combat-log-panel{position:absolute;z-index:4;right:max(8px,env(safe-area-inset-right));top:76px;bottom:76px;width:min(320px,85vw);box-sizing:border-box}
 
 @media(max-width:550px){body[data-native-campaign] .combat-log-panel{top:110px;bottom:76px}}
-body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:border-box}
 
 .ship-purchase-trigger[hidden]{display:none}
 
 .panel-tabs{display:flex;gap:4px;flex-wrap:wrap}
-.panel-tabs button{min-height:44px}
-.panel-tabs button[aria-pressed="true"]{border-color:var(--accent);background:var(--selected)}
+.panel-tabs button{min-height:44px;background:transparent;border-color:transparent;border-bottom:2px solid transparent}
+.panel-tabs button[aria-pressed="true"]{border-bottom-color:var(--accent);color:var(--accent);background:transparent}
 
 /* Instrument readouts use a fixed-width technical face without changing control sizing. */
 .expedition-heading #turn,.hangar-account,.command-status,.fleet-selection-status,.formation-heading{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums}
