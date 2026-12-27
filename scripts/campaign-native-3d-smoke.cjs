@@ -52,6 +52,11 @@ async function projectedTarget(page,key){
   assert.equal(await mobile.locator("#unitList .fleet-tile button").count(),2);
   await mobile.locator("#unitList .fleet-tile button").last().tap();
   assert.equal(await mobile.locator("#fleetPanel").isVisible(),true);
+  if(await mobile.locator("#scene").getAttribute("data-mode")==="exploration"){
+   assert.equal(await mobile.locator("#endTurn").isVisible(),false);
+   await mobile.locator("#modeBtn").tap();
+  }
+  assert.equal(await mobile.locator("#endTurn").isVisible(),true);
   assert.equal(await mobile.locator("#endTurn").isEnabled(),true);
   await mobile.screenshot({path:"browser-artifacts/native-3d-mobile.png"});
   assert.deepEqual(errors,[]);
