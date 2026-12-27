@@ -190,7 +190,8 @@ function updateMode(){
  element("modeIndicator")?.setAttribute("data-mode",canvas.dataset.mode);
  element("modeIndicator")?.setAttribute("data-active",String(!tactical&&busy));
  element("app")?.setAttribute("data-mode",canvas.dataset.mode);
- setText("modeBtn",tactical?"▶":"Ⅱ");
+ setText("modeBtn",tactical?"Resume exploration":"Tactical mode");
+ button("modeBtn").dataset.action=tactical?"resume":"tactical";
  button("modeBtn").setAttribute("aria-label",tactical?"Resume exploration":"Tactical mode");
  const engaged=tactical&&engagementShips(log,visible).length>0;
  disable("modeBtn",ready||!!playback||engaged);
