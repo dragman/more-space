@@ -12,7 +12,6 @@
 .selection-edge[hidden]{display:none}.selection-edge-arrow{display:block;font-size:21px;line-height:1}
 @media(max-width:550px){.map-legend{max-width:55%;gap:4px 8px}.faction-legend{gap:5px}}
 
-#multiSelect{width:100%;margin-bottom:7px;font-size:12px}
 .formation-heading{display:block;width:100%;text-align:left;font-size:12px;color:#b8d6e7;margin-top:6px}
 .formation-selection-box{position:fixed;z-index:6;pointer-events:none;border:1px solid #b5efff;background:#72d3ff22}
 .fleet-card select{background:#1c2c40;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit}
@@ -100,7 +99,6 @@ body[data-native-campaign] .combat-notice{top:76px;z-index:3;max-width:min(65%,4
 body[data-native-campaign] .hud-icon{font-size:0;padding:0;display:inline-grid;place-items:center}
 body[data-native-campaign] .hud-icon::before{content:"";width:22px;height:22px;background:currentColor;mask:var(--hud-icon) center/contain no-repeat}
 @media(max-width:550px){body[data-native-campaign] .fleet-panel{top:110px;bottom:180px}body[data-native-campaign] .combat-notice{top:110px}body[data-native-campaign] .map-zoom,body[data-native-campaign] .map-legend{bottom:185px}body[data-native-campaign] .command-bar{gap:4px}body[data-native-campaign] .expedition-heading{max-width:100%}}
-body[data-native-campaign] #fleetToggleBtn{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%2218%22%20height%3D%2218%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M14%203v18%22%2F%3E%3C%2Fsvg%3E")}
 body[data-native-campaign] #focusSelection{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%225%22%2F%3E%3Cpath%20d%3D%22M12%202v5m0%2010v5M2%2012h5m10%200h5%22%2F%3E%3C%2Fsvg%3E")}
 body[data-native-campaign] #holdBtn{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%226%22%20y%3D%226%22%20width%3D%2212%22%20height%3D%2212%22%20rx%3D%222%22%2F%3E%3C%2Fsvg%3E")}
 body[data-native-campaign] #lootBtn{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%207l9-4%209%204v10l-9%204-9-4zM3%207l9%204%209-4M12%2011v10%22%2F%3E%3C%2Fsvg%3E")}
@@ -216,3 +214,11 @@ body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:bo
 
 .deployment-exposure{flex-basis:100%;text-align:center;color:var(--muted);font-size:11px}
 .hangar-toolbar{flex-wrap:wrap}
+
+.expedition-fleet{display:flex;align-items:center;gap:6px;max-width:100%;align-self:center;pointer-events:none}
+.expedition-fleet #multiSelect{flex:0 0 44px;min-height:44px;pointer-events:auto;font-size:22px;padding:0}
+.expedition-fleet #unitList{display:flex;gap:6px;overflow-x:auto;min-width:0;pointer-events:auto;align-items:flex-start}
+.expedition-formation{flex:0 0 auto;display:flex;flex-direction:column;max-width: min(75vw,420px);background:#101a2ae6;border-radius:6px}
+.expedition-formation .formation-heading{font-size:11px;min-height:32px;padding:3px 6px}
+.expedition-formation .fleet-selection-status{max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0 4px 3px}
+.expedition-fleet .fleet-outcomes{max-width:100px;font-size:10px}

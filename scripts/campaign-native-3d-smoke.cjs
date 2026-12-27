@@ -47,12 +47,11 @@ async function projectedTarget(page,key){
   assert.equal(await mobile.locator('select[data-formation-ship="2"]').inputValue(),"2");
   await mobile.locator("#deployBtn").tap();
   await mobile.waitForFunction(()=>document.querySelector("#scene").dataset.ready==="true",null,{timeout:90000});
-  assert.equal(await mobile.locator("#fleetPanel").isVisible(),false);
+  assert.equal(await mobile.locator("#fleetPanel").isVisible(),true);
   assert.equal(await mobile.locator("#scene").getAttribute("data-formation-count"),"2");
-  await mobile.locator("#fleetToggleBtn").tap();
   assert.equal(await mobile.locator("#unitList .fleet-tile button").count(),2);
   await mobile.locator("#unitList .fleet-tile button").last().tap();
-  assert.equal(await mobile.locator("#fleetPanel").isVisible(),false);
+  assert.equal(await mobile.locator("#fleetPanel").isVisible(),true);
   assert.equal(await mobile.locator("#endTurn").isEnabled(),true);
   await mobile.screenshot({path:"browser-artifacts/native-3d-mobile.png"});
   assert.deepEqual(errors,[]);

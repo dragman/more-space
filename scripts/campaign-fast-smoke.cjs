@@ -312,7 +312,6 @@ async function waitTurn(page,turn) {
    await page.locator("#deployBtn").tap();
    const canvas=await ready(page);
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
-   await page.locator("#fleetToggleBtn").tap();
    await page.locator("#unitList .fleet-tile button").first().tap();
    await page.locator("#lootBtn").tap();
    const opening=page.locator(`[data-container-id="${item.container_id}"] button`).filter({hasText:/Open with.*scout/i});
@@ -395,7 +394,6 @@ async function waitTurn(page,turn) {
    await page.locator("#deployBtn").click();
    const canvas=await ready(page);
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").click();
-   await page.locator("#fleetToggleBtn").click();
    await page.locator("#unitList .fleet-tile button").first().click();
    const handle=await page.waitForFunction(id=>{
     const p=JSON.parse(document.querySelector("#scene").dataset.testLootTargets||"{}")[id];
