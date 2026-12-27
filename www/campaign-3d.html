@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Campaign · More Space</title>
 <link rel="stylesheet" href="./campaign.css"><link rel="stylesheet" href="./campaign-3d.css"><link rel="stylesheet" href="./game-input.css"></head>
 <body data-native-campaign="true">
+<section id="startScreen" aria-labelledby="gameTitle"><div class="start-content"><h1 id="gameTitle">More Space</h1><button id="startGame" disabled>Start</button><p id="startStatus" role="status">Loading…</p></div></section>
 <main id="app" hidden>
 <header class="expedition-header">
 <div class="expedition-heading"><h1 id="expeditionTitle">Expedition</h1><span id="modeIndicator" class="mode-indicator" role="status" data-mode="exploration"><i aria-hidden="true"></i><span id="modeLabel">Exploration</span><small id="modeReason"></small></span><span id="turn">Turn 0</span></div>
@@ -19,5 +20,5 @@
 <footer class="command-deck"><div class="command-status" id="status" role="status"></div><div id="hover" class="hover-details"></div><div class="command-bar"><button id="focusSelection" class="hud-icon" aria-label="Focus" title="Focus selected formation (F)">Focus</button><button id="holdBtn" hidden class="hud-icon" aria-label="Cancel orders" title="Cancel selected orders (Esc / H)">Cancel orders</button><button id="lootBtn" class="hud-icon" aria-label="Cargo" title="Cargo" disabled>Cargo</button><button id="salvageBtn" hidden class="hud-icon" aria-label="Nearby salvage" title="Nearby salvage">Salvage</button><button id="chargeBtn" hidden class="hud-icon" aria-label="Charge drive" title="Charge drive" disabled>Charge drive</button><button id="modeBtn" class="mode-btn hud-icon" aria-label="Tactical mode" title="Tactical mode (Tab)">Tactical mode</button><button id="endTurn" aria-label="End turn" title="End turn (Space)" hidden class="turn-btn hud-icon" disabled>End turn</button></div></footer>
 <dialog id="lootDialog" class="loot-dialog"><div class="loot-header"><h2 id="lootTitle">Cargo</h2><button id="closeLoot" title="Close cargo (Esc)" aria-label="Close cargo">Close</button></div><p id="lootInfo" role="status"></p><div class="loot-layout"><section><h3 id="primaryCargoTitle">Cargo hold</h3><div id="cargoGrid" class="cargo-grid"></div><div id="nearbyCargo"></div><div id="cargoActions" class="cargo-actions"></div></section><section><h3>Nearby salvage</h3><div id="lootList" class="loot-list"></div></section></div></dialog>
 </main>
-<section id="campaignPanel" aria-live="polite"><div class="campaign-header"><h1>Capital ship</h1></div><p id="campaignMessage">Loading campaign…</p><div id="campaignContent"></div></section>
+<section id="campaignPanel" hidden aria-live="polite"><div class="campaign-header"><h1>Capital ship</h1></div><p id="campaignMessage">Loading campaign…</p><div id="campaignContent"></div></section>
 <script type="module" src="./experiment.ts"></script></body></html>
