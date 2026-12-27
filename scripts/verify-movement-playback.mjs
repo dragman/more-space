@@ -68,15 +68,12 @@ assert.equal(playbackContactVisible(departing,[sensor],[approach],MOVE_STEP_MS,M
 // Hidden movement must not extend the presentation clock.
 const distant={...arrival,pos:cell(30,0)};
 const distantTrack={unitId:2,archetype:"dreadnaught",steps:[{...route,unit_id:2,from:distant.pos,to:cell(35,0)}]};
-const durationFor=(tracks,units,reveal=false,step=MOVE_STEP_MS)=>observableMovementDuration(tracks,units,step,true,false,reveal);
+const durationFor=(tracks,ids,step=MOVE_STEP_MS)=>observableMovementDuration(tracks,id=>ids.includes(id),step);
 assert.ok(movementDuration([distantTrack])>movementDuration([approach]));
-assert.equal(durationFor([approach,distantTrack],[sensor,distant]),movementDuration([approach]));
-assert.equal(durationFor([distantTrack],[sensor,distant]),0);
-assert.equal(durationFor([distantTrack],[sensor,distant],true),movementDuration([distantTrack]));
-assert.equal(durationFor([incoming],[sensor,arrival]),movementDuration([incoming]));
-assert.ok(durationFor([outgoing],[sensor,departing])>0);
-assert.ok(durationFor([outgoing],[sensor,departing])<movementDuration([outgoing]));
-assert.equal(durationFor([incoming],[sensor,arrival],false,0),0);
+assert.equal(durationFor([approach,distantTrack],[1]),movementDuration([approach]));
+assert.equal(durationFor([distantTrack],[]),0);
+assert.equal(durationFor([distantTrack],[2]),movementDuration([distantTrack]));
+assert.equal(durationFor([incoming],[2],0),0);
 assert.deepEqual(coverageChanges(new Set([a.id,b.id]),new Set([b.id,c.id])),{common:new Set([b.id]),leaving:new Set([a.id]),entering:new Set([c.id])});
 export function verifyMovementPlayback(previous,resolved,before,after,scout){
  const tracks=buildMovementTracks(resolved.events,previous.units,before,after);
