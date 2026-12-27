@@ -139,6 +139,9 @@ export class CapitalInspection {
             const material=new StandardMaterial("inspection-fallback",this.scene);
             material.diffuseColor=new Color3(.38,.50,.62);keel.material=material;
         }
+        if(archetype==="capital"){
+            const storage=new TransformNode("storage-access",this.scene);storage.parent=this.root;storage.position.set(0,0.4,0);storage.metadata={inspectionHardpoint:"storage"};
+        }
         for(const mesh of this.root.getChildMeshes(false))mesh.isPickable=true;
         if(!force&&changedHull){this.reset();this.renderEscorts();}
     }
@@ -255,8 +258,8 @@ export class CapitalInspection {
                 this.markers.append(button);this.markerButtons.set(id,button);
             }
             const occupied=!!loadout?.[id];
-            button.textContent=occupied?"●":"＋";
-            button.setAttribute("aria-label",id+" · "+(occupied?"Fitted":"Empty"));
+            button.textContent=id==="storage"?"▣":occupied?"●":"＋";
+            button.setAttribute("aria-label",id==="storage"?"Equipment storage":id+" · "+(occupied?"Fitted":"Empty"));
             button.setAttribute("aria-pressed",String(this.selectedMount===id));
             anchor.computeWorldMatrix(true);
             const projected=Vector3.Project(anchor.getAbsolutePosition(),Matrix.Identity(),this.scene.getTransformMatrix(),this.camera.viewport.toGlobal(rect.width,rect.height));

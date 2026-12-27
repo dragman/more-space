@@ -61,7 +61,6 @@ export class CampaignUI {
     private catalogue=JSON.parse(equipment_catalogue()) as EquipmentCatalogue;
     private fittingShipId:number|undefined;
     private inspection:CapitalInspection|null=null;
-    private hangarDrawerOpen=false;
     private launching=false;
     private selected=new Set<number>();
     private before:State|null=null;
@@ -168,7 +167,6 @@ export class CampaignUI {
             const arrow=button(glyph,()=>{this.fittingShipId=s.fleet[(rosterIndex+direction+s.fleet.length)%s.fleet.length].id;this.hangar();},s.fleet.length<2);
             arrow.className="roster-arrow "+(direction<0?"roster-prev":"roster-next");arrow.setAttribute("aria-label",label);arrow.title=label;viewport.append(arrow);
         }
-        const details=element("div");details.className="capital-controls";
         const contextual=element("div");contextual.className="ship-context-controls";
 
         const health=element("progress");health.max=this.maxHp(inspected);health.value=inspected.hp;health.setAttribute("aria-label","Hull condition");
@@ -178,9 +176,9 @@ export class CampaignUI {
 
         const deploy=button("Launch expedition",()=>this.deploy(false),!this.selected.size);deploy.id="deployBtn";
         const allIn=button("All in · Deploy capital ship",()=>this.deploy(true));allIn.id="allInBtn";allIn.className="all-in";
-        details.append(element("h2","Deployment"),deploy,element("p",`${this.selected.size} escorts · ${risk} CR at risk. Capital ship stays safe.`),
-            allIn,element("p",`Capital ship + ${this.selected.size} escorts · ${capitalValue+risk} CR in deployed hulls and fittings. Loss of capital ship ends campaign.`));
-        bridge.append(viewport,details);this.content.append(bridge);
+        deploy.title=`${this.selected.size} escorts · ${risk} CR at risk. Capital ship stays safe.`;
+        allIn.title=`${capitalValue+risk} CR at risk. Loss of capital ship ends campaign.`;
+        bridge.append(viewport);this.content.append(bridge);
         const selector=fleetSelector(s.fleet.map(ship=>({id:ship.id,name:equipmentName(ship.archetype)+" #"+ship.id,archetype:ship.archetype,hp:ship.hp,maxHp:this.maxHp(ship),focused:inspected.id===ship.id,selected:ship.id===capital.id?undefined:this.selected.has(ship.id)})),id=>{this.fittingShipId=id;this.hangar();},(id,checked)=>{if(checked)this.selected.add(id);else this.selected.delete(id);this.hangar();});
         if(inspected.id!==capital.id){
             const group=element("select");group.dataset.formationShip=String(inspected.id);group.setAttribute("aria-label","Formation for "+inspected.archetype+" #"+inspected.id);
@@ -207,25 +205,15 @@ export class CampaignUI {
             }
             panel.append(grid);this.content.append(panel);
         });buy.className="ship-purchase-trigger";buy.setAttribute("aria-label","Buy ship");buy.title="Buy ship";viewport.append(buy);
-        this.renderFitting(s);
-        // Keep the existing controls and selectors, but give the scene priority.
-        const drawer=element("details");drawer.className="hangar-drawer";
-        drawer.open=this.hangarDrawerOpen||typeof location==="undefined"||campaignOptions().instrumentation;
-        drawer.addEventListener("toggle",()=>{this.hangarDrawerOpen=drawer.open;});
-        drawer.append(element("summary","Fleet & equipment"));
-        const drawerBody=element("div");drawerBody.className="hangar-drawer-body";
         const toolbar=element("div");toolbar.className="hangar-toolbar";
         toolbar.append(deploy,allIn);
-        drawerBody.append(details);
-        for(const child of Array.from(this.content.children)){
-            if(child!==account&&child!==bridge)drawerBody.append(child);
-        }
-        drawer.append(drawerBody);
-        this.content.append(toolbar,selector,drawer);
+        const exposure=element("small",`◈ ${risk} CR · All in ${capitalValue+risk} CR`);exposure.className="deployment-exposure";exposure.setAttribute("aria-label",`Deployment risk ${risk} credits; all in ${capitalValue+risk} credits`);toolbar.append(exposure);
+        this.content.append(toolbar,selector);
     }
     private selectHardpoint(id:string):void {
         if(this.launching)return;
         const state=this.state();
+        if(id==="storage"){if(this.fittingShipId===state.capital_ship_id)this.renderFitting(state);return;}
         const ship=state.fleet.find(s=>s.id===this.fittingShipId);
         const point=ship&&hullHardpoints(ship,this.catalogue).find(p=>p.key===id);
         if(!ship||!point)return;
@@ -264,13 +252,16 @@ export class CampaignUI {
         this.content.append(panel);
     }
     private renderFitting(state:State):void {
-        const section=element("section");section.className="fitting-panel";
+        this.content.querySelector(".context-fitting")?.remove();
+        const section=element("section");section.className="fitting-panel context-fitting context-storage";
         section.setAttribute("aria-labelledby","fittingTitle");
-        const title=element("h2","Equipment storage");title.id="fittingTitle";section.append(title);
+        const title=element("strong","Equipment storage");title.id="fittingTitle";
+        const header=element("div");header.className="context-fitting-header";
+        const close=button("×",()=>{section.remove();this.inspection?.clearMountSelection();});close.setAttribute("aria-label","Close equipment storage");header.append(title,close);section.append(header);
         const ship=state.fleet.find(s=>s.id===this.fittingShipId)??state.fleet[0];
         this.fittingShipId=ship?.id;
         const update=(message:string,action:()=>void)=>this.safely(()=>{
-            action();this.hangar();
+            action();this.hangar();this.renderFitting(this.state());
             this.message.textContent=message;
         });
         const moduleText=(module:Module)=>{
