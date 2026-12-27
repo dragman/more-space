@@ -344,3 +344,29 @@ for(const archetype of ["scout","dreadnaught"]){
  for(let i=0;i<=200;i++)assert.ok(Math.abs(roll(duration*i/200))<=limit+1e-8);
 }
 console.log("Banking remains continuous through a genuine corner");
+
+
+ // Opposite formation berths must orbit, not cross at the midpoint.
+ const reversalMotion={pivot_from:cell(0,0),pivot_to:cell(-1,0),aligned_heading:"east",assemble:false};
+ const reversalEvents=[
+  {...leader,unit_id:1,from:cell(0,2),to:cell(-1,-2),from_heading:"east",to_heading:"west",formation_motion:reversalMotion},
+  {...leader,unit_id:2,from:cell(0,-2),to:cell(-1,2),from_heading:"east",to_heading:"west",formation_motion:reversalMotion}
+ ];
+ const reversalTracks=buildMovementTracks(reversalEvents,reversalEvents.map((e,i)=>({...ship,id:e.unit_id,pos:e.from,heading:e.from_heading,archetype:i?"scout":"dreadnaught",hull_dimensions:{length:1}})));
+ assert.equal(reversalTracks.length,2);
+ const reversalTime=movementDuration(reversalTracks);
+ near(movementDuration([reversalTracks[0]]),movementDuration([reversalTracks[1]]));
+ const separation=t=>{
+  const [a,b]=reversalTracks.map(track=>sampleShipMotion(track,t));
+  near(a.pitch,0);near(b.pitch,0);near(a.roll,0);near(b.roll,0);
+  near(a.height,0);near(b.height,0);near(Math.cos(a.yaw-b.yaw),1);
+  const p=xy(a),q=xy(b);
+  return Math.hypot(p[0]-q[0],p[1]-q[1]);
+ };
+ const initialSeparation=separation(0);
+ for(let i=0;i<=200;i++)near(separation(reversalTime*i/200),initialSeparation);
+ for(const [i,track] of reversalTracks.entries()){
+  const end=reversalEvents[i];
+  assert.deepEqual(sampleShipMotion(track,reversalTime),{q:end.to.q,r:end.to.r,yaw:headingYaw(end.to_heading),height:0,pitch:0,roll:0});
+ }
+ console.log("Aligned mixed formation reversal preserves berth separation and planar attitude");
