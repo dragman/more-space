@@ -165,7 +165,7 @@ export class CampaignUI {
         const roster=s.fleet.map(ship=>ship.id);
         if(s.fleet.length<this.hulls.max_fleet)roster.push(-1);
         const rosterIndex=roster.indexOf(this.fittingShipId!);
-        for(const [direction,label,glyph] of [[-1,"Previous ship","‹"],[1,"Next ship","›"]] as const){
+        for(const [direction,label,glyph] of [[-1,"Previous ship","Previous ship"],[1,"Next ship","Next ship"]] as const){
             const arrow=button(glyph,()=>{this.fittingShipId=roster[(rosterIndex+direction+roster.length)%roster.length];this.hangar();},roster.length<2);
             arrow.className="roster-arrow "+(direction<0?"roster-prev":"roster-next");arrow.setAttribute("aria-label",label);arrow.title=label;viewport.append(arrow);
         }
