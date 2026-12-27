@@ -54,6 +54,7 @@ async function projectedTarget(page,key){
   assert.equal(await mobile.locator("#fleetPanel").isVisible(),true);
   if(await mobile.locator("#scene").getAttribute("data-mode")==="exploration"){
    assert.equal(await mobile.locator("#endTurn").isVisible(),false);
+   assert.equal(await mobile.getByRole("button",{name:"Choose arrival heading",exact:true}).count(),0);
    await mobile.locator("#modeBtn").tap();
   }
   assert.equal(await mobile.locator("#endTurn").isVisible(),true);
