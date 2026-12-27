@@ -87,7 +87,8 @@ class Node {
  setAttribute(key,value){this[key]=value;}
  addEventListener(key,callback){this.events[key]=callback;}
  focus(){}
- querySelector(tag){return find(this,n=>n.tag===tag);}
+ querySelector(tag){return find(this,n=>tag.startsWith(".")?n.className===tag.slice(1):n.tag===tag);}
+ remove(){if(this.parentNode){const siblings=this.parentNode.children;siblings.splice(siblings.indexOf(this),1);this.parentNode=null;}}
  click(){assert.ok(!this.disabled,"button must be enabled");this.events.click?.();}
 }
 function find(node,predicate){if(predicate(node))return node;for(const child of node.children??[]){const match=find(child,predicate);if(match)return match;}}
@@ -104,33 +105,32 @@ try{
  ui.hangar();
  find(root,n=>n.dataset?.inspectShip==="1").click();
  const stash=()=>find(root,n=>n.dataset?.stashedModule===String(module.id));
- const slot=key=>find(root,n=>n.dataset?.fittingSlot===key);
- assert.ok(slot("weapon-negative-x"));
- assert.ok(slot("weapon-positive-x"));
- assert.equal(slot("engine-negative-x"),undefined);
+ const picker=key=>{ui.selectHardpoint(key);return find(root,n=>n.dataset?.contextHardpoint===key);};
+ const fit=key=>find(picker(key),n=>n.dataset?.contextModule===String(module.id));
+ assert.ok(picker("weapon-negative-x"));
+ assert.ok(picker("weapon-positive-x"));
+ assert.equal(picker("engine-negative-x"),undefined);
  assert.ok(stash());
  assert.ok(find(stash(),n=>n.textContent==="Epic"),"recovered epic rarity label");
- assert.equal(find(stash(),n=>n.dataset?.fitHardpoint==="engine-negative-x"),undefined);
  const repairCost=moduleRepairCost(module,catalogue),credits=state().credits;
  const repair=find(stash(),n=>n.tag==="button"&&n.textContent==="Repair ("+repairCost+" CR)");
  repair.click();
  assert.equal(state().stash[0].integrity,100);
  assert.equal(state().credits,credits-repairCost);
  find(root,n=>n.dataset?.inspectShip==="2").click();
- assert.ok(slot("dorsal-positive-x"));
- assert.ok(slot("defence_core"));
+ assert.ok(picker("dorsal-positive-x"));
+ assert.ok(picker("defence_core"));
  const stockIds=["engine-negative-x","engine-positive-x"].map(key=>state().fleet.find(s=>s.id===2).modules[key].id);
- for(const key of ["engine-negative-x","engine-positive-x"])find(slot(key),n=>n.tag==="button"&&n.textContent==="Remove").click();
+ for(const key of ["engine-negative-x","engine-positive-x"])find(picker(key),n=>n.tag==="button"&&n["aria-label"]?.startsWith("Remove ")).click();
  assert.deepEqual(state().stash.filter(m=>m.kind==="stock_engine").map(m=>m.id).sort(),stockIds.sort());
- find(stash(),n=>n.dataset?.fitHardpoint==="engine-negative-x").click();
+ fit("engine-negative-x").click();
  assert.equal(state().stash.length,2);
  assert.ok(state().stash.every(m=>m.kind==="stock_engine"));
  assert.equal(state().fleet.find(s=>s.id===2).modules["engine-negative-x"].id,module.id);
- assert.equal(slot("engine-negative-x").dataset.moduleId,String(module.id));
- assert.ok(find(slot("engine-negative-x"),n=>n.textContent==="Epic"),"fitted epic rarity label");
- find(slot("engine-negative-x"),n=>n.tag==="button"&&n.textContent==="Remove").click();
+ assert.ok(find(picker("engine-negative-x"),n=>n.dataset?.contextModule===String(module.id)),"fitted module shown in picker");
+ find(picker("engine-negative-x"),n=>n.tag==="button"&&n["aria-label"]?.startsWith("Remove ")).click();
  assert.ok(state().stash.some(m=>m.id===module.id));
- find(stash(),n=>n.dataset?.fitHardpoint==="engine-positive-x").click();
+ fit("engine-positive-x").click();
  assert.equal(state().fleet.find(s=>s.id===2).modules["engine-positive-x"].id,module.id);
  assert.equal(state().fleet.find(s=>s.id===2).modules["engine-negative-x"],undefined);
  // No free duplicated module; its bonus is applied to the actual deployment.

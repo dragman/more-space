@@ -205,7 +205,7 @@ export class CampaignUI {
         header.append(element("strong",equipmentName(id)),close);panel.append(header);
         const update=(action:()=>void)=>this.safely(()=>{action();this.hangar();this.selectHardpoint(id);});
         const tile=(module:Module,action:()=>void,label:string,disabled=false)=>{
-            const b=button("",action,disabled);b.className="context-module";
+            const b=button("",action,disabled);b.className="context-module";b.dataset.contextModule=String(module.id);
             b.setAttribute("aria-label",label);b.title=label;
             const icon=element("img");icon.alt="";icon.src=`${import.meta.env?.BASE_URL ?? "./"}assets/inventory/${module.kind}.png`;
             icon.addEventListener("error",()=>icon.remove(),{once:true});
@@ -233,7 +233,7 @@ export class CampaignUI {
     private renderFitting(state:State):void {
         const section=element("section");section.className="fitting-panel";
         section.setAttribute("aria-labelledby","fittingTitle");
-        const title=element("h2","Equipment fitting");title.id="fittingTitle";section.append(title);
+        const title=element("h2","Equipment storage");title.id="fittingTitle";section.append(title);
         const ship=state.fleet.find(s=>s.id===this.fittingShipId)??state.fleet[0];
         this.fittingShipId=ship?.id;
         const update=(message:string,action:()=>void)=>this.safely(()=>{
@@ -258,27 +258,6 @@ export class CampaignUI {
             row.append(icon,lines);
             return row;
         };
-        if(ship){
-            const header=element("div");header.className="fitting-header";
-            const label=element("strong",ship.id===state.capital_ship_id?"Capital ship #"+ship.id:equipmentName(ship.archetype)+" #"+ship.id);
-            label.id="fittingShip";header.append(label);
-            section.append(header);
-            const slots=element("div");slots.className="fitting-slots";
-            for(const point of hullHardpoints(ship,this.catalogue)){
-                const slot=element("div");slot.className="fitting-slot";slot.dataset.fittingSlot=point.key;
-                slot.append(element("h3",equipmentName(point.key)));
-                const fitted=ship.modules[point.key];
-                if(fitted){
-                    slot.dataset.moduleId=String(fitted.id);slot.classList.add("fitting-filled");
-                    slot.append(moduleText(fitted));
-                    const remove=button("Remove",()=>update(equipmentName(fitted.kind)+" returned to storage",()=>{unwrap(campaign_unfit(ship.id,point.key));}));
-                    remove.setAttribute("aria-label","Remove "+equipmentName(fitted.kind)+" from "+equipmentName(ship.archetype)+" #"+ship.id);
-                    slot.append(remove);
-                }else slot.append(element("span","Empty"));
-                slots.append(slot);
-            }
-            section.append(slots);
-        }else section.append(element("p","No ships available for refitting."));
         const recovered=element("h3","Recovered equipment");section.append(recovered);
         if(!state.stash.length)section.append(element("p","No recovered modules. Extract equipment in a ship’s cargo hold to add it to storage."));
         const stash=element("div");stash.className="fitting-stash";
@@ -286,17 +265,6 @@ export class CampaignUI {
             const card=element("div");card.className="fitting-stash-item";card.dataset.stashedModule=String(module.id);
             card.append(moduleText(module));
             const actions=element("div");actions.className="fitting-actions";
-            const points=ship?hullHardpoints(ship,this.catalogue).filter(p=>p.slot===definition(this.catalogue,module.kind)?.slot):[];
-            if(!points.length)actions.append(element("span","No compatible hardpoint"));
-            if(ship)for(const point of points){
-                const problem=fittingProblem(ship,module,this.catalogue,point.key);
-                const fit=button("Fit to "+equipmentName(point.key),()=>{
-                    update(equipmentName(module.kind)+" fitted to ship #"+ship.id,()=>{unwrap(campaign_fit(ship.id,module.id,point.key));});
-                },!!problem);
-                fit.dataset.fitHardpoint=point.key;
-                if(problem)fit.title=problem;
-                actions.append(fit);
-            }
             const cost=moduleRepairCost(module,this.catalogue);
             if(cost!==null&&cost>0){
                 const repair=button("Repair ("+cost+" CR)",()=>update(equipmentName(module.kind)+" repaired",()=>{unwrap(campaign_repair_module(module.id));}),cost>state.credits);
