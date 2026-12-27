@@ -104,13 +104,15 @@ try{
  ui.hangar();
  find(root,n=>n.dataset?.inspectShip==="1").click();
  const stash=()=>find(root,n=>n.dataset?.stashedModule===String(module.id));
+ const manual=()=>find(root,n=>n.className==="manual-fitting");
+ const fit=key=>find(find(manual(),n=>n.dataset?.manualModule===String(module.id)),n=>n.dataset?.fitHardpoint===key);
  const slot=key=>find(root,n=>n.dataset?.fittingSlot===key);
  assert.ok(slot("weapon-negative-x"));
  assert.ok(slot("weapon-positive-x"));
  assert.equal(slot("engine-negative-x"),undefined);
  assert.ok(stash());
  assert.ok(find(stash(),n=>n.textContent==="Epic"),"recovered epic rarity label");
- assert.equal(find(stash(),n=>n.dataset?.fitHardpoint==="engine-negative-x"),undefined);
+ assert.equal(fit("engine-negative-x"),undefined);
  const repairCost=moduleRepairCost(module,catalogue),credits=state().credits;
  const repair=find(stash(),n=>n.tag==="button"&&n.textContent==="Repair ("+repairCost+" CR)");
  repair.click();
@@ -122,7 +124,7 @@ try{
  const stockIds=["engine-negative-x","engine-positive-x"].map(key=>state().fleet.find(s=>s.id===2).modules[key].id);
  for(const key of ["engine-negative-x","engine-positive-x"])find(slot(key),n=>n.tag==="button"&&n.textContent==="Remove").click();
  assert.deepEqual(state().stash.filter(m=>m.kind==="stock_engine").map(m=>m.id).sort(),stockIds.sort());
- find(stash(),n=>n.dataset?.fitHardpoint==="engine-negative-x").click();
+ fit("engine-negative-x").click();
  assert.equal(state().stash.length,2);
  assert.ok(state().stash.every(m=>m.kind==="stock_engine"));
  assert.equal(state().fleet.find(s=>s.id===2).modules["engine-negative-x"].id,module.id);
@@ -130,7 +132,7 @@ try{
  assert.ok(find(slot("engine-negative-x"),n=>n.textContent==="Epic"),"fitted epic rarity label");
  find(slot("engine-negative-x"),n=>n.tag==="button"&&n.textContent==="Remove").click();
  assert.ok(state().stash.some(m=>m.id===module.id));
- find(stash(),n=>n.dataset?.fitHardpoint==="engine-positive-x").click();
+ fit("engine-positive-x").click();
  assert.equal(state().fleet.find(s=>s.id===2).modules["engine-positive-x"].id,module.id);
  assert.equal(state().fleet.find(s=>s.id===2).modules["engine-negative-x"],undefined);
  // No free duplicated module; its bonus is applied to the actual deployment.
