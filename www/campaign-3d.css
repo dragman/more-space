@@ -174,11 +174,18 @@ body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:bo
 
 .fleet-selector{display:flex;gap:6px;overflow-x:auto;max-width:100%;align-self:center;pointer-events:auto;position:relative;z-index:2;padding:4px;flex-shrink:0}
 .fleet-tile{position:relative;flex:0 0 76px}
-.fleet-tile button{width:100%;height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px;background:var(--instrument);gap:2px}
-.fleet-tile button[aria-pressed=true]{border-color:#69c6e8;box-shadow:inset 0 0 0 1px #69c6e8}
+.fleet-tile button{position:relative;width:100%;height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px;background:#101b2480;border-color:transparent;gap:2px}
+.fleet-tile button:hover{background:var(--control);border-color:transparent}
+.fleet-tile button small{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums}
+.fleet-tile button::after{content:"";position:absolute;inset:0;pointer-events:none;--bracket:linear-gradient(var(--accent),var(--accent));background:var(--bracket) left top/10px 1px,var(--bracket) left top/1px 10px,var(--bracket) right top/10px 1px,var(--bracket) right top/1px 10px,var(--bracket) left bottom/10px 1px,var(--bracket) left bottom/1px 10px,var(--bracket) right bottom/10px 1px,var(--bracket) right bottom/1px 10px;background-repeat:no-repeat;opacity:0}
+.fleet-tile button[aria-pressed=true]::after{opacity:1}
+.fleet-tile button[aria-pressed=true]{border-color:transparent;background:var(--selected);box-shadow:none}
 .fleet-tile img{width:48px;height:42px;object-fit:contain}
 .fleet-tile button>span{font-size:28px;line-height:42px}
-.fleet-tile progress{width:100%;height:5px}
+.fleet-tile progress{width:100%;height:5px;appearance:none;border:0;border-radius:0;background:#344651;color:var(--green);mask:repeating-linear-gradient(to right,#000 0 10.5%,transparent 10.5% 12.5%)}
+.fleet-tile progress::-webkit-progress-bar{background:#344651;border-radius:0}
+.fleet-tile progress::-webkit-progress-value{background:var(--green);border-radius:0}
+.fleet-tile progress::-moz-progress-bar{background:var(--green);border-radius:0}
 .fleet-tile input{position:absolute;top:2px;right:2px;width:20px;height:20px;margin:0;accent-color:#69c6e8}
 
 #campaignPanel:has(.hangar-toolbar) .campaign-header{display:none}
@@ -205,8 +212,9 @@ body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:bo
 .expedition-fleet[hidden]{display:none}
 .expedition-fleet #multiSelect{flex:0 0 44px;min-height:44px;pointer-events:auto;font-size:0;padding:0}
 .expedition-fleet #unitList{display:flex;flex-direction:column;gap:8px;min-width:0}
-.expedition-formation{flex:0 0 auto;display:flex;flex-direction:column;background:var(--instrument);border-radius:1px}
-.expedition-formation .formation-heading{font-size:11px;min-height:44px;padding:3px 6px;margin-top:0}
+.expedition-formation{flex:0 0 auto;display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.expedition-formation .formation-heading{font-size:11px;min-height:44px;padding:3px 6px;margin-top:0;background:transparent;border-color:transparent;border-bottom-color:var(--line)}
+.expedition-formation .formation-heading[aria-pressed=true]{border-bottom-color:var(--accent);color:var(--accent);background:var(--selected)}
 .expedition-formation .fleet-selection-status{overflow-wrap:anywhere;margin:0 4px 3px}
 .expedition-fleet .fleet-outcomes{font-size:10px}
 .fleet-drawer-tools{display:flex;justify-content:space-between;gap:6px}
