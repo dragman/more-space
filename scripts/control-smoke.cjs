@@ -76,8 +76,16 @@ const mobile=process.argv.includes("--mobile");
    for(const delta of [120,-120]){const b=await state();await page.mouse.wheel(0,delta);await changed(b,2,Math.sign(delta));}
    for(const [key,index] of [["d",3],["q",0]]){const b=await state();await page.keyboard.down(key);try{await changed(b,index);}finally{await page.keyboard.up(key);}}
    await page.keyboard.press("f");
+   await logButton.click();await logButton.click();
+   assert.equal(await logButton.evaluate(el=>document.activeElement===el),true);
+   assert.equal(await logButton.evaluate(el=>getComputedStyle(el).userSelect),"none");
+   assert.equal(await logButton.evaluate(el=>el.dispatchEvent(new Event("selectstart",{bubbles:true,cancelable:true}))),false);
+   assert.equal(await logButton.evaluate(el=>el.dispatchEvent(new Event("dragstart",{bubbles:true,cancelable:true}))),false);
    const mode=await canvas.getAttribute("data-mode");await page.keyboard.press("Tab");assert.notEqual(await canvas.getAttribute("data-mode"),mode);
    await page.keyboard.press("Tab");assert.equal(await canvas.getAttribute("data-mode"),mode);
+   const consumed=await logButton.evaluate(el=>!el.dispatchEvent(new KeyboardEvent("keydown",{key:" ",bubbles:true,cancelable:true,repeat:true})));
+   assert.equal(consumed,true,"Space is consumed even with HUD focus");
+   assert.equal(await logPanel.isVisible(),false);
   }else{
    const cdp=emulation;
    try{
