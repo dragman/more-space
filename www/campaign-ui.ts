@@ -192,15 +192,43 @@ export class CampaignUI {
     }
     private selectHardpoint(id:string):void {
         if(this.launching)return;
-        const slots=Array.from(this.content.querySelectorAll<HTMLElement>("[data-fitting-slot]"));
-        const selected=slots.find(slot=>slot.dataset.fittingSlot===id);
-        if(!selected)return;
-        const drawer=this.content.querySelector<HTMLDetailsElement>(".hangar-drawer");
-        if(drawer)drawer.open=true;
-        this.hangarDrawerOpen=true;
-        for(const slot of slots)slot.classList.toggle("fitting-selected",slot===selected);
-        for(const fit of this.content.querySelectorAll<HTMLElement>("[data-fit-hardpoint]"))fit.classList.toggle("fitting-selected",fit.dataset.fitHardpoint===id);
-        selected.scrollIntoView({block:"nearest"});
+        const state=this.state();
+        const ship=state.fleet.find(s=>s.id===this.fittingShipId);
+        const point=ship&&hullHardpoints(ship,this.catalogue).find(p=>p.key===id);
+        if(!ship||!point)return;
+        this.content.querySelector(".context-fitting")?.remove();
+        const panel=element("section");panel.className="context-fitting";panel.dataset.contextHardpoint=id;
+        panel.setAttribute("aria-label","Hardpoint equipment");
+        const header=element("div");header.className="context-fitting-header";
+        const close=button("×",()=>{panel.remove();this.inspection?.clearMountSelection();});
+        close.setAttribute("aria-label","Close hardpoint equipment");
+        header.append(element("strong",equipmentName(id)),close);panel.append(header);
+        const update=(action:()=>void)=>this.safely(()=>{action();this.hangar();this.selectHardpoint(id);});
+        const tile=(module:Module,action:()=>void,label:string,disabled=false)=>{
+            const b=button("",action,disabled);b.className="context-module";
+            b.setAttribute("aria-label",label);b.title=label;
+            const icon=element("img");icon.alt="";icon.src=`${import.meta.env?.BASE_URL ?? "./"}assets/inventory/${module.kind}.png`;
+            icon.addEventListener("error",()=>icon.remove(),{once:true});
+            b.append(icon,element("span",equipmentName(module.kind)),element("small",module.integrity+"%"));
+            return b;
+        };
+        const fitted=ship.modules[id];
+        if(fitted){
+            const remove=tile(fitted,()=>update(()=>{unwrap(campaign_unfit(ship.id,id));}),"Remove "+equipmentName(fitted.kind));
+            remove.append(element("span","−"));panel.append(remove);
+        }else{
+            const compatible=state.stash.filter(m=>definition(this.catalogue,m.kind)?.slot===point.slot);
+            const grid=element("div");grid.className="context-module-grid";
+            for(const module of compatible){
+                const problem=fittingProblem(ship,module,this.catalogue,id);
+                const fit=tile(module,()=>update(()=>{unwrap(campaign_fit(ship.id,module.id,id));}),"Fit "+equipmentName(module.kind),!!problem);
+                if(problem)fit.title=problem;
+                grid.append(fit);
+            }
+            if(!compatible.length)panel.append(element("p","No compatible equipment in storage."));
+            panel.append(grid);
+        }
+        this.content.append(panel);
     }
     private renderFitting(state:State):void {
         const section=element("section");section.className="fitting-panel";

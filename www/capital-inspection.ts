@@ -265,6 +265,7 @@ export class CapitalInspection {
         }
         for(const [id,button] of this.markerButtons)if(!keys.has(id)){button.remove();this.markerButtons.delete(id);}
     }
+    clearMountSelection(){this.selectedMount=null;}
     private selectMount(id:string){
         if(this.departing)return;
         this.selectedMount=id;

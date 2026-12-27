@@ -26,8 +26,9 @@ async function projectedTarget(page,key){
   await socket.waitFor({state:"visible"});
   const key=await socket.getAttribute("data-hardpoint");
   await socket.tap();
-  assert.equal(await mobile.locator(".fitting-slot.fitting-selected").getAttribute("data-fitting-slot"),key);
-  assert.equal(await mobile.locator(".hangar-drawer").evaluate(el=>el.open),true);
+  assert.equal(await mobile.locator(".context-fitting").getAttribute("data-context-hardpoint"),key);
+  await mobile.getByRole("button",{name:"Close hardpoint equipment"}).tap();
+  assert.equal(await mobile.locator(".context-fitting").count(),0);
   await mobile.locator('select[data-formation-ship="2"]').locator("..").locator("summary").tap();
   await mobile.locator('select[data-formation-ship="2"]').selectOption("2");
   assert.equal(await mobile.locator('select[data-formation-ship="2"]').inputValue(),"2");
