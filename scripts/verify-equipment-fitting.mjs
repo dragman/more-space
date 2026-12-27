@@ -87,7 +87,7 @@ class Node {
  setAttribute(key,value){this[key]=value;}
  addEventListener(key,callback){this.events[key]=callback;}
  focus(){}
- querySelector(tag){return find(this,n=>tag.startsWith(".")?n.className===tag.slice(1):n.tag===tag);}
+ querySelector(tag){return find(this,n=>tag.startsWith(".")?(n.className??"").split(" ").includes(tag.slice(1)):n.tag===tag);}
  remove(){if(this.parentNode){const siblings=this.parentNode.children;siblings.splice(siblings.indexOf(this),1);this.parentNode=null;}}
  click(){assert.ok(!this.disabled,"button must be enabled");this.events.click?.();}
 }
@@ -110,6 +110,7 @@ try{
  assert.ok(picker("weapon-negative-x"));
  assert.ok(picker("weapon-positive-x"));
  assert.equal(picker("engine-negative-x"),undefined);
+ find(root,n=>n.dataset?.inspectShip===String(state().capital_ship_id)).click();
  ui.selectHardpoint("storage");
  assert.ok(stash());
  assert.ok(find(stash(),n=>n.textContent==="Epic"),"recovered epic rarity label");
