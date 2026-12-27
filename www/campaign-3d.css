@@ -228,4 +228,6 @@ body[data-native-campaign] #endTurn::before{content:"»";font-size:28px;line-hei
 
 body[data-native-campaign] .command-bar button[hidden]{display:none}
 
-body[data-native-campaign] #chargeBtn{position:fixed;z-index:12;width:44px;height:44px;transform:translate(-50%,-50%);border-radius:50%;background:#17252f;touch-action:manipulation}
+body[data-native-campaign] #salvageBtn,body[data-native-campaign] #chargeBtn{position:fixed;z-index:12;width:44px;height:44px;transform:translate(-50%,-50%);border-radius:50%;background:#17252f;touch-action:manipulation}
+
+body[data-native-campaign] #salvageBtn::before{content:"▣";font-size:24px;mask:none;background:none;width:auto;height:auto}
