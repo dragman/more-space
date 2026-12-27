@@ -25,27 +25,15 @@ export class ExpeditionAudio {
  private chordIndex=0;
  private voices=new Set<AudioScheduledSourceNode>();
  private combatQueue:{time:number;priority:number;play:(time:number)=>void}[]=[];
- private enabled=true;
  private starting=false;
- private readonly unlock=()=>{if(this.enabled)void this.start();};
+ private readonly unlock=()=>{void this.start();};
  private disposed=false;
- readonly button:HTMLButtonElement;
- constructor(parent:HTMLElement){
-  this.button=document.createElement("button");
-  this.button.type="button";this.button.textContent="Sound on";
-  this.button.setAttribute("aria-pressed","true");
-  parent.append(this.button);
-  this.button.onclick=()=>{void this.toggle();};
+ constructor(){
   document.addEventListener("click",this.unlock);
   document.addEventListener("keydown",this.unlock);
  }
- private async toggle(){
-  if(this.disposed)return;
-  if(this.enabled){this.enabled=false;this.stop();this.update();return;}
-  this.enabled=true;this.update();await this.start();
- }
  private async start(){
-  if(this.disposed||!this.enabled||this.starting||this.context?.state==="running")return;
+  if(this.disposed||this.starting||this.context?.state==="running")return;
   this.starting=true;
   try{
    if(!this.context){
@@ -65,11 +53,10 @@ export class ExpeditionAudio {
    }
    await this.context.resume();
    if(this.disposed)return;
-   this.applyMix();this.update();
-  }catch{this.update();}finally{this.starting=false;}
+   this.applyMix();
+  }catch{}finally{this.starting=false;}
  }
- private update(){this.button.textContent=this.enabled?"Sound on":"Sound off";this.button.setAttribute("aria-pressed",String(this.enabled));}
- private get active(){return this.enabled&&!document.hidden&&this.context?.state==="running";}
+ private get active(){return !document.hidden&&this.context?.state==="running";}
  // Camera radius 20 is the normal ship-focus view. At overview distance
  // ordinary effects nearly disappear, but destruction retains a low rumble.
  updateCamera(radius:number){
@@ -107,7 +94,7 @@ export class ExpeditionAudio {
   this.heavy.gain.setTargetAtTime(1-.72*z,t,.18);
   this.worldFilter!.frequency.setTargetAtTime(10000*Math.pow(.035,z),t,.18);
   this.heavyFilter!.frequency.setTargetAtTime(10000*Math.pow(.018,z),t,.18);
-  this.music.gain.setTargetAtTime(this.enabled ? .65*z:0,t,.45);
+  this.music.gain.setTargetAtTime(.65*z,t,.45);
  }
  private scheduleChord(){
   const c=this.context!,start=c.currentTime+.025,duration=12;
@@ -204,5 +191,5 @@ export class ExpeditionAudio {
   this.pumpCombat();
  }
  stop(){this.combatQueue=[];if(this.engine){const e=this.engine;e.osc.stop();e.noise.stop();e.osc.disconnect();e.noise.disconnect();e.filter.disconnect();e.gain.disconnect();e.pan.disconnect();this.engine=undefined;}for(const source of this.voices){try{source.stop();}catch{}}this.voices.clear();for(const o of this.musicVoices){try{o.stop();}catch{}}this.musicVoices=[];this.nextChord=0;this.nextBeat=0;this.beat=0;this.applyMix();}
- dispose(){this.disposed=true;document.removeEventListener("click",this.unlock);document.removeEventListener("keydown",this.unlock);this.stop();this.button.remove();void this.context?.close().catch(()=>{});}
+ dispose(){this.disposed=true;document.removeEventListener("click",this.unlock);document.removeEventListener("keydown",this.unlock);this.stop();void this.context?.close().catch(()=>{});}
 }

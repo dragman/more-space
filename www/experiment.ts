@@ -220,7 +220,7 @@ const movementOverlay=new MovementOverlay(scene,world,HEX_SIZE);
 const tacticalOverlay=new TacticalGridOverlay(scene,world,HEX_SIZE);
 const activityHud=campaign?new ActivityHud(canvas.parentElement!):undefined;
 const combatEffects=new CombatEffects(canvas.parentElement!);
-const audio=new ExpeditionAudio(element("overview")!.parentElement!);
+const audio=new ExpeditionAudio();
 const audioPan=(cell:{q:number;r:number})=>{const rw=engine.getRenderWidth(),rh=engine.getRenderHeight();if(!rw||!rh)return 0;const p=Vector3.Project(world(cell,.55),Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));return p.z<0||p.z>1?0:Math.max(-1,Math.min(1,p.x/rw*2-1));};
 document.addEventListener("visibilitychange",()=>{if(document.hidden)audio.stop();},{signal});
 const plannedActivities=()=>campaign?unitActivities(log,lootOrders,extractionOrders):[];
@@ -508,7 +508,7 @@ function updateOrders(){
  updateMode();
 }
 function selectionStatus(){
- const anchor=selectedAnchor(),members=selectedUnits();if(!anchor||!members.length){status.textContent="Select a friendly ship or formation";return;}
+ const anchor=selectedAnchor(),members=selectedUnits();if(!anchor||!members.length){status.textContent="";return;}
  const id=currentQueue()?.[0], target=id===undefined?undefined:byId.get(id);
  const speed=Math.min(...members.map(u=>u.movement_range));
  const used=members.reduce((sum,u)=>sum+u.inventory_used,0),capacity=members.reduce((sum,u)=>sum+u.inventory_slots,0);
@@ -523,13 +523,14 @@ function selectionStatus(){
 }
 function renderFleet(){
  if(!fleetList||!campaign)return;
+ const scroll=fleetList.scrollLeft;
  fleetList.replaceChildren();
  const d=campaign.deployment;
  const own=friendly().filter(u=>d?.ships.some(ship=>ship.unit_id===u.id));
  setText("fleetOutcomes",[d?.returned.length?"Extracted: "+d.returned.map(id=>"#"+id).join(", "):"",d?.destroyed.length?"Lost: "+d.destroyed.map(id=>"#"+id).join(", "):""].filter(Boolean).join(" · "));
  for(const formation of formations()){
   const heading=document.createElement("button");heading.className="formation-heading";heading.dataset.formationId=String(formation.id);
-  heading.textContent="F"+formation.id+" · "+formation.movement_range+"/turn";
+  heading.textContent="F"+formation.id+" · "+formation.unit_ids.length+" ships · "+formation.movement_range+"/turn";
   heading.title="Formation "+formation.id+" · "+formation.unit_ids.length+" ships · "+formation.movement_range+"/turn";
   const charging=formation.unit_ids.map(chargeState).filter(s=>s?.zone_id!=null);
   if(charging.length)heading.title+=" · "+charging.length+"/"+formation.unit_ids.length+" charging"+(charging.length===formation.unit_ids.length?" · "+Math.max(...charging.map(s=>Math.max(0,s!.required-s!.progress)))+" turns":"");
@@ -561,6 +562,7 @@ function renderFleet(){
    detail.title=tile.status;group.append(detail);
   }
  }
+ fleetList.scrollLeft=scroll;
 }
 const combatLogPanel=element("combatLogPanel");
 const combatLogEntries=element("combatLogEntries");
@@ -1266,6 +1268,11 @@ function tickKeyboardCamera(){
 }
 canvas.addEventListener("wheel",e=>{e.preventDefault();if(!e.shiftKey||e.ctrlKey||e.metaKey){cam.radius=Math.max(7,Math.min(maxZoom,cam.radius*Math.exp(e.deltaY*.003)));return;}const dx=cam.getDirection(Axis.X);dx.y=0;dx.normalize();const dz=cam.getDirection(Axis.Z);dz.y=0;dz.normalize();cam.target.addInPlace(dx.scale(e.deltaX*cam.radius*.001)).addInPlace(dz.scale(-e.deltaY*cam.radius*.001));},{passive:false,signal});
 if(element("focusSelection"))button("focusSelection").onclick=()=>focusSelection();
+if(element("fleetDrawerToggle"))button("fleetDrawerToggle").onclick=()=>{
+ const panel=element("fleetPanel")!;const collapsed=panel.dataset.collapsed!=="true";panel.dataset.collapsed=String(collapsed);
+ const toggle=button("fleetDrawerToggle");toggle.textContent=collapsed?"Fleet ▴":"Fleet ▾";toggle.setAttribute("aria-expanded",String(!collapsed));toggle.setAttribute("aria-label",collapsed?"Expand fleet":"Collapse fleet");
+ if(collapsed){multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
+};
 if(element("multiSelect"))button("multiSelect").onclick=()=>{clearDrill();multiSelect=!multiSelect;button("multiSelect").setAttribute("aria-pressed",String(multiSelect));if(multiSelect)selectMembers([]);};
 if(element("scout"))button("scout").onclick=()=>focus(1);
 if(element("dread"))button("dread").onclick=()=>focus(2);
@@ -1277,7 +1284,7 @@ if(combatLogPanel){
  button("combatLogBtn").onclick=()=>setCombatLogOpen(combatLogPanel.hidden);
  button("closeCombatLog").onclick=()=>{setCombatLogOpen(false);button("combatLogBtn").focus();};
 }
-button("overview").onclick=()=>{cam.target.set(0,0,0);cam.radius=campaign?maxZoom:100;};
+if(element("overview"))button("overview").onclick=()=>{cam.target.set(0,0,0);cam.radius=campaign?maxZoom:100;};
 
 function setResolvedTrails(p:Playback){
  const trails=collectMovementTrails(p.resolved.events??[],p.previousUnits,p.beforeVisible,p.afterVisible);
@@ -1786,7 +1793,7 @@ return ()=>{
  setCombatLogOpen(false);combatLogEntries?.replaceChildren();
  for(const id of ["chargeBtn","salvageBtn"])if(element(id))button(id).hidden=true;
  clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();rotationHandle.remove();rotationAnchors.forEach(b=>b.remove());activityHud?.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
- for(const id of ["endTurn","modeBtn","focusSelection","multiSelect","holdBtn","chargeBtn","salvageBtn","combatLogBtn","closeCombatLog","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
+ for(const id of ["endTurn","modeBtn","focusSelection","fleetDrawerToggle","multiSelect","holdBtn","chargeBtn","salvageBtn","combatLogBtn","closeCombatLog","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
 async function boot(){
