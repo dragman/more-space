@@ -21,6 +21,11 @@ async function projectedTarget(page,key){
   mobile.setDefaultTimeout(60000);
   mobile.on("pageerror",e=>errors.push(e.message));
   await mobile.goto("http://127.0.0.1:4173/more-space/campaign-3d.html?seed="+nextSeed+"&test=1&testFleet=1&lite=1");
+  await mobile.getByRole("button",{name:"Buy ship",exact:true}).tap();
+  assert.equal(await mobile.locator(".context-purchase").isVisible(),true);
+  assert.ok(await mobile.locator(".context-purchase .context-module").count()>0);
+  await mobile.getByRole("button",{name:"Close ship purchasing"}).tap();
+  assert.equal(await mobile.locator(".context-purchase").count(),0);
   await mobile.getByRole("button",{name:"Next ship",exact:true}).tap();
   assert.equal(await mobile.locator('[data-inspect-ship="2"]').getAttribute("aria-pressed"),"true");
   await mobile.getByRole("button",{name:"Previous ship",exact:true}).tap();
