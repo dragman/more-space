@@ -205,7 +205,7 @@ export class CampaignUI {
         header.append(element("strong",equipmentName(id)),close);panel.append(header);
         const update=(action:()=>void)=>this.safely(()=>{action();this.hangar();this.selectHardpoint(id);});
         const tile=(module:Module,action:()=>void,label:string,disabled=false)=>{
-            const b=button("",action,disabled);b.className="context-module";
+            const b=button("",action,disabled);b.className="context-module";b.dataset.contextModule=String(module.id);
             b.setAttribute("aria-label",label);b.title=label;
             const icon=element("img");icon.alt="";icon.src=`${import.meta.env?.BASE_URL ?? "./"}assets/inventory/${module.kind}.png`;
             icon.addEventListener("error",()=>icon.remove(),{once:true});
