@@ -242,6 +242,23 @@ function sampleFlight(track:MovementTrack,elapsedMs:number,stepMs:number,cruisin
         const first=track.steps[0],last=track.steps[track.steps.length-1];
         const endToEnd={...first,to:last.to,to_heading:last.to_heading};
         const t=Math.max(0,elapsedMs)/trackDuration(track,stepMs);
+        // Aligned formation reversals rotate each berth around the moving
+        // pivot rather than crossing the formation centre along a chord.
+        if(isHalfTurn(endToEnd)&&track.steps.every(s=>!s.formation_motion!.assemble)){
+            const progress=smooth(Math.min(1,t));
+            const from=centre(track,first.from,first.from_heading);
+            const to=centre(track,last.to,last.to_heading);
+            if(progress===0)return {pose:{...from,yaw:headingYaw(first.from_heading)},bank:0};
+            const p=world(first.formation_motion!.pivot_from),q=world(last.formation_motion!.pivot_to);
+            const offset=sub(world(from),p),endOffset=sub(world(to),q);
+            const angle=Math.PI*progress;
+            const rotated={x:offset.x*Math.cos(angle)+offset.z*Math.sin(angle),z:offset.z*Math.cos(angle)-offset.x*Math.sin(angle)};
+            // Reconcile any canonical endpoint rounding without a snap.
+            const correction=mul(add(endOffset,offset),progress);
+            const pos=add(add(p,mul(sub(q,p),progress)),add(rotated,correction));
+            const r=pos.z/1.5;
+            return {pose:{q:pos.x/Math.sqrt(3)-r/2,r,yaw:headingYaw(first.from_heading)+angle},bank:0};
+        }
         return sampleCurve({...track,steps:[endToEnd]},0,Math.min(1,t),cruising,stepMs);
     }
     const {index,fraction}=segment;
