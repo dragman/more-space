@@ -161,7 +161,6 @@ export class CampaignUI {
         }catch(e){this.closeInspection();viewport.append(fallback);}
         const caption=element("div");caption.className="inspection-caption";
         caption.append(element("strong",empty?"Empty berth":inspected.id===capital.id?"Capital ship · #"+capital.id:equipmentName(inspected.archetype)+" · #"+inspected.id));
-        caption.append(button("Reset view",()=>this.inspection?.reset(),!this.inspection));
         viewport.append(caption);
         const roster=s.fleet.map(ship=>ship.id);
         if(s.fleet.length<this.hulls.max_fleet)roster.push(-1);
@@ -190,7 +189,7 @@ export class CampaignUI {
             group.onchange=()=>this.safely(()=>{unwrap(campaign_set_loadout_group(inspected.id,Number(group.value)));});
             contextual.append(group);
         }
-        if(!empty)viewport.append(contextual);
+        if(!empty)this.content.append(contextual);
         const buy=button("♢+",()=>{
             const existing=this.content.querySelector(".context-purchase");
             if(existing){existing.remove();return;}
@@ -210,7 +209,6 @@ export class CampaignUI {
         });buy.className="ship-purchase-trigger";buy.setAttribute("aria-label","Buy ship");buy.title="Buy ship";buy.hidden=true;this.inspection?.setPurchaseMarker(roster.includes(-1)?buy:undefined);
         const toolbar=element("div");toolbar.className="hangar-toolbar";
         toolbar.append(deploy,allIn);
-        const exposure=element("small",`◈ ${risk} CR · All in ${capitalValue+risk} CR`);exposure.className="deployment-exposure";exposure.setAttribute("aria-label",`Deployment risk ${risk} credits; all in ${capitalValue+risk} credits`);toolbar.append(exposure);
         this.content.append(toolbar,selector);
     }
     private selectHardpoint(id:string):void {
