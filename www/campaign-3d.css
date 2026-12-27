@@ -221,3 +221,8 @@ body[data-native-campaign] .command-bar button[hidden]{display:none}
 body[data-native-campaign] #salvageBtn,body[data-native-campaign] #chargeBtn{position:fixed;z-index:12;width:44px;height:44px;transform:translate(-50%,-50%);border-radius:50%;background:#17252f;touch-action:manipulation}
 
 body[data-native-campaign] #salvageBtn::before{content:"▣";font-size:24px;mask:none;background:none;width:auto;height:auto}
+
+body[data-native-campaign] .combat-log-panel{position:absolute;z-index:4;right:max(8px,env(safe-area-inset-right));top:76px;bottom:150px;width:min(250px,85vw);background:#101b2bc9;border-radius:10px;box-shadow:0 4px 20px #0005}
+
+@media(max-width:550px){body[data-native-campaign] .combat-log-panel{top:110px;bottom:180px}}
+body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:border-box}
