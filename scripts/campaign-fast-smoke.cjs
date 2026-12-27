@@ -268,7 +268,7 @@ async function waitTurn(page,turn) {
    const capitalId=Object.keys(models).find(id=>models[id]==="capital");
    assert.ok(capitalId,"capital GLB loaded");
    assertHullBounds(JSON.parse(await canvas.getAttribute("data-test-model-bounds"))[capitalId],{length:4,width:3});
-   assert.equal(await page.locator("#unitList .fleet-row").count(),1);
+   assert.equal(await page.locator("#unitList .fleet-tile button").count(),1);
    assert.match(await page.locator("#unitList").textContent(),/Capital ship #3/);
    assert.match(await page.locator("#campaignTacticalStatus").textContent(),/ALL IN/);
    await assertCapitalPose(canvas,capitalId,fixture.capital);
@@ -313,7 +313,7 @@ async function waitTurn(page,turn) {
    const canvas=await ready(page);
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
    await page.locator("#fleetToggleBtn").tap();
-   await page.locator("#unitList .fleet-row").first().tap();
+   await page.locator("#unitList .fleet-tile button").first().tap();
    await page.locator("#lootBtn").tap();
    const opening=page.locator(`[data-container-id="${item.container_id}"] button`).filter({hasText:/Open with.*scout/i});
    await opening.tap();
@@ -395,7 +395,7 @@ async function waitTurn(page,turn) {
    const canvas=await ready(page);
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").click();
    await page.locator("#fleetToggleBtn").click();
-   await page.locator("#unitList .fleet-row").first().click();
+   await page.locator("#unitList .fleet-tile button").first().click();
    const handle=await page.waitForFunction(id=>{
     const p=JSON.parse(document.querySelector("#scene").dataset.testLootTargets||"{}")[id];
     return p&&document.elementFromPoint(p.x,p.y)===document.querySelector("#scene")?p:null;
