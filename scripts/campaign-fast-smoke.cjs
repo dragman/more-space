@@ -215,6 +215,7 @@ async function waitTurn(page,turn) {
    assert.equal(await canvas.getAttribute("data-selected-units"),selected);
    assert.equal(await canvas.getAttribute("data-turn"),"0");
    assert.equal(await page.locator("#holdBtn").isDisabled(),true);
+   assert.equal(await page.locator("#holdBtn").isVisible(),false);
    assert.equal(await canvas.getAttribute("data-error"),null);
    assert.equal(crashed,false);
    assert.deepEqual(errors,[]);
@@ -319,6 +320,7 @@ async function waitTurn(page,turn) {
    await page.locator("#holdBtn").tap();
    assert.equal(await canvas.getAttribute("data-turn"),"0");
    assert.equal(await page.locator("#holdBtn").isDisabled(),true);
+   assert.equal(await page.locator("#holdBtn").isVisible(),false);
    await page.locator("#lootBtn").tap();
    await opening.tap();
    for(let turn=1;turn<=item.required;turn++){
@@ -367,7 +369,8 @@ async function waitTurn(page,turn) {
    assert.deepEqual(JSON.parse(await canvas.getAttribute("data-extraction-orders")),[]);
    assert.equal(await canvas.getAttribute("data-turn"),"1");
    await page.locator("#chargeBtn").click();
-   await page.locator("#cancelChargeBtn").click();
+   assert.equal(await page.locator("#chargeBtn").getAttribute("aria-label"),"Undo charge order");
+   await page.locator("#chargeBtn").click();
    assert.equal(await charging.count(),0);
    await page.locator("#chargeBtn").click();
    await page.locator("#endTurn").click();
