@@ -207,6 +207,7 @@ export class CampaignUI {
         });buy.className="ship-purchase-trigger";buy.setAttribute("aria-label","Buy ship");buy.title="Buy ship";viewport.append(buy);
         const toolbar=element("div");toolbar.className="hangar-toolbar";
         toolbar.append(deploy,allIn);
+        const exposure=element("small",`◈ ${risk} CR · All in ${capitalValue+risk} CR`);exposure.className="deployment-exposure";exposure.setAttribute("aria-label",`Deployment risk ${risk} credits; all in ${capitalValue+risk} credits`);toolbar.append(exposure);
         this.content.append(toolbar,selector);
     }
     private selectHardpoint(id:string):void {
