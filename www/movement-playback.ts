@@ -299,6 +299,31 @@ export function playbackContactVisible(contact:PlaybackUnit, observers:readonly 
     return observers.some(u=>u.team_id===0&&u.hp>0&&(campaign?withinSensorRange(target,position(u),u.visible_radius):travelDistance(target,position(u))<=u.visible_radius));
 }
 
+// Only observable motion may extend the presentation clock. Keep the full
+// trajectories for relative sensor sampling, including hidden formation members.
+export function observableMovementDuration(tracks:readonly MovementTrack[], units:readonly (PlaybackUnit & {visible_radius:number})[], stepMs:number, campaign:boolean, cruising:boolean, revealAll=false):number {
+    if(stepMs<=0)return 0;
+    if(revealAll)return movementDuration(tracks,stepMs);
+    let duration=movementDuration(tracks.filter(t=>units.some(u=>u.id===t.unitId&&u.team_id===0)),stepMs);
+    for(const track of tracks){
+        const contact=units.find(u=>u.id===track.unitId&&u.team_id!==0&&u.hp>0);
+        if(!contact)continue;
+        const end=movementDuration([track],stepMs);
+        // Scan backwards at presentation-frame resolution, retaining one
+        // sample of padding so the renderer can apply the visibility exit.
+        const samples=Math.ceil(end/16);
+        for(let i=samples;i>=0;i--){
+            const t=end*i/Math.max(1,samples);
+            if(t<=duration)break;
+            if(playbackContactVisible(contact,units,tracks,t,stepMs,campaign,cruising)){
+                duration=Math.max(duration,Math.min(end,t+16));
+                break;
+            }
+        }
+    }
+    return duration;
+}
+
 // Flight stays on the navigation plane. Roll comes from the curve itself.
 export type ShipMotionPose=PlaybackPose & {height:number;pitch:number;roll:number};
 export function sampleShipMotion(track:MovementTrack,elapsedMs:number,stepMs=MOVE_STEP_MS,cruising=false):ShipMotionPose {
