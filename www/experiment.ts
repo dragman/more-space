@@ -523,7 +523,6 @@ function selectionStatus(){
 }
 function renderFleet(){
  if(!fleetList||!campaign)return;
- const scroll=fleetList.scrollLeft;
  fleetList.replaceChildren();
  const d=campaign.deployment;
  const own=friendly().filter(u=>d?.ships.some(ship=>ship.unit_id===u.id));
@@ -562,12 +561,18 @@ function renderFleet(){
    detail.title=tile.status;group.append(detail);
   }
  }
- fleetList.scrollLeft=scroll;
 }
 const combatLogPanel=element("combatLogPanel");
 const combatLogEntries=element("combatLogEntries");
+function showPanelTab(fleet:boolean){
+ const f=element("fleetPanel"),l=element("logContent");if(!f||!l)return;
+ f.hidden=!fleet;l.hidden=fleet;
+ element("fleetTab")?.setAttribute("aria-pressed",String(fleet));element("logTab")?.setAttribute("aria-pressed",String(!fleet));
+ if(!fleet){multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
+}
 function setCombatLogOpen(open:boolean){
  if(!combatLogPanel)return;
+ if(!open){multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
  combatLogPanel.hidden=!open;element("combatLogBtn")?.setAttribute("aria-expanded",String(open));
 }
 function showCombat(events:Log["events"]){
@@ -1268,17 +1273,15 @@ function tickKeyboardCamera(){
 }
 canvas.addEventListener("wheel",e=>{e.preventDefault();if(!e.shiftKey||e.ctrlKey||e.metaKey){cam.radius=Math.max(7,Math.min(maxZoom,cam.radius*Math.exp(e.deltaY*.003)));return;}const dx=cam.getDirection(Axis.X);dx.y=0;dx.normalize();const dz=cam.getDirection(Axis.Z);dz.y=0;dz.normalize();cam.target.addInPlace(dx.scale(e.deltaX*cam.radius*.001)).addInPlace(dz.scale(-e.deltaY*cam.radius*.001));},{passive:false,signal});
 if(element("focusSelection"))button("focusSelection").onclick=()=>focusSelection();
-if(element("fleetDrawerToggle"))button("fleetDrawerToggle").onclick=()=>{
- const panel=element("fleetPanel")!;const collapsed=panel.dataset.collapsed!=="true";panel.dataset.collapsed=String(collapsed);
- const toggle=button("fleetDrawerToggle");toggle.textContent=collapsed?"Fleet ▴":"Fleet ▾";toggle.setAttribute("aria-expanded",String(!collapsed));toggle.setAttribute("aria-label",collapsed?"Expand fleet":"Collapse fleet");
- if(collapsed){multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
-};
 if(element("multiSelect"))button("multiSelect").onclick=()=>{clearDrill();multiSelect=!multiSelect;button("multiSelect").setAttribute("aria-pressed",String(multiSelect));if(multiSelect)selectMembers([]);};
 if(element("scout"))button("scout").onclick=()=>focus(1);
 if(element("dread"))button("dread").onclick=()=>focus(2);
 if(element("holdBtn"))button("holdBtn").onclick=()=>{if(hasSelectionOrders())cancelSelectionOrders();};
 
 if(combatLogPanel){
+ showPanelTab(true);
+ button("fleetTab").onclick=()=>showPanelTab(true);
+ button("logTab").onclick=()=>showPanelTab(false);
  combatLogEntries?.replaceChildren();const empty=element("combatLogEmpty");if(empty)empty.hidden=false;
  setCombatLogOpen(false);
  button("combatLogBtn").onclick=()=>setCombatLogOpen(combatLogPanel.hidden);
@@ -1793,7 +1796,7 @@ return ()=>{
  setCombatLogOpen(false);combatLogEntries?.replaceChildren();
  for(const id of ["chargeBtn","salvageBtn"])if(element(id))button(id).hidden=true;
  clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();rotationHandle.remove();rotationAnchors.forEach(b=>b.remove());activityHud?.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
- for(const id of ["endTurn","modeBtn","focusSelection","fleetDrawerToggle","multiSelect","holdBtn","chargeBtn","salvageBtn","combatLogBtn","closeCombatLog","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
+ for(const id of ["endTurn","modeBtn","focusSelection","fleetTab","logTab","multiSelect","holdBtn","chargeBtn","salvageBtn","combatLogBtn","closeCombatLog","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
 async function boot(){
