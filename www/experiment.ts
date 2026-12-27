@@ -496,7 +496,6 @@ function renderFleet(){
  fleetList.replaceChildren();
  const d=campaign.deployment;
  const own=friendly().filter(u=>d?.ships.some(ship=>ship.unit_id===u.id));
- setText("fleetSummary",own.length+" active");
  setText("fleetOutcomes",[d?.returned.length?"Extracted: "+d.returned.map(id=>"#"+id).join(", "):"",d?.destroyed.length?"Lost: "+d.destroyed.map(id=>"#"+id).join(", "):""].filter(Boolean).join(" · "));
  for(const formation of formations()){
   const heading=document.createElement("button");heading.className="formation-heading";heading.dataset.formationId=String(formation.id);
@@ -1236,14 +1235,12 @@ if(element("scout"))button("scout").onclick=()=>focus(1);
 if(element("dread"))button("dread").onclick=()=>focus(2);
 if(element("holdBtn"))button("holdBtn").onclick=()=>{if(hasSelectionOrders())cancelSelectionOrders();};
 
-if(element("fleetToggleBtn"))button("fleetToggleBtn").onclick=()=>setFleetOpen(!!fleetPanel?.hidden);
 if(combatLogPanel){
  combatLogEntries?.replaceChildren();const empty=element("combatLogEmpty");if(empty)empty.hidden=false;
  setCombatLogOpen(false);
  button("combatLogBtn").onclick=()=>setCombatLogOpen(combatLogPanel.hidden);
  button("closeCombatLog").onclick=()=>{setCombatLogOpen(false);button("combatLogBtn").focus();};
 }
-if(campaign)setFleetOpen(false);
 button("overview").onclick=()=>{cam.target.set(0,0,0);cam.radius=campaign?maxZoom:100;};
 
 function setResolvedTrails(p:Playback){
