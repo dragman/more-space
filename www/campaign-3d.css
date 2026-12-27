@@ -203,13 +203,19 @@ body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:bo
 
 .hangar-toolbar{flex-wrap:wrap}
 
-.expedition-fleet{display:flex;align-items:center;gap:6px;max-width:100%;align-self:center;pointer-events:none}
+.expedition-fleet{display:flex;flex-direction:column;gap:4px;width:100%;min-width:0;background:#101a2ae6;border:1px solid #354d61;border-radius:8px;padding:4px;box-sizing:border-box;pointer-events:auto}
 .expedition-fleet #multiSelect{flex:0 0 44px;min-height:44px;pointer-events:auto;font-size:22px;padding:0}
-.expedition-fleet #unitList{display:flex;gap:6px;overflow-x:auto;min-width:0;pointer-events:auto;align-items:flex-start}
-.expedition-formation{flex:0 0 auto;display:flex;flex-direction:column;max-width: min(75vw,420px);background:#101a2ae6;border-radius:6px}
+.expedition-fleet #unitList{display:flex;gap:8px;overflow-x:auto;min-width:0;align-items:flex-start}
+.expedition-formation{flex:0 0 auto;display:flex;flex-direction:column;background:#101a2ae6;border-radius:6px}
 .expedition-formation .formation-heading{font-size:11px;min-height:44px;padding:3px 6px;margin-top:0}
 .expedition-formation .fleet-selection-status{max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0 4px 3px}
-.expedition-fleet .fleet-outcomes{max-width:100px;font-size:10px}
+.expedition-fleet .fleet-outcomes{font-size:10px}
+.fleet-drawer-tools{display:flex;justify-content:space-between;gap:6px}
+#fleetDrawerToggle{min-height:44px;margin:0}
+.expedition-formation .fleet-selector{overflow:visible;max-width:none;align-self:stretch}
+.expedition-fleet[data-collapsed="true"] .fleet-selector,.expedition-fleet[data-collapsed="true"] .fleet-selection-status{display:none}
+.expedition-fleet[data-collapsed="true"] #multiSelect{display:none}
+.expedition-fleet .fleet-outcomes:empty{display:none}
 
 body[data-native-campaign] #endTurn[hidden]{display:none}
 body[data-native-campaign] #endTurn{margin-left:0;min-width:44px;font-size:0;position:relative}
