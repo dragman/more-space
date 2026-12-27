@@ -157,8 +157,8 @@ body[data-native-campaign] #campaignPanel .campaign-header,body[data-native-camp
 body[data-native-campaign] #campaignPanel:has(.hangar-toolbar){max-width:none;display:flex;flex-direction:column;overflow:hidden;padding:12px;pointer-events:none}
 body[data-native-campaign] #campaignPanel:has(.hangar-toolbar) #campaignContent{display:flex;flex:1;min-height:0;flex-direction:column;pointer-events:none}
 body[data-native-campaign] #campaignPanel:has(.hangar-toolbar) .campaign-header{pointer-events:auto}
-body[data-native-campaign] #campaignPanel .capital-bridge:has(+.hangar-toolbar){display:flex;flex:1;min-height:0}
-body[data-native-campaign] #campaignPanel .capital-bridge:has(+.hangar-toolbar) .capital-viewport{flex:1;min-height:0;height:auto}
+body[data-native-campaign] #campaignPanel .capital-bridge:has(~.hangar-toolbar){display:flex;flex:1;min-height:0}
+body[data-native-campaign] #campaignPanel .capital-bridge:has(~.hangar-toolbar) .capital-viewport{flex:1;min-height:0;height:auto}
 body[data-native-campaign] .hangar-toolbar{display:flex;gap:8px;justify-content:center;pointer-events:auto;padding:6px 0}
 body[data-native-campaign] .hangar-toolbar #allInBtn{background:#481f27;border-color:#c3606a;color:#ffd0d0}
 
@@ -189,7 +189,7 @@ body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:bo
 .fleet-tile input{top:6px;right:6px;z-index:1;appearance:auto;box-sizing:border-box;min-width:0;min-height:0;padding:0}
 .fleet-tile:has(input) button{padding-top:20px}
 .fleet-tile:has(input) img{height:30px}
-.ship-context-controls{position:absolute;bottom:8px;left:8px;display:flex;align-items:center;gap:6px;pointer-events:auto;z-index:2;background:#101a2ae6;border-radius:8px;padding:5px;max-width:calc(100% - 16px)}
+.ship-context-controls{position:relative;align-self:center;flex-shrink:0;display:flex;align-items:center;gap:6px;pointer-events:auto;z-index:2;background:#101a2ae6;border-radius:8px;padding:5px;max-width:calc(100% - 16px)}
 .ship-context-controls progress{width:52px;height:6px}
 .ship-context-controls select{background:#1c2c40;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit;min-height:40px}
 
@@ -201,7 +201,6 @@ body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:bo
 .ship-purchase-trigger{position:fixed;transform:translate(-50%,-50%);z-index:2;pointer-events:auto;width:48px;height:48px;padding:0;font-size:0;background:#101a2ae6;display:grid;place-items:center}
 .ship-purchase-trigger::before{content:"";width:32px;height:32px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M11 3L2 26l9-5 9 5z' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M25 5v12m-6-6h12' stroke='black' stroke-width='2'/%3E%3C/svg%3E") center/contain no-repeat}
 
-.deployment-exposure{flex-basis:100%;text-align:center;color:var(--muted);font-size:11px}
 .hangar-toolbar{flex-wrap:wrap}
 
 .expedition-fleet{display:flex;align-items:center;gap:6px;max-width:100%;align-self:center;pointer-events:none}
