@@ -208,3 +208,8 @@ body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:bo
 .ship-context-controls{position:absolute;bottom:8px;left:8px;display:flex;align-items:center;gap:6px;pointer-events:auto;z-index:2;background:#101a2ae6;border-radius:8px;padding:5px;max-width:calc(100% - 16px)}
 .ship-context-controls progress{width:52px;height:6px}
 .ship-context-controls select{background:#1c2c40;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit;min-height:40px}
+
+.roster-arrow{position:absolute;top:50%;transform:translateY(-50%);z-index:2;pointer-events:auto;width:44px;height:44px;padding:0;font-size:30px;line-height:1;background:#101a2ae6}
+.roster-prev{left:8px}.roster-next{right:8px}
+.context-remove{border-color:#e16c70!important;color:#ff9296!important}
+.context-remove>span:last-child{color:#ff9296;font-weight:700}
