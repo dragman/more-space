@@ -1,0 +1,115 @@
+// Original procedural hangar groove, scheduled against the audio clock.
+export class HangarMusic {
+ private context?:AudioContext;
+ private bus?:GainNode;
+ private noise?:AudioBuffer;
+ private timer?:ReturnType<typeof setInterval>;
+ private next=0;
+ private step=0;
+ private wanted=false;
+ private starting=false;
+ private generation=0;
+ private readonly interval=60/112/4;
+ private readonly unlock=()=>{void this.start();};
+ private readonly visibility=()=>{if(document.hidden)this.stopClock();else if(this.wanted)void this.start();};
+ private readonly pagehide=()=>this.stop();
+ play(){
+  if(this.wanted)return;
+  this.wanted=true;
+  document.addEventListener("click",this.unlock);
+  document.addEventListener("keydown",this.unlock);
+  document.addEventListener("visibilitychange",this.visibility);
+  window.addEventListener("pagehide",this.pagehide);
+  void this.start();
+ }
+ private async start(){
+  if(!this.wanted||document.hidden||this.starting||this.timer!==undefined)return;
+  this.starting=true;
+  const generation=this.generation;
+  try{
+   if(!this.context){
+    const c=this.context=new AudioContext();
+    const bus=this.bus=c.createGain();bus.gain.value=0;
+    const limiter=c.createDynamicsCompressor();bus.connect(limiter);limiter.connect(c.destination);
+    this.noise=c.createBuffer(1,c.sampleRate,c.sampleRate);
+    const samples=this.noise.getChannelData(0);
+    for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+   }
+   const c=this.context;
+   await c.resume();
+   if(!this.wanted||document.hidden||generation!==this.generation||c.state!=="running")return;
+   const now=c.currentTime;
+   this.bus!.gain.cancelScheduledValues(now);
+   this.bus!.gain.setTargetAtTime(.25,now,.08);
+   this.next=now+.04;
+   this.timer=setInterval(()=>this.pump(),25);
+   this.pump();
+  }catch{}finally{this.starting=false;}
+ }
+ private pump(){
+  const c=this.context;
+  if(!c||c.state!=="running"||document.hidden)return;
+  const now=c.currentTime;
+  // Drop missed beats rather than scheduling a burst after a stalled tab.
+  if(this.next<now){const missed=Math.ceil((now-this.next)/this.interval);this.step+=missed;this.next+=missed*this.interval;}
+  while(this.next<now+.12){
+   this.beat(this.next,this.step++);
+   this.next+=this.interval;
+  }
+ }
+ private beat(t:number,step:number){
+  const s=step%16,bar=Math.floor(step/16);
+  if(s%4===0)this.kick(t);
+  if(s===4||s===12)this.percussion(t,.16,1800,.22,"bandpass");
+  if(s%2===0)this.percussion(t,s%4===2?.085:.035,7800,s%4===2?.095:.045,"highpass");
+  if(s===15&&bar%4===3)this.percussion(t,.05,6500,.07,"highpass");
+  if(s%4!==0){
+   const root=55;
+   const octave=s===14&&bar%2===1?2:1;
+   this.bass(t,root*octave,s%4===2?.24:.16);
+  }
+ }
+ private voice(source:AudioScheduledSourceNode,tail:AudioNode,t:number,duration:number,level:number,attack=.004){
+  const c=this.context!,gain=c.createGain();
+  gain.gain.setValueAtTime(.0001,t);
+  gain.gain.linearRampToValueAtTime(level,t+attack);
+  gain.gain.exponentialRampToValueAtTime(.0001,t+duration);
+  tail.connect(gain);gain.connect(this.bus!);
+  source.onended=()=>{source.disconnect();tail.disconnect();gain.disconnect();};
+  source.start(t);source.stop(t+duration);
+ }
+ private kick(t:number){
+  const o=this.context!.createOscillator();
+  o.frequency.setValueAtTime(145,t);o.frequency.exponentialRampToValueAtTime(48,t+.065);
+  this.voice(o,o,t,.29,.8,.002);
+ }
+ private bass(t:number,hz:number,level:number){
+  const c=this.context!,o=c.createOscillator(),f=c.createBiquadFilter();
+  o.type="sawtooth";o.frequency.value=hz;
+  f.type="lowpass";f.Q.value=1.2;
+  f.frequency.setValueAtTime(780,t);f.frequency.exponentialRampToValueAtTime(150,t+.11);
+  o.connect(f);this.voice(o,f,t,.12,level);
+ }
+ private percussion(t:number,duration:number,hz:number,level:number,type:BiquadFilterType){
+  const c=this.context!,s=c.createBufferSource(),f=c.createBiquadFilter();
+  s.buffer=this.noise!;f.type=type;f.frequency.value=hz;
+  s.connect(f);this.voice(s,f,t,duration,level);
+ }
+ private stopClock(){
+  if(this.timer!==undefined){clearInterval(this.timer);this.timer=undefined;}
+  if(this.context&&this.bus){
+   const t=this.context.currentTime;
+   this.bus.gain.cancelScheduledValues(t);this.bus.gain.setTargetAtTime(0,t,.025);
+  }
+ }
+ stop(){
+  this.wanted=false;this.generation++;this.stopClock();
+  document.removeEventListener("click",this.unlock);
+  document.removeEventListener("keydown",this.unlock);
+  document.removeEventListener("visibilitychange",this.visibility);
+  window.removeEventListener("pagehide",this.pagehide);
+  const c=this.context;this.context=undefined;this.bus=undefined;this.noise=undefined;
+  // Allow the short gain release before releasing the audio device.
+  if(c)setTimeout(()=>{void c.close().catch(()=>{});},150);
+ }
+}
