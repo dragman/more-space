@@ -1,3 +1,4 @@
+import { HangarMusic } from "./hangar-music";
 import { campaignOptions } from "./campaign-options";
 import { equipmentRarity, equipmentPresentation } from "./assets/rarity-paint";
 import {
@@ -52,6 +53,7 @@ export function fleetSelector(ships:readonly FleetTile[],focus:(id:number)=>void
     return strip;
 }
 export class CampaignUI {
+    private readonly hangarMusic=new HangarMusic();
     private panel=document.getElementById("campaignPanel")!;
     private content=document.getElementById("campaignContent")!;
     private message=document.getElementById("campaignMessage")!;
@@ -116,7 +118,7 @@ export class CampaignUI {
                 options.epicLoot ? campaign_deploy_epic_loot(seed,roster) : campaign_deploy_formed(seed,roster));
             if(options.godMode) log=unwrap<TurnLog>(campaign_enable_god_mode());
             this.before=state;this.seed++;
-            const finish=()=>{this.launching=false;this.closeInspection();this.panel.hidden=true;this.app.hidden=false;this.refresh();this.onDeploy(log,seed);};
+            const finish=()=>{this.hangarMusic.stop();this.launching=false;this.closeInspection();this.panel.hidden=true;this.app.hidden=false;this.refresh();this.onDeploy(log,seed);};
             this.launching=true;
             if(this.inspection){
                 this.content.inert=true;
@@ -129,10 +131,11 @@ export class CampaignUI {
         this.title.textContent="Capital ship";
         this.panel.hidden=false; this.app.hidden=true; this.content.replaceChildren();
         if(s.campaign_over){
-            this.closeInspection();this.title.textContent="Campaign over";
+            this.hangarMusic.stop();this.closeInspection();this.title.textContent="Campaign over";
             this.message.textContent="Your capital ship was lost. There is no base to return to.";
             this.content.append(button("Start new campaign",()=>this.start()));return;
         }
+        this.hangarMusic.play();
         this.message.textContent="";
         const capital=s.fleet.find(x=>x.id===s.capital_ship_id)!;
         const escorts=s.fleet.filter(x=>x.id!==s.capital_ship_id);
