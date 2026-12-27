@@ -260,3 +260,10 @@ body[data-native-campaign] #closeCombatLog{--hud-icon:url("data:image/svg+xml,%3
  #chargeBtn:not([hidden]),#salvageBtn:not([hidden]),#endTurn:not([hidden]),#holdBtn:not([hidden]){animation:instrument-action-enter 110ms ease-out}
  body[data-native-campaign] .hud-icon,.panel-tabs button{transition:background-color 110ms ease-out,border-color 110ms ease-out,color 110ms ease-out}
 }
+
+/* Initial title screen, independent of the simulation and WebGL. */
+#startScreen{height:100dvh;display:grid;place-items:center;position:relative;overflow:hidden;isolation:isolate;background:radial-gradient(ellipse at center,#152c4a 0%,#080e20 38%,#02050c 78%)}
+#startScreen::before{content:"";position:absolute;inset:-60%;z-index:-1;background:repeating-conic-gradient(from 15deg,transparent 0deg 5deg,#78b6ff18 5.2deg 5.5deg,transparent 5.8deg 11deg);mask-image:radial-gradient(ellipse,transparent 12%,black 55%);animation:title-flight 6s linear infinite}
+@keyframes title-flight{from{transform:scale(.65);opacity:.3}to{transform:scale(1.4);opacity:.65}}
+.start-content{text-align:center;padding:24px}.start-content h1{font-size:clamp(40px,9vw,96px);font-weight:300;letter-spacing:.16em;text-transform:uppercase;margin:0 0 32px;text-shadow:0 0 28px #8abfff66}.start-content button{min-width:160px;min-height:48px;letter-spacing:.18em;text-transform:uppercase}.start-content p{min-height:1.4em;color:var(--muted)}
+@media(prefers-reduced-motion:reduce){#startScreen::before{animation:none}}

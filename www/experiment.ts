@@ -1815,7 +1815,19 @@ async function boot(){
   },()=>{dispose?.();dispose=undefined;});
   const settle=(abandon:boolean)=>{if(canvas.dataset.playing==="true")return;try{campaign.settle(abandon);}catch(e){status.textContent=String(e);}};
   button("abandonBtn").onclick=()=>settle(true);
-  campaign.start();
+  const screen=document.getElementById("startScreen")!;
+  const enter=()=>{
+   screen.hidden=true;
+   document.getElementById("campaignPanel")!.hidden=false;
+   campaign.start();
+  };
+  if(parseCampaignOptions(new URLSearchParams(location.search)).instrumentation){enter();}
+  else{
+   const start=button("startGame");
+   document.getElementById("startStatus")!.textContent="";
+   start.disabled=false;
+   start.onclick=()=>{start.disabled=true;campaign.unlockAudio();enter();};
+  }
  }else{
   unwrap(init_campaign());
   const mode=new URLSearchParams(location.search).get("environment");
@@ -1824,4 +1836,4 @@ async function boot(){
   startScene(unwrap<Log>(campaign_deploy(42n,"[1,2]")),42n,env);
  }
 }
-boot().catch(error=>{ console.error(error); status.textContent="3D preview failed: "+String(error);canvas.dataset.error=String(error);const message=document.getElementById("campaignMessage");if(message)message.textContent=String(error); });
+boot().catch(error=>{ console.error(error); status.textContent="3D preview failed: "+String(error);canvas.dataset.error=String(error);const message=document.getElementById("campaignMessage");if(message)message.textContent=String(error);const startStatus=document.getElementById("startStatus");if(startStatus)startStatus.textContent=String(error); });
