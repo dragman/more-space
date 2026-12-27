@@ -26,6 +26,17 @@ export class CapitalInspection {
     private escortRoots:TransformNode[]=[];
     private escortKey="";
     private focusedId:number|null=null;
+    private purchaseMarker?:HTMLButtonElement;
+    private berth?:Mesh;
+    private berthPosition(){const i=this.escorts.length,rank=Math.floor(i/2);return new Vector3((i%2===0?-1:1)*(9+rank*3),-1.5,5+rank*5);}
+    setPurchaseMarker(button:HTMLButtonElement|undefined){
+        this.purchaseMarker?.remove();this.purchaseMarker=button;
+        this.berth?.dispose();this.berth=undefined;
+        if(!button)return;
+        this.markers.append(button);
+        this.berth=MeshBuilder.CreateTorus("empty-berth",{diameter:3,thickness:.035,tessellation:48},this.scene);
+        this.berth.position.copyFrom(this.berthPosition());this.berth.isPickable=false;
+    }
     readonly markers=document.createElement('div');
     private markerButtons=new Map<string,HTMLButtonElement>();
     private selectedMount:string|null=null;
@@ -217,6 +228,7 @@ export class CapitalInspection {
         this.envelopeMaterials=[];this.envelopeKey="";
     }
     private updateWeaponEnvelope(){
+        if(this.focusedId===-1){this.canvas.dataset.model="empty-berth";return;}
         const ship=this.escorts.find(s=>s.id===this.focusedId);
         const root=this.escortRoots.find(r=>r.name==="escort-"+this.focusedId);
         const key=JSON.stringify([ship,root?.uniqueId,this.selectedMount]);
@@ -243,6 +255,12 @@ export class CapitalInspection {
         }
     }
     private updateMarkers(){
+        if(this.purchaseMarker){
+            const rect=this.canvas.getBoundingClientRect();
+            const p=Vector3.Project(this.berthPosition(),Matrix.Identity(),this.scene.getTransformMatrix(),this.camera.viewport.toGlobal(rect.width,rect.height));
+            this.purchaseMarker.hidden=this.focusedId!==-1||!!this.flight||p.z<0||p.z>1||p.x<0||p.x>rect.width||p.y<0||p.y>rect.height;
+            this.purchaseMarker.style.left=(rect.left+p.x)+"px";this.purchaseMarker.style.top=(rect.top+p.y)+"px";
+        }
         const root=this.focusedId===null?this.root:this.escortRoots.find(r=>r.name==="escort-"+this.focusedId);
         const loadout=this.focusedId===null?this.loadout:this.escorts.find(s=>s.id===this.focusedId)?.modules;
         const anchors=this.hardpointsVisible(root)?root?.getChildTransformNodes(false).filter(n=>n.metadata?.inspectionHardpoint)??[]:[];
@@ -286,8 +304,8 @@ export class CapitalInspection {
     private flyToFocus(){
         const i=this.escorts.findIndex(s=>s.id===this.focusedId);
         const rank=Math.floor(i/2);
-        const target=i<0?Vector3.Zero():new Vector3((i%2===0?-1:1)*(9+rank*3),-1.5,5+rank*5);
-        const radius=i<0?42:this.escorts[i].archetype==="scout"?3:7;
+        const target=this.focusedId===-1?this.berthPosition():i<0?Vector3.Zero():new Vector3((i%2===0?-1:1)*(9+rank*3),-1.5,5+rank*5);
+        const radius=this.focusedId===-1?7:i<0?42:this.escorts[i].archetype==="scout"?3:7;
         this.camera.lowerRadiusLimit=2;this.camera.upperRadiusLimit=84;
         this.camera.inertialRadiusOffset=0;
         if(matchMedia("(prefers-reduced-motion: reduce)").matches||campaignOptions().skipAnimations){

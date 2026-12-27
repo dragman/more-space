@@ -138,7 +138,8 @@ export class CampaignUI {
         const escorts=s.fleet.filter(x=>x.id!==s.capital_ship_id);
         this.selected=new Set([...this.selected].filter(id=>escorts.some(x=>x.id===id)));
         const inspected=s.fleet.find(x=>x.id===this.fittingShipId)??capital;
-        this.fittingShipId=inspected.id;
+        const empty=this.fittingShipId===-1&&s.fleet.length<this.hulls.max_fleet;
+        if(!empty)this.fittingShipId=inspected.id;
         const capitalValue=this.value(capital);
         const risk=escorts.filter(x=>this.selected.has(x.id)).reduce((n,x)=>n+this.value(x),0);
         const account=element("p",`◈ ${s.credits} CR`);account.setAttribute("aria-label",`Credits: ${s.credits} CR`);
@@ -156,15 +157,17 @@ export class CampaignUI {
             viewport.append(this.inspection.canvas,this.inspection.markers);
             this.inspection.show("capital",capital.modules);
             this.inspection.showFleet(escorts);
-            this.inspection.focus(inspected.id===capital.id?null:inspected.id);
+            this.inspection.focus(empty?-1:inspected.id===capital.id?null:inspected.id);
         }catch(e){this.closeInspection();viewport.append(fallback);}
         const caption=element("div");caption.className="inspection-caption";
-        caption.append(element("strong",inspected.id===capital.id?"Capital ship · #"+capital.id:equipmentName(inspected.archetype)+" · #"+inspected.id));
+        caption.append(element("strong",empty?"Empty berth":inspected.id===capital.id?"Capital ship · #"+capital.id:equipmentName(inspected.archetype)+" · #"+inspected.id));
         caption.append(button("Reset view",()=>this.inspection?.reset(),!this.inspection));
         viewport.append(caption);
-        const rosterIndex=s.fleet.findIndex(ship=>ship.id===inspected.id);
+        const roster=s.fleet.map(ship=>ship.id);
+        if(s.fleet.length<this.hulls.max_fleet)roster.push(-1);
+        const rosterIndex=roster.indexOf(this.fittingShipId!);
         for(const [direction,label,glyph] of [[-1,"Previous ship","‹"],[1,"Next ship","›"]] as const){
-            const arrow=button(glyph,()=>{this.fittingShipId=s.fleet[(rosterIndex+direction+s.fleet.length)%s.fleet.length].id;this.hangar();},s.fleet.length<2);
+            const arrow=button(glyph,()=>{this.fittingShipId=roster[(rosterIndex+direction+roster.length)%roster.length];this.hangar();},roster.length<2);
             arrow.className="roster-arrow "+(direction<0?"roster-prev":"roster-next");arrow.setAttribute("aria-label",label);arrow.title=label;viewport.append(arrow);
         }
         const contextual=element("div");contextual.className="ship-context-controls";
@@ -179,7 +182,7 @@ export class CampaignUI {
         deploy.title=`${this.selected.size} escorts · ${risk} CR at risk. Capital ship stays safe.`;
         allIn.title=`${capitalValue+risk} CR at risk. Loss of capital ship ends campaign.`;
         bridge.append(viewport);this.content.append(bridge);
-        const selector=fleetSelector(s.fleet.map(ship=>({id:ship.id,name:equipmentName(ship.archetype)+" #"+ship.id,archetype:ship.archetype,hp:ship.hp,maxHp:this.maxHp(ship),focused:inspected.id===ship.id,selected:ship.id===capital.id?undefined:this.selected.has(ship.id)})),id=>{this.fittingShipId=id;this.hangar();},(id,checked)=>{if(checked)this.selected.add(id);else this.selected.delete(id);this.hangar();});
+        const selector=fleetSelector(s.fleet.map(ship=>({id:ship.id,name:equipmentName(ship.archetype)+" #"+ship.id,archetype:ship.archetype,hp:ship.hp,maxHp:this.maxHp(ship),focused:!empty&&inspected.id===ship.id,selected:ship.id===capital.id?undefined:this.selected.has(ship.id)})),id=>{this.fittingShipId=id;this.hangar();},(id,checked)=>{if(checked)this.selected.add(id);else this.selected.delete(id);this.hangar();});
         if(inspected.id!==capital.id){
             const group=element("select");group.dataset.formationShip=String(inspected.id);group.setAttribute("aria-label","Formation for "+inspected.archetype+" #"+inspected.id);
             for(let i=1;i<=this.hulls.max_fleet;i++){const option=element("option","Formation "+i);option.value=String(i);group.append(option);}
@@ -187,7 +190,7 @@ export class CampaignUI {
             group.onchange=()=>this.safely(()=>{unwrap(campaign_set_loadout_group(inspected.id,Number(group.value)));});
             contextual.append(group);
         }
-        viewport.append(contextual);
+        if(!empty)viewport.append(contextual);
         const buy=button("♢+",()=>{
             const existing=this.content.querySelector(".context-purchase");
             if(existing){existing.remove();return;}
@@ -204,7 +207,7 @@ export class CampaignUI {
                 tile.append(icon,element("span",equipmentName(h.archetype)),element("small",h.price+" CR"));grid.append(tile);
             }
             panel.append(grid);this.content.append(panel);
-        });buy.className="ship-purchase-trigger";buy.setAttribute("aria-label","Buy ship");buy.title="Buy ship";viewport.append(buy);
+        });buy.className="ship-purchase-trigger";buy.setAttribute("aria-label","Buy ship");buy.title="Buy ship";buy.hidden=true;this.inspection?.setPurchaseMarker(roster.includes(-1)?buy:undefined);
         const toolbar=element("div");toolbar.className="hangar-toolbar";
         toolbar.append(deploy,allIn);
         const exposure=element("small",`◈ ${risk} CR · All in ${capitalValue+risk} CR`);exposure.className="deployment-exposure";exposure.setAttribute("aria-label",`Deployment risk ${risk} credits; all in ${capitalValue+risk} credits`);toolbar.append(exposure);
