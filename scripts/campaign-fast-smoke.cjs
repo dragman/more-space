@@ -313,7 +313,9 @@ async function waitTurn(page,turn) {
    await page.locator("#deployBtn").tap();
    const canvas=await ready(page);
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").tap();
+   await page.locator("#combatLogBtn").tap();
    await page.locator("#unitList .fleet-tile button").first().tap();
+   await page.locator("#closeCombatLog").tap();
    await page.locator("#lootBtn").tap();
    assert.equal(await page.locator("#lootList").isVisible(),false);
    await page.locator("#closeLoot").tap();
@@ -400,7 +402,9 @@ async function waitTurn(page,turn) {
    await page.locator("#deployBtn").click();
    const canvas=await ready(page);
    if(await canvas.getAttribute("data-mode")==="exploration")await page.locator("#modeBtn").click();
+   await page.locator("#combatLogBtn").click();
    await page.locator("#unitList .fleet-tile button").first().click();
+   await page.locator("#closeCombatLog").click();
    const handle=await page.waitForFunction(id=>{
     const p=JSON.parse(document.querySelector("#scene").dataset.testLootTargets||"{}")[id];
     return p&&document.elementFromPoint(p.x,p.y)===document.querySelector("#scene")?p:null;
