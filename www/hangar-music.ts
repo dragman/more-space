@@ -36,6 +36,7 @@ export class HangarMusic {
   window.addEventListener("pagehide",this.pagehide);
   // Create/resume only inside a user gesture, not on initial page load.
  }
+ unlockFromGesture(){void this.start();}
  private async start(){
   if(!this.wanted||document.hidden||this.timer!==undefined)return;
   const generation=this.generation;
