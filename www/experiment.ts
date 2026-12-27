@@ -1112,7 +1112,7 @@ function resetMapPointers(){
 }
 canvas.style.userSelect="none";
 canvas.addEventListener("dragstart",e=>e.preventDefault(),{signal});
- const gameRoot=canvas.closest("#app")??canvas.parentElement;
+ const gameRoot=canvas.closest("#app")??document.body;
  const nativeInput=(target:EventTarget|null)=>target instanceof Element&&!!target.closest("input,textarea,select,[contenteditable]:not([contenteditable=false]),dialog");
  for(const event of ["selectstart","dragstart"])gameRoot?.addEventListener(event,e=>{if(!nativeInput(e.target))e.preventDefault();},{signal});
 canvas.addEventListener("lostpointercapture",e=>cancelMapPointer(e.pointerId),{signal});
