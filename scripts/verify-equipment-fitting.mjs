@@ -99,7 +99,8 @@ const previousDocument=globalThis.document;
 globalThis.document={getElementById:id=>find(root,n=>n.id===id),createElement:tag=>new Node(tag),createTextNode:text=>({textContent:text})};
 try{
  const inspectionStub=url("export class CapitalInspection { constructor(){ this.canvas=document.createElement(\"canvas\"); this.markers=document.createElement(\"div\"); } show(){} showFleet(){} focus(){} setPurchaseMarker(){} reset(){} dispose(){} }");
- const source=compile("campaign-ui").replace('"./campaign-options"',JSON.stringify(optionsUrl)).replace('"../pkg/more_space.js"',JSON.stringify(new URL("../pkg/more_space.js",import.meta.url).href)).replace('"./equipment-fitting"',JSON.stringify(fittingUrl)).replace('"./assets/rarity-paint"',JSON.stringify(rarityUrl)).replace('"./capital-inspection"',JSON.stringify(inspectionStub));
+ const musicStub=url("export class HangarMusic { play(){} stop(){} }");
+ const source=compile("campaign-ui").replace('"./hangar-music"',JSON.stringify(musicStub)).replace('"./campaign-options"',JSON.stringify(optionsUrl)).replace('"../pkg/more_space.js"',JSON.stringify(new URL("../pkg/more_space.js",import.meta.url).href)).replace('"./equipment-fitting"',JSON.stringify(fittingUrl)).replace('"./assets/rarity-paint"',JSON.stringify(rarityUrl)).replace('"./capital-inspection"',JSON.stringify(inspectionStub));
  const {CampaignUI}=await import(url(source));
  const ui=new CampaignUI(()=>{},()=>{});
  ui.hangar();
