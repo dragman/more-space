@@ -47,7 +47,7 @@ export class CapitalInspection {
     private readonly weaponCatalogue=JSON.parse(equipment_catalogue()) as WeaponCatalogue;
     private departing=false;
     private flight?:{from:Vector3;to:Vector3;radius:number;endRadius:number;elapsed:number};
-    constructor(private onInspect:(id:number|null)=>void=()=>{},private onHardpoint:(id:string)=>void=()=>{}) {
+    constructor(private onInspect:(id:number|null)=>void=()=>{},private onHardpoint:(id:string)=>void=()=>{},private onZoom:(radius:number)=>void=()=>{}) {
         this.markers.className="hangar-hardpoints";
         this.canvas.id="capitalInspection";
         this.canvas.setAttribute("aria-label","3D ship inspection: tap a ship to inspect, drag to orbit, scroll or pinch to zoom");
@@ -129,7 +129,7 @@ export class CapitalInspection {
         this.models=new ShipModels(this.scene);
         this.resizeObserver=new ResizeObserver(()=>{if(!this.disposed)this.engine.resize();});
         this.resizeObserver.observe(this.canvas);
-        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){if(!this.departing){this.advanceCamera();this.updateHighlights();this.updateWeaponEnvelope();}this.scene.render();if(!this.departing)this.updateMarkers();}});
+        this.engine.runRenderLoop(()=>{if(!this.disposed&&this.canvas.isConnected){if(!this.departing){this.advanceCamera();this.updateHighlights();this.updateWeaponEnvelope();}this.scene.render();if(!this.departing){this.updateMarkers();this.onZoom(this.camera.radius);}}});
         void this.models.load().then(()=>{if(!this.disposed){this.show(this.archetype,this.loadout,true);this.renderEscorts();this.updateModelMarker();}});
     }
     show(archetype:string,loadout?:VisualLoadout,force=false) {
