@@ -258,31 +258,6 @@ export class CampaignUI {
             row.append(icon,lines);
             return row;
         };
-        const manual=element("details");manual.className="manual-fitting";
-        manual.open=!this.inspection;
-        manual.append(element("summary","Manual fitting"));
-        if(ship){
-            const header=element("div");header.className="fitting-header";
-            const label=element("strong",ship.id===state.capital_ship_id?"Capital ship #"+ship.id:equipmentName(ship.archetype)+" #"+ship.id);
-            label.id="fittingShip";header.append(label);
-            manual.append(header);
-            const slots=element("div");slots.className="fitting-slots";
-            for(const point of hullHardpoints(ship,this.catalogue)){
-                const slot=element("div");slot.className="fitting-slot";slot.dataset.fittingSlot=point.key;
-                slot.append(element("h3",equipmentName(point.key)));
-                const fitted=ship.modules[point.key];
-                if(fitted){
-                    slot.dataset.moduleId=String(fitted.id);slot.classList.add("fitting-filled");
-                    slot.append(moduleText(fitted));
-                    const remove=button("Remove",()=>update(equipmentName(fitted.kind)+" returned to storage",()=>{unwrap(campaign_unfit(ship.id,point.key));}));
-                    remove.setAttribute("aria-label","Remove "+equipmentName(fitted.kind)+" from "+equipmentName(ship.archetype)+" #"+ship.id);
-                    slot.append(remove);
-                }else slot.append(element("span","Empty"));
-                slots.append(slot);
-            }
-            manual.append(slots);
-        }else manual.append(element("p","No ships available for refitting."));
-        const manualStash=element("div");manualStash.className="fitting-stash";
         const recovered=element("h3","Recovered equipment");section.append(recovered);
         if(!state.stash.length)section.append(element("p","No recovered modules. Extract equipment in a ship’s cargo hold to add it to storage."));
         const stash=element("div");stash.className="fitting-stash";
@@ -290,18 +265,6 @@ export class CampaignUI {
             const card=element("div");card.className="fitting-stash-item";card.dataset.stashedModule=String(module.id);
             card.append(moduleText(module));
             const actions=element("div");actions.className="fitting-actions";
-            const points=ship?hullHardpoints(ship,this.catalogue).filter(p=>p.slot===definition(this.catalogue,module.kind)?.slot):[];
-            const manualActions=element("div");manualActions.className="fitting-actions";
-            if(!points.length)manualActions.append(element("span","No compatible hardpoint"));
-            if(ship)for(const point of points){
-                const problem=fittingProblem(ship,module,this.catalogue,point.key);
-                const fit=button("Fit to "+equipmentName(point.key),()=>{
-                    update(equipmentName(module.kind)+" fitted to ship #"+ship.id,()=>{unwrap(campaign_fit(ship.id,module.id,point.key));});
-                },!!problem);
-                fit.dataset.fitHardpoint=point.key;
-                if(problem)fit.title=problem;
-                manualActions.append(fit);
-            }
             const cost=moduleRepairCost(module,this.catalogue);
             if(cost!==null&&cost>0){
                 const repair=button("Repair ("+cost+" CR)",()=>update(equipmentName(module.kind)+" repaired",()=>{unwrap(campaign_repair_module(module.id));}),cost>state.credits);
@@ -310,11 +273,8 @@ export class CampaignUI {
             }
             card.append(actions);
             stash.append(card);
-            const manualCard=element("div");manualCard.className="fitting-stash-item";manualCard.dataset.manualModule=String(module.id);
-            manualCard.append(moduleText(module),manualActions);manualStash.append(manualCard);
         }
-        manual.append(manualStash);
-        section.append(stash,manual);this.content.append(section);
+        section.append(stash);this.content.append(section);
     }
     previewReachability(ids:readonly number[]):ReachabilityPreview {
         return unwrap<ReachabilityPreview>(campaign_preview_reachability(JSON.stringify({unit_ids:ids})));
