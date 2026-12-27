@@ -7,24 +7,23 @@ export class HangarMusic {
  private next=0;
  private step=0;
  private wanted=false;
- private starting=false;
  private generation=0;
  private readonly interval=60/112/4;
  private readonly unlock=()=>{void this.start();};
- private readonly visibility=()=>{if(document.hidden)this.stopClock();else if(this.wanted)void this.start();};
+ private readonly visibility=()=>{if(document.hidden)this.stopClock();else if(this.wanted&&this.context?.state==="running")void this.start();};
  private readonly pagehide=()=>this.stop();
  play(){
   if(this.wanted)return;
   this.wanted=true;
-  document.addEventListener("click",this.unlock);
-  document.addEventListener("keydown",this.unlock);
+  document.addEventListener("click",this.unlock,true);
+  document.addEventListener("keydown",this.unlock,true);
+  document.addEventListener("pointerup",this.unlock,true);
   document.addEventListener("visibilitychange",this.visibility);
   window.addEventListener("pagehide",this.pagehide);
-  void this.start();
+  // Create/resume only inside a user gesture, not on initial page load.
  }
  private async start(){
-  if(!this.wanted||document.hidden||this.starting||this.timer!==undefined)return;
-  this.starting=true;
+  if(!this.wanted||document.hidden||this.timer!==undefined)return;
   const generation=this.generation;
   try{
    if(!this.context){
@@ -37,14 +36,14 @@ export class HangarMusic {
    }
    const c=this.context;
    await c.resume();
-   if(!this.wanted||document.hidden||generation!==this.generation||c.state!=="running")return;
+   if(!this.wanted||document.hidden||generation!==this.generation||this.timer!==undefined||c.state!=="running")return;
    const now=c.currentTime;
    this.bus!.gain.cancelScheduledValues(now);
    this.bus!.gain.setTargetAtTime(.25,now,.08);
    this.next=now+.04;
    this.timer=setInterval(()=>this.pump(),25);
    this.pump();
-  }catch{}finally{this.starting=false;}
+  }catch(error){console.warn("Hangar audio could not start",error);}
  }
  private pump(){
   const c=this.context;
@@ -139,8 +138,9 @@ export class HangarMusic {
  }
  stop(){
   this.wanted=false;this.generation++;this.stopClock();
-  document.removeEventListener("click",this.unlock);
-  document.removeEventListener("keydown",this.unlock);
+  document.removeEventListener("click",this.unlock,true);
+  document.removeEventListener("keydown",this.unlock,true);
+  document.removeEventListener("pointerup",this.unlock,true);
   document.removeEventListener("visibilitychange",this.visibility);
   window.removeEventListener("pagehide",this.pagehide);
   const c=this.context;this.context=undefined;this.bus=undefined;this.noise=undefined;
