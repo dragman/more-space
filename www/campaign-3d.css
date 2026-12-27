@@ -111,7 +111,7 @@ body[data-native-campaign] #modeBtn[data-resume-ready="true"]:not(:disabled){bac
 
 /* Minimal expedition HUD: retain readouts for assistive technology and diagnostics. */
 body[data-native-campaign] .map-legend,body[data-native-campaign] .expedition-account,body[data-native-campaign] #hover,body[data-native-campaign] #modeReason,body[data-native-campaign] #modeLabel,body[data-native-campaign] #expeditionTitle{display:none}
-body[data-native-campaign] #modeBtn{min-width:44px;width:44px;font-size:20px;line-height:1}
+body[data-native-campaign] #modeBtn{min-width:44px;width:44px;font-size:0;line-height:1}
 
 /* Visual cargo tiles retain the canonical two-column hold layout and drop targets. */
 .cargo-cell,.loot-contents .loot-item{min-width:0;min-height:76px}
@@ -203,7 +203,7 @@ body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:bo
 
 .expedition-fleet{display:flex;flex-direction:column;gap:6px;min-width:0}
 .expedition-fleet[hidden]{display:none}
-.expedition-fleet #multiSelect{flex:0 0 44px;min-height:44px;pointer-events:auto;font-size:22px;padding:0}
+.expedition-fleet #multiSelect{flex:0 0 44px;min-height:44px;pointer-events:auto;font-size:0;padding:0}
 .expedition-fleet #unitList{display:flex;flex-direction:column;gap:8px;min-width:0}
 .expedition-formation{flex:0 0 auto;display:flex;flex-direction:column;background:var(--instrument);border-radius:1px}
 .expedition-formation .formation-heading{font-size:11px;min-height:44px;padding:3px 6px;margin-top:0}
@@ -215,13 +215,13 @@ body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:bo
 
 body[data-native-campaign] #endTurn[hidden]{display:none}
 body[data-native-campaign] #endTurn{margin-left:0;min-width:44px;font-size:0;position:relative}
-body[data-native-campaign] #endTurn::before{content:"»";font-size:28px;line-height:1}
+body[data-native-campaign] #endTurn{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%205l7%207-7%207M12%205l7%207-7%207%22%2F%3E%3C%2Fsvg%3E")}
 
 body[data-native-campaign] .command-bar button[hidden]{display:none}
 
 body[data-native-campaign] #salvageBtn,body[data-native-campaign] #chargeBtn{position:fixed;z-index:12;width:44px;height:44px;transform:translate(-50%,-50%);border-radius:50%;background:#17252f;touch-action:manipulation}
 
-body[data-native-campaign] #salvageBtn::before{content:"▣";font-size:24px;mask:none;background:none;width:auto;height:auto}
+body[data-native-campaign] #salvageBtn{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2010l8%204%208-4v10H4zM4%2010l3-6%208%204-3%206M15%208l5%202%22%2F%3E%3C%2Fsvg%3E")}
 
 body[data-native-campaign] .combat-log-panel{position:absolute;z-index:4;right:max(8px,env(safe-area-inset-right));top:76px;bottom:76px;width:min(250px,85vw);background:var(--instrument);border-radius:1px;box-shadow:none}
 
@@ -236,3 +236,12 @@ body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:bo
 
 /* Instrument readouts use a fixed-width technical face without changing control sizing. */
 .expedition-heading #turn,.hangar-account,.command-status,.fleet-selection-status,.formation-heading{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums}
+
+body[data-native-campaign] #modeBtn{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9%205v14M15%205v14%22%2F%3E%3C%2Fsvg%3E")}
+body[data-native-campaign] #modeBtn[data-action="resume"]{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M8%205l12%207-12%207z%22%2F%3E%3C%2Fsvg%3E")}
+body[data-native-campaign] #multiSelect{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%209V3h6M15%203h6v6M21%2015v6h-6M9%2021H3v-6M9%2012h6M12%209v6%22%2F%3E%3C%2Fsvg%3E")}
+body[data-native-campaign] #closeCombatLog{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M6%206l12%2012M18%206L6%2018%22%2F%3E%3C%2Fsvg%3E");min-width:44px;min-height:44px}
+.roster-arrow{font-size:0;display:grid;place-items:center}
+.roster-arrow::before{content:"";width:22px;height:22px;background:currentColor;mask:var(--hud-icon) center/contain no-repeat}
+.roster-prev{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M15%205l-7%207%207%207%22%2F%3E%3C%2Fsvg%3E")}
+.roster-next{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9%205l7%207-7%207%22%2F%3E%3C%2Fsvg%3E")}
