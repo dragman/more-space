@@ -36,7 +36,7 @@ export class CapitalInspection {
     private readonly weaponCatalogue=JSON.parse(equipment_catalogue()) as WeaponCatalogue;
     private departing=false;
     private flight?:{from:Vector3;to:Vector3;radius:number;endRadius:number;elapsed:number};
-    constructor(private onInspect:(id:number|null)=>void=()=>{}) {
+    constructor(private onInspect:(id:number|null)=>void=()=>{},private onHardpoint:(id:string)=>void=()=>{}) {
         this.markers.className="hangar-hardpoints";
         this.canvas.id="capitalInspection";
         this.canvas.setAttribute("aria-label","3D ship inspection: tap a ship to inspect, drag to orbit, scroll or pinch to zoom");
@@ -102,6 +102,10 @@ export class CapitalInspection {
             if(this.departing||info.type!==PointerEventTypes.POINTERTAP)return;
             const mesh=info.pickInfo?.pickedMesh;
             if(!mesh)return;
+            const focused=this.focusedId===null?this.root:this.escortRoots.find(root=>root.name==="escort-"+this.focusedId);
+            if(focused&&mesh.isDescendantOf(focused)&&mesh.metadata?.fittedHardpoint){
+                this.selectMount(mesh.metadata.fittedHardpoint);return;
+            }
             if(mesh.isDescendantOf(this.root)){this.onInspect(null);return;}
             const escort=this.escortRoots.find(root=>mesh.isDescendantOf(root));
             if(escort)this.onInspect(Number(escort.name.slice("escort-".length)));
@@ -247,7 +251,7 @@ export class CapitalInspection {
             if(!button){
                 button=document.createElement("button");button.type="button";button.className="hangar-hardpoint";
                 button.dataset.hardpoint=id;
-                button.onclick=()=>{this.selectedMount=id;};
+                button.onclick=()=>this.selectMount(id);
                 this.markers.append(button);this.markerButtons.set(id,button);
             }
             const occupied=!!loadout?.[id];
@@ -260,6 +264,11 @@ export class CapitalInspection {
             button.style.left=(rect.left+projected.x)+"px";button.style.top=(rect.top+projected.y)+"px";
         }
         for(const [id,button] of this.markerButtons)if(!keys.has(id)){button.remove();this.markerButtons.delete(id);}
+    }
+    private selectMount(id:string){
+        if(this.departing)return;
+        this.selectedMount=id;
+        this.onHardpoint(id);
     }
     focus(id:number|null){
         if(this.focusedId===id)return;

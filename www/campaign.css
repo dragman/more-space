@@ -111,3 +111,5 @@ a{color:var(--accent)}
 .fitting-module-epic .fitting-module-text strong,.fitting-module-epic .fitting-rarity{color:#c5a0ff}
 .fitting-module-epic .fitting-module-icon{filter:drop-shadow(0 0 5px rgba(167,105,255,.65))}
 .fitting-rarity{font-size:11px;font-weight:650;letter-spacing:.06em;text-transform:uppercase}
+
+.fitting-slot.fitting-selected, .fitting-actions button.fitting-selected{outline:2px solid #69c6e8;outline-offset:2px}

@@ -130,7 +130,7 @@ export class CampaignUI {
                 const shipId=id??this.state().capital_ship_id;
                 if(this.fittingShipId===shipId)return;
                 this.fittingShipId=shipId;this.hangar();
-            });
+            },id=>this.selectHardpoint(id));
             viewport.append(this.inspection.canvas,this.inspection.markers);
             this.inspection.show("capital",capital.modules);
             this.inspection.showFleet(escorts);
@@ -189,6 +189,18 @@ export class CampaignUI {
         }
         drawer.append(drawerBody);
         this.content.append(toolbar,drawer);
+    }
+    private selectHardpoint(id:string):void {
+        if(this.launching)return;
+        const slots=Array.from(this.content.querySelectorAll<HTMLElement>("[data-fitting-slot]"));
+        const selected=slots.find(slot=>slot.dataset.fittingSlot===id);
+        if(!selected)return;
+        const drawer=this.content.querySelector<HTMLDetailsElement>(".hangar-drawer");
+        if(drawer)drawer.open=true;
+        this.hangarDrawerOpen=true;
+        for(const slot of slots)slot.classList.toggle("fitting-selected",slot===selected);
+        for(const fit of this.content.querySelectorAll<HTMLElement>("[data-fit-hardpoint]"))fit.classList.toggle("fitting-selected",fit.dataset.fitHardpoint===id);
+        selected.scrollIntoView({block:"nearest"});
     }
     private renderFitting(state:State):void {
         const section=element("section");section.className="fitting-panel";
