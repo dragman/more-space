@@ -15,23 +15,23 @@
 .formation-heading{display:block;width:100%;text-align:left;font-size:12px;color:#b8d6e7;margin-top:6px}
 .formation-selection-box{position:fixed;z-index:6;pointer-events:none;border:1px solid #b5efff;background:#72d3ff22}
 
-.loot-dialog{width:min(620px,94vw);max-height:85dvh;overflow:auto;color:var(--text);background:#111e2d;border:1px solid #45627a;border-radius:12px;padding:16px}
+.loot-dialog{width:min(620px,94vw);max-height:85dvh;overflow:auto;color:var(--text);background:#111e2d;border:1px solid #45627a;border-radius:1px;padding:16px}
 .loot-dialog::backdrop{background:#030810b5}.loot-header{display:flex;align-items:center;justify-content:space-between;gap:12px}.loot-header h2{margin:0;font-size:18px}
 .loot-dialog p{color:#b9d0e0;font-size:13px}.loot-layout{display:grid;grid-template-columns:1fr 1fr;gap:16px}.loot-layout h3{font-size:13px;color:#a9c2d5;margin:8px 0}
 .cargo-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.cargo-cell{min-height:54px;padding:8px;font-size:12px;text-transform:capitalize}.cargo-cell:disabled{opacity:.8}
 .loot-list{display:grid;gap:7px}.loot-item{text-align:left;text-transform:capitalize}.cargo-shiny{border-color:#b597ee!important;color:#d8bfff!important;background:#33254e!important}
 @media(max-width:480px){.loot-layout{grid-template-columns:1fr}.loot-dialog{padding:12px}}
 
-.cargo-actions{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}.cargo-actions select{max-width:100%;color:var(--text);background:#172839;border:1px solid #45627a;border-radius:6px;padding:7px}
+.cargo-actions{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}.cargo-actions select{max-width:100%;color:var(--text);background:#172839;border:1px solid #45627a;border-radius:1px;padding:7px}
 
 .cargo-cell.cargo-protected{outline:1px solid #62b9a3;outline-offset:-3px}
 
 .legend-open-loot{color:#7af4df}.loot-ready{border-color:#7af4df!important;color:#7af4df!important;background:#183c3a!important}
-.loot-dialog{width:min(780px,94vw)}.loot-container{border:1px solid #3c5268;border-radius:7px;padding:9px;display:grid;gap:6px}.loot-container h3{margin:0 0 3px}
+.loot-dialog{width:min(780px,94vw)}.loot-container{border:1px solid #3c5268;border-radius:1px;padding:9px;display:grid;gap:6px}.loot-container h3{margin:0 0 3px}
 .loot-container-open{border-color:#4da998}.loot-container-open h3{color:#7af4df}
 .cargo-draggable{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}.cargo-draggable:active{cursor:grabbing}
 .cargo-selected{outline:2px solid #8be4ff!important}.drop-valid{border-color:#70c6b3!important;background:#1d403d!important}.drop-hover{box-shadow:0 0 0 2px #a1ffe9!important}
-.cargo-drag-ghost{position:fixed;z-index:99;pointer-events:none;padding:10px 14px;border:1px solid #7af4df;border-radius:6px;background:#193740;color:#e5fffa;font-size:13px;box-shadow:0 4px 12px #0009}
+.cargo-drag-ghost{position:fixed;z-index:99;pointer-events:none;padding:10px 14px;border:1px solid #7af4df;border-radius:1px;background:#193740;color:#e5fffa;font-size:13px;box-shadow:0 4px 12px #0009}
 .jettison-zone{width:100%;border-style:dashed;color:#e9a4a4}.jettison-zone.drop-valid{border-color:#e9a4a4!important;background:#4b2b30!important}
 #nearbyCargo{display:grid;gap:8px;margin-top:12px}#nearbyCargo section{border-top:1px solid #3c5268}
 @media(max-width:480px){.loot-layout{grid-template-columns:1fr 1fr;gap:9px}.cargo-cell{padding:5px;font-size:11px;min-height:48px}.loot-container{padding:6px}.loot-item{font-size:11px;padding:6px}}
@@ -52,7 +52,7 @@
 .unit-activity[data-phase="queued"] .activity-dial{outline:1px dashed var(--activity-accent);outline-offset:2px}
 .activity-count{z-index:1;padding:1px 4px;min-width:24px;border-radius:4px;background:#0b1623ee;font-size:11px;line-height:13px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .activity-icon{position:relative;display:block;width:16px;height:16px}
-.unit-activity[data-kind="unlock"] .activity-icon::before{content:"";position:absolute;left:3px;top:0;width:9px;height:9px;border:2px solid currentColor;border-bottom:0;border-radius:6px 6px 0 0}
+.unit-activity[data-kind="unlock"] .activity-icon::before{content:"";position:absolute;left:3px;top:0;width:9px;height:9px;border:2px solid currentColor;border-bottom:0;border-radius:1px 6px 0 0}
 .unit-activity[data-kind="unlock"] .activity-icon::after{content:"";position:absolute;left:1px;bottom:0;width:14px;height:9px;border:2px solid currentColor;border-radius:2px;background:#101d2c}
 .unit-activity[data-kind="unlock"][data-phase="ready"] .activity-icon::before{transform:translate(3px,-2px) rotate(22deg);transform-origin:bottom right}
 .unit-activity[data-kind="charge"] .activity-icon{background:currentColor;clip-path:polygon(57% 0,11% 58%,43% 58%,32% 100%,89% 37%,57% 37%)}
@@ -83,12 +83,12 @@ body[data-native-campaign] .battlefield,body[data-native-campaign] .grid-wrap{po
 body[data-native-campaign] .expedition-header,body[data-native-campaign] .command-deck{position:absolute;left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));z-index:5;background:none;border:0;padding:0;pointer-events:none}
 body[data-native-campaign] .expedition-header{top:max(8px,env(safe-area-inset-top))}
 body[data-native-campaign] .command-deck{bottom:max(8px,env(safe-area-inset-bottom))}
-body[data-native-campaign] .expedition-heading,body[data-native-campaign] .expedition-account,body[data-native-campaign] .command-status{background:#08132199;border-radius:8px;padding:5px 8px;text-shadow:0 1px 3px #000}
+body[data-native-campaign] .expedition-heading,body[data-native-campaign] .expedition-account,body[data-native-campaign] .command-status{background:#0b151dcc;border-radius:1px;padding:5px 8px;text-shadow:0 1px 3px #000}
 body[data-native-campaign] .command-status{width:fit-content;max-width:100%}
 body[data-native-campaign] .command-bar{justify-content:center}
-body[data-native-campaign] .expedition-header button,body[data-native-campaign] .command-bar button,body[data-native-campaign] .command-bar label{pointer-events:auto;background:#101e2c99;border-color:#9ab9d344;min-height:44px;min-width:44px;box-shadow:0 2px 8px #0004}
-body[data-native-campaign] .command-bar label{display:flex;align-items:center;padding:5px 8px;border-radius:7px}
-body[data-native-campaign] .command-bar button[aria-pressed=true]{background:#23556cbb;border-color:var(--accent)}
+body[data-native-campaign] .expedition-header button,body[data-native-campaign] .command-bar button,body[data-native-campaign] .command-bar label{pointer-events:auto;background:var(--instrument);border-color:var(--line);min-height:44px;min-width:44px;box-shadow:none}
+body[data-native-campaign] .command-bar label{display:flex;align-items:center;padding:5px 8px;border-radius:1px}
+body[data-native-campaign] .command-bar button[aria-pressed=true]{background:var(--selected);border-color:var(--accent)}
 /* Only the zoom buttons intercept map input, not the gaps between them. */
 body[data-native-campaign] .map-legend{bottom:160px;left:max(8px,env(safe-area-inset-left));text-shadow:0 1px 4px #000}
 body[data-native-campaign] .combat-notice{top:76px;z-index:3;max-width:min(65%,420px)}
@@ -103,7 +103,7 @@ body[data-native-campaign] #chargeBtn[data-cancel="true"]{--hud-icon:url("data:i
 body[data-native-campaign] #queueBtn{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%225%22%20cy%3D%2218%22%20r%3D%222%22%2F%3E%3Ccircle%20cx%3D%2219%22%20cy%3D%226%22%20r%3D%222%22%2F%3E%3Cpath%20d%3D%22M7%2018h7a4%204%200%200%200%200-8H9a2%202%200%200%201%200-4h8%22%2F%3E%3C%2Fsvg%3E")}
 
 /* Keep changing map readouts out of the command button layout. */
-body[data-native-campaign] .command-deck .hover-details{position:absolute;bottom:100%;left:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#08132199;border-radius:6px;padding:4px 8px;pointer-events:none}
+body[data-native-campaign] .command-deck .hover-details{position:absolute;bottom:100%;left:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#08132199;border-radius:1px;padding:4px 8px;pointer-events:none}
 body[data-native-campaign] .command-deck .hover-details:empty{display:none}
 body[data-native-campaign] .command-status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box;min-height:26px}
 body[data-native-campaign] #modeBtn{min-width:154px;white-space:nowrap}
@@ -136,7 +136,7 @@ body[data-native-campaign] #modeBtn{min-width:44px;width:44px;font-size:20px;lin
 /* Mobile base: direct deployment controls beside the inspectable owned hull. */
 #campaignPanel{max-width:1160px;padding:20px 24px}
 #campaignPanel .capital-bridge{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(250px,1fr);gap:14px;align-items:stretch}
-.capital-viewport{position:relative;min-width:0;min-height:350px;border:1px solid #354d61;border-radius:10px;overflow:hidden;background:radial-gradient(ellipse,#163147,#070d16)}
+.capital-viewport{position:relative;min-width:0;min-height:350px;border:1px solid #354d61;border-radius:1px;overflow:hidden;background:radial-gradient(ellipse,#163147,#070d16)}
 #capitalInspection{width:100%;height:100%;min-height:350px;display:block;touch-action:none;outline:none}
 .inspection-caption{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;pointer-events:none}
 .inspection-caption button{pointer-events:auto;background:#102132dd}
@@ -148,7 +148,7 @@ body[data-native-campaign] #campaignPanel{position:relative;isolation:isolate}
 body[data-native-campaign] .capital-viewport:has(#capitalInspection){position:static;border-color:transparent;background:none;overflow:visible;pointer-events:none}
 body[data-native-campaign] #capitalInspection{position:fixed;inset:0;width:100vw;height:100dvh;min-height:0;z-index:-1;pointer-events:auto}
 body[data-native-campaign] .capital-viewport:has(#capitalInspection) .inspection-caption{position:relative;inset:auto;pointer-events:none}
-body[data-native-campaign] #campaignPanel .fitting-panel{background:#101a2ae6}
+body[data-native-campaign] #campaignPanel .fitting-panel{background:var(--instrument)}
 body[data-native-campaign] #campaignPanel .campaign-header,body[data-native-campaign] #campaignPanel .hangar-account,body[data-native-campaign] #campaignMessage{ text-shadow:0 1px 4px #000}
 
 /* Shared desktop and touch hangar HUD. The centre stays available for orbit. */
@@ -167,14 +167,14 @@ body[data-native-campaign] .hangar-toolbar #allInBtn{background:#481f27;border-c
 
 /* Combat history shares the fleet drawer footprint; only one drawer is open. */
 body[data-native-campaign] #combatLogBtn{--hud-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='16' height='18' rx='2'/%3E%3Cpath d='M8 8h8M8 12h8M8 16h5'/%3E%3C/svg%3E")}
-body[data-native-campaign] #combatLogBtn[aria-expanded=true]{background:#23556cbb;border-color:var(--accent)}
+body[data-native-campaign] #combatLogBtn[aria-expanded=true]{background:var(--selected);border-color:var(--accent)}
 body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:border-box}
 #combatLogEntries{list-style:none;padding:0;margin:0;font-size:13px;overflow-wrap:anywhere}
 #combatLogEntries li{padding:8px 0;border-bottom:1px solid var(--line)}
 
 .fleet-selector{display:flex;gap:6px;overflow-x:auto;max-width:100%;align-self:center;pointer-events:auto;position:relative;z-index:2;padding:4px;flex-shrink:0}
 .fleet-tile{position:relative;flex:0 0 76px}
-.fleet-tile button{width:100%;height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px;background:#101a2ae6;gap:2px}
+.fleet-tile button{width:100%;height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px;background:var(--instrument);gap:2px}
 .fleet-tile button[aria-pressed=true]{border-color:#69c6e8;box-shadow:inset 0 0 0 1px #69c6e8}
 .fleet-tile img{width:48px;height:42px;object-fit:contain}
 .fleet-tile button>span{font-size:28px;line-height:42px}
@@ -187,16 +187,16 @@ body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:bo
 .fleet-tile input{top:6px;right:6px;z-index:1;appearance:auto;box-sizing:border-box;min-width:0;min-height:0;padding:0}
 .fleet-tile:has(input) button{padding-top:20px}
 .fleet-tile:has(input) img{height:30px}
-.ship-context-controls{position:relative;align-self:center;flex-shrink:0;display:flex;align-items:center;gap:6px;pointer-events:auto;z-index:2;background:#101a2ae6;border-radius:8px;padding:5px;max-width:calc(100% - 16px)}
+.ship-context-controls{position:relative;align-self:center;flex-shrink:0;display:flex;align-items:center;gap:6px;pointer-events:auto;z-index:2;background:var(--instrument);border-radius:1px;padding:5px;max-width:calc(100% - 16px)}
 .ship-context-controls progress{width:52px;height:6px}
-.ship-context-controls select{background:#1c2c40;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit;min-height:40px}
+.ship-context-controls select{background:var(--control);color:var(--text);border:1px solid var(--line);border-radius:1px;padding:8px;font:inherit;min-height:40px}
 
-.roster-arrow{position:absolute;top:50%;transform:translateY(-50%);z-index:2;pointer-events:auto;width:44px;height:44px;padding:0;font-size:30px;line-height:1;background:#101a2ae6}
+.roster-arrow{position:absolute;top:50%;transform:translateY(-50%);z-index:2;pointer-events:auto;width:44px;height:44px;padding:0;font-size:30px;line-height:1;background:var(--instrument)}
 .roster-prev{left:8px}.roster-next{right:8px}
 .context-remove{border-color:#e16c70!important;color:#ff9296!important}
 .context-remove>span:last-child{color:#ff9296;font-weight:700}
 
-.ship-purchase-trigger{position:fixed;transform:translate(-50%,-50%);z-index:2;pointer-events:auto;width:48px;height:48px;padding:0;font-size:0;background:#101a2ae6;display:grid;place-items:center}
+.ship-purchase-trigger{position:fixed;transform:translate(-50%,-50%);z-index:2;pointer-events:auto;width:48px;height:48px;padding:0;font-size:0;background:var(--instrument);display:grid;place-items:center}
 .ship-purchase-trigger::before{content:"";width:32px;height:32px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M11 3L2 26l9-5 9 5z' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M25 5v12m-6-6h12' stroke='black' stroke-width='2'/%3E%3C/svg%3E") center/contain no-repeat}
 
 .hangar-toolbar{flex-wrap:wrap}
@@ -205,7 +205,7 @@ body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:bo
 .expedition-fleet[hidden]{display:none}
 .expedition-fleet #multiSelect{flex:0 0 44px;min-height:44px;pointer-events:auto;font-size:22px;padding:0}
 .expedition-fleet #unitList{display:flex;flex-direction:column;gap:8px;min-width:0}
-.expedition-formation{flex:0 0 auto;display:flex;flex-direction:column;background:#101a2ae6;border-radius:6px}
+.expedition-formation{flex:0 0 auto;display:flex;flex-direction:column;background:var(--instrument);border-radius:1px}
 .expedition-formation .formation-heading{font-size:11px;min-height:44px;padding:3px 6px;margin-top:0}
 .expedition-formation .fleet-selection-status{overflow-wrap:anywhere;margin:0 4px 3px}
 .expedition-fleet .fleet-outcomes{font-size:10px}
@@ -223,7 +223,7 @@ body[data-native-campaign] #salvageBtn,body[data-native-campaign] #chargeBtn{pos
 
 body[data-native-campaign] #salvageBtn::before{content:"▣";font-size:24px;mask:none;background:none;width:auto;height:auto}
 
-body[data-native-campaign] .combat-log-panel{position:absolute;z-index:4;right:max(8px,env(safe-area-inset-right));top:76px;bottom:76px;width:min(250px,85vw);background:#101b2bc9;border-radius:10px;box-shadow:0 4px 20px #0005}
+body[data-native-campaign] .combat-log-panel{position:absolute;z-index:4;right:max(8px,env(safe-area-inset-right));top:76px;bottom:76px;width:min(250px,85vw);background:var(--instrument);border-radius:1px;box-shadow:none}
 
 @media(max-width:550px){body[data-native-campaign] .combat-log-panel{top:110px;bottom:76px}}
 body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:border-box}
@@ -232,4 +232,7 @@ body[data-native-campaign] .combat-log-panel{width:min(320px,85vw);box-sizing:bo
 
 .panel-tabs{display:flex;gap:4px;flex-wrap:wrap}
 .panel-tabs button{min-height:44px}
-.panel-tabs button[aria-pressed="true"]{border-color:var(--accent);background:#23556cbb}
+.panel-tabs button[aria-pressed="true"]{border-color:var(--accent);background:var(--selected)}
+
+/* Instrument readouts use a fixed-width technical face without changing control sizing. */
+.expedition-heading #turn,.hangar-account,.command-status,.fleet-selection-status,.formation-heading{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums}
