@@ -77,6 +77,7 @@ export class CampaignUI {
     }
     deployment:Deployment|null=null;
     constructor(private onDeploy:(log:TurnLog, seed:bigint)=>void, private onEnd:()=>void) {}
+    unlockAudio():void { this.hangarMusic.play();this.hangarMusic.unlockFromGesture(); }
     start():void {
         this.seed=this.initialSeed();
         this.closeInspection();
