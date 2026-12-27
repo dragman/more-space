@@ -21,6 +21,13 @@ async function projectedTarget(page,key){
   mobile.setDefaultTimeout(60000);
   mobile.on("pageerror",e=>errors.push(e.message));
   await mobile.goto("http://127.0.0.1:4173/more-space/campaign-3d.html?seed="+nextSeed+"&test=1&testFleet=1&lite=1");
+  await mobile.locator('[data-inspect-ship="2"]').tap();
+  const socket=mobile.locator(".hangar-hardpoint:visible").first();
+  await socket.waitFor({state:"visible"});
+  const key=await socket.getAttribute("data-hardpoint");
+  await socket.tap();
+  assert.equal(await mobile.locator(".fitting-slot.fitting-selected").getAttribute("data-fitting-slot"),key);
+  assert.equal(await mobile.locator(".hangar-drawer").evaluate(el=>el.open),true);
   await mobile.locator('select[data-formation-ship="2"]').locator("..").locator("summary").tap();
   await mobile.locator('select[data-formation-ship="2"]').selectOption("2");
   assert.equal(await mobile.locator('select[data-formation-ship="2"]').inputValue(),"2");
