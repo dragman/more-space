@@ -269,7 +269,7 @@ let rotationOpen=false,rotationContext="";
 function rotationButton(label:string,glyph:string){
  const b=document.createElement("button");b.type="button";b.hidden=true;
  b.setAttribute("aria-label",label);b.title=label;b.textContent=glyph;
- b.style.cssText="position:fixed;z-index:12;width:36px;height:36px;transform:translate(-50%,-50%);border-radius:50%;border:1px solid #a4b986;background:#17252f;color:#e0e8d5;touch-action:manipulation;";
+ b.className="spatial-action rotation-action";
  document.body.append(b);return b;
 }
 const rotationHandle=rotationButton("Choose arrival heading","↻");
@@ -328,9 +328,7 @@ function projectRotationHandle(){
   const next=projected[(i+1)%projected.length];
   return Math.hypot(p.x-next.x,p.y-next.y);
  }));
- const opacity=Math.max(0,Math.min(1,(gap-36)/20));
- if(opacity===0){rotationOpen=false;return;}
- rotationHandle.style.opacity=String(opacity);
+ if(gap<=36){rotationOpen=false;return;}
  const place=(b:HTMLButtonElement,h:HexHeading)=>{
   const yaw=headingYaw(h),point=centre.add(new Vector3(Math.sin(yaw)*radius,0,Math.cos(yaw)*radius));
   const p=projectActionPoint(point);if(!p)return;
@@ -338,7 +336,7 @@ function projectRotationHandle(){
   b.style.left=p.x+"px";b.style.top=p.y+"px";b.hidden=false;
  };
  if(!rotationOpen){place(rotationHandle,heading);return;}
- rotationAnchors.forEach((b,i)=>{b.disabled=!valid[i];b.style.opacity=String(opacity*(valid[i]?1:.35));b.textContent=rotationHeadings[i]===heading?"↻":"•";place(b,rotationHeadings[i]);});
+ rotationAnchors.forEach((b,i)=>{b.disabled=!valid[i];b.textContent=rotationHeadings[i]===heading?"↻":"•";place(b,rotationHeadings[i]);});
 }
 const legend=element("tacticalLegend");
 let reachabilityCache:{snapshot:Log;key:string;response:ReturnType<CampaignUI["previewReachability"]>|null}|undefined;
