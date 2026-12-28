@@ -14,7 +14,7 @@ export function extractionGroupZone(units:readonly Pick<MovementUnit,"pos"|"occu
  return touched.size===1?[...touched][0]:undefined;
 }
 export type RouteStep={cell:MovementCell;uncertain:boolean;heading?:import("./bindings/HexHeading").HexHeading;occupied_cells?:MovementCell[]};
-export type RoutePreview={origin:MovementCell;movement_range:number;legs:{target:MovementCell;steps:RouteStep[]|null}[]};
+export type RoutePreview={origin:MovementCell;movement_range:number;legs:{target:MovementCell;steps:RouteStep[]|null;arrival_members?:{unit_id:number;cell:MovementCell;heading:Heading}[]}[]};
 export type PlannedRoute={unitIds:number[];route:RoutePreview};
 export function routeSummary(route:RoutePreview){
  let steps=0,turns=0,uncertain=false;
