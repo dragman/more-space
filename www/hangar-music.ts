@@ -1,7 +1,10 @@
+import { sharedAudioContext } from "./audio-context";
+
 // Original procedural hangar groove, scheduled against the audio clock.
 export class HangarMusic {
  private context?:AudioContext;
  private bus?:GainNode;
+ private limiter?:DynamicsCompressorNode;
  private noise?:AudioBuffer;
  private detail?:BiquadFilterNode;
  private space?:GainNode;
@@ -34,7 +37,8 @@ export class HangarMusic {
   document.addEventListener("pointerup",this.unlock,true);
   document.addEventListener("visibilitychange",this.visibility);
   window.addEventListener("pagehide",this.pagehide);
-  // Create/resume only inside a user gesture, not on initial page load.
+  // Reuse an already unlocked context when returning to the hangar.
+  if(sharedAudioContext.current()?.state==="running")void this.start();
  }
  unlockFromGesture(){void this.start();}
  private async start(){
@@ -42,9 +46,9 @@ export class HangarMusic {
   const generation=this.generation;
   try{
    if(!this.context){
-    const c=this.context=new AudioContext();
+    const c=this.context=sharedAudioContext.acquire();
     const bus=this.bus=c.createGain();bus.gain.value=0;
-    const limiter=c.createDynamicsCompressor();bus.connect(limiter);limiter.connect(c.destination);
+    const limiter=this.limiter=c.createDynamicsCompressor();bus.connect(limiter);limiter.connect(c.destination);
     this.detail=c.createBiquadFilter();this.detail.type="lowpass";this.detail.Q.value=.35;this.detail.connect(bus);
     this.space=c.createGain();this.space.connect(this.detail);
     this.applyMix();
@@ -53,7 +57,7 @@ export class HangarMusic {
     for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
    }
    const c=this.context;
-   await c.resume();
+   if(c.state!=="running")await c.resume();
    if(!this.wanted||document.hidden||generation!==this.generation||this.timer!==undefined||c.state!=="running")return;
    const now=c.currentTime;
    this.bus!.gain.cancelScheduledValues(now);
@@ -171,8 +175,9 @@ export class HangarMusic {
   document.removeEventListener("pointerup",this.unlock,true);
   document.removeEventListener("visibilitychange",this.visibility);
   window.removeEventListener("pagehide",this.pagehide);
-  const c=this.context;this.context=undefined;this.bus=undefined;this.noise=undefined;this.detail=undefined;this.space=undefined;
-  // Allow the short gain release before releasing the audio device.
-  if(c)setTimeout(()=>{void c.close().catch(()=>{});},150);
+  const bus=this.bus,limiter=this.limiter;
+  this.context=undefined;this.bus=undefined;this.limiter=undefined;this.noise=undefined;this.detail=undefined;this.space=undefined;
+  // Release only this scene's output graph after its short gain fade.
+  if(bus||limiter)setTimeout(()=>{bus?.disconnect();limiter?.disconnect();},150);
  }
 }
