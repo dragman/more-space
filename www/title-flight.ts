@@ -1,19 +1,12 @@
 import { FreeCamera, Mesh, Scene, Vector3 } from "@babylonjs/core";
 import { tunnelCentre } from "./title-tunnel";
 
-export function createTitleFlight(scene:Scene,camera:FreeCamera,title:Mesh,animate:boolean){
-    // Precompute distance along the finite test corridor.
-    const samples=[{z:0,distance:0}];
-    for(let i=1;i<=320;i++){
-        const previous=samples[i-1],z=i*.25;
-        samples.push({z,distance:previous.distance+Vector3.Distance(tunnelCentre(previous.z),tunnelCentre(z))});
-    }
-    let distance=0,index=0;
+export function createTitleFlight(scene:Scene,camera:FreeCamera,title:Mesh,animate:boolean,extend:(z:number)=>void){
+    let z=0;
+    const speedAt=(z:number)=>Vector3.Distance(tunnelCentre(z-.01),tunnelCentre(z+.01))/.02;
     const look=new Vector3(0,0,4);
     function update(dt:number,reset:boolean){
-        while(index<samples.length-2&&samples[index+1].distance<distance)index++;
-        const a=samples[index],b=samples[index+1];
-        const z=a.z+(b.z-a.z)*(distance-a.distance)/(b.distance-a.distance);
+        extend(z);
         const centre=tunnelCentre(z),ahead=tunnelCentre(z+2),behind=tunnelCentre(z-2);
         const forward=ahead.subtract(behind).normalize();
         const right=Vector3.Cross(Vector3.Up(),forward).normalize();
@@ -33,9 +26,8 @@ export function createTitleFlight(scene:Scene,camera:FreeCamera,title:Mesh,anima
     scene.onBeforeRenderObservable.add(()=>{
         if(!animate)return;
         const dt=Math.min(scene.getEngine().getDeltaTime(),50)/1000;
-        distance+=dt*9;
-        const reset=distance>=samples[samples.length-1].distance;
-        if(reset){distance=0;index=0;}
-        update(dt,reset);
+        const midpoint=z+dt*4.5/speedAt(z);
+        z+=dt*9/speedAt(midpoint);
+        update(dt,false);
     });
 }
