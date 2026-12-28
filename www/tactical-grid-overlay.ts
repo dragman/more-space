@@ -1,3 +1,4 @@
+import { hexPerimeter } from "./hex-perimeter";
 import { buildRingProfile, writeRingFrame, type RingProfile } from "./perception-ring";
 import { weaponEnvelopeMesh } from "./weapon-envelope-mesh";
 import type { WeaponSector } from "./weapon-envelope-data";
@@ -51,17 +52,9 @@ export class TacticalGridOverlay {
         for(const zone of zones){
             this.fill("extraction-zone-"+zone.id,zone.cells,this.size*.98,.025,color,.17,0,this.extraction);
             // Cancel shared edges so the perimeter shows the contiguous zone.
-            const edges=new Map<string,Vector3[]>();
-            const key=(v:Vector3)=>Math.round(v.x*10000)+","+Math.round(v.z*10000);
-            for(const cell of zone.cells){
-                const ring=this.ring(cell,this.size,.055);
-                for(let i=0;i<6;i++){
-                    const from=ring[i],to=ring[i+1],id=[key(from),key(to)].sort().join("|");
-                    if(edges.has(id))edges.delete(id);else edges.set(id,[from,to]);
-                }
-            }
-            if(!edges.size)continue;
-            const mesh=CreateGreasedLine("extraction-perimeter-"+zone.id,{points:[...edges.values()]},{color,width:.13},this.scene);
+            const edges=hexPerimeter(zone.cells,cell=>this.ring(cell,this.size,.055));
+            if(!edges.length)continue;
+            const mesh=CreateGreasedLine("extraction-perimeter-"+zone.id,{points:edges},{color,width:.13},this.scene);
             mesh.isPickable=false;mesh.applyFog=false;this.extraction.push(mesh);
         }
     }
@@ -97,8 +90,9 @@ export class TacticalGridOverlay {
             const group=data.occupancy.filter(o=>o.teamId===id),rgb=group[0].team?.color;
             const color=rgb?Color3.FromInts(rgb.r,rgb.g,rgb.b):Color3.FromHexString(id===0?"#39B98A":"#DB6868");
             const cells=group.map(o=>o.cell);
-            this.fill("occupancy-"+id,cells,this.size*.89,.045,color,.20,0,this.occupancy);
-            this.outlines("occupancy-outline-"+id,cells,this.size*.89,.12,color,.12,this.occupancy,id!==0);
+            this.fill("occupancy-"+id,cells,this.size,.045,color,.20,0,this.occupancy);
+            const mesh=CreateGreasedLine("occupancy-outline-"+id,{points:hexPerimeter(cells,cell=>this.ring(cell,this.size,.12))},{color,width:.12,useDash:id!==0,dashCount:12,dashRatio:.35},this.scene);
+            mesh.isPickable=false;mesh.applyFog=false;this.occupancy.push(mesh);
         }
         return data;
     }
@@ -176,16 +170,8 @@ export class TacticalGridOverlay {
     select(cells:MovementCell[]){
         this.clear(this.selection);
         if(cells.length<=1){this.outlines("selected-cells",cells,this.size*.98,.14,Color3.FromHexString("#D9F8FF"),.16,this.selection);return;}
-        const edges=new Map<string,Vector3[]>();
-        const key=(v:Vector3)=>Math.round(v.x*10000)+","+Math.round(v.z*10000);
-        for(const cell of cells){
-            const ring=this.ring(cell,this.size,.14);
-            for(let i=0;i<6;i++){
-                const from=ring[i],to=ring[i+1],id=[key(from),key(to)].sort().join("|");
-                if(edges.has(id))edges.delete(id);else edges.set(id,[from,to]);
-            }
-        }
-        const mesh=CreateGreasedLine("formation-selection",{points:[...edges.values()]},{color:Color3.FromHexString("#D9F8FF"),width:.16},this.scene);
+        const edges=hexPerimeter(cells,cell=>this.ring(cell,this.size,.14));
+        const mesh=CreateGreasedLine("formation-selection",{points:edges},{color:Color3.FromHexString("#D9F8FF"),width:.16},this.scene);
         mesh.isPickable=false;mesh.applyFog=false;this.selection.push(mesh);
     }
     showWeaponEnvelope(sectors:readonly WeaponSector[]){
