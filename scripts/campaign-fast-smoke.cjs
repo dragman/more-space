@@ -21,7 +21,7 @@ const timeout = 45000;
 const shard = process.env.SMOKE_SHARD || "all";
 assert.ok(["all","1","2"].includes(shard), "Invalid SMOKE_SHARD");
 const artifactDir = shard === "all" ? "browser-artifacts" : "browser-artifacts/shard-"+shard;
-const shardOne = new Set(["standalone preview boot","all-in capital deployment and permanent loss","deterministic scene salvage approach"]);
+const shardOne = new Set(["title screen boot","standalone preview boot","all-in capital deployment and permanent loss","deterministic scene salvage approach"]);
 
 const distance = (a, b) => Math.max(Math.abs(a.q-b.q), Math.abs(a.r-b.r), Math.abs(a.q+a.r-b.q-b.r));
 
@@ -126,6 +126,21 @@ async function waitTurn(page,turn) {
   const wasm=await import("../pkg/more_space.js");
   wasm.initSync({module:fs.readFileSync(path.join(__dirname,"../pkg/more_space_bg.wasm"))});
   browser=await chromium.launch({headless:true,args:["--enable-webgl","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+  await phase("title screen boot",async()=>{
+   page=await tracedPage({viewport:{width:960,height:720},deviceScaleFactor:1});
+   const errors=watchErrors(page);
+   await page.goto(base+"/campaign-3d.html");
+   const start=page.locator("#startGame");
+   await page.waitForFunction(()=>!document.querySelector("#startGame").disabled,null,{timeout});
+   assert.equal(await page.locator("#startScreen").isVisible(),true);
+   await page.waitForFunction(()=>document.querySelector("#startScreen").classList.contains("shader-title"),null,{timeout});
+   await page.screenshot({path:path.join(artifactDir,"title-screen.png")});
+   await start.click();
+   await page.locator("#campaignPanel").waitFor({state:"visible",timeout});
+   assert.equal(await page.locator("#startScreen").isVisible(),false);
+   assert.deepEqual(errors,[]);
+   await page.close();
+  });
   await phase("standalone preview boot",async()=>{
    // Still verify the old bookmark and real model loading. The complete
    // standalone replay, environments, and screenshots are the full suite.
