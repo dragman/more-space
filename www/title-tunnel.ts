@@ -7,29 +7,41 @@ export function tunnelCentre(z:number):Vector3{
 }
 
 export function createTitleTunnel(scene:Scene,animate:boolean){
-    const radius=5,segments=240,sides=64;
-    const positions:number[]=[],uvs:number[]=[],indices:number[]=[];
-    let previous=tunnelCentre(-12),normal=Vector3.Right(),distance=0;
-    for(let i=0;i<=segments;i++){
-        const z=-12+i*.5,centre=tunnelCentre(z);
-        const tangent=tunnelCentre(z+.01).subtract(tunnelCentre(z-.01)).normalize();
-        // Project the previous frame onto the new normal plane.
-        normal=normal.subtract(tangent.scale(Vector3.Dot(normal,tangent))).normalize();
-        const binormal=Vector3.Cross(tangent,normal).normalize();
-        distance+=Vector3.Distance(previous,centre);previous=centre;
-        for(let j=0;j<=sides;j++){
-            const angle=j/sides*Math.PI*2;
-            const point=centre.add(normal.scale(radius*Math.cos(angle))).add(binormal.scale(radius*Math.sin(angle)));
-            positions.push(point.x,point.y,point.z);uvs.push(j/sides,distance);
-            if(i<segments&&j<sides){
+    const radius=5,segments=48,sides=64,length=segments*.5;
+    const chunks:{mesh:Mesh;end:number}[]=[];
+    let nextZ=-24,previous=tunnelCentre(nextZ),normal=Vector3.Right(),distance=0;
+    // Carry the exact final ring into the next chunk, including its frame and UVs.
+    let lastRing:{positions:number[];uvs:number[]}|undefined;
+    function append(){
+        const positions:number[]=[],uvs:number[]=[],indices:number[]=[];
+        const start=nextZ;
+        for(let i=0;i<=segments;i++){
+            const z=start+i*.5;
+            if(i===0&&lastRing){
+                positions.push(...lastRing.positions);uvs.push(...lastRing.uvs);
+            }else{
+                const centre=tunnelCentre(z);
+                const tangent=tunnelCentre(z+.01).subtract(tunnelCentre(z-.01)).normalize();
+                normal=normal.subtract(tangent.scale(Vector3.Dot(normal,tangent))).normalize();
+                const binormal=Vector3.Cross(tangent,normal).normalize();
+                distance+=Vector3.Distance(previous,centre);previous=centre;
+                for(let j=0;j<=sides;j++){
+                    const angle=j/sides*Math.PI*2;
+                    const point=centre.add(normal.scale(radius*Math.cos(angle))).add(binormal.scale(radius*Math.sin(angle)));
+                    positions.push(point.x,point.y,point.z);uvs.push(j/sides,distance);
+                }
+            }
+            if(i<segments)for(let j=0;j<sides;j++){
                 const a=i*(sides+1)+j,b=a+sides+1;
                 indices.push(a,b,a+1,a+1,b,b+1);
             }
         }
+        lastRing={positions:positions.slice(-3*(sides+1)),uvs:uvs.slice(-2*(sides+1))};
+        const mesh=new Mesh("title-tunnel",scene),data=new VertexData();
+        data.positions=positions;data.uvs=uvs;data.indices=indices;data.applyToMesh(mesh);
+        mesh.isPickable=false;mesh.material=material;
+        nextZ+=length;chunks.push({mesh,end:nextZ});
     }
-    const mesh=new Mesh("title-tunnel",scene),data=new VertexData();
-    data.positions=positions;data.uvs=uvs;data.indices=indices;data.applyToMesh(mesh);
-    mesh.isPickable=false;
     const material=new ShaderMaterial("title-tunnel",scene,{
         vertexSource:`
             precision highp float;
@@ -56,10 +68,16 @@ export function createTitleTunnel(scene:Scene,animate:boolean){
             }
         `
     },{attributes:["position","uv"],uniforms:["worldViewProjection","time"]});
-    material.backFaceCulling=false;mesh.material=material;
+    material.backFaceCulling=false;
+    function extend(z:number){
+        while(nextZ<z+108)append();
+        while(chunks.length&&chunks[0].end<z-24)chunks.shift()!.mesh.dispose();
+    }
+    extend(0);
     let time=0;material.setFloat("time",0);
     scene.onBeforeRenderObservable.add(()=>{
         if(animate)time+=Math.min(scene.getEngine().getDeltaTime(),50)/1000;
         material.setFloat("time",time);
     });
+    return extend;
 }
