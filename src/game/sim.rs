@@ -370,6 +370,7 @@ pub struct SimState {
     revision: u64,
     next_unit_id: u32,
     next_loot_id: u32,
+    preferred_targets: HashMap<u32, u32>,
     pending_intents: HashMap<TeamId, TeamTurnIntent>,
     executing_intents: Option<HashMap<TeamId, TeamTurnIntent>>,
     executing_intent_meta: Option<HashMap<u32, IntentMeta>>,
@@ -451,6 +452,7 @@ impl SimState {
             revision: 0,
             next_unit_id: 1,
             next_loot_id: 1,
+            preferred_targets: HashMap::new(),
             pending_intents: HashMap::new(),
             executing_intents: None,
             executing_intent_meta: None,
@@ -1866,6 +1868,7 @@ impl SimState {
             let target = combat_targeting::acquire(
                 self.detected_hostiles(attacker.team_id).map(|u| (u.id, u.pos)),
                 accuracy_at,
+                self.preferred_targets.get(&attacker.id).copied(),
             );
             if let Some((target_id, target_pos)) = target {
                 self.observe_energy(&attacker, f64::from(base_damage), 0.25, 48.0);
@@ -2140,6 +2143,7 @@ impl SimState {
     }
 
     fn remove_destroyed_units(&mut self) {
+        self.preferred_targets.retain(|attacker, _| self.units.iter().any(|u| u.id == *attacker && u.hp > 0));
         self.units.retain(|unit| unit.hp > 0);
     }
 
@@ -2270,7 +2274,32 @@ mod combat_targeting {
     pub(super) fn acquire(
         contacts: impl Iterator<Item = (u32, CubeCoord)>,
         accuracy: impl Fn(&CubeCoord) -> f64,
+        preferred: Option<u32>,
     ) -> Option<(u32, CubeCoord)> {
-        contacts.into_iter().find(|(_, pos)| accuracy(pos) > 0.0)
+        let mut fallback = None;
+        for contact in contacts {
+            if accuracy(&contact.1) <= 0.0 { continue; }
+            if preferred == Some(contact.0) { return Some(contact); }
+            if fallback.is_none() { fallback = Some(contact); }
+            if preferred.is_none() { break; }
+        }
+        fallback
+    }
+}
+
+#[cfg(test)]
+mod preferred_target_tests {
+    use super::{combat_targeting::acquire, CubeCoord};
+
+    #[test]
+    fn preference_respects_weapon_eligibility_and_contact_visibility() {
+        let a = CubeCoord::new(0, 0, 0);
+        let b = CubeCoord::new(1, -1, 0);
+        let contacts = [(1, a), (2, b)];
+        assert_eq!(acquire(contacts.into_iter(), |_| 1.0, Some(2)), Some((2, b)));
+        assert_eq!(acquire(contacts.into_iter(), |p| if *p == b { 0.0 } else { 1.0 }, Some(2)), Some((1, a)));
+        assert_eq!(acquire([(1, a)].into_iter(), |_| 1.0, Some(2)), Some((1, a)));
+        assert_eq!(acquire(contacts.into_iter(), |_| 1.0, None), Some((1, a)));
+        assert_eq!(acquire(contacts.into_iter(), |_| 0.0, Some(2)), None);
     }
 }
