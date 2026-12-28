@@ -508,7 +508,7 @@ impl SimState {
         self.exits=vec![pos];
         self.extraction_zones=vec![ExtractionZone{id:1,cells:vec![CellRef::from_coord(&pos)]}];
         let container=self.spawn_loot_with_value(pos,30);
-        self.spawn_module(pos,ModuleCargo{kind:equipment::ModuleKind::ImprovedPropulsion,integrity:50,owned_id:None});
+        self.spawn_module(pos,ModuleCargo{kind:equipment::ModuleKind::ImprovedPropulsion,integrity:100,owned_id:None});
         let item=self.loot.last_mut().unwrap();
         item.container_id=container;item.kind=LootKind::SealedContainer;item.required=LootKind::SealedContainer.required();
         self.initialize_starting_beliefs(rng);
@@ -1122,7 +1122,7 @@ impl SimState {
                 2..=10 => equipment::ModuleKind::StockWeapon,
                 _ => equipment::ModuleKind::StockEngine,
             };
-            self.spawn_module(pos, ModuleCargo { kind:module_kind, integrity: rng.gen_range(0..=100), owned_id: None });
+            self.spawn_module(pos, ModuleCargo { kind:module_kind, integrity: 100, owned_id: None });
             let item=self.loot.last_mut().unwrap();
             item.container_id=container;
             item.kind=kind;item.required=kind.required();
@@ -1927,11 +1927,10 @@ impl SimState {
             }else{
                 modules.extend(unit.module_cargo.iter().map(|m|(*m,false)));
             }
-            for (mut module,protected) in modules {
+            for (module,protected) in modules {
                 // A reinforced bay improves recoverability, never guarantees
                 // survival or banks equipment before its carrier extracts.
                 if rng.gen_bool(if protected{0.90}else{0.65}) {
-                    module.integrity=module.integrity.saturating_sub(if protected{rng.gen_range(0..=20)}else{rng.gen_range(20..=80)});
                     drops.push((unit.pos,module));
                 }
             }
