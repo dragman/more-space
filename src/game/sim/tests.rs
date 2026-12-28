@@ -765,10 +765,10 @@ fn reinforced_cargo_survives_wrecks_more_often_and_with_less_damage() {
         unit.hp=0;
         let module=ModuleCargo{kind:equipment::ModuleKind::AdvancedSensors,integrity:100,owned_id:None};
         unit.cargo=vec![CargoItem{loot_id:99,cell:0,size:2,value:0,module:Some(module)}];
-        sim.drop_destroyed_modules(&mut ChaCha8Rng::seed_from_u64(seed));
+        sim.drop_destroyed_modules(&mut ChaCha8Rng::seed_from_u64(seed), &[]);
         ordinary+=sim.loot.iter().filter_map(|l|l.module).map(|m|u32::from(m.integrity)).sum::<u32>();
         sim.loot.clear();sim.units[0].cargo[0].cell=6;
-        sim.drop_destroyed_modules(&mut ChaCha8Rng::seed_from_u64(seed));
+        sim.drop_destroyed_modules(&mut ChaCha8Rng::seed_from_u64(seed), &[]);
         protected+=sim.loot.iter().filter_map(|l|l.module).map(|m|u32::from(m.integrity)).sum::<u32>();
     }
     assert!(protected>ordinary);
@@ -1690,4 +1690,25 @@ fn god_mode_reveals_map_and_protects_only_player() {
     events.clear();
     sim.resolve_combat(&mut rng, &mut events);
     assert!(events.iter().any(|e| matches!(e, SimEvent::Attack { target_id: 2, damage, .. } if *damage > 0)));
+}
+
+#[test]
+fn destroyed_equipment_belongs_to_its_ship_wreck() {
+    let mut sim=make_test_state();
+    sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
+    sim.units.truncate(1);
+    let unit=&mut sim.units[0];
+    unit.hp=0;
+    let id=unit.id;
+    let pos=unit.pos;
+    let module=ModuleCargo{kind:equipment::ModuleKind::AdvancedSensors,integrity:100,owned_id:None};
+    unit.fitted_modules=vec![("test".to_owned(),module);32];
+    let wreck=sim.spawn_loot_with_value(pos,42);
+    let node=sim.loot.last_mut().unwrap();
+    node.kind=LootKind::Wreck;node.required=LootKind::Wreck.required();
+    let events=vec![SimEvent::LootDropped{unit_id:id,loot_id:wreck,value:0,pos:CellRef::from_coord(&pos)}];
+    sim.drop_destroyed_modules(&mut ChaCha8Rng::seed_from_u64(42), &events);
+    let items:Vec<_>=sim.loot.iter().filter(|l|l.module.is_some()).collect();
+    assert!(!items.is_empty());
+    assert!(items.iter().all(|l|l.container_id==wreck&&matches!(l.kind,LootKind::Wreck)));
 }
