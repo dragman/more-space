@@ -127,6 +127,10 @@ impl Game {
 
     pub(crate) fn preview_salvage_approach(&self,request:&sim::SalvageApproachRequest)->Result<Option<sim::SalvageApproach>,&'static str>{self.sim.preview_salvage_approach(request)}
 
+    pub(crate) fn set_preferred_target(&mut self, revision:u64, ids:&[u32], target:Option<u32>)->Result<TurnLog,&'static str>{
+        self.sim.set_preferred_target(revision,ids,target)
+    }
+
     pub fn snapshot(&self) -> TurnLog {
         self.sim.snapshot()
     }
