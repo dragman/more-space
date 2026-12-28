@@ -202,7 +202,7 @@ for (const [name, ship] of Object.entries(manifest.ships)) {
 
  // Load generated components with the actual Babylon glTF loader, not a
  // second hand-written conversion. NullEngine checks geometry and materials.
-const {weaponMountYaw,pulseSurfaceRotation,mountWeapon}=await import("../www/weapon-mount-yaw.mjs");
+const {weaponMountYaw,pulseSurfaceRotation,mountWeapon,authoredMountParent}=await import("../www/weapon-mount-yaw.mjs");
 const {NullEngine,Scene,LoadAssetContainerAsync,Vector3,TransformNode}=await import("@babylonjs/core");
 await import("@babylonjs/loaders/glTF/index.js");
 const {KHR_materials_variants}=await import("@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants.js");
@@ -249,6 +249,32 @@ try {
    }
    const root=asset.rootNodes.find(n=>KHR_materials_variants.GetAvailableVariants(n).includes("Red"));
    assert.ok(root,name+" missing faction variants");
+   if(name==="scout"){
+    const visual=new TransformNode("scout-test-visual",scene);
+    visual.rotation.y=Math.PI;
+    root.parent=visual;
+    const meshes=ship.components.map(c=>asset.meshes.find(m=>m.name===c.id));
+    for(const point of ship.hardpoints){
+     const stock=meshes.find(m=>m.name===point.stock_component);
+     const parent=authoredMountParent(meshes,"",point,visual);
+     assert.equal(parent,stock.parent,"replacement and stock use the same authored frame");
+     const contact=Vector3.FromArray(point.position);
+     const matrix=parent.computeWorldMatrix(true);
+     const socket=Vector3.TransformCoordinates(contact,matrix);
+     const normal=Vector3.TransformNormal(Vector3.FromArray(point.normal),matrix);
+     assert.ok(socket.x*normal.x>0,"scout mount normal points outwards");
+     const replacement=new TransformNode("test-railgun",scene);
+     const spec={normal:[0,1,0],forward:[1,0,0],socket:[.1,.2,.3],scale:.4,traverse:Math.PI/6,fallbackForward:point.forward};
+     const traverse=mountWeapon(parent,replacement,contact,point.normal,0,spec,point.id);
+     const fitted=Vector3.TransformCoordinates(Vector3.FromArray(spec.socket),replacement.computeWorldMatrix(true));
+     assert.ok(Vector3.Distance(fitted,socket)<1e-5,"replacement socket matches authored stock contact");
+     const other=ship.hardpoints.find(p=>p!==point);
+     const otherSocket=Vector3.TransformCoordinates(Vector3.FromArray(other.position),matrix);
+     assert.ok(fitted.x*otherSocket.x<0,"mixed loadout sockets occupy opposite sides");
+     traverse.parent.dispose();
+    }
+    root.parent=null;visual.dispose();
+   }
    if(name==="dreadnought"){
     const visual=new TransformNode("test-visual",scene);
     visual.rotation.y=Math.PI;

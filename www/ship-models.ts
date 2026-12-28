@@ -5,7 +5,7 @@ import { AbstractMesh, AssetContainer, Color3, LoadAssetContainerAsync, Material
 import "@babylonjs/loaders/glTF";
 import { KHR_materials_variants } from "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants";
 import { equipment_catalogue } from "../pkg/more_space.js";
-import { mountWeapon } from "./weapon-mount-yaw.mjs";
+import { mountWeapon, authoredMountParent } from "./weapon-mount-yaw.mjs";
 import { authoredYaw } from "./ship-component-orientation";
 import { componentGlb } from "./ship-component-glb.mjs";
 import { captureComponentPaint, applyComponentPaint } from "./ship-component-materials.mjs";
@@ -157,6 +157,12 @@ export class ShipModels {
             const catalogue=JSON.parse(equipment_catalogue()) as {hardpoints:Record<string,{key:string;firing_yaw_degrees?:number|null}[]>};
             for(const point of ship.hardpoints){
                 const fitted=loadout[point.id];
+                const parent=authoredMountParent(meshes,prefix,point,visual);
+                if(!parent)throw new Error("Missing hardpoint parent");
+                const component=ship.components.find(c=>c.id===point.parent_component);
+                const contact=Vector3.FromArray(point.position);
+                if(component)contact.subtractInPlace(Vector3.FromArray(component.pivot));
+                const yaw=catalogue.hardpoints[archetype]?.find(p=>p.key===point.id)?.firing_yaw_degrees??0;
                 if(point.stock_component){
                     const stock=meshes.find(m=>m.name===prefix+point.stock_component);
                     const useStock=point.slot==="weapon"?fitted?.kind==="stock_weapon":!!fitted;
@@ -177,10 +183,7 @@ export class ShipModels {
                         if(point.slot==="engine" && definition && "geometry" in definition && definition.geometry==="reinforced-nozzle") reinforceEngine(stock,point.id);
                         if(point.slot==="weapon"){
                             const sourceComponent=ship.components.find(c=>c.id===point.stock_component)!;
-                            const contact=Vector3.FromArray(point.position);
-                            const parentComponent=ship.components.find(c=>c.id===point.parent_component);
-                            if(parentComponent)contact.subtractInPlace(Vector3.FromArray(parentComponent.pivot));
-                            mountWeapon(stock.parent,stock,contact,point.normal,catalogue.hardpoints[archetype]?.find(p=>p.key===point.id)?.firing_yaw_degrees??0,{
+                            mountWeapon(parent,stock,contact,point.normal,yaw,{
                                 normal:point.normal,forward:point.forward,fallbackForward:point.forward,
                                 socket:Vector3.FromArray(point.position).subtract(Vector3.FromArray(sourceComponent.pivot)).asArray(),
                                 scale:1,traverse:Math.PI/3
@@ -191,19 +194,12 @@ export class ShipModels {
                     if(!fitted||useStock)continue;
                 }
                 if(fitted && point.slot==="weapon"){
-                    const parent=point.parent_component?meshes.find(m=>m.name===prefix+point.parent_component):visual;
-                    if(!parent)throw new Error("Missing hardpoint parent");
-                    const component=ship.components.find(c=>c.id===point.parent_component);
-                    // Both inspection and tactical models communicate the canonical firing direction.
-                    const yaw=catalogue.hardpoints[archetype]?.find(p=>p.key===point.id)?.firing_yaw_degrees??0;
                     const scout=this.assets.get("scout");
                     const source=scout?.asset.meshes.find(m=>m.name==="equipment-negative-x");
                     if(fitted.kind==="stock_weapon"){
                         if(!source||!scout)throw new Error("Missing authored pulse laser asset");
                         const pulse=source.clone(root.name+"-"+point.id+"-pulse",parent,true);
                         if(!pulse)throw new Error("Unable to clone authored pulse laser");
-                        const contact=Vector3.FromArray(point.position);
-                        if(component)contact.subtractInPlace(Vector3.FromArray(component.pivot));
                         const sourcePoint=manifest.ships.scout.hardpoints.find(p=>p.stock_component==="equipment-negative-x")!;
                         const sourceComponent=manifest.ships.scout.components.find(c=>c.id==="equipment-negative-x")!;
                         mountWeapon(parent,pulse,contact,point.normal,yaw,{
@@ -220,8 +216,6 @@ export class ShipModels {
                     }
                     const {root:equipment,mount,functional:muzzle,weapon}=this.equipmentAssets.instantiateWeapon(fitted.kind);
                     if(muzzle)muzzle.metadata={weaponMuzzle:point.id};
-                    const contact=Vector3.FromArray(point.position);
-                    if(component)contact.subtractInPlace(Vector3.FromArray(component.pivot));
                     mountWeapon(parent,equipment,contact,point.normal,yaw,{
                         ...weapon,socket:mount.position.asArray(),fallbackForward:point.forward
                     },point.id);
@@ -239,7 +233,7 @@ export class ShipModels {
         }
         // Keep authored mount positions available even when equipment is absent.
         for(const point of models[archetype as Hull].ship.hardpoints){
-            const parent=meshes.find(m=>m.name===prefix+point.parent_component);
+            const parent=authoredMountParent(meshes,prefix,point,visual);
             const component=models[archetype as Hull].ship.components.find(c=>c.id===point.parent_component);
             if(point.parent_component&&(!parent||!component))continue;
             const anchor=new TransformNode(root.name+"-mount-"+point.id,this.scene);

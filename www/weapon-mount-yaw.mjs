@@ -49,3 +49,11 @@ export function pulseSurfaceRotation(parent,yawDegrees,normal){
   return traverse;
  }
 
+
+// Manifest positions without a component parent are in the imported chassis
+// frame, not the corrected visual root (which omits glTF handedness).
+export function authoredMountParent(meshes,prefix,point,visual){
+ if(point.parent_component)return meshes.find(m=>m.name===prefix+point.parent_component);
+ if(point.stock_component)return meshes.find(m=>m.name===prefix+point.stock_component)?.parent;
+ return visual;
+}
