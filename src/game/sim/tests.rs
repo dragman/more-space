@@ -1710,5 +1710,5 @@ fn destroyed_equipment_belongs_to_its_ship_wreck() {
     sim.drop_destroyed_modules(&mut ChaCha8Rng::seed_from_u64(42), &events);
     let items:Vec<_>=sim.loot.iter().filter(|l|l.module.is_some()).collect();
     assert!(!items.is_empty());
-    assert!(items.iter().all(|l|l.container_id==wreck&&l.kind==LootKind::Wreck));
+    assert!(items.iter().all(|l|l.container_id==wreck&&matches!(l.kind,LootKind::Wreck)));
 }
