@@ -1,3 +1,4 @@
+import { createHyperspace } from "./hyperspace";
 import { parseCampaignOptions } from "./campaign-options";
 import { WORLD_UNIT_TO_SCENE, HEX_SIZE, hullCentre, axialToWorld, worldToAxial, roundAxial, cellDistance as distance, travelDistance } from "./spatial";
 import { createSalvageMaterials } from "./assets/procedural/materials";
@@ -1816,13 +1817,28 @@ async function boot(){
   const settle=(abandon:boolean)=>{if(canvas.dataset.playing==="true")return;try{campaign.settle(abandon);}catch(e){status.textContent=String(e);}};
   button("abandonBtn").onclick=()=>settle(true);
   const screen=document.getElementById("startScreen")!;
+  let disposeTitle:(()=>void)|undefined;
   const enter=()=>{
+   disposeTitle?.();disposeTitle=undefined;
    screen.hidden=true;
    document.getElementById("campaignPanel")!.hidden=false;
    campaign.start();
   };
   if(parseCampaignOptions(new URLSearchParams(location.search)).instrumentation){enter();}
   else{
+   const titleCanvas=document.querySelector<HTMLCanvasElement>("#titleHyperspace")!;
+   let titleEngine:Engine|undefined;
+   try{
+    const engine=titleEngine=new Engine(titleCanvas,true);
+    const scene=new Scene(engine);
+    scene.clearColor=new Color4(.012,.022,.055,1);
+    new ArcRotateCamera("title",Math.PI*.72,Math.PI*.34,7,Vector3.Zero(),scene);
+    createHyperspace(scene,!matchMedia("(prefers-reduced-motion: reduce)").matches&&!parseCampaignOptions(new URLSearchParams(location.search)).skipAnimations);
+    const resize=new ResizeObserver(()=>engine.resize());
+    resize.observe(titleCanvas);
+    engine.runRenderLoop(()=>scene.render());
+    disposeTitle=()=>{resize.disconnect();engine.stopRenderLoop();scene.dispose();engine.dispose();};
+   }catch(error){titleEngine?.dispose();console.warn("Title hyperspace unavailable",error);}
    const start=button("startGame");
    document.getElementById("startStatus")!.textContent="";
    start.disabled=false;
