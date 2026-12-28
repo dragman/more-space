@@ -42,6 +42,15 @@ pub struct RouteLeg {
     pub target: CellRef,
     // Excludes the starting anchor; None means no route fits.
     pub steps: Option<Vec<RouteStep>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrival_members: Option<Vec<RouteMember>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RouteMember {
+    pub unit_id: u32,
+    pub cell: CellRef,
+    pub heading: HexHeading,
 }
 
 #[derive(Debug, Serialize)]
@@ -375,7 +384,7 @@ impl SimState {
             for &id in &request.targets {
                 let target=CellRef::from_coord(&self.grid.cells[self.grid.cell_index(id).ok_or("invalid route target")?].coord);
                 blocked|=target.id!=origin.id||request.arrival_heading.is_some();
-                legs.push(RouteLeg{target,steps:(!blocked).then(Vec::new)});
+                legs.push(RouteLeg{target,steps:(!blocked).then(Vec::new),arrival_members:None});
             }
             return Ok(RoutePreview{origin,movement_range,legs});
         }
@@ -403,7 +412,11 @@ impl SimState {
                     }).collect())
                 };
                 failed|=steps.is_none();
-                legs.push(RouteLeg{target:CellRef::from_coord(&target),steps});
+                let arrival_members=steps.as_ref().map(|_| {
+                    let pose=body.pose();
+                    body.member_cells(pose).into_iter().map(|(unit_id,cell,_)|RouteMember{unit_id,cell:CellRef::from_coord(&cell),heading:pose.heading}).collect()
+                });
+                legs.push(RouteLeg{target:CellRef::from_coord(&target),steps,arrival_members});
             }
             Ok(RoutePreview{origin:CellRef::from_coord(&origin),movement_range,legs})
         }
