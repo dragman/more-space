@@ -226,9 +226,11 @@ body[data-native-campaign] #endTurn{--hud-icon:url("data:image/svg+xml,%3Csvg%20
 
 body[data-native-campaign] .command-bar button[hidden]{display:none}
 
-body[data-native-campaign] #salvageBtn,body[data-native-campaign] #chargeBtn{position:fixed;z-index:12;width:44px;height:44px;transform:translate(-50%,-50%);border-radius:50%;background:#17252f;touch-action:manipulation}
+body[data-native-campaign] :is(.spatial-action,#salvageBtn,#chargeBtn){position:fixed;z-index:12;width:44px;height:44px;transform:translate(-50%,-50%);border-radius:50%;background:#0b141d;color:#f0f6ff;border:1px solid #a4b986;box-shadow:0 0 0 2px #0b141d;touch-action:manipulation}
+body[data-native-campaign] .rotation-action{width:36px;height:36px;padding:0}
+body[data-native-campaign] .rotation-action:disabled{opacity:.35}
 
-body[data-native-campaign] #salvageBtn{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2010l8%204%208-4v10H4zM4%2010l3-6%208%204-3%206M15%208l5%202%22%2F%3E%3C%2Fsvg%3E")}
+body[data-native-campaign] #salvageBtn{--hud-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%207l9-4%209%204v10l-9%204-9-4zM3%207l9%204%209-4M12%2011v10%22%2F%3E%3C%2Fsvg%3E")}
 
 body[data-native-campaign] .combat-log-panel{position:absolute;z-index:4;right:max(8px,env(safe-area-inset-right));top:76px;bottom:76px;width:min(320px,85vw);box-sizing:border-box}
 
