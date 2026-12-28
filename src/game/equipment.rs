@@ -89,11 +89,7 @@ impl ModuleKind {
 pub struct OwnedModule { pub id: u32, pub kind: ModuleKind, pub integrity: u8 }
 
 impl OwnedModule {
-    // Equipment condition is suspended until maintenance is implemented.
-    pub fn repair_cost(&self) -> u64 {
-        0
-    }
-    pub fn value(&self) -> u64 { self.kind.definition().price - self.repair_cost() }
+    pub fn value(&self) -> u64 { self.kind.definition().price }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -107,7 +103,7 @@ pub struct ModuleCargo {
 
 impl ModuleCargo {
     pub fn value(self) -> u64 {
-        OwnedModule { id: 0, kind: self.kind, integrity: self.integrity }.value()
+        self.kind.definition().price
     }
 }
 
