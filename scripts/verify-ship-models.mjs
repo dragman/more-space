@@ -432,13 +432,18 @@ try {
     particles.update(ships,1/60,true);
     const sockets=root.getChildTransformNodes(false).filter(n=>n.metadata?.engineExhaust&&n.isEnabled());
     assert.equal(sockets.length,ship.exhausts.length,"discover enabled sockets");
-    const readiness=()=>diagnosticScene.particleSystems.map(p=>({ready:p.isReady(),textureReady:p.particleTexture?.isReady(),effectReady:p.getEffect?.()?.isReady?.(),started:p.isStarted()}));
-    console.log("Propulsion initial readiness",name,JSON.stringify(readiness()));
+    // NullEngine creates raw texture metadata but does not upload pixels or
+    // mark the internal texture ready. Simulate that GPU completion only here.
+    for(const p of diagnosticScene.particleSystems){
+     const texture=p.particleTexture.getInternalTexture();
+     assert.ok(texture,"raw texture allocated");
+     console.log("NullEngine raw texture readiness",name,texture.isReady);
+     texture.isReady=true;
+    }
     for(let i=0;i<100&&!diagnosticScene.particleSystems.every(p=>p.isReady());i++){
      diagnosticScene.render();
      await new Promise(resolve=>setTimeout(resolve,20));
     }
-    console.log("Propulsion settled readiness",name,JSON.stringify(readiness()));
     let peak=0;
     for(let i=0;i<60;i++){
      root.position.z+=.1;
