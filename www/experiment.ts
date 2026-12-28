@@ -1836,9 +1836,9 @@ async function boot(){
     scene.clearColor=new Color4(.012,.022,.055,1);
     const camera=new FreeCamera("title",new Vector3(0,0,-2.8),scene);
     const animate=!matchMedia("(prefers-reduced-motion: reduce)").matches&&!parseCampaignOptions(new URLSearchParams(location.search)).skipAnimations;
-    createTitleTunnel(scene,animate);
+    const extendTunnel=createTitleTunnel(scene,animate);
     const hologram=createTitleHologram(scene,camera,animate);
-    createTitleFlight(scene,camera,hologram,animate);
+    createTitleFlight(scene,camera,hologram,animate,extendTunnel);
     screen.classList.add("shader-title");
     const resize=new ResizeObserver(()=>engine.resize());
     resize.observe(titleCanvas);
