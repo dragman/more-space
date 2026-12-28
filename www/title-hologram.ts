@@ -11,7 +11,7 @@ export function createTitleHologram(scene:Scene,camera:Camera,animate:boolean){
     ctx.fillText("MORE",512,132,940);ctx.fillText("SPACE",512,380,940);
     mask.update();
     const plane=MeshBuilder.CreatePlane("title-hologram",{width:2,height:1},scene);
-    plane.parent=camera;plane.position=new Vector3(0,.35,2);
+    plane.position=new Vector3(0,.35,2);
     plane.isPickable=false;plane.renderingGroupId=1;
     const material=new ShaderMaterial("title-hologram",scene,{
         vertexSource:`
@@ -50,8 +50,8 @@ export function createTitleHologram(scene:Scene,camera:Camera,animate:boolean){
         const engine=scene.getEngine(),aspect=engine.getAspectRatio(camera);
         const scale=Math.min(1,aspect/.95);
         plane.scaling.setAll(scale);
-        plane.position.y=.35*scale;
         if(animate)time+=Math.min(engine.getDeltaTime(),50)/1000;
         material.setFloat("scanTime",time);
     });
+    return plane;
 }
