@@ -261,9 +261,16 @@ body[data-native-campaign] #closeCombatLog{--hud-icon:url("data:image/svg+xml,%3
  body[data-native-campaign] .hud-icon,.panel-tabs button{transition:background-color 110ms ease-out,border-color 110ms ease-out,color 110ms ease-out}
 }
 
-/* Initial title screen, independent of the simulation and WebGL. */
-#startScreen{height:100dvh;display:grid;place-items:center;position:relative;overflow:hidden;isolation:isolate;background:radial-gradient(ellipse at center,#152c4a 0%,#080e20 38%,#02050c 78%)}
-#startScreen::before{content:"";position:absolute;inset:-60%;z-index:-1;background:repeating-conic-gradient(from 15deg,transparent 0deg 5deg,#78b6ff18 5.2deg 5.5deg,transparent 5.8deg 11deg);mask-image:radial-gradient(ellipse,transparent 12%,black 55%);animation:title-flight 6s linear infinite}
-@keyframes title-flight{from{transform:scale(.65);opacity:.3}to{transform:scale(1.4);opacity:.65}}
-.start-content{text-align:center;padding:24px}.start-content h1{font-size:clamp(40px,9vw,96px);font-weight:300;letter-spacing:.16em;text-transform:uppercase;margin:0 0 32px;text-shadow:0 0 28px #8abfff66}.start-content button{min-width:160px;min-height:48px;letter-spacing:.18em;text-transform:uppercase}.start-content p{min-height:1.4em;color:var(--muted)}
-@media(prefers-reduced-motion:reduce){#startScreen::before{animation:none}}
+/* Title hologram over the shared hangar tunnel. */
+#startScreen{height:100dvh;display:grid;place-items:center;position:relative;overflow:hidden;isolation:isolate;background:#030919}
+#titleHyperspace{position:absolute;inset:0;width:100%;height:100%;z-index:-2;pointer-events:none}
+#startScreen::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse,#03091988,transparent 75%);pointer-events:none}
+.start-content{text-align:center;padding:24px;width:100%;box-sizing:border-box}
+.start-content h1{font-family:system-ui,sans-serif;font-size:clamp(48px,12vw,144px);font-weight:900;font-style:italic;line-height:.86;letter-spacing:.06em;text-transform:uppercase;margin:0 0 48px;transform:skewX(-7deg);filter:drop-shadow(0 0 14px #43caff88)}
+.start-content h1 span{display:block;color:#9eeeff;background:repeating-linear-gradient(0deg,transparent 0 1px,#07172d 1px 3px,transparent 3px 5px),linear-gradient(180deg,#efffff,#6ce5ff 44%,#788aff 54%,#ef76e8);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;-webkit-text-stroke:.45px #a4eaff;background-size:100% 5px,100% 100%;animation:title-scan .65s linear infinite}
+.start-content h1 span+span{letter-spacing:.1em}
+@keyframes title-scan{to{background-position:0 5px,0 0}}
+.start-content button{min-width:180px;min-height:48px;letter-spacing:.35em;text-transform:uppercase;border:1px solid #78dcff;background:#071a2bcc;color:#c6f8ff;box-shadow:0 0 20px #36baff44,inset 0 0 12px #36baff22;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px)}
+.start-content button:hover,.start-content button:focus-visible{background:#16405a;outline:2px solid #d0ffff;outline-offset:-4px}
+.start-content p{min-height:1.4em;color:var(--muted)}
+@media(prefers-reduced-motion:reduce){.start-content h1 span{animation:none}}
