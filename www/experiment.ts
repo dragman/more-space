@@ -41,7 +41,7 @@ import type { TeamTurnIntent } from "./bindings/TeamTurnIntent";
 import type { CommandReply } from "./bindings/CommandReply";
 
 type Cell = { id:string; q:number; r:number };
-type Unit = {loadout?:Partial<Record<string,string>>;id:number; team_id:number; archetype:string; hull_dimensions:HullDimensions; hp:number; hp_max:number; movement_range:number; attack_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell; occupied_cells?:Cell[]};
+type Unit = {preferred_target?:number;loadout?:Partial<Record<string,string>>;id:number; team_id:number; archetype:string; hull_dimensions:HullDimensions; hp:number; hp_max:number; movement_range:number; attack_range:number; visible_radius:number; heading:HexHeading; inventory_used:number; inventory_slots:number; cargo:CargoItem[]; pos:Cell; occupied_cells?:Cell[]};
 type Log = {last_contacts?:LastContact[];extraction_status?:import("./bindings/ExtractionStatus").ExtractionStatus[]; environment?:import("./bindings/DeploymentEnvironment").DeploymentEnvironment|null; extraction_zones?:import("./bindings/ExtractionZone").ExtractionZone[]; teams:TeamView[]; beliefs:TeamBeliefView[]; events:({type:string}|SimEvent)[];turn:number; grid_radius:number; manoeuvre_radius?:number; units:Unit[]; loot:LootView[]; exits:{pos:Cell}[]};
 
 const canvas=document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -278,6 +278,60 @@ const rotationAnchors=rotationHeadings.map(heading=>{
  const b=rotationButton("Face "+heading.replaceAll("_"," "),"•");
  b.onclick=()=>{issueArrivalHeading(heading);rotationOpen=false;};return b;
 });
+let inspectedTarget:number|undefined;
+const targetAction=rotationButton("Prefer target","⊕");
+const clearTargetAction=rotationButton("Clear targeting preferences","⊘");
+const targetMarkers=new Map<number,HTMLSpanElement>();
+function applyTargetPreference(target?:number){
+ if(!campaign||playback||!selectedIds.length)return;
+ try{
+  const result=campaign.setPreferredTarget([...selectedIds],target) as unknown as Log;
+  log={...result,events:log.events};
+  updateOrders();selectionStatus();
+ }catch(error){status.textContent=String(error);}
+}
+targetAction.onclick=()=>{
+ if(inspectedTarget===undefined)return;
+ applyTargetPreference(selectedUnits().every(u=>u.preferred_target===inspectedTarget)?undefined:inspectedTarget);
+};
+clearTargetAction.onclick=()=>applyTargetPreference();
+function projectTargetActions(){
+ targetAction.hidden=true;clearTargetAction.hidden=true;
+ if(!campaign||playback||!tactical){
+  for(const marker of targetMarkers.values())marker.hidden=true;
+  return;
+ }
+ const contacts=log.units.filter(u=>u.team_id!==0&&u.hp>0&&visible.has(u.pos.id));
+ const preferred=new Set(friendly().flatMap(u=>u.preferred_target===undefined?[]:[u.preferred_target]));
+ const project=(id:number,el:HTMLElement,offset:number)=>{
+  const root=units.get(id),p=root?.isEnabled()?projectActionPoint(root.getAbsolutePosition()):undefined;
+  el.hidden=true;
+  if(!p)return;
+  const y=p.y+offset;
+  if(p.x<p.rect.left+22||p.x>p.rect.right-22||y<p.rect.top+22||y>p.rect.bottom-22)return;
+  el.style.left=p.x+"px";el.style.top=y+"px";el.hidden=false;
+ };
+ for(const [id,marker] of targetMarkers)if(!preferred.has(id)||!contacts.some(u=>u.id===id)){marker.remove();targetMarkers.delete(id);}
+ for(const u of contacts.filter(u=>preferred.has(u.id))){
+  let marker=targetMarkers.get(u.id);
+  if(!marker){
+   marker=document.createElement("span");marker.textContent="⊕";marker.title="Preferred target";
+   Object.assign(marker.style,{position:"fixed",transform:"translate(-50%,-50%)",color:"#ffb16b",fontSize:"26px",pointerEvents:"none",zIndex:"5"});
+   document.body.append(marker);targetMarkers.set(u.id,marker);
+  }
+  project(u.id,marker,-26);
+ }
+ if(inspectedTarget!==undefined&&!contacts.some(u=>u.id===inspectedTarget))inspectedTarget=undefined;
+ if(inspectedTarget!==undefined&&selectedIds.length){
+  const active=selectedUnits().every(u=>u.preferred_target===inspectedTarget);
+  targetAction.title=active?"Clear preferred target":"Prefer target";
+  targetAction.setAttribute("aria-label",targetAction.title);
+  targetAction.setAttribute("aria-pressed",String(active));
+  targetAction.textContent=active?"⊘":"⊕";
+  project(inspectedTarget,targetAction,-60);
+ }
+ if(selectedUnits().some(u=>u.preferred_target!==undefined))project(selectedIds[0],clearTargetAction,52);
+}
 function projectActionPoint(point:Vector3){
  const rect=canvas.getBoundingClientRect(),rw=engine.getRenderWidth(),rh=engine.getRenderHeight();
  if(!rect.width||!rect.height||!rw||!rh)return;
@@ -740,6 +794,7 @@ function invalidateTestTargets(){
 function selectMembers(ids:readonly number[],primary?:number){
  if(playback)return;
  clearMovementPreview();
+ inspectedTarget=undefined;
  selectedIds=[...new Set(ids)].filter(id=>friendly().some(u=>u.id===id));
  selected=primary!==undefined&&selectedIds.includes(primary)?primary:selectedIds[0]??0;
  invalidateTestTargets();
@@ -1266,6 +1321,9 @@ canvas.addEventListener("pointerup",e=>{
  if(!down||down.id!==e.pointerId||Math.hypot(e.clientX-down.x,e.clientY-down.y)>6){down=undefined;return;}
  down=undefined;if(playback)return;const c=pick(e.clientX,e.clientY);if(!c)return;
  const u=friendlyAtCell(c.id);
+ const hostile=campaign&&tactical&&selectedIds.length&&log.units.find(u=>u.team_id!==0&&u.hp>0&&visible.has(u.pos.id)&&(u.occupied_cells??[u.pos]).some(p=>p.id===c.id));
+ if(hostile&&!u){clearMovementPreview();inspectedTarget=inspectedTarget===hostile.id?undefined:hostile.id;return;}
+ inspectedTarget=undefined;
  // Any canonical occupied tile selects its ship, even in waypoint mode.
  if(u){clearMovementPreview();if(multiSelect||e.shiftKey)toggleMember(u.id);else activateShip(u.id);return;}
  if(visible.has(c.id)&&log.loot.some(l=>!l.claimed&&l.pos.id===c.id))clearMovementPreview();
@@ -1719,7 +1777,7 @@ engine.runRenderLoop(()=>{
  const engineLoad=engineWeight?engineShips.reduce((sum,s,i)=>sum+(movingIds.has(s.id)?engineWeights[i]:0),0)/engineWeight:0;
  const enginePan=engineWeight?engineShips.reduce((sum,s,i)=>{const v=s.root.position;return sum+engineWeights[i]*audioPan(worldToAxial(v));},0)/engineWeight:0;
  audio.updateEngines(Math.min(1,engineWeight),engineLoad,enginePan);
- updateEdgeIndicator();projectActivities();projectRotationHandle();projectFormationAction("chargeBtn",0);projectFormationAction("salvageBtn",element("chargeBtn")?.hidden===false?50:0);
+ updateEdgeIndicator();projectActivities();projectRotationHandle();projectTargetActions();projectFormationAction("chargeBtn",0);projectFormationAction("salvageBtn",element("chargeBtn")?.hidden===false?50:0);
  if(playback&&!playback.reconciled&&playback.combat.shots.length&&(playback.combatStart!==undefined||(!reducedMotion&&playback.combat.shots.some(s=>performance.now()-playback!.start>=s.start)))){
   const p=playback,rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),viewport=cam.viewport.toGlobal(rw,rh),matrix=Matrix.Identity(),transform=scene.getTransformMatrix();
   try{
@@ -1842,7 +1900,7 @@ window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
  setCombatLogOpen(false);combatLogEntries?.replaceChildren();
  for(const id of ["chargeBtn","salvageBtn"])if(element(id))button(id).hidden=true;
- clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();rotationHandle.remove();rotationAnchors.forEach(b=>b.remove());activityHud?.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();for(const ghost of committedGhosts.values()){for(const root of ghost.roots)root.dispose(false,false);ghost.material.dispose();}committedGhosts.clear();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
+ clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();rotationHandle.remove();targetAction.remove();clearTargetAction.remove();for(const marker of targetMarkers.values())marker.remove();targetMarkers.clear();rotationAnchors.forEach(b=>b.remove());activityHud?.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();for(const ghost of committedGhosts.values()){for(const root of ghost.roots)root.dispose(false,false);ghost.material.dispose();}committedGhosts.clear();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
  for(const id of ["endTurn","modeBtn","focusSelection","fleetTab","logTab","multiSelect","holdBtn","chargeBtn","salvageBtn","combatLogBtn","closeCombatLog","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
