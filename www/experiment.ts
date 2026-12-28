@@ -1,3 +1,4 @@
+import { createTitleHologram } from "./title-hologram";
 import { createHyperspace } from "./hyperspace";
 import { parseCampaignOptions } from "./campaign-options";
 import { WORLD_UNIT_TO_SCENE, HEX_SIZE, hullCentre, axialToWorld, worldToAxial, roundAxial, cellDistance as distance, travelDistance } from "./spatial";
@@ -1832,8 +1833,11 @@ async function boot(){
     const engine=titleEngine=new Engine(titleCanvas,true);
     const scene=new Scene(engine);
     scene.clearColor=new Color4(.012,.022,.055,1);
-    new ArcRotateCamera("title",Math.PI*.72,Math.PI*.34,7,Vector3.Zero(),scene);
-    createHyperspace(scene,!matchMedia("(prefers-reduced-motion: reduce)").matches&&!parseCampaignOptions(new URLSearchParams(location.search)).skipAnimations);
+    const camera=new ArcRotateCamera("title",Math.PI*.72,Math.PI*.34,7,Vector3.Zero(),scene);
+    const animate=!matchMedia("(prefers-reduced-motion: reduce)").matches&&!parseCampaignOptions(new URLSearchParams(location.search)).skipAnimations;
+    createHyperspace(scene,animate);
+    createTitleHologram(scene,camera,animate);
+    screen.classList.add("shader-title");
     const resize=new ResizeObserver(()=>engine.resize());
     resize.observe(titleCanvas);
     engine.runRenderLoop(()=>scene.render());
