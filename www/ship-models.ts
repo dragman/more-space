@@ -181,27 +181,20 @@ export class ShipModels {
                         }
                         const definition=fitted&&authoredEquipmentFor(fitted.kind);
                         if(point.slot==="engine" && definition && "geometry" in definition && definition.geometry==="reinforced-nozzle") reinforceEngine(stock,point.id);
-                        if(point.slot==="weapon"){
-                            const sourceComponent=ship.components.find(c=>c.id===point.stock_component)!;
-                            mountWeapon(parent,stock,contact,point.normal,yaw,{
-                                normal:point.normal,forward:point.forward,fallbackForward:point.forward,
-                                socket:Vector3.FromArray(point.position).subtract(Vector3.FromArray(sourceComponent.pivot)).asArray(),
-                                scale:1,traverse:Math.PI/3
-                            },point.id);
-                            attachPulseMuzzle(stock,point.id,point.stock_component==="equipment-positive-x");
-                        }
                     }
-                    if(!fitted||useStock)continue;
+                    if(!fitted||useStock&&point.slot!=="weapon")continue;
                 }
                 if(fitted && point.slot==="weapon"){
-                    const scout=this.assets.get("scout");
-                    const source=scout?.asset.meshes.find(m=>m.name==="equipment-negative-x");
                     if(fitted.kind==="stock_weapon"){
-                        if(!source||!scout)throw new Error("Missing authored pulse laser asset");
-                        const pulse=source.clone(root.name+"-"+point.id+"-pulse",parent,true);
+                        const scout=this.assets.get("scout");
+                        const stock=meshes.find(m=>m.name===prefix+point.stock_component);
+                        const source=stock??scout?.asset.meshes.find(m=>m.name==="equipment-negative-x");
+                        if(!source)throw new Error("Missing authored pulse laser asset");
+                        const sourceShip=stock?ship:manifest.ships.scout;
+                        const sourcePoint=stock?point:sourceShip.hardpoints.find(p=>p.stock_component==="equipment-negative-x")!;
+                        const sourceComponent=sourceShip.components.find(c=>c.id===sourcePoint.stock_component)!;
+                        const pulse=stock??source.clone(root.name+"-"+point.id+"-pulse",parent,true);
                         if(!pulse)throw new Error("Unable to clone authored pulse laser");
-                        const sourcePoint=manifest.ships.scout.hardpoints.find(p=>p.stock_component==="equipment-negative-x")!;
-                        const sourceComponent=manifest.ships.scout.components.find(c=>c.id==="equipment-negative-x")!;
                         mountWeapon(parent,pulse,contact,point.normal,yaw,{
                             normal:sourcePoint.normal,forward:sourcePoint.forward,fallbackForward:point.forward,
                             socket:Vector3.FromArray(sourcePoint.position).subtract(Vector3.FromArray(sourceComponent.pivot)).asArray(),
@@ -209,9 +202,9 @@ export class ShipModels {
                         },point.id);
                         pulse.isPickable=false;
                         pulse.setEnabled(true);
-                        applyComponentPaint([pulse],friendly?"Blue":"Red",scout.paints,()=>source.name);
+                        if(!stock&&scout)applyComponentPaint([pulse],friendly?"Blue":"Red",scout.paints,()=>source.name);
                         pulse.metadata={...pulse.metadata,fittedHardpoint:point.id};
-                        attachPulseMuzzle(pulse,point.id,false);
+                        attachPulseMuzzle(pulse,point.id,sourcePoint.stock_component==="equipment-positive-x");
                         continue;
                     }
                     const {root:equipment,mount,functional:muzzle,weapon}=this.equipmentAssets.instantiateWeapon(fitted.kind);
