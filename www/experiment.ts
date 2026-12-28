@@ -1,3 +1,4 @@
+import { createTitleFlight } from "./title-flight";
 import { createTitleHologram } from "./title-hologram";
 import { createTitleTunnel } from "./title-tunnel";
 import { parseCampaignOptions } from "./campaign-options";
@@ -5,7 +6,7 @@ import { WORLD_UNIT_TO_SCENE, HEX_SIZE, hullCentre, axialToWorld, worldToAxial, 
 import { createSalvageMaterials } from "./assets/procedural/materials";
 import { buildSalvage } from "./assets/procedural/salvage-kit";
 import type { LootKind } from "./bindings/LootKind";
-import { ArcRotateCamera, Axis, Color3, Color4, Engine, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Material, AbstractMesh, PostProcess, Effect, ShaderMaterial, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
+import { ArcRotateCamera, Axis, Color3, Color4, Engine, FreeCamera, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Matrix, Plane, Material, AbstractMesh, PostProcess, Effect, ShaderMaterial, Scene, StandardMaterial, TransformNode, Vector3, VertexBuffer } from "@babylonjs/core";
 import { ArcRotateCameraPointersInput } from "@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
 import initWasm, { init_campaign, campaign_deploy, campaign_revision, campaign_submit, hex_window, generate_universe, fitted_weapon_sectors } from "../pkg/more_space.js";
@@ -1833,10 +1834,11 @@ async function boot(){
     const engine=titleEngine=new Engine(titleCanvas,true);
     const scene=new Scene(engine);
     scene.clearColor=new Color4(.012,.022,.055,1);
-    const camera=new ArcRotateCamera("title",-Math.PI/2,Math.PI/2,2,new Vector3(0,0,2),scene);
+    const camera=new FreeCamera("title",new Vector3(0,0,-2.8),scene);
     const animate=!matchMedia("(prefers-reduced-motion: reduce)").matches&&!parseCampaignOptions(new URLSearchParams(location.search)).skipAnimations;
     createTitleTunnel(scene,animate);
-    createTitleHologram(scene,camera,animate);
+    const hologram=createTitleHologram(scene,camera,animate);
+    createTitleFlight(scene,camera,hologram,animate);
     screen.classList.add("shader-title");
     const resize=new ResizeObserver(()=>engine.resize());
     resize.observe(titleCanvas);
