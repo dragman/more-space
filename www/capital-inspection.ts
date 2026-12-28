@@ -1,3 +1,4 @@
+import { createHyperspace } from "./hyperspace";
 import { campaignOptions } from "./campaign-options";
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
@@ -56,55 +57,7 @@ export class CapitalInspection {
         this.scene=new Scene(this.engine);
         this.animateHighlights=!matchMedia("(prefers-reduced-motion: reduce)").matches&&!campaignOptions().skipAnimations;
         this.scene.clearColor=new Color4(.012,.022,.055,1);
-        const hyperspace=MeshBuilder.CreateSphere("hyperspace",{diameter:240,segments:32},this.scene);
-        hyperspace.isPickable=false;
-        const warp=new ShaderMaterial("warp",this.scene,{
-            vertexSource:`
-                precision highp float;
-                attribute vec3 position;
-                uniform mat4 worldViewProjection;
-                varying vec3 direction;
-                void main(){direction=position;gl_Position=worldViewProjection*vec4(position,1.0);}
-            `,
-            fragmentSource:`
-                precision highp float;
-                varying vec3 direction;
-                uniform float time;
-                float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
-                float noise(vec3 p){
-                    vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
-                    return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),
-                                   mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
-                               mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),
-                                   mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
-                }
-                void main(){
-                    vec3 d=normalize(direction);
-                    // Sample a cylindrical tunnel aligned with the fleet's -Z travel axis.
-                    float radial=max(length(d.xy),0.015);
-                    vec2 around=d.xy/radial;
-                    float axial=d.z/radial;
-                    // Dense circumferential noise, stretched heavily along the tunnel.
-                    vec3 p=vec3(around*95.0,axial*0.22+time*1.8);
-                    float a=noise(p);
-                    float b=noise(vec3(around*190.0,axial*0.38+time*3.1));
-                    float streak=(pow(a,10.0)*3.4+pow(b,15.0)*4.5)*smoothstep(0.015,0.09,radial);
-                    float haze=noise(vec3(around*5.0,axial*0.08+time*.25));
-                    vec3 colour=vec3(.012,.018,.065)+haze*vec3(.035,.065,.17);
-                    colour+=streak*vec3(.38,.75,1.0);
-                    gl_FragColor=vec4(colour,1.0);
-                }
-            `
-        },{attributes:["position"],uniforms:["worldViewProjection","time"]});
-        warp.backFaceCulling=false;warp.disableDepthWrite=true;
-        hyperspace.material=warp;hyperspace.infiniteDistance=true;hyperspace.renderingGroupId=0;
-        let warpTime=0;
-        const animateWarp=!matchMedia("(prefers-reduced-motion: reduce)").matches&&!campaignOptions().skipAnimations;
-        warp.setFloat("time",0);
-        this.scene.onBeforeRenderObservable.add(()=>{
-            if(animateWarp)warpTime+=Math.min(this.engine.getDeltaTime(),50)/1000;
-            warp.setFloat("time",warpTime);
-        });
+        createHyperspace(this.scene,this.animateHighlights);
         this.camera=new ArcRotateCamera("inspection",Math.PI*.72,Math.PI*.34,7,Vector3.Zero(),this.scene);
         this.camera.lowerBetaLimit=.12;this.camera.upperBetaLimit=Math.PI-.12;
         this.camera.panningSensibility=0;this.camera.wheelDeltaPercentage=.09;
