@@ -1770,7 +1770,7 @@ engine.runRenderLoop(()=>{
  tickArrival(performance.now());
  tacticalOverlay.animatePerception(performance.now(),reducedMotion);
  propulsion.update([...units].map(([id,root])=>({root,friendly:log.units.find(u=>u.id===id)?.team_id===0})),engine.getDeltaTime()/1000,!reducedMotion&&!options.skipAnimations,options.instrumentation);
- if(options.instrumentation)canvas.dataset.testPropulsion=JSON.stringify(propulsion.diagnostic);
+ if(options.instrumentation)canvas.dataset.testPropulsion=JSON.stringify({...propulsion.diagnostic,reducedMotion,skipAnimations:options.skipAnimations});
  worldCombatEffects.update(performance.now());
  scene.render();
  if(options.instrumentation)observePersistentVisuals();
