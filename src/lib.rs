@@ -332,11 +332,6 @@ pub fn campaign_carried_modules() -> String {
 }
 
 #[wasm_bindgen]
-pub fn campaign_repair_module(module_id: u32) -> String {
-    campaign_json(|c| c.repair_module(module_id))
-}
-
-#[wasm_bindgen]
 pub fn campaign_revision() -> String {
     campaign_json(|c| c.revision().map(|r| r.to_string()))
 }
