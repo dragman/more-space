@@ -229,6 +229,14 @@ pub fn campaign_submit_formed(command_id:u64,expected_revision:u64,orders_json:&
 }
 
 #[wasm_bindgen]
+pub fn campaign_set_preferred_target(expected_revision:u64,unit_ids_json:&str,target:Option<u32>)->String{
+    campaign_json(|c|{
+        let ids=serde_json::from_str::<Vec<u32>>(unit_ids_json).map_err(|_|"invalid targeting ships")?;
+        c.set_preferred_target(expected_revision,&ids,target)
+    })
+}
+
+#[wasm_bindgen]
 pub fn campaign_cargo_action(expected_revision:u64,action_json:&str)->String{
     campaign_json(|c|{
         let action=serde_json::from_str::<game::formation::CargoAction>(action_json).map_err(|_|"invalid cargo action")?;
