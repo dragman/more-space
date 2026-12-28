@@ -1712,3 +1712,25 @@ fn destroyed_equipment_belongs_to_its_ship_wreck() {
     assert!(!items.is_empty());
     assert!(items.iter().all(|l|l.container_id==wreck&&matches!(l.kind,LootKind::Wreck)));
 }
+
+#[test]
+fn preferred_target_command_is_atomic_and_does_not_advance_turn(){
+    let mut sim=make_test_state();
+    sim.environment=Some(DeploymentEnvironment::for_encounter(42,42));
+    sim.units[0].pos=CubeCoord::new(0,0,0);
+    sim.units[1].pos=CubeCoord::new(1,-1,0);
+    sim.units[0].stats.scan_range=10;
+    let own=sim.units[0].id;
+    let enemy=sim.units[1].id;
+    let revision=sim.revision();
+    let turn=sim.turn;
+    assert!(sim.set_preferred_target(revision,&[own,enemy],Some(enemy)).is_err());
+    assert!(sim.preferred_targets.is_empty());
+    assert!(sim.set_preferred_target(revision,&[own],Some(own)).is_err());
+    sim.set_preferred_target(revision,&[own],Some(enemy)).unwrap();
+    assert_eq!(sim.preferred_targets.get(&own),Some(&enemy));
+    assert_eq!(sim.turn,turn);
+    assert!(sim.set_preferred_target(revision,&[own],None).is_err());
+    sim.set_preferred_target(revision+1,&[own],None).unwrap();
+    assert!(sim.preferred_targets.is_empty());
+}
