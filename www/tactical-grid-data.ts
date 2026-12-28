@@ -39,7 +39,7 @@ export function tacticalGridData(snapshot:TacticalSnapshot, visible:ReadonlySet<
     }).filter(b=>b.enemy>=.1||b.loot>=.15);
     const massSignals=(snapshot.beliefs?.find(b=>b.team_id===0)?.cells??[]).flatMap(b=>{
         const cell=byId.get(b.cell_id);
-        return cell&&!visible.has(cell.id)&&b.mass&&b.mass.confidence>=.05?[{cell,...b.mass}]:[];
+        return cell&&!visible.has(cell.id)&&b.mass&&b.mass.confidence>=.025?[{cell,...b.mass}]:[];
     });
     const energySignals=(snapshot.beliefs?.find(b=>b.team_id===0)?.cells??[]).flatMap(b=>{
         const cell=byId.get(b.cell_id);
