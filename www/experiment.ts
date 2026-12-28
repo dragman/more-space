@@ -1769,7 +1769,8 @@ engine.runRenderLoop(()=>{
  if(!reducedMotion)for(const {root} of cargoVisuals.values()){root.rotation.x=performance.now()*.00016;root.rotation.y=.32;}
  tickArrival(performance.now());
  tacticalOverlay.animatePerception(performance.now(),reducedMotion);
- propulsion.update([...units].map(([id,root])=>({root,friendly:log.units.find(u=>u.id===id)?.team_id===0})),engine.getDeltaTime()/1000,!reducedMotion&&!options.skipAnimations);
+ propulsion.update([...units].map(([id,root])=>({root,friendly:log.units.find(u=>u.id===id)?.team_id===0})),engine.getDeltaTime()/1000,!reducedMotion&&!options.skipAnimations,options.instrumentation);
+ if(options.instrumentation)canvas.dataset.testPropulsion=JSON.stringify(propulsion.diagnostic);
  worldCombatEffects.update(performance.now());
  scene.render();
  if(options.instrumentation)observePersistentVisuals();
