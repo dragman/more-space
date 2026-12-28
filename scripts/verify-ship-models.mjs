@@ -402,3 +402,50 @@ try {
   } finally {asset.dispose();}
  }
 } finally {scene.dispose();engine.dispose();}
+
+ // Exercise the production particle system against actual imported component frames.
+ const ts=await import("typescript");
+ const source=fs.readFileSync(new URL("../www/propulsion-particles.ts",import.meta.url),"utf8");
+ const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace('"@babylonjs/core"',JSON.stringify(import.meta.resolve("@babylonjs/core")));
+ const {PropulsionParticles}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+ const {FreeCamera}=await import("@babylonjs/core");
+ const diagnosticEngine=new NullEngine(),diagnosticScene=new Scene(diagnosticEngine);
+ new FreeCamera("diagnostic-camera",new Vector3(0,5,-10),diagnosticScene);
+ try{
+  for(const [name,ship] of Object.entries(manifest.ships)){
+   const asset=await LoadAssetContainerAsync(componentGlb(fs.readFileSync(new URL("../www/assets/ships/"+ship.asset,import.meta.url)),ship),diagnosticScene,{pluginExtension:".glb"});
+   const root=new TransformNode("diagnostic-"+name,diagnosticScene);
+   const visual=new TransformNode("visual",diagnosticScene);visual.parent=root;visual.rotation.y=name==="capital"?0:Math.PI;
+   const instance=asset.instantiateModelsToScene(n=>"diagnostic-"+n,false,{doNotInstantiate:true});
+   for(const node of instance.rootNodes)node.parent=visual;
+   for(const socket of ship.exhausts){
+    const parent=root.getChildMeshes(false).find(m=>m.name==="diagnostic-"+socket.component);
+    assert.ok(parent,"exhaust parent "+socket.component);
+    const component=ship.components.find(c=>c.id===socket.component);
+    const anchor=new TransformNode("exhaust",diagnosticScene);anchor.parent=parent;
+    anchor.position.copyFrom(Vector3.FromArray(socket.position).subtract(Vector3.FromArray(component.pivot)));
+    anchor.metadata={engineExhaust:true};
+   }
+   const particles=new PropulsionParticles(diagnosticScene);
+   try{
+    const ships=[{root,friendly:true}];
+    particles.update(ships,1/60,true);
+    const sockets=root.getChildTransformNodes(false).filter(n=>n.metadata?.engineExhaust&&n.isEnabled());
+    assert.equal(sockets.length,ship.exhausts.length,"discover enabled sockets");
+    let peak=0;
+    for(let i=0;i<60;i++){
+     root.position.z+=.1;
+     particles.update(ships,1/60,true);
+     diagnosticScene.render();
+     peak=Math.max(peak,...diagnosticScene.particleSystems.map(p=>p.getActiveCount()));
+    }
+    console.log("Propulsion diagnostics",JSON.stringify({name,sockets:sockets.map(n=>n.getAbsolutePosition().subtract(root.position).asArray()),peak,systems:diagnosticScene.particleSystems.map(p=>({rate:p.emitRate,started:p.isStarted(),ready:p.isReady(),direction:p.direction1.asArray(),size:[p.minSize,p.maxSize]}))}));
+    assert.equal(diagnosticScene.particleSystems.length,ship.exhausts.length,"one emitter per socket");
+    assert.ok(diagnosticScene.particleSystems.every(p=>p.emitRate>0),"movement enables emission");
+    assert.ok(peak>0,"moving ship produces live particles");
+    particles.update(ships,1/60,true);
+    assert.ok(diagnosticScene.particleSystems.every(p=>p.emitRate===0),"stationary ship stops emission");
+   }finally{particles.dispose();root.dispose();asset.dispose();}
+   assert.equal(diagnosticScene.particleSystems.length,0,"emitters disposed");
+  }
+ }finally{diagnosticScene.dispose();diagnosticEngine.dispose();}
