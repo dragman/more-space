@@ -16,10 +16,6 @@ export function fittingProblem(ship:FittingShip,module:OwnedModule,catalogue:Equ
     if(ship.modules[point.key])return "Hardpoint occupied";
     return undefined;
 }
-export function moduleRepairCost(module:OwnedModule,catalogue:EquipmentCatalogue){
-    const def=definition(catalogue,module.kind);
-    return def?0:null;
-}
 export function moduleBonuses(def:ModuleDefinition):string{
     return [[def.damage,"damage"],[def.hp,"max hull"],[def.scan,"sensor range"],[def.cargo,"cargo cells"],[def.thrust,"thrust"],[def.mass,"mass"]]
         .filter(([value])=>Number(value)!==0).map(([value,label])=>(Number(value)>0?"+":"")+value+" "+label).join(" · ");
