@@ -1,3 +1,4 @@
+import { sharedAudioContext } from "./audio-context";
 import type {CombatPlan} from "./combat-playback";
 import type {CellRef} from "./bindings/CellRef";
 
@@ -5,6 +6,7 @@ import type {CellRef} from "./bindings/CellRef";
 export class ExpeditionAudio {
  private context?:AudioContext;
  private master?:GainNode;
+ private limiter?:DynamicsCompressorNode;
  private noise?:AudioBuffer;
  private engine?:{osc:OscillatorNode;noise:AudioBufferSourceNode;filter:BiquadFilterNode;gain:GainNode;pan:StereoPannerNode};
  private engineLevel=0;
@@ -25,21 +27,20 @@ export class ExpeditionAudio {
  private chordIndex=0;
  private voices=new Set<AudioScheduledSourceNode>();
  private combatQueue:{time:number;priority:number;play:(time:number)=>void}[]=[];
- private starting=false;
  private readonly unlock=()=>{void this.start();};
  private disposed=false;
  constructor(){
   document.addEventListener("click",this.unlock);
   document.addEventListener("keydown",this.unlock);
+  if(sharedAudioContext.current()?.state==="running")void this.start();
  }
  private async start(){
-  if(this.disposed||this.starting||this.context?.state==="running")return;
-  this.starting=true;
+  if(this.disposed||this.context?.state==="running")return;
   try{
    if(!this.context){
-    const c=this.context=new AudioContext();
+    const c=this.context=sharedAudioContext.acquire();
     const master=this.master=c.createGain();master.gain.value=.22;
-    const limiter=c.createDynamicsCompressor();master.connect(limiter);limiter.connect(c.destination);
+    const limiter=this.limiter=c.createDynamicsCompressor();master.connect(limiter);limiter.connect(c.destination);
     this.world=c.createGain();this.heavy=c.createGain();this.music=c.createGain();
     this.worldFilter=c.createBiquadFilter();this.heavyFilter=c.createBiquadFilter();
     for(const [bus,filter] of [[this.world,this.worldFilter],[this.heavy,this.heavyFilter]] as const){
@@ -51,10 +52,10 @@ export class ExpeditionAudio {
     this.noise=c.createBuffer(1,c.sampleRate*2,c.sampleRate);
     const data=this.noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
    }
-   await this.context.resume();
+   if(this.context.state!=="running")await this.context.resume();
    if(this.disposed)return;
    this.applyMix();
-  }catch{}finally{this.starting=false;}
+  }catch(error){console.warn("Expedition audio could not start",error);}
  }
  private get active(){return !document.hidden&&this.context?.state==="running";}
  // Camera radius 20 is the normal ship-focus view. At overview distance
@@ -191,5 +192,5 @@ export class ExpeditionAudio {
   this.pumpCombat();
  }
  stop(){this.combatQueue=[];if(this.engine){const e=this.engine;e.osc.stop();e.noise.stop();e.osc.disconnect();e.noise.disconnect();e.filter.disconnect();e.gain.disconnect();e.pan.disconnect();this.engine=undefined;}for(const source of this.voices){try{source.stop();}catch{}}this.voices.clear();for(const o of this.musicVoices){try{o.stop();}catch{}}this.musicVoices=[];this.nextChord=0;this.nextBeat=0;this.beat=0;this.applyMix();}
- dispose(){this.disposed=true;document.removeEventListener("click",this.unlock);document.removeEventListener("keydown",this.unlock);this.stop();void this.context?.close().catch(()=>{});}
+ dispose(){this.disposed=true;document.removeEventListener("click",this.unlock);document.removeEventListener("keydown",this.unlock);this.stop();for(const node of [this.world,this.heavy,this.music,this.alerts,this.worldFilter,this.heavyFilter,this.master,this.limiter])node?.disconnect();this.context=undefined;}
 }
