@@ -1769,7 +1769,9 @@ engine.runRenderLoop(()=>{
  if(!reducedMotion)for(const {root} of cargoVisuals.values()){root.rotation.x=performance.now()*.00016;root.rotation.y=.32;}
  tickArrival(performance.now());
  tacticalOverlay.animatePerception(performance.now(),reducedMotion);
- propulsion.update([...units].map(([id,root])=>({root,friendly:log.units.find(u=>u.id===id)?.team_id===0})),engine.getDeltaTime()/1000,!reducedMotion&&!options.skipAnimations);
+ const movingIds=new Set(playback&&!playback.reconciled&&playback.combatStart===undefined&&!reducedMotion?playback.tracks.filter(t=>performance.now()-playback!.start<t.steps.length*MOVE_STEP_MS).map(t=>t.unitId):[]);
+ propulsion.update([...units].map(([id,root])=>({root,friendly:log.units.find(u=>u.id===id)?.team_id===0,moving:movingIds.has(id)})),engine.getDeltaTime()/1000,!reducedMotion&&!options.skipAnimations,options.instrumentation);
+ if(options.instrumentation)canvas.dataset.testPropulsion=JSON.stringify({...propulsion.diagnostic,reducedMotion,skipAnimations:options.skipAnimations});
  worldCombatEffects.update(performance.now());
  scene.render();
  if(options.instrumentation)observePersistentVisuals();
@@ -1779,7 +1781,6 @@ engine.runRenderLoop(()=>{
  const engineShips=[...units.entries()].filter(([,root])=>root.isEnabled()).map(([id,root])=>({id,root,d:Vector3.Distance(cam.position,root.position)})).sort((a,b)=>a.d-b.d).slice(0,4);
  const engineWeights=engineShips.map(s=>Math.pow(Math.max(0,1-s.d/36),2));
  const engineWeight=engineWeights.reduce((a,b)=>a+b,0);
- const movingIds=new Set(playback&&!playback.reconciled&&playback.combatStart===undefined&&!reducedMotion?playback.tracks.filter(t=>performance.now()-playback!.start<t.steps.length*MOVE_STEP_MS).map(t=>t.unitId):[]);
  const engineLoad=engineWeight?engineShips.reduce((sum,s,i)=>sum+(movingIds.has(s.id)?engineWeights[i]:0),0)/engineWeight:0;
  const enginePan=engineWeight?engineShips.reduce((sum,s,i)=>{const v=s.root.position;return sum+engineWeights[i]*audioPan(worldToAxial(v));},0)/engineWeight:0;
  audio.updateEngines(Math.min(1,engineWeight),engineLoad,enginePan);

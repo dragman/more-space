@@ -247,7 +247,7 @@ async function waitTurn(page,turn) {
    assert.ok(enemies.length);
    assert.ok(enemies.every(u=>sensorDistance(u.pos,scout.pos)>scout.visible_radius));
    const target=enemies[0].pos;
-   page=await tracedPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+   page=await tracedPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"no-preference"});
    const errors=watchErrors(page);
    await page.goto(base+`/campaign-3d.html?seed=42&test=1&testFleet=1&lite=1&testContact=1&testTargetCell=${target.id}`);
    await page.locator('#campaignContent input[data-ship-id="2"]').uncheck();
@@ -262,6 +262,12 @@ async function waitTurn(page,turn) {
     return d.mode==="tactical"&&d.autoAdvancing==="false"&&d.playing==="false"&&Number(d.turn)>0;
    },null,{timeout,polling:100});
    assert.match(await page.locator("#modeReason").textContent(),/hostil|contact|combat detected/i);
+   const propulsion=await canvas.getAttribute("data-test-propulsion");
+   console.log("Browser propulsion diagnostics (campaign exploration)",propulsion);
+   assert.ok(propulsion,"propulsion instrumentation available");
+   const flags=JSON.parse(propulsion);
+   assert.equal(flags.reducedMotion,false);
+   assert.equal(flags.skipAnimations,false);
    assert.deepEqual(errors,[]);
    await page.close();
   });
