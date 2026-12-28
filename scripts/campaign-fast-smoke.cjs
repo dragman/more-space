@@ -262,6 +262,9 @@ async function waitTurn(page,turn) {
     return d.mode==="tactical"&&d.autoAdvancing==="false"&&d.playing==="false"&&Number(d.turn)>0;
    },null,{timeout,polling:100});
    assert.match(await page.locator("#modeReason").textContent(),/hostil|contact|combat detected/i);
+   const propulsion=await canvas.getAttribute("data-test-propulsion");
+   console.log("Browser propulsion diagnostics (campaign exploration)",propulsion);
+   assert.ok(propulsion,"propulsion instrumentation available");
    assert.deepEqual(errors,[]);
    await page.close();
   });
