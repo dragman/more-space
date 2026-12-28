@@ -11,21 +11,21 @@ export class PropulsionParticles {
         for(let y=0;y<size;y++)for(let x=0;x<size;x++){
             const i=(y*size+x)*4,r=Math.hypot((x+.5)/size*2-1,(y+.5)/size*2-1);
             data[i]=data[i+1]=data[i+2]=255;
-            data[i+3]=Math.round(255*Math.max(0,1-r)**2);
+            data[i+3]=Math.round(255*Math.max(0,1-r));
         }
         this.texture=RawTexture.CreateRGBATexture(data,size,size,scene,false,false);
     }
     diagnostic={frames:0,movingFrames:0,gatedFrames:0,maxRate:0,maxLive:0,maxSockets:0,ready:false,textureReady:false,maxDt:0,maxDistance:0};
-    update(ships:Iterable<{root:TransformNode;friendly:boolean}>,dt:number,enabled:boolean,observe=false){
+    update(ships:Iterable<{root:TransformNode;friendly:boolean;moving:boolean}>,dt:number,enabled:boolean,observe=false){
         if(observe){this.diagnostic.frames++;this.diagnostic.maxDt=Math.max(this.diagnostic.maxDt,dt);}
         const active=new Set<TransformNode>();
-        for(const {root,friendly} of ships){
+        for(const {root,friendly,moving} of ships){
             const position=root.position.clone(),previous=this.previous.get(root);
             this.previous.set(root,position);
             if(!enabled||!root.isEnabled())continue;
             const distance=previous?Vector3.Distance(position,previous):0;
-            const speed=dt>0&&dt<.1&&distance<3?distance/dt:0;
-            if(observe&&distance>0){this.diagnostic.movingFrames++;this.diagnostic.maxDistance=Math.max(this.diagnostic.maxDistance,distance);if(speed<=.05)this.diagnostic.gatedFrames++;}
+            const speed=moving&&dt>0?distance/dt:0;
+            if(observe&&distance>0){this.diagnostic.movingFrames++;this.diagnostic.maxDistance=Math.max(this.diagnostic.maxDistance,distance);if(!moving)this.diagnostic.gatedFrames++;}
             for(const anchor of root.getChildTransformNodes(false).filter(n=>n.metadata?.engineExhaust&&n.isEnabled())){
                 if(active.size>=MAX_EMITTERS)break;
                 active.add(anchor);
@@ -39,8 +39,8 @@ export class PropulsionParticles {
                     system.color1=friendly?new Color4(.45,.9,1,1):new Color4(1,.55,.22,1);
                     system.color2=friendly?new Color4(.12,.5,1,.8):new Color4(1,.15,.06,.8);
                     system.colorDead=new Color4(0,0,0,0);
-                    system.minLifeTime=.18;system.maxLifeTime=.42;
-                    system.minSize=.08;system.maxSize=.22;
+                    system.minLifeTime=.35;system.maxLifeTime=.65;
+                    system.minSize=.18;system.maxSize=.38;
                     system.minEmitPower=.5;system.maxEmitPower=1.6;
                     system.blendMode=ParticleSystem.BLENDMODE_ADD;
                     system.emitRate=0;system.start();
@@ -53,7 +53,7 @@ export class PropulsionParticles {
                 const aft=Vector3.TransformNormal(new Vector3(0,0,-1),root.computeWorldMatrix(true)).normalize();
                 system.direction1.copyFrom(aft).addInPlaceFromFloats(-.12,-.12,-.12);
                 system.direction2.copyFrom(aft).addInPlaceFromFloats(.12,.12,.12);
-                system.emitRate=speed>.05?Math.min(180,25+speed*12):0;
+                system.emitRate=moving?Math.min(180,60+speed*12):0;
                 if(observe){const d=this.diagnostic;d.maxRate=Math.max(d.maxRate,system.emitRate);d.maxLive=Math.max(d.maxLive,system.getActiveCount());d.ready ||= system.isReady();d.textureReady ||= this.texture.isReady();}
             }
         }
