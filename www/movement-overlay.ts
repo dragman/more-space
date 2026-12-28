@@ -1,3 +1,4 @@
+import { hexPerimeter } from "./hex-perimeter";
 import { movementSteps } from "./spatial";
 import { Color3, Scene, Vector3 } from "@babylonjs/core";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder.js";
@@ -79,8 +80,10 @@ export class MovementOverlay {
                         this.line(label+"-turn-"+i,this.ring(to,this.hexSize*(i===leg.steps.length-1?.72:.24),6,Math.PI/6),color,.10,this.orders);
                     }
                     if(i===leg.steps.length-1&&step.occupied_cells){
-                        for(const body of step.occupied_cells){
-                            this.line(label+"-hull-"+body.id,this.ring(this.world(body,.19),this.hexSize*.88,6,Math.PI/6),color,.09,this.orders);
+                        const edges=hexPerimeter(step.occupied_cells,body=>this.ring(this.world(body,.19),this.hexSize,6,Math.PI/6));
+                        if(edges.length){
+                            const mesh=CreateGreasedLine(label+"-hull",{points:edges},{color,width:.09},this.scene);
+                            mesh.isPickable=false;mesh.applyFog=false;this.orders.push(mesh);
                         }
                     }
                     if(legIndex===0)firstLeg.push(this.orders.slice(start));
