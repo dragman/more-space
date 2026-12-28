@@ -310,7 +310,7 @@ function projectRotationHandle(){
  if(context!==rotationContext){rotationContext=context;rotationOpen=false;}
  rotationHandle.hidden=true;for(const b of rotationAnchors)b.hidden=true;
  if(!campaign||!tactical||playback||!cell||!heading||!response||!visible.has(cell.id)){rotationOpen=false;return;}
- const valid=rotationHeadings.map(h=>destinationPoseIndex(cell,h)!==undefined||(pivot===anchor?.id&&selectedUnits().every(u=>u.heading===h)));
+ const valid=rotationHeadings.map(h=>arrivalHeadingAvailable(cell,h)||(pivot===anchor?.id&&selectedUnits().every(u=>u.heading===h)));
  if(!valid.some((v,i)=>v&&rotationHeadings[i]!==heading)){rotationOpen=false;return;}
  const rect=canvas.getBoundingClientRect(),rw=engine.getRenderWidth(),rh=engine.getRenderHeight();
  const centre=world(cell,.55);
@@ -358,6 +358,25 @@ function destinationPoseIndex(cell:Cell|undefined,heading?:HexHeading){
  if(!cell||playback||!orderable(cell)||!visible.has(cell.id)||friendlyAtCell(cell.id)|| (visible.has(cell.id)&&log.loot.some(l=>!l.claimed&&l.pos.id===cell.id)))return undefined;
  const response=reachabilityCache?.response;
  return response?.destinations.find(d=>d.cell.id===cell.id)?.pose_indices.find(i=>!response.poses[i].uncertain);
+}
+// Cache route validation: rotation controls are projected every frame.
+let arrivalValidation:{snapshot:Log;key:string;results:Map<HexHeading,boolean>}|undefined;
+function arrivalHeadingAvailable(cell:Cell,heading:HexHeading){
+ if(destinationPoseIndex(cell,heading)!==undefined)return true;
+ if(!campaign||playback||!orderable(cell)||!visible.has(cell.id)||!selectedIds.length)return false;
+ const key=groupKey(selectedIds)+":"+cell.id;
+ if(arrivalValidation?.snapshot!==log||arrivalValidation.key!==key)arrivalValidation={snapshot:log,key,results:new Map()};
+ const cached=arrivalValidation.results.get(heading);
+ if(cached!==undefined)return cached;
+ let valid=false;
+ try{
+  const route=campaign.previewRoute({unitIds:[...selectedIds],targets:[cell.id],arrivalHeading:heading});
+  const steps=route.legs[0]?.steps;
+  const last=steps?.[steps.length-1];
+  valid=!!last&&last.heading===heading&&last.cell.id===cell.id&&!!last.occupied_cells?.length&&last.occupied_cells.every(p=>visible.has(p.id));
+ }catch{}
+ arrivalValidation.results.set(heading,valid);
+ return valid;
 }
 function showBodyGhost(cell:Cell|undefined,heading?:HexHeading){
  const response=reachabilityCache?.response;
@@ -753,9 +772,9 @@ function issueDestination(c:Cell,heading?:HexHeading){
  if(campaign){
   const queued=groupOrders.get(selectedIds);
   const index=destinationPoseIndex(c,heading);
-  if(heading!==undefined&&index===undefined)return;
+  if(heading!==undefined&&!arrivalHeadingAvailable(c,heading))return;
   const pose=index===undefined?undefined:reachabilityCache?.response?.poses[index];
-  const target=pose?.pivot.id??c.id,arrivalHeading=pose?.heading;
+  const target=pose?.pivot.id??c.id,arrivalHeading=heading??pose?.heading;
   const current=queued?.targets??[];
   const cancelling=current.length===1&&current[0]===target&&queued?.arrivalHeading===arrivalHeading;
   if(!cancelling){
@@ -784,7 +803,7 @@ function issueArrivalHeading(heading:HexHeading){
   if(queued){groupOrders.cancel(selectedIds);clearMovementPreview();updateOrders();selectionStatus();}
   return;
  }
- if(destinationPoseIndex(cell,heading)===undefined)return;
+ if(!arrivalHeadingAvailable(cell,heading))return;
  issueDestination(cell,heading);
  showBodyGhost(cell,heading);
 }
