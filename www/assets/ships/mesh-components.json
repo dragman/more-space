@@ -3,6 +3,7 @@
   "coordinate_system": "Raw GLB mesh-local right-handed coordinates, +Y up; apply the existing ship-model transform once. Side labels for scout and dreadnought are from the corrected visual orientation. Ranges are zero-based [start,count] in the POSITION accessor or the index accessor grouped into triangles.",
   "ships": {
     "scout": {
+      "exhausts": [{"component":"aft","position":[0,0.026,0.74]}],
       "asset": "scout.glb",
       "source_sha256": "f844787fee1e8fee0be7250f04269b180197b43ef068761d540f99836976e604",
       "node": "scout",
@@ -743,6 +744,7 @@
       ]
     },
     "dreadnought": {
+      "exhausts": [{"component":"engine-negative-x","position":[0.32,0,1.67]},{"component":"engine-positive-x","position":[-0.32,0,1.67]}],
       "asset": "dreadnought.glb",
       "source_sha256": "b0b06a56e7aa3b93daac8bd2b37fb597a76b8150888ddeeef35777a84721cf75",
       "node": "dreadnought",
@@ -1295,6 +1297,7 @@
       ]
     },
     "capital": {
+      "exhausts": [{"component":"aft-appendage-positive-x","position":[0.195,0.156,-1.89]},{"component":"aft-appendage-negative-x","position":[-0.195,0.156,-1.89]}],
       "asset": "capital.glb",
       "source_sha256": "8f0033aaecb7e5462d4a8d963d20f964b9a9e487fd5e266706e5bd1256abd50d",
       "node": "capital",
