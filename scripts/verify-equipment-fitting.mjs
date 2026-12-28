@@ -8,13 +8,13 @@ const url=s=>"data:text/javascript;base64,"+Buffer.from(s).toString("base64");
 const fittingUrl=url(compile("equipment-fitting"));
 const optionsUrl=url(compile("campaign-options"));
 const rarityUrl=url(compile("assets/rarity-paint").replace('"../../pkg/more_space.js"',JSON.stringify(new URL("../pkg/more_space.js",import.meta.url).href)).replace('"@babylonjs/core"',JSON.stringify(import.meta.resolve("@babylonjs/core"))));
-const {definition,fittingProblem,hullHardpoints,moduleRepairCost,moduleBonuses}=await import(fittingUrl);
+const {definition,fittingProblem,hullHardpoints,moduleBonuses}=await import(fittingUrl);
 wasm.initSync({module:fs.readFileSync(new URL("../pkg/more_space_bg.wasm",import.meta.url))});
 const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,JSON.stringify(r));return r.value;};
 const catalogue=JSON.parse(wasm.equipment_catalogue());
 const state=()=>unwrap(wasm.campaign_state());
 
-// A real wreck container contains a damaged propulsion module. Extract it
+// A real wreck container contains a propulsion module. Extract it
 // without buying any equipment, then drive the actual hangar handlers.
 const distance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
 function recoverFixture(){
@@ -35,7 +35,7 @@ function recoverFixture(){
    log=turn({moves:[],loot:[{unit_id:1,loot_id:salvage.id,cargo_cell:null}]});
    if(!log?.units.some(u=>u.id===1))break;
   }
-  const discovered=log?.loot.find(l=>l.container_id===salvage.id&&l.module?.kind==="improved_propulsion"&&l.module.integrity>0&&l.module.integrity<100);
+  const discovered=log?.loot.find(l=>l.container_id===salvage.id&&l.module?.kind==="improved_propulsion");
   if(!discovered||!log.units.some(u=>u.id===1))continue;
   const taken=unwrap(wasm.campaign_cargo_action(revision++,JSON.stringify({type:"take",unit_id:1,loot_id:discovered.id,cell:0})));
   assert.equal(taken.units.find(u=>u.id===1).cargo[0].module.kind,discovered.module.kind);
@@ -55,12 +55,13 @@ function recoverFixture(){
   assert.equal(settlement.recovered_modules.length,1,JSON.stringify(settlement));
   const module=settlement.recovered_modules[0];
   assert.equal(module.kind,discovered.module.kind);
-  assert.equal(module.integrity,discovered.module.integrity);
+  assert.equal(discovered.module.integrity,100);
+  assert.equal(module.integrity,100);
   assert.equal(state().stash[0].id,module.id);
   console.log("Equipment recovery fixture seed",seed);
   return {module, scoutMovementRange:scout.movement_range};
  }
- throw Error("No deterministic damaged propulsion recovery fixture");
+ throw Error("No deterministic propulsion recovery fixture");
 }
 const {module,scoutMovementRange}=recoverFixture();
 const def=definition(catalogue,module.kind);
@@ -74,12 +75,12 @@ assert.equal(dread.modules["engine-positive-x"].kind,"stock_engine");
 assert.equal(scout.modules["weapon-negative-x"].kind,"stock_weapon");
 assert.equal(scout.modules["weapon-positive-x"].kind,"stock_weapon");
 assert.equal(fittingProblem(dread,module,catalogue,"engine-negative-x"),"Hardpoint occupied");
-assert.equal(fittingProblem(dread,{...module,integrity:0},catalogue,"engine-negative-x"),"Repair required");
+assert.equal(fittingProblem(dread,{...module,integrity:0},catalogue,"engine-negative-x"),"Hardpoint occupied");
 assert.equal(fittingProblem({...dread,modules:{"engine-negative-x":module}},module,catalogue,"engine-negative-x"),"Hardpoint occupied");
 assert.equal(fittingProblem({...dread,modules:{"engine-negative-x":module}},module,catalogue,"engine-positive-x"),undefined);
 
 // Lightweight DOM fixture: execute real CampaignUI handlers against WASM,
-// including fit/remove/repair and the independent recipient selector.
+// including fit/remove and the independent recipient selector.
 class Node {
  constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.events={};this.classList={add(){}};this.textContent="";}
  append(...nodes){for(const node of nodes){if(!node)throw new TypeError("Missing DOM node");if(node.parentNode){const siblings=node.parentNode.children;const index=siblings.indexOf(node);if(index>=0)siblings.splice(index,1);}node.parentNode=this;this.children.push(node);}}
@@ -115,11 +116,7 @@ try{
  ui.selectHardpoint("storage");
  assert.ok(stash());
  assert.ok(find(stash(),n=>n.textContent==="Epic"),"recovered epic rarity label");
- const repairCost=moduleRepairCost(module,catalogue),credits=state().credits;
- const repair=find(stash(),n=>n.tag==="button"&&n.textContent==="Repair ("+repairCost+" CR)");
- repair.click();
- assert.equal(state().stash[0].integrity,100);
- assert.equal(state().credits,credits-repairCost);
+ assert.equal(find(stash(),n=>n.tag==="button"&&n.textContent.startsWith("Repair")),undefined);
  find(root,n=>n.dataset?.inspectShip==="2").click();
  assert.ok(picker("dorsal-positive-x"));
  assert.ok(picker("defence_core"));
