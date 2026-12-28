@@ -1290,7 +1290,7 @@ impl SimState {
         self.begin_extraction_turn(extraction);
         self.move_units(rng, &mut events);
         self.resolve_combat(rng, &mut events);
-        if self.module_salvage { self.drop_destroyed_modules(rng); }
+        if self.module_salvage { self.drop_destroyed_modules(rng, &events); }
         self.remove_destroyed_units();
         if self.environment.is_some(){self.resolve_deliberate_loot(&mut events);}else{self.resolve_loot(&mut events);}
         if self.environment.is_some() {self.resolve_charging(rng,&mut events);}
@@ -1916,7 +1916,7 @@ impl SimState {
         }
     }
 
-    fn drop_destroyed_modules<R: Rng>(&mut self, rng: &mut R) {
+    fn drop_destroyed_modules<R: Rng>(&mut self, rng: &mut R, events: &[SimEvent]) {
         let mut drops = Vec::new();
         for unit in self.units.iter().filter(|u| u.hp <= 0) {
             let mut modules:Vec<_>=unit.fitted_modules.iter().map(|(_,m)|(*m,false)).collect();
@@ -1931,11 +1931,20 @@ impl SimState {
                 // A reinforced bay improves recoverability, never guarantees
                 // survival or banks equipment before its carrier extracts.
                 if rng.gen_bool(if protected{0.90}else{0.65}) {
-                    drops.push((unit.pos,module));
+                    let container=events.iter().find_map(|event|match event {
+                        SimEvent::LootDropped{unit_id,loot_id,..} if *unit_id==unit.id=>Some(*loot_id),
+                        _=>None,
+                    });
+                    drops.push((unit.pos,module,container));
                 }
             }
         }
-        for (pos, module) in drops { self.spawn_module(pos, module); }
+        for (pos, module, container) in drops {
+            self.spawn_module(pos, module);
+            if let Some(container)=container {
+                self.loot.last_mut().unwrap().container_id=container;
+            }
+        }
     }
 
     // Legacy simulation retains automatic collection.
