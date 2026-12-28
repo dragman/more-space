@@ -5,7 +5,7 @@ import { AbstractMesh, AssetContainer, Color3, LoadAssetContainerAsync, Material
 import "@babylonjs/loaders/glTF";
 import { KHR_materials_variants } from "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants";
 import { equipment_catalogue } from "../pkg/more_space.js";
-import { mountWeapon } from "./weapon-mount-yaw.mjs";
+import { mountWeapon, authoredMountParent } from "./weapon-mount-yaw.mjs";
 import { authoredYaw } from "./ship-component-orientation";
 import { componentGlb } from "./ship-component-glb.mjs";
 import { captureComponentPaint, applyComponentPaint } from "./ship-component-materials.mjs";
@@ -191,7 +191,7 @@ export class ShipModels {
                     if(!fitted||useStock)continue;
                 }
                 if(fitted && point.slot==="weapon"){
-                    const parent=point.parent_component?meshes.find(m=>m.name===prefix+point.parent_component):visual;
+                    const parent=authoredMountParent(meshes,prefix,point,visual);
                     if(!parent)throw new Error("Missing hardpoint parent");
                     const component=ship.components.find(c=>c.id===point.parent_component);
                     // Both inspection and tactical models communicate the canonical firing direction.
@@ -239,7 +239,7 @@ export class ShipModels {
         }
         // Keep authored mount positions available even when equipment is absent.
         for(const point of models[archetype as Hull].ship.hardpoints){
-            const parent=meshes.find(m=>m.name===prefix+point.parent_component);
+            const parent=authoredMountParent(meshes,prefix,point,visual);
             const component=models[archetype as Hull].ship.components.find(c=>c.id===point.parent_component);
             if(point.parent_component&&(!parent||!component))continue;
             const anchor=new TransformNode(root.name+"-mount-"+point.id,this.scene);
