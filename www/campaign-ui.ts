@@ -265,10 +265,6 @@ export class CampaignUI {
         const close=button("×",()=>{section.remove();this.inspection?.clearMountSelection();});close.setAttribute("aria-label","Close equipment storage");header.append(title,close);section.append(header);
         const ship=state.fleet.find(s=>s.id===this.fittingShipId)??state.fleet[0];
         this.fittingShipId=ship?.id;
-        const update=(message:string,action:()=>void)=>this.safely(()=>{
-            action();this.hangar();this.renderFitting(this.state());
-            this.message.textContent=message;
-        });
         const moduleText=(module:Module)=>{
             const def=definition(this.catalogue,module.kind);
             const lines=element("div");lines.className="fitting-module-text";
