@@ -1900,6 +1900,9 @@ impl SimState {
                             let drop_value =
                                 (real_target.stats.hp_max.max(4) as u32) + rng.gen_range(4..=14);
                             let drop_pos = real_target.pos;
+                            if self.is_directly_visible(0,drop_pos){
+                                self.preferred_targets.retain(|_,target|*target!=target_id);
+                            }
                             if let Some(brain) = self.rival_fleets.get_mut(&attacker.team_id) {
                                 brain.has_kill = true;
                             }
@@ -2021,6 +2024,23 @@ impl SimState {
 
     /// Apply a single validated action during the planning phase. No tactical
     /// simulation, turn counter, RNG, or formation membership changes.
+    pub(crate) fn set_preferred_target(&mut self, expected_revision:u64, unit_ids:&[u32], target:Option<u32>)->Result<TurnLog,&'static str>{
+        if self.environment.is_none(){return Err("no formed expedition");}
+        if expected_revision!=self.revision{return Err("revision mismatch");}
+        if unit_ids.is_empty()||unit_ids.iter().any(|id|!self.units.iter().any(|u|u.id==*id&&u.team_id==0&&u.hp>0)){
+            return Err("invalid targeting ship");
+        }
+        if let Some(id)=target {
+            if !self.detected_hostiles(0).any(|u|u.id==id){return Err("target unavailable");}
+        }
+        for id in unit_ids {
+            if let Some(target)=target {self.preferred_targets.insert(*id,target);}
+            else {self.preferred_targets.remove(id);}
+        }
+        self.revision+=1;
+        Ok(self.snapshot())
+    }
+
     pub(crate) fn cargo_action(&mut self,expected_revision:u64,action:formation::CargoAction)->Result<TurnLog,&'static str>{
         use formation::CargoAction;
         if self.environment.is_none(){return Err("no formed expedition");}

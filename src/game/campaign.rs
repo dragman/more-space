@@ -643,6 +643,13 @@ impl Campaign {
         Ok(reply)
     }
 
+    pub fn set_preferred_target(&mut self, revision:u64, ids:&[u32], target:Option<u32>)->Result<TurnLog,&'static str>{
+        if self.capital_lost(){return Err("capital ship lost; campaign over");}
+        let active=self.active.as_mut().ok_or("no active expedition")?;
+        if active.formations.is_none(){return Err("no formed expedition");}
+        active.game.as_mut().ok_or("shared expedition")?.set_preferred_target(revision,ids,target)
+    }
+
     pub fn cargo_action(&mut self, expected_revision:u64, action:super::formation::CargoAction)->Result<TurnLog,&'static str> {
         if self.capital_lost() { return Err("capital ship lost; campaign over"); }
         let active=self.active.as_mut().ok_or("no active expedition")?;
