@@ -95,6 +95,7 @@ async function projectedTarget(page,key){
   });
   assert.deepEqual(starting,{playing:"true",playbackPhase:"movement",visibleCells:"161",turn:"0",locked:true});
   await page.waitForFunction(()=>document.querySelector("#scene").dataset.turn==="1"&&document.querySelector("#scene").dataset.playing==="false");
+  console.log("Browser propulsion diagnostics",await canvas.getAttribute("data-test-propulsion"));
   assert.equal(await canvas.getAttribute("data-playback-phase"),"idle");
   assert.ok(Number(await canvas.getAttribute("data-playback-duration"))>=250);
   assert.equal(await canvas.getAttribute("data-error"),null);
