@@ -1,0 +1,64 @@
+import { Color4, ParticleSystem, RawTexture, Scene, TransformNode, Vector3 } from "@babylonjs/core";
+
+type Exhaust = { system:ParticleSystem; origin:Vector3 };
+const MAX_EMITTERS=32;
+export class PropulsionParticles {
+    private texture:RawTexture;
+    private exhausts=new Map<TransformNode,Exhaust>();
+    private previous=new WeakMap<TransformNode,Vector3>();
+    constructor(private scene:Scene){
+        const size=32,data=new Uint8Array(size*size*4);
+        for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+            const i=(y*size+x)*4,r=Math.hypot((x+.5)/size*2-1,(y+.5)/size*2-1);
+            data[i]=data[i+1]=data[i+2]=255;
+            data[i+3]=Math.round(255*Math.max(0,1-r)**2);
+        }
+        this.texture=RawTexture.CreateRGBATexture(data,size,size,scene,false,false);
+    }
+    update(ships:Iterable<{root:TransformNode;friendly:boolean}>,dt:number,enabled:boolean){
+        const active=new Set<TransformNode>();
+        for(const {root,friendly} of ships){
+            const position=root.position.clone(),previous=this.previous.get(root);
+            this.previous.set(root,position);
+            if(!enabled||!root.isEnabled())continue;
+            const distance=previous?Vector3.Distance(position,previous):0;
+            const speed=dt>0&&dt<.1&&distance<3?distance/dt:0;
+            for(const anchor of root.getChildTransformNodes(false).filter(n=>n.metadata?.engineExhaust&&n.isEnabled())){
+                if(active.size>=MAX_EMITTERS)break;
+                active.add(anchor);
+                let exhaust=this.exhausts.get(anchor);
+                if(!exhaust){
+                    const system=new ParticleSystem("propulsion",96,this.scene);
+                    const origin=anchor.getAbsolutePosition().clone();
+                    system.emitter=origin;
+                    system.particleTexture=this.texture;
+                    system.isLocal=false;
+                    system.color1=friendly?new Color4(.45,.9,1,1):new Color4(1,.55,.22,1);
+                    system.color2=friendly?new Color4(.12,.5,1,.8):new Color4(1,.15,.06,.8);
+                    system.colorDead=new Color4(0,0,0,0);
+                    system.minLifeTime=.18;system.maxLifeTime=.42;
+                    system.minSize=.08;system.maxSize=.22;
+                    system.minEmitPower=.5;system.maxEmitPower=1.6;
+                    system.blendMode=ParticleSystem.BLENDMODE_ADD;
+                    system.emitRate=0;system.start();
+                    exhaust={system,origin};
+                    this.exhausts.set(anchor,exhaust);
+                }
+                const {system,origin}=exhaust;
+                anchor.computeWorldMatrix(true);
+                origin.copyFrom(anchor.getAbsolutePosition());
+                const aft=Vector3.TransformNormal(new Vector3(0,0,-1),root.computeWorldMatrix(true)).normalize();
+                system.direction1.copyFrom(aft).addInPlaceFromFloats(-.12,-.12,-.12);
+                system.direction2.copyFrom(aft).addInPlaceFromFloats(.12,.12,.12);
+                system.emitRate=speed>.05?Math.min(180,25+speed*12):0;
+            }
+        }
+        for(const [anchor,{system}] of this.exhausts)if(!active.has(anchor)){
+            system.dispose(false);this.exhausts.delete(anchor);
+        }
+    }
+    dispose(){
+        for(const {system} of this.exhausts.values())system.dispose(false);
+        this.exhausts.clear();this.texture.dispose();
+    }
+}
