@@ -13,13 +13,8 @@ export function fittingProblem(ship:FittingShip,module:OwnedModule,catalogue:Equ
     if(!def)return "Unknown equipment";
     const point=hullHardpoints(ship,catalogue).find(p=>p.key===hardpoint);
     if(!point || point.slot!==def.slot)return "Incompatible hardpoint";
-    if(module.integrity===0)return "Repair required";
     if(ship.modules[point.key])return "Hardpoint occupied";
     return undefined;
-}
-export function moduleRepairCost(module:OwnedModule,catalogue:EquipmentCatalogue){
-    const def=definition(catalogue,module.kind);
-    return def?Math.ceil(def.price*(100-module.integrity)/200):null;
 }
 export function moduleBonuses(def:ModuleDefinition):string{
     return [[def.damage,"damage"],[def.hp,"max hull"],[def.scan,"sensor range"],[def.cargo,"cargo cells"],[def.thrust,"thrust"],[def.mass,"mass"]]

@@ -535,17 +535,15 @@ mod ecosystem_tests {
 fn prepare_fleet(campaign: &mut crate::game::campaign::Campaign, ids: &[u32], fitting: Fitting, strategy: Strategy) -> Result<(u64,u64,u64), &'static str> {
     let profile = strategy.profile();
         let mut equipment_cost = 0;
-        let mut module_repair_cost = 0;
+        let module_repair_cost = 0;
         let mut fitting_repair_cost = 0;
         for ship in campaign.view().fleet.into_iter().filter(|s| ids.contains(&s.id)) {
             for &kind in fitting.modules() {
                 let def = kind.definition();
                 let Some(point) = ship.free_hardpoint(def.slot) else { continue; };
-                // Prefer reclaimed modules of the desired kind; restore before fitting.
+                // Prefer reclaimed modules of the desired kind.
                 let stash = campaign.view().stash;
-                let module = if let Some(module) = stash.iter().filter(|m| m.kind == kind).max_by_key(|m| (m.integrity, std::cmp::Reverse(m.id))) {
-                    if campaign.view().credits < module.repair_cost() + profile.cash_reserve { continue; }
-                    module_repair_cost += campaign.repair_module(module.id)?;
+                let module = if let Some(module) = stash.iter().filter(|m| m.kind == kind).min_by_key(|m| m.id) {
                     module.id
                 } else {
                     if !profile.buy_modules || campaign.view().credits < def.price + profile.cash_reserve { continue; }

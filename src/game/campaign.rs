@@ -343,19 +343,9 @@ impl Campaign {
         self.stash.insert(id, OwnedModule { id, kind, integrity: 100 });
         Ok(id)
     }
-    pub fn repair_module(&mut self, id: u32) -> Result<u64, &'static str> {
-        self.require_hangar()?;
-        let module = self.stash.get_mut(&id).ok_or("unknown stashed module")?;
-        let cost = module.repair_cost();
-        if self.credits < cost { return Err("insufficient credits"); }
-        self.credits -= cost;
-        module.integrity = 100;
-        Ok(cost)
-    }
     pub fn fit(&mut self, ship_id: u32, module_id: u32, hardpoint: &str) -> Result<(), &'static str> {
         self.require_hangar()?;
         let module = self.stash.get(&module_id).ok_or("unknown stashed module")?;
-        if module.integrity == 0 { return Err("broken module requires repair"); }
         let def = module.kind.definition();
         let ship = self.fleet.get_mut(&ship_id).ok_or("unknown ship")?;
         let point = equipment::hardpoints(ship.archetype).iter().find(|p| p.key == hardpoint).ok_or("unknown hardpoint")?;
@@ -1171,7 +1161,7 @@ mod tests {
         log.units.retain(|u| u.team_id != 0);
         log.events = vec![
             SimEvent::UnitDestroyed { unit_id: lost },
-            SimEvent::ModuleRecovered { unit_id: survivor, loot_id: 999, module: ModuleCargo { kind: ModuleKind::ImprovedWeapon, integrity: 25, owned_id: Some(id) } },
+            SimEvent::ModuleRecovered { unit_id: survivor, loot_id: 999, module: ModuleCargo { kind: ModuleKind::ImprovedWeapon, integrity: 100, owned_id: Some(id) } },
             SimEvent::UnitExited { unit_id: survivor, exit_id: 1 },
         ];
         a.record(&log);
@@ -1179,26 +1169,24 @@ mod tests {
         let result = c.settle(false).unwrap();
         assert_eq!(result.module_pickups, 1);
         assert_eq!(result.recovered_modules[0].id, id);
-        assert_eq!(result.recovered_modules[0].integrity, 25);
+        assert_eq!(result.recovered_modules[0].integrity, 100);
         assert_eq!(c.view().stash.len(), 1);
         assert_eq!(result.equipment_lost_value, 120);
-        assert_eq!(c.repair_module(id).unwrap(), 30);
     }
 
     #[test]
-    fn broken_salvage_repair_and_ownership() {
+    fn recovered_salvage_can_be_fitted_without_repair() {
         let mut c = Campaign::default();
         c.deploy(42, &[1]).unwrap();
         let a = c.active.as_mut().unwrap();
         // Isolate settlement from tactical movement; real pickup/drop tested in sim.
-        a.extracted_modules.push(ModuleCargo { kind: ModuleKind::ImprovedWeapon, integrity: 0, owned_id: None });
+        a.extracted_modules.push(ModuleCargo { kind: ModuleKind::ImprovedWeapon, integrity: 100, owned_id: None });
         a.module_pickups = 1;
         let s = c.settle(true).unwrap();
         assert_eq!(s.recovered_modules.len(), 1);
         let id = s.recovered_modules[0].id;
         assert_eq!(c.view().credits, STARTING_CREDITS);
-        assert!(c.fit(2, id, "dorsal-positive-x").is_err());
-        assert_eq!(c.repair_module(id).unwrap(), 40);
+
         c.fit(2, id, "dorsal-positive-x").unwrap();
         assert!(c.view().stash.is_empty());
         assert_eq!(c.view().fleet[0].modules["dorsal-positive-x"].integrity, 100);
@@ -1293,7 +1281,7 @@ mod tests {
         log.units.clear();
         log.events = vec![
             SimEvent::UnitDestroyed { unit_id:lost },
-            SimEvent::ModuleRecovered { unit_id:survivor, loot_id:999, module:ModuleCargo { kind:ModuleKind::ImprovedWeapon, integrity:50, owned_id:Some(id) } },
+            SimEvent::ModuleRecovered { unit_id:survivor, loot_id:999, module:ModuleCargo { kind:ModuleKind::ImprovedWeapon, integrity:100, owned_id:Some(id) } },
             SimEvent::UnitExited { unit_id:survivor, exit_id:1 },
         ];
         a.record_shared(&log);

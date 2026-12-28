@@ -138,12 +138,8 @@ pub(crate) fn fit_rival(
                 .stash
                 .iter()
                 .filter(|m| m.kind == kind)
-                .max_by_key(|m| (m.integrity, std::cmp::Reverse(m.id)))
+                .min_by_key(|m| m.id)
             {
-                if v.credits < reserve + m.repair_cost() {
-                    continue;
-                }
-                cost += c.repair_module(m.id)?;
                 m.id
             } else {
                 if v.credits < reserve + def.price {
