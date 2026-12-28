@@ -15,7 +15,9 @@ export class PropulsionParticles {
         }
         this.texture=RawTexture.CreateRGBATexture(data,size,size,scene,false,false);
     }
-    update(ships:Iterable<{root:TransformNode;friendly:boolean}>,dt:number,enabled:boolean){
+    diagnostic={frames:0,movingFrames:0,gatedFrames:0,maxRate:0,maxLive:0,maxSockets:0,ready:false,textureReady:false,maxDt:0,maxDistance:0};
+    update(ships:Iterable<{root:TransformNode;friendly:boolean}>,dt:number,enabled:boolean,observe=false){
+        if(observe){this.diagnostic.frames++;this.diagnostic.maxDt=Math.max(this.diagnostic.maxDt,dt);}
         const active=new Set<TransformNode>();
         for(const {root,friendly} of ships){
             const position=root.position.clone(),previous=this.previous.get(root);
@@ -23,6 +25,7 @@ export class PropulsionParticles {
             if(!enabled||!root.isEnabled())continue;
             const distance=previous?Vector3.Distance(position,previous):0;
             const speed=dt>0&&dt<.1&&distance<3?distance/dt:0;
+            if(observe&&distance>0){this.diagnostic.movingFrames++;this.diagnostic.maxDistance=Math.max(this.diagnostic.maxDistance,distance);if(speed<=.05)this.diagnostic.gatedFrames++;}
             for(const anchor of root.getChildTransformNodes(false).filter(n=>n.metadata?.engineExhaust&&n.isEnabled())){
                 if(active.size>=MAX_EMITTERS)break;
                 active.add(anchor);
@@ -51,8 +54,10 @@ export class PropulsionParticles {
                 system.direction1.copyFrom(aft).addInPlaceFromFloats(-.12,-.12,-.12);
                 system.direction2.copyFrom(aft).addInPlaceFromFloats(.12,.12,.12);
                 system.emitRate=speed>.05?Math.min(180,25+speed*12):0;
+                if(observe){const d=this.diagnostic;d.maxRate=Math.max(d.maxRate,system.emitRate);d.maxLive=Math.max(d.maxLive,system.getActiveCount());d.ready ||= system.isReady();d.textureReady ||= this.texture.isReady();}
             }
         }
+        if(observe)this.diagnostic.maxSockets=Math.max(this.diagnostic.maxSockets,active.size);
         for(const [anchor,{system}] of this.exhausts)if(!active.has(anchor)){
             system.dispose(false);this.exhausts.delete(anchor);
         }
