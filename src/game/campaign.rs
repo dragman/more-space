@@ -343,15 +343,6 @@ impl Campaign {
         self.stash.insert(id, OwnedModule { id, kind, integrity: 100 });
         Ok(id)
     }
-    pub fn repair_module(&mut self, id: u32) -> Result<u64, &'static str> {
-        self.require_hangar()?;
-        let module = self.stash.get_mut(&id).ok_or("unknown stashed module")?;
-        let cost = module.repair_cost();
-        if self.credits < cost { return Err("insufficient credits"); }
-        self.credits -= cost;
-        module.integrity = 100;
-        Ok(cost)
-    }
     pub fn fit(&mut self, ship_id: u32, module_id: u32, hardpoint: &str) -> Result<(), &'static str> {
         self.require_hangar()?;
         let module = self.stash.get(&module_id).ok_or("unknown stashed module")?;
@@ -1181,7 +1172,6 @@ mod tests {
         assert_eq!(result.recovered_modules[0].integrity, 100);
         assert_eq!(c.view().stash.len(), 1);
         assert_eq!(result.equipment_lost_value, 120);
-        assert_eq!(c.repair_module(id).unwrap(), 0);
     }
 
     #[test]
