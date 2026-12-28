@@ -1332,6 +1332,7 @@ impl SimState {
                     inventory_used: unit.inventory_used,
                     visible_radius: unit.stats.scan_range,
                     has_active_scan: unit.stats.has_active_scan,
+                    preferred_target: if unit.team_id==0 {self.preferred_targets.get(&unit.id).copied()}else{None},
                 }
             })
             .collect();

@@ -180,6 +180,9 @@ pub struct UnitView {
     pub cargo:Vec<CargoItem>,
     pub visible_radius: u32,
     pub has_active_scan: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub preferred_target: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, TS)]
