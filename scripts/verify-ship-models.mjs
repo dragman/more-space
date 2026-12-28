@@ -428,7 +428,7 @@ try {
    }
    const particles=new PropulsionParticles(diagnosticScene);
    try{
-    const ships=[{root,friendly:true}];
+    const ships=[{root,friendly:true,moving:false}];
     particles.update(ships,1/60,true);
     const sockets=root.getChildTransformNodes(false).filter(n=>n.metadata?.engineExhaust&&n.isEnabled());
     assert.equal(sockets.length,ship.exhausts.length,"discover enabled sockets");
@@ -444,6 +444,7 @@ try {
      diagnosticScene.render();
      await new Promise(resolve=>setTimeout(resolve,20));
     }
+    ships[0].moving=true;
     let peak=0;
     for(let i=0;i<60;i++){
      root.position.z+=.1;
@@ -455,6 +456,7 @@ try {
     assert.equal(diagnosticScene.particleSystems.length,ship.exhausts.length,"one emitter per socket");
     assert.ok(diagnosticScene.particleSystems.every(p=>p.emitRate>0),"movement enables emission");
     assert.ok(peak>0,"moving ship produces live particles");
+    ships[0].moving=false;
     particles.update(ships,1/60,true);
     assert.ok(diagnosticScene.particleSystems.every(p=>p.emitRate===0),"stationary ship stops emission");
    }finally{particles.dispose();root.dispose();asset.dispose();}
