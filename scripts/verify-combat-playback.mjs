@@ -95,8 +95,8 @@ globalThis.window={devicePixelRatio:1};
 try {
  const effects=new CombatEffects({append(){}});
  const project=cell=>{assert.ok(![unknown.id,unknown2.id].includes(cell.id));return {x:100+cell.q*60,y:100+cell.r*60};};
- effects.draw(p,100,false,project,shot=>shot===p.shots[0]?{x:42,y:43}:undefined);
- assert.ok(calls.some(c=>c[0]==="arc"&&c[1]===42&&c[2]===43),"muzzle flash uses projected mount");
+ effects.draw(p,100,false,project,shot=>shot===p.shots[1]?{x:42,y:43}:undefined);
+ assert.ok(calls.some(c=>c[0]==="arc"&&c[1]===42&&c[2]===43),"railgun muzzle flash uses projected mount");
  assert.equal(canvas.hidden,false);
  assert.ok(calls.some(c=>c[0]==="lineTo"),"visible weapon streak");
  calls.length=0;
@@ -134,3 +134,23 @@ assert.ok(shared.shots.every(s=>s.impact>=s.start),"no impact before launch");
 assert.ok(shared.duration>=500,"movement completes before reconciliation");
 assert.deepEqual(shared.shots.map(s=>s.damage),p.shots.map(s=>s.damage));
 assert.equal(shared.shots[2].start,p.shots[2].start+500,"hidden shooter stays hidden");
+
+ // Exercise the world-space pulse renderer with Babylon's NullEngine.
+ const babylonUrl=import.meta.resolve("@babylonjs/core");
+ const {NullEngine,Scene,Vector3}=await import(babylonUrl);
+ const pulseSource=fs.readFileSync(new URL("../www/pulse-laser-effects.ts",import.meta.url),"utf8");
+ const {PulseLaserEffects}=await import(url(compile(pulseSource).replace('"@babylonjs/core"',JSON.stringify(babylonUrl))));
+ const engine=new NullEngine(),scene=new Scene(engine),pulse=new PulseLaserEffects(scene);
+ try{
+  const shot=p.shots[0],a=new Vector3(42,43,44),b=new Vector3(46,43,44);
+  pulse.frame([{shot,anchors:{a,b},elapsed:20,progress:.1,afterImpact:-200}]);
+  const flash=scene.getMeshByName("pulse-flash"),bolt=scene.getMeshByName("pulse-bolt");
+  assert.ok(flash.isEnabled()&&flash.position.equals(a),"world muzzle flash uses authored mount");
+  assert.ok(bolt.isEnabled(),"visible endpoints produce bolt");
+  pulse.frame([{shot,anchors:{a},elapsed:20,progress:.1,afterImpact:-200}]);
+  assert.ok(!bolt.isEnabled(),"hidden target has no projectile trajectory");
+  pulse.frame([{shot,anchors:{b},elapsed:shot.impact+20,progress:1,afterImpact:20}]);
+  assert.ok(!flash.isEnabled()&&scene.getMeshByName("pulse-impact").isEnabled(),"hidden source has impact only");
+  pulse.frame([]);
+  assert.equal(scene.meshes.length,0,"pulse meshes disposed after playback");
+ }finally{pulse.dispose();scene.dispose();engine.dispose();}
