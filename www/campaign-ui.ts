@@ -4,7 +4,7 @@ import { equipmentRarity, equipmentPresentation } from "./assets/rarity-paint";
 import {
     init_capital_campaign, init_capital_campaign_fixture, campaign_deploy_contact_fixture, campaign_deploy_extraction_fixture, campaign_deploy_credit_stacking_fixture, campaign_deploy_salvage_approach_fixture, campaign_deploy_capital_pose_fixture, campaign_deploy_all_in, campaign_state, campaign_deploy_formed, campaign_deploy_without_enemies, campaign_enable_god_mode, campaign_deploy_epic_loot, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
     campaign_repair, campaign_buy, campaign_hull_catalogue, equipment_catalogue,
-    campaign_deployment_status, campaign_revision, campaign_preview_route, campaign_preview_reachability, campaign_preview_salvage_approach, campaign_cargo_action,
+    campaign_deployment_status, campaign_revision, campaign_preview_route, campaign_preview_reachability, campaign_preview_salvage_approach, campaign_cargo_action, campaign_set_preferred_target,
     campaign_fit, campaign_unfit
 } from "../pkg/more_space.js";
 import { CapitalInspection } from "./capital-inspection";
@@ -304,6 +304,9 @@ export class CampaignUI {
     revision():bigint { return BigInt(unwrap<string>(campaign_revision())); }
     submitFormations(id:bigint,orders:FormationMove[],extraction:ExtractionOrder[],loot:LootOrder[]=[]):CommandReply {
         return unwrap<CommandReply>(campaign_submit_formed(id,this.revision(),JSON.stringify({moves:orders,extraction,loot})));
+    }
+    setPreferredTarget(ids:number[],target?:number):TurnLog {
+        return unwrap<TurnLog>(campaign_set_preferred_target(this.revision(),JSON.stringify(ids),target));
     }
     cargoAction(action:CargoAction):TurnLog {
         return unwrap<TurnLog>(campaign_cargo_action(this.revision(),JSON.stringify(action)));
