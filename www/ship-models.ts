@@ -235,6 +235,17 @@ export class ShipModels {
             if(component)anchor.position.subtractInPlace(Vector3.FromArray(component.pivot));
             anchor.metadata={inspectionHardpoint:point.id};
         }
+        // Exhaust sockets use the same authored component frame as weapon muzzles.
+        const ship=models[archetype as Hull].ship;
+        for(const socket of ship.exhausts){
+            const component=ship.components.find(c=>c.id===socket.component);
+            const parent=meshes.find(m=>m.name===prefix+socket.component);
+            if(!component||!parent)throw new Error("Missing exhaust component");
+            const anchor=new TransformNode(parent.name+"-exhaust",this.scene);
+            anchor.parent=parent;
+            anchor.position.copyFrom(Vector3.FromArray(socket.position).subtract(Vector3.FromArray(component.pivot)));
+            anchor.metadata={engineExhaust:true};
+        }
         visual.parent=root;
         for(const node of old)node.dispose();
         root.metadata={shipModel:archetype};
