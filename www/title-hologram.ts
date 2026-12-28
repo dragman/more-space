@@ -4,7 +4,7 @@ import { Camera, DynamicTexture, MeshBuilder, Scene, ShaderMaterial, Vector3 } f
 export function createTitleHologram(scene:Scene,camera:Camera,animate:boolean){
     const mask=new DynamicTexture("title-glyphs",{width:1024,height:512},scene,false);
     mask.hasAlpha=true;
-    const ctx=mask.getContext();
+    const ctx=mask.getContext() as CanvasRenderingContext2D;
     ctx.clearRect(0,0,1024,512);
     ctx.font="italic 900 230px system-ui, sans-serif";
     ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle="white";
