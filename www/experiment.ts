@@ -20,6 +20,7 @@ import type { HullDimensions } from "./bindings/HullDimensions";
 import { headingYaw } from "./ship-heading";
 import { CampaignUI, fleetSelector } from "./campaign-ui";
 import { ShipModels } from "./ship-models";
+import { PropulsionParticles } from "./propulsion-particles";
 import { campaignMessages, orderSegments, reconcileOrders } from "./campaign-presentation";
 import { TacticalGridOverlay } from "./tactical-grid-overlay";
 import { createWeaponSectorResolver } from "./weapon-envelope-data";
@@ -87,6 +88,7 @@ const engine=new Engine(canvas,!lite,{preserveDrawingBuffer:true,stencil:true});
 if(lite)engine.setHardwareScalingLevel(2);
 const scene=new Scene(engine);
 const shipModels=new ShipModels(scene);
+const propulsion=new PropulsionParticles(scene);
 let modelsSettled=false;
 scene.clearColor=new Color4(.02,.04,.08,1);
 scene.fogMode=Scene.FOGMODE_EXP2;scene.fogDensity=.0005;scene.fogColor=new Color3(.02,.04,.08);scene.fogStart=2000;
@@ -1765,6 +1767,7 @@ engine.runRenderLoop(()=>{
  if(!reducedMotion)for(const {root} of cargoVisuals.values()){root.rotation.x=performance.now()*.00016;root.rotation.y=.32;}
  tickArrival(performance.now());
  tacticalOverlay.animatePerception(performance.now(),reducedMotion);
+ propulsion.update([...units].map(([id,root])=>({root,friendly:log.units.find(u=>u.id===id)?.team_id===0})),engine.getDeltaTime()/1000,!reducedMotion&&!options.skipAnimations);
  scene.render();
  if(options.instrumentation)observePersistentVisuals();
  audio.updateCamera(cam.radius);
@@ -1900,7 +1903,7 @@ window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
  setCombatLogOpen(false);combatLogEntries?.replaceChildren();
  for(const id of ["chargeBtn","salvageBtn"])if(element(id))button(id).hidden=true;
- clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();rotationHandle.remove();targetAction.remove();clearTargetAction.remove();for(const marker of targetMarkers.values())marker.remove();targetMarkers.clear();rotationAnchors.forEach(b=>b.remove());activityHud?.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();for(const ghost of committedGhosts.values()){for(const root of ghost.roots)root.dispose(false,false);ghost.material.dispose();}committedGhosts.clear();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
+ clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();rotationHandle.remove();targetAction.remove();clearTargetAction.remove();for(const marker of targetMarkers.values())marker.remove();targetMarkers.clear();rotationAnchors.forEach(b=>b.remove());activityHud?.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();for(const ghost of committedGhosts.values()){for(const root of ghost.roots)root.dispose(false,false);ghost.material.dispose();}committedGhosts.clear();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();propulsion.dispose();shipModels.dispose();scene.dispose();engine.dispose();
  for(const id of ["endTurn","modeBtn","focusSelection","fleetTab","logTab","multiSelect","holdBtn","chargeBtn","salvageBtn","combatLogBtn","closeCombatLog","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
