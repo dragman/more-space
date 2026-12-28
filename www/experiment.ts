@@ -367,21 +367,35 @@ function showBodyGhost(cell:Cell|undefined,heading?:HexHeading){
  if(index===undefined||!response){updateWeaponEnvelope(selectedUnits());return;}
  const pose=response.poses[index];
  ghostPoseIndex=index;
- ghostMaterial=new StandardMaterial("body-ghost-material",scene);
- ghostMaterial.disableLighting=true;
- ghostMaterial.emissiveColor=Color3.FromHexString("#D4D99A");
- ghostMaterial.alpha=.32;ghostMaterial.disableDepthWrite=true;
- for(const member of response.geometry.find(g=>g.heading===pose.heading)!.members){
+ const visual=createBodyGhost(pose,response.geometry.find(g=>g.heading===pose.heading)!.members);
+ ghostRoots=visual.roots;ghostMaterial=visual.material;
+ updateWeaponEnvelope(selectedUnits());
+}
+function createBodyGhost(pose:{pivot:{q:number;r:number};heading:HexHeading},members:readonly {unit_id:number;cell:{q:number;r:number}}[]){
+ const roots:TransformNode[]=[];
+ const material=new StandardMaterial("body-ghost-material",scene);
+ material.disableLighting=true;
+ material.emissiveColor=Color3.FromHexString("#D4D99A");
+ material.alpha=.32;material.disableDepthWrite=true;
+ for(const member of members){
   const source=units.get(member.unit_id),unit=log.units.find(u=>u.id===member.unit_id);
   if(!source||!unit)continue;
   const root=source.clone("body-ghost-"+member.unit_id,null);
   if(!root)continue;
   root.position.copyFrom(world(hullCentre({q:pose.pivot.q+member.cell.q,r:pose.pivot.r+member.cell.r},unit.hull_dimensions.length,headingYaw(pose.heading)),.35));
   root.rotation.set(0,headingYaw(pose.heading),0);
-  for(const mesh of root.getChildMeshes(false)){mesh.isPickable=false;mesh.material=ghostMaterial;mesh.applyFog=false;}
-  ghostRoots.push(root);
+  for(const mesh of root.getChildMeshes(false)){mesh.isPickable=false;mesh.material=material;mesh.applyFog=false;}
+  roots.push(root);
  }
- updateWeaponEnvelope(selectedUnits());
+ return {roots,material};
+}
+const committedGhosts=new Map<string,{order:NonNullable<ReturnType<FormationOrders["get"]>>;snapshot:Log;roots:TransformNode[];material:StandardMaterial}>();
+function syncCommittedGhosts(){
+ for(const [key,ghost] of committedGhosts){
+  if(!playback&&ghost.snapshot===log&&groupOrders.get(ghost.order.unitIds)===ghost.order)continue;
+  for(const root of ghost.roots)root.dispose(false,false);
+  ghost.material.dispose();committedGhosts.delete(key);
+ }
 }
 let displayedReachability:typeof reachabilityCache;
 function updateReachability(members:readonly Unit[]){
@@ -468,6 +482,7 @@ function updateEdgeIndicator(){
 
 let plannedRoutes:PlannedRoute[]=[];
 function updateOrders(){
+ syncCommittedGhosts();
  const queued=campaign?groupOrders.segments(friendly(),formations(),byId):orderSegments(orders,friendly(),byId);
  if(campaign){
   // Keep the pre-resolution preview until canonical reconciliation.
@@ -768,7 +783,13 @@ function issueDestination(c:Cell,heading?:HexHeading){
   cancelLootApproaches(selectedIds);
   lootOrders=lootOrders.filter(o=>!selectedIds.includes(o.unit_id));
   extractionOrders=extractionOrders.filter(o=>!o.start||!o.unit_ids.some(id=>selectedIds.includes(id))||groupKey(o.unit_ids)===groupKey(selectedIds));
-  if(heading===undefined||!cancelling)groupOrders.issue(selectedIds,target,false,arrivalHeading);multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
+  if(heading===undefined||!cancelling)groupOrders.issue(selectedIds,target,false,arrivalHeading);syncCommittedGhosts();
+  const order=groupOrders.get(selectedIds);
+  const geometry=pose&&reachabilityCache?.response?.geometry.find(g=>g.heading===pose.heading);
+  if(order&&pose&&geometry&&!committedGhosts.has(groupKey(selectedIds))){
+   committedGhosts.set(groupKey(selectedIds),{order,snapshot:log,...createBodyGhost(pose,geometry.members)});
+  }
+  multiSelect=false;element("multiSelect")?.setAttribute("aria-pressed","false");}
  else {const queue=orders.get(selected)??[];if(queue.length===1&&queue[0]===c.id)orders.delete(selected);else orders.set(selected,[c.id]);}
  updateOrders();selectionStatus();
 }
@@ -1796,7 +1817,7 @@ window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
  setCombatLogOpen(false);combatLogEntries?.replaceChildren();
  for(const id of ["chargeBtn","salvageBtn"])if(element(id))button(id).hidden=true;
- clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();rotationHandle.remove();rotationAnchors.forEach(b=>b.remove());activityHud?.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
+ clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();rotationHandle.remove();rotationAnchors.forEach(b=>b.remove());activityHud?.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();for(const ghost of committedGhosts.values()){for(const root of ghost.roots)root.dispose(false,false);ghost.material.dispose();}committedGhosts.clear();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();shipModels.dispose();scene.dispose();engine.dispose();
  for(const id of ["endTurn","modeBtn","focusSelection","fleetTab","logTab","multiSelect","holdBtn","chargeBtn","salvageBtn","combatLogBtn","closeCombatLog","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
