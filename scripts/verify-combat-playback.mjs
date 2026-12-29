@@ -174,3 +174,20 @@ try{
  assert.equal(railScene.getMeshByName("railgun-core"),null);
  assert.ok(railScene.getMeshByName("railgun-impact"));
 }finally{worldEffects.dispose();railScene.dispose();railEngine.dispose();}
+
+const destructionWorld=new WorldCombatEffects();
+try{
+ const shot={...p.shots[1],hit:true,destroyed:true,start:0,impact:100};
+ const plan={shots:[shot],targets:[],duration:1000};
+ const hull={centre:new Vector3(1,2,3),dimensions:new Vector3(2,1,4),rotation:new Vector3(0,1,0)};
+ destructionWorld.frame(plan,50,()=>({b:hull.centre,hull}));
+ const frames=destructionWorld.frame(plan,250,()=>({}));
+ const events=destructionWorld.destructions(frames);
+ assert.equal(events.length,1);
+ assert.ok(events[0].hull.centre.equals(hull.centre));
+ assert.equal(events[0].age,150);
+ assert.equal(destructionWorld.destructions(frames).length,0);
+ const hidden={...shot,to:undefined};
+ const hiddenFrames=destructionWorld.frame({...plan,shots:[hidden]},250,()=>({hull,b:hull.centre}));
+ assert.equal(destructionWorld.destructions(hiddenFrames).length,0);
+}finally{destructionWorld.dispose();}
