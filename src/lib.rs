@@ -11,6 +11,7 @@ use game::Game;
 
 thread_local! {
     static GAME: RefCell<Option<Game>> = RefCell::new(None);
+    static DEATHMATCH: RefCell<Option<game::campaign::Campaign>> = RefCell::new(None);
     static CAMPAIGN: RefCell<Option<game::campaign::Campaign>> = RefCell::new(None);
 }
 
@@ -32,10 +33,14 @@ pub fn init_game(seed: u64) {
 }
 
 #[wasm_bindgen]
-pub fn init_deathmatch(seed: u64) {
-    GAME.with(|g| {
-        *g.borrow_mut() = Some(Game::new_deathmatch(seed));
-    });
+pub fn init_deathmatch(seed: u64) -> String {
+    DEATHMATCH.with(|cell| *cell.borrow_mut() = Some(game::campaign::Campaign::deathmatch(seed)));
+    campaign_snapshot()
+}
+
+#[wasm_bindgen]
+pub fn end_deathmatch() {
+    DEATHMATCH.with(|cell| *cell.borrow_mut() = None);
 }
 
 #[wasm_bindgen]
@@ -105,30 +110,39 @@ pub fn hex_window(center_q: i32, center_r: i32, radius: u32) -> String {
 
 // Separate campaign API: standalone tactical mode remains unchanged.
 fn campaign_json<T: serde::Serialize>(f: impl FnOnce(&mut game::campaign::Campaign) -> Result<T, &'static str>) -> String {
-    CAMPAIGN.with(|cell| {
-        let mut campaign = cell.borrow_mut();
-        let result = campaign.as_mut().ok_or("campaign not initialized").and_then(f);
-        match result {
-            Ok(value) => serde_json::json!({"ok": true, "value": value}).to_string(),
-            Err(error) => serde_json::json!({"ok": false, "error": error}).to_string(),
-        }
-    })
+    let mut f = Some(f);
+    let temporary = DEATHMATCH.with(|cell| {
+        cell.borrow_mut().as_mut().map(|campaign| f.take().expect("single dispatch")(campaign))
+    });
+    let result = match temporary {
+        Some(result) => result,
+        None => CAMPAIGN.with(|cell| {
+            cell.borrow_mut().as_mut().ok_or("campaign not initialized").and_then(f.take().expect("single dispatch"))
+        }),
+    };
+    match result {
+        Ok(value) => serde_json::json!({"ok": true, "value": value}).to_string(),
+        Err(error) => serde_json::json!({"ok": false, "error": error}).to_string(),
+    }
 }
 
 #[wasm_bindgen]
 pub fn init_campaign() -> String {
+    end_deathmatch();
     CAMPAIGN.with(|cell| *cell.borrow_mut() = Some(game::campaign::Campaign::default()));
     campaign_state()
 }
 
 #[wasm_bindgen]
 pub fn init_capital_campaign() -> String {
+    end_deathmatch();
     CAMPAIGN.with(|cell| *cell.borrow_mut() = Some(game::campaign::Campaign::with_capital_ship()));
     campaign_state()
 }
 
 #[wasm_bindgen]
 pub fn init_capital_campaign_fixture() -> String {
+    end_deathmatch();
     CAMPAIGN.with(|cell| *cell.borrow_mut() = Some(game::campaign::Campaign::with_capital_and_escorts()));
     campaign_state()
 }
@@ -417,13 +431,15 @@ mod deathmatch_api_tests {
     fn deathmatch_initialisation_preserves_campaign() {
         init_campaign();
         let before = campaign_state();
-        init_deathmatch(42);
-        let arena: serde_json::Value = serde_json::from_str(&snapshot()).unwrap();
+        let reply: serde_json::Value = serde_json::from_str(&init_deathmatch(42)).unwrap();
+        assert_eq!(reply["ok"], true);
+        let arena = reply["value"].clone();
         assert_eq!(arena["grid_radius"].as_u64(), Some(8));
         assert_eq!(arena["teams"].as_array().unwrap().len(), 2);
         assert!(arena["extraction_zones"].as_array().unwrap().is_empty());
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&campaign_snapshot()).unwrap()["value"], arena);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&init_deathmatch(42)).unwrap()["value"], arena);
+        end_deathmatch();
         assert_eq!(campaign_state(), before);
-        init_deathmatch(42);
-        assert_eq!(serde_json::from_str::<serde_json::Value>(&snapshot()).unwrap(), arena);
     }
 }
