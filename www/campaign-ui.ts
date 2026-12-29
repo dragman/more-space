@@ -2,7 +2,7 @@ import { HangarMusic } from "./hangar-music";
 import { campaignOptions } from "./campaign-options";
 import { equipmentRarity, equipmentPresentation } from "./assets/rarity-paint";
 import {
-    init_capital_campaign, init_capital_campaign_fixture, campaign_deploy_contact_fixture, campaign_deploy_extraction_fixture, campaign_deploy_credit_stacking_fixture, campaign_deploy_salvage_approach_fixture, campaign_deploy_capital_pose_fixture, campaign_deploy_all_in, campaign_state, campaign_deploy_formed, campaign_deploy_without_enemies, campaign_enable_god_mode, campaign_deploy_epic_loot, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
+    init_deathmatch, end_deathmatch, init_capital_campaign, init_capital_campaign_fixture, campaign_deploy_contact_fixture, campaign_deploy_extraction_fixture, campaign_deploy_credit_stacking_fixture, campaign_deploy_salvage_approach_fixture, campaign_deploy_capital_pose_fixture, campaign_deploy_all_in, campaign_state, campaign_deploy_formed, campaign_deploy_without_enemies, campaign_enable_god_mode, campaign_deploy_epic_loot, campaign_set_loadout_group, campaign_submit_formed, campaign_settle,
     campaign_repair, campaign_buy, campaign_hull_catalogue, equipment_catalogue,
     campaign_deployment_status, campaign_revision, campaign_preview_route, campaign_preview_reachability, campaign_preview_salvage_approach, campaign_cargo_action, campaign_set_preferred_target,
     campaign_fit, campaign_unfit
@@ -64,6 +64,7 @@ export class CampaignUI {
     private fittingShipId:number|undefined;
     private inspection:CapitalInspection|null=null;
     private launching=false;
+    private deathmatch=false;
     private selected=new Set<number>();
     private before:State|null=null;
     private seed=BigInt(Date.now());
@@ -94,6 +95,17 @@ export class CampaignUI {
     private safely(action:()=>void):void { try{action();}catch(e){this.message.textContent=(e as Error).message;} }
     private closeInspection():void {
         this.inspection?.dispose();this.inspection=null;
+    }
+    private deployDeathmatch():void {
+        if(this.launching)return;
+        this.safely(()=>{
+            const seed=this.seed++;
+            const log=unwrap<TurnLog>(init_deathmatch(seed));
+            this.deathmatch=true;
+            this.hangarMusic.stop();this.closeInspection();
+            this.panel.hidden=true;this.app.hidden=false;
+            this.refresh();this.onDeploy(log,seed);
+        });
     }
     private deploy(allIn:boolean):void {
         if(this.launching)return;
@@ -181,6 +193,7 @@ export class CampaignUI {
         const repair=button(`⚒ ${cost} CR`,()=>this.safely(()=>{unwrap(campaign_repair(inspected.id));this.hangar();}),cost===0||cost>s.credits);repair.setAttribute("aria-label",`Repair inspected hull (${cost} CR)`);contextual.append(repair);
 
         const deploy=button("Launch expedition",()=>this.deploy(false),!this.selected.size);deploy.id="deployBtn";
+        const deathmatch=button("Deathmatch",()=>this.deployDeathmatch());deathmatch.id="deathmatchBtn";
         const allIn=button("All in · Deploy capital ship",()=>this.deploy(true));allIn.id="allInBtn";allIn.className="all-in";
         deploy.title=`${this.selected.size} escorts · ${risk} CR at risk. Capital ship stays safe.`;
         allIn.title=`${capitalValue+risk} CR at risk. Loss of capital ship ends campaign.`;
@@ -212,7 +225,7 @@ export class CampaignUI {
             panel.append(grid);this.content.append(panel);
         });buy.className="ship-purchase-trigger";buy.setAttribute("aria-label","Buy ship");buy.title="Buy ship";buy.hidden=true;this.inspection?.setPurchaseMarker(roster.includes(-1)?buy:undefined);
         const toolbar=element("div");toolbar.className="hangar-toolbar";
-        toolbar.append(deploy,allIn);
+        toolbar.append(deploy,allIn,deathmatch);
         this.content.append(toolbar,selector);
     }
     private selectHardpoint(id:string):void {
@@ -314,11 +327,20 @@ export class CampaignUI {
     refresh():void {
         this.deployment=unwrap<Deployment>(campaign_deployment_status());
         const d=this.deployment;
+        if(this.deathmatch){
+            document.getElementById("campaignTacticalStatus")!.textContent="Deathmatch";
+            return;
+        }
         const carriedCash=d.ships.reduce((sum,s)=>sum+s.cash_cargo,0);
         const carriedModules=d.ships.reduce((sum,s)=>sum+s.modules.length,0);
         document.getElementById("campaignTacticalStatus")!.textContent=(d.capital_at_risk?"ALL IN · Capital ship at risk | ":"")+`Carried: ${carriedCash} CR · ${carriedModules} modules | Secured: ${d.secured_cash} CR · ${d.secured_modules} modules · Returned ${d.returned.length} · Lost ${d.destroyed.length}`;
     }
     settle(abandon:boolean):void {
+        if(this.deathmatch){
+            if(abandon&&!confirm("Abandon Deathmatch?"))return;
+            this.onEnd();end_deathmatch();this.deathmatch=false;this.deployment=null;
+            this.hangar();return;
+        }
         if(abandon&&!confirm(this.deployment?.capital_at_risk?"Abandon the capital ship? This ends the campaign permanently.":"Abandon all ships still deployed and their cargo? This cannot be undone."))return;
         const s=unwrap<Settlement>(campaign_settle(abandon));
         const after=this.state();
