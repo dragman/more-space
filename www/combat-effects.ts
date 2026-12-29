@@ -86,7 +86,7 @@ export class CombatEffects {
             const source=s.from&&endpoint(s.attackerId,s.from);
             const a=source&&(projectMuzzle?.(s)??source),b=s.to&&endpoint(s.targetId,s.to);
             const f=clamp((time-s.start)/(s.impact-s.start)),after=time-s.impact;
-            if(a&&after<0){
+            if(a&&after<0&&String(s.weapon)==="railgun"){
                 if(s.weapon==="railgun"){
                     this.circle(a,22*(1-f)+2,"#a98aff",(1-f)*.35);
                     this.circle(a,10*(1-f)+2,"#ffffff",(1-f)*.95);
@@ -114,7 +114,7 @@ export class CombatEffects {
                     }
                 }
             }
-            if(s.weapon!=="railgun"&&b&&s.hit&&after>=0&&after<=(s.destroyed?540:300)){
+            if(s.weapon!=="railgun"&&s.destroyed&&b&&s.hit&&after>=0&&after<=540){
                 if(s.destroyed){
                     this.burst(b,clamp(after/(s.destroyed?540:300)),i,true);
                     if(s.destroyed)this.circle(b,30+after*.10,"#ffb36b",Math.max(0,1-after/540)*.8,true);
