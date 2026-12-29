@@ -23,27 +23,6 @@ export class CombatEffects {
         this.ctx=ctx;
         parent.append(this.layer);
     }
-    private line(a:Point,b:Point,colour:string,width:number,alpha=1){
-        const c=this.ctx;c.globalAlpha=alpha;c.strokeStyle=colour;c.lineWidth=width;c.lineCap="round";
-        c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();
-    }
-    private circle(p:Point,r:number,colour:string,alpha:number,ring=false){
-        const c=this.ctx;c.globalAlpha=alpha;c.beginPath();c.arc(p.x,p.y,Math.max(.1,r),0,Math.PI*2);
-        if(ring){c.strokeStyle=colour;c.lineWidth=1.5;c.stroke();}else{c.fillStyle=colour;c.fill();}
-    }
-    private burst(p:Point,t:number,seed:number,large:boolean){
-        const c=this.ctx,fade=1-t,reach=large?62:24,count=large?24:9;
-        this.circle(p,(large?26:10)*Math.max(.15,t),"#ff994b",fade*.28);
-        this.circle(p,(large?47:16)*t+2,"#ffc880",fade*.7,true);
-        this.circle(p,(large?14:5)*fade,"#fff5c2",fade*.95);
-        for(let i=0;i<count;i++){
-            const angle=i*2.399963+seed*.91,speed=.45+((i*17+seed*7)%19)/30;
-            const d=reach*t*speed;
-            const x=p.x+Math.cos(angle)*d,y=p.y+Math.sin(angle)*d;
-            c.globalAlpha=fade*.9;c.fillStyle=i%3===0?"#fff1b2":i%3===1?"#ffad51":"#ea693d";
-            c.fillRect(x,y,(large?3:2)*fade+.5,(large?3:2)*fade+.5);
-        }
-    }
     private text(p:Point,value:string,colour:string,alpha=1,size=14){
         const c=this.ctx;c.globalAlpha=alpha;c.font="700 "+size+"px system-ui, sans-serif";c.textAlign="center";
         c.strokeStyle="#070d18";c.lineWidth=3;c.lineJoin="round";c.strokeText(value,p.x,p.y);c.fillStyle=colour;c.fillText(value,p.x,p.y);
@@ -55,12 +34,6 @@ export class CombatEffects {
         if(this.layer.width!==width||this.layer.height!==height){this.layer.width=width;this.layer.height=height;}
         const c=this.ctx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
         const time=reduced?plan.duration:elapsed;
-        if(!reduced)for(const [i,s] of plan.shots.entries()){
-            const after=time-s.impact;
-            if(!s.destroyed||!s.hit||!s.to||after<0||after>540)continue;
-            const b=s.targetId!==undefined&&projectUnit?projectUnit(s.targetId,s.to):project(s.to);
-            if(b){this.burst(b,clamp(after/540),i,true);this.circle(b,30+after*.10,"#ffb36b",Math.max(0,1-after/540)*.8,true);}
-        }
         for(const target of plan.targets){
             const p=projectUnit?projectUnit(target.id,target.pos):project(target.pos);if(!p)continue;
             if(!reduced&&!plan.shots.some(s=>s.targetId===target.id&&s.start<=time))continue;
