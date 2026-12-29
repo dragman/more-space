@@ -34,15 +34,30 @@ impl Game {
         config.team_count = 2;
         config.exit_points_count = 0;
         config.max_loot = 0;
-        let archetype = sim::AiArchetype::Scout;
+        use equipment::{ModuleKind, Slot};
+        use sim::AiArchetype;
+        let hulls = [AiArchetype::Scout, if rng.gen_bool(0.5) {
+            AiArchetype::Scout
+        } else {
+            AiArchetype::Dreadnaught
+        }];
         let rosters: std::collections::BTreeMap<u8, Vec<equipment::DeploymentShip>> =
             (0..2u8).map(|team| {
-                let ships = (0..2u32).map(|ship| {
+                let ships = hulls.iter().copied().enumerate().map(|(ship, archetype)| {
                     let modules = equipment::hardpoints(archetype).iter()
-                        .filter_map(|point| point.stock_kind().map(|kind| (point.key, kind)))
+                        .filter_map(|point| {
+                            let kind = match point.slot {
+                                Slot::Weapon => Some(if rng.gen_bool(0.25) { ModuleKind::ImprovedWeapon } else { ModuleKind::StockWeapon }),
+                                Slot::Propulsion => Some(ModuleKind::StockEngine),
+                                Slot::Defence if rng.gen_bool(0.5) => Some(ModuleKind::ReinforcedArmour),
+                                Slot::Sensors if rng.gen_bool(0.5) => Some(ModuleKind::AdvancedSensors),
+                                _ => None,
+                            };
+                            kind.map(|kind| (point.key, kind))
+                        })
                         .enumerate()
                         .map(|(index, (key, kind))| (key.to_owned(), equipment::OwnedModule {
-                            id: 1 + u32::from(team) * 100 + ship * 10 + index as u32,
+                            id: 1 + u32::from(team) * 100 + ship as u32 * 10 + index as u32,
                             kind, integrity: 100,
                         })).collect();
                     equipment::DeploymentShip { archetype, hp: campaign::max_hp(archetype), modules }
@@ -215,7 +230,16 @@ mod tests {
             for team in 0..2 {
                 assert_eq!(snapshot.units.iter().filter(|u| u.team_id == team).count(), 2);
             }
-            assert!(snapshot.units.iter().all(|u| !u.loadout.is_empty() && u.hp > 0));
+            assert!(snapshot.units.iter().all(|u| u.hp > 0 && u.movement_range > 0 &&
+                u.loadout.values().any(|kind| kind.definition().slot == super::equipment::Slot::Weapon)));
+            for unit in &snapshot.units {
+                assert!(unit.loadout.iter().all(|(key, kind)| super::equipment::hardpoints(unit.archetype)
+                    .iter().any(|point| point.key == key.as_str() && point.slot == kind.definition().slot)));
+            }
+            for hull in [super::sim::AiArchetype::Scout, super::sim::AiArchetype::Dreadnaught] {
+                assert_eq!(snapshot.units.iter().filter(|u| u.team_id == 0 && u.archetype == hull).count(),
+                    snapshot.units.iter().filter(|u| u.team_id == 1 && u.archetype == hull).count());
+            }
             assert_eq!(serde_json::to_string(&snapshot).unwrap(),
                 serde_json::to_string(&Game::new_deathmatch(seed).snapshot()).unwrap());
             game.tick();
