@@ -1825,7 +1825,7 @@ engine.runRenderLoop(()=>{
     a:shot.from?muzzlePoint(shot):undefined,b:shot.to?hullPoint(shot.targetId):undefined,hull:destructionHull(shot)
    }));
    pulseLaserEffects.frame(frames);railgunEffects.frame(frames,performance.now());
-   for(const event of worldCombatEffects.destructions(frames))destructionEffects.spawn(event,performance.now());}
+   for(const event of worldCombatEffects.destructions(frames,shot=>shot.to?{centre:world(shot.to,.55),dimensions:new Vector3(1,1,1),rotation:Vector3.Zero()}:undefined))destructionEffects.spawn(event,performance.now());}
    const projectAnchor=(v:{x:number;y:number;z:number})=>projectPoint(new Vector3(v.x,v.y,v.z));
    combatEffects.draw(p.combat,performance.now()-p.start,reducedMotion,cell=>projectPoint(world(cell,.55)),shot=>{
     const v=muzzlePoint(shot);return v&&projectPoint(v);
