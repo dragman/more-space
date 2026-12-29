@@ -83,6 +83,7 @@ pub(crate) fn generate_zones(
     kind: EnvironmentKind, seed: u64, radius: u32, desired: usize,
     cells: &[CubeCoord], blocked: &[CubeCoord], preferred: Option<CubeCoord>,
 ) -> Vec<Vec<CubeCoord>> {
+    if desired == 0 { return Vec::new(); }
     let mut rng = ChaCha8Rng::seed_from_u64(seed ^ 0xE5CA_9E01_31ED_0001);
     let mut candidates: Vec<_> = cells.iter().copied()
         .filter(|&c| eligible(kind, radius, c) && !blocked.contains(&c)).collect();
@@ -98,7 +99,7 @@ pub(crate) fn generate_zones(
     }
     let mut zones: Vec<Vec<CubeCoord>> = Vec::new();
     for anchor in anchors {
-        if zones.len() >= desired.max(1) { break; }
+        if zones.len() >= desired { break; }
         let separated = |c: CubeCoord| zones.iter().flatten().all(|&p| distance(c,p) > 1);
         if !separated(anchor) { continue; }
         let mut zone = vec![anchor];
@@ -125,6 +126,16 @@ pub(crate) fn generate_zones(
 mod tests {
     use super::*;
     use crate::hex::HexGrid;
+
+    #[test]
+    fn zero_requested_zones_produces_no_extraction() {
+        let radius = 14;
+        let cells: Vec<_> = HexGrid::new(radius).cell_positions().into_iter().map(|p| p.coord).collect();
+        for seed in 0..12 {
+            let environment = DeploymentEnvironment::for_encounter(42, seed);
+            assert!(generate_zones(environment.kind, seed, radius, 0, &cells, &[], None).is_empty());
+        }
+    }
 
     #[test]
     fn geography_is_repeatable_connected_and_disjoint() {
