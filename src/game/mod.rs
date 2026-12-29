@@ -28,6 +28,10 @@ impl Game {
 
     /// Standalone combat arena, using the canonical formed simulation.
     pub fn new_deathmatch(seed: u64) -> Self {
+        Self::deathmatch_with_roster(seed).0
+    }
+
+    pub(crate) fn deathmatch_with_roster(seed: u64) -> (Self, Vec<equipment::DeploymentShip>) {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         let mut config = Self::formed_config(&mut rng);
         config.grid_radius = 8;
@@ -41,7 +45,7 @@ impl Game {
         } else {
             AiArchetype::Dreadnaught
         }];
-        let rosters: std::collections::BTreeMap<u8, Vec<equipment::DeploymentShip>> =
+        let mut rosters: std::collections::BTreeMap<u8, Vec<equipment::DeploymentShip>> =
             (0..2u8).map(|team| {
                 let ships = hulls.iter().copied().enumerate().map(|(ship, archetype)| {
                     let modules = equipment::hardpoints(archetype).iter()
@@ -67,7 +71,7 @@ impl Game {
         let borrowed = rosters.iter().map(|(&id, ships)| (id, ships.as_slice())).collect();
         let environment = environment::DeploymentEnvironment::for_encounter(seed, seed);
         let sim = SimState::new_formed(&mut rng, config, &borrowed, None, false, environment, seed, &Default::default());
-        Self { rng, sim }
+        (Self { rng, sim }, rosters.remove(&0).expect("player roster"))
     }
 
     /// One encounter constructor for the playable campaign and all native runners.

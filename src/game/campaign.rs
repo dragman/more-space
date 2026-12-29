@@ -212,6 +212,28 @@ impl Default for Campaign {
 }
 
 impl Campaign {
+    /// Disposable tactical session using the normal expedition command path.
+    pub fn deathmatch(seed: u64) -> Self {
+        let mut campaign = Self::rival_owner(0);
+        campaign.fleet.clear();
+        campaign.module_salvage = false;
+        let (game, roster) = Game::deathmatch_with_roster(seed);
+        let snapshot = game.snapshot();
+        let units: Vec<_> = snapshot.units.iter().filter(|u| u.team_id == 0).collect();
+        assert_eq!(units.len(), roster.len());
+        let ships: BTreeMap<_, _> = units.iter().zip(roster).map(|(unit, ship)| {
+            assert_eq!(unit.archetype, ship.archetype);
+            (unit.id, Ship { id: unit.id, archetype: ship.archetype, hp: unit.hp, modules: ship.modules })
+        }).collect();
+        let formations = Some(FormationBook::new(ships.keys().map(|&id| (id, id))));
+        let deployed = ships.keys().copied().collect();
+        let deployed_value = ships.values().map(Ship::value).sum();
+        campaign.active = Some(Active { game: Some(game), formations, formation_replies: BTreeMap::new(), team_id: 0, seed, ships, deployed,
+            cargo: BTreeMap::new(), module_cargo: BTreeMap::new(), extracted_modules: Vec::new(), module_pickups: 0, module_cargo_lost: 0, returned: Vec::new(), destroyed: Vec::new(),
+            extracted_value: 0, lost_value: 0, processed_turn: 0, equipment_lost_value: 0, deployed_value });
+        campaign
+    }
+
     /// The playable mobile-base campaign. The capital ship has its own
     /// mount topology; independent fleet and economy fixtures are unchanged.
     pub fn with_capital_ship() -> Self {
