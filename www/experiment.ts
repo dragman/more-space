@@ -27,6 +27,7 @@ import { createWeaponSectorResolver } from "./weapon-envelope-data";
 import { engagementShips, engagementZones, hasWork, interruption ,stalledRoutes} from "./exploration";
 import { ActivityHud } from "./activity-hud";
 import { CombatEffects } from "./combat-effects";
+import { DestructionDebris } from "./destruction-debris";
 import { DestructionEffects } from "./destruction-effects";
 import { RailgunEffects } from "./railgun-effects";
 import { PulseLaserEffects } from "./pulse-laser-effects";
@@ -234,6 +235,7 @@ const worldCombatEffects=new WorldCombatEffects();
 const pulseLaserEffects=new PulseLaserEffects(scene);
 const railgunEffects=new RailgunEffects(scene,worldCombatEffects);
 const destructionEffects=new DestructionEffects(scene,worldCombatEffects);
+const destructionDebris=new DestructionDebris(scene,worldCombatEffects);
 const audio=new ExpeditionAudio();
 const audioPan=(cell:{q:number;r:number})=>{const rw=engine.getRenderWidth(),rh=engine.getRenderHeight();if(!rw||!rh)return 0;const p=Vector3.Project(world(cell,.55),Matrix.Identity(),scene.getTransformMatrix(),cam.viewport.toGlobal(rw,rh));return p.z<0||p.z>1?0:Math.max(-1,Math.min(1,p.x/rw*2-1));};
 document.addEventListener("visibilitychange",()=>{if(document.hidden)audio.stop();},{signal});
@@ -1825,7 +1827,7 @@ engine.runRenderLoop(()=>{
     a:shot.from?muzzlePoint(shot):undefined,b:shot.to?hullPoint(shot.targetId):undefined,hull:destructionHull(shot)
    }));
    pulseLaserEffects.frame(frames);railgunEffects.frame(frames,performance.now());
-   for(const event of worldCombatEffects.destructions(frames,shot=>shot.to?{centre:world(shot.to,.55),dimensions:new Vector3(1,1,1),rotation:Vector3.Zero()}:undefined))destructionEffects.spawn(event,performance.now());}
+   for(const event of worldCombatEffects.destructions(frames,shot=>shot.to?{centre:world(shot.to,.55),dimensions:new Vector3(1,1,1),rotation:Vector3.Zero()}:undefined)){const now=performance.now();destructionEffects.spawn(event,now);destructionDebris.spawn(event,now);}}
    const projectAnchor=(v:{x:number;y:number;z:number})=>projectPoint(new Vector3(v.x,v.y,v.z));
    combatEffects.draw(p.combat,performance.now()-p.start,reducedMotion,cell=>projectPoint(world(cell,.55)),shot=>{
     const v=muzzlePoint(shot);return v&&projectPoint(v);
