@@ -207,3 +207,23 @@ try{
  assert.equal(explosionScene.meshes.length,0);
  assert.equal(explosionScene.materials.filter(m=>m.name==="destruction-glow").length,0);
 }finally{explosionWorld.dispose();explosionScene.dispose();explosionEngine.dispose();}
+
+const debrisSource=fs.readFileSync(new URL("../www/destruction-debris.ts",import.meta.url),"utf8");
+const {DestructionDebris}=await import(url(compile(debrisSource).replace('"@babylonjs/core"',JSON.stringify(babylonUrl))));
+const debrisEngine=new NullEngine(),debrisScene=new Scene(debrisEngine),debrisWorld=new WorldCombatEffects();
+try{
+ const debris=new DestructionDebris(debrisScene,debrisWorld);
+ const event={shot:p.shots[1],hull:{centre:new Vector3(1,2,3),dimensions:new Vector3(2,1,4),rotation:Vector3.Zero()},age:0};
+ debris.spawn(event,1000);
+ assert.equal(debrisScene.meshes.length,1);
+ const mesh=debrisScene.meshes[0],before=Array.from(mesh.getVerticesData("position"));
+ debrisWorld.update(1600);
+ assert.notDeepEqual(Array.from(mesh.getVerticesData("position")),before,"debris disperses and tumbles");
+ for(let i=0;i<40;i++)debris.spawn(event,1600);
+ assert.ok(debrisScene.meshes.length<=32,"bounded debris allocations");
+ debrisWorld.update(4000);
+ assert.equal(debrisScene.meshes.length,0);
+ assert.equal(debrisScene.materials.filter(m=>m.name==="debris-material").length,0);
+ debris.spawn(event,4000);
+ assert.equal(debrisScene.meshes.length,1,"capacity reclaimed");
+}finally{debrisWorld.dispose();debrisScene.dispose();debrisEngine.dispose();}
