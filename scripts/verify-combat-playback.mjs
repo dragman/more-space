@@ -96,9 +96,9 @@ try {
  const effects=new CombatEffects({append(){}});
  const project=cell=>{assert.ok(![unknown.id,unknown2.id].includes(cell.id));return {x:100+cell.q*60,y:100+cell.r*60};};
  effects.draw(p,100,false,project,shot=>shot===p.shots[1]?{x:42,y:43}:undefined);
- assert.ok(calls.some(c=>c[0]==="arc"&&c[1]===42&&c[2]===43),"railgun muzzle flash uses projected mount");
+ assert.ok(!calls.some(c=>c[0]==="arc"),"weapon flashes no longer drawn on canvas");
  assert.equal(canvas.hidden,false);
- assert.ok(calls.some(c=>c[0]==="lineTo"),"visible weapon streak");
+ assert.ok(!calls.some(c=>c[0]==="lineTo"),"weapon streaks no longer drawn on canvas");
  calls.length=0;
  effects.draw(p,p.shots[4].impact+25,false,project);
  assert.ok(calls.some(c=>c[0]==="arc"),"impact and destruction particles");
@@ -154,3 +154,23 @@ assert.equal(shared.shots[2].start,p.shots[2].start+500,"hidden shooter stays hi
   pulse.frame([]);
   assert.equal(scene.meshes.length,0,"pulse meshes disposed after playback");
  }finally{pulse.dispose();scene.dispose();engine.dispose();}
+
+const worldSource=fs.readFileSync(new URL("../www/world-combat-effects.ts",import.meta.url),"utf8");
+const {WorldCombatEffects}=await import(url(compile(worldSource).replace('"@babylonjs/core"',JSON.stringify(babylonUrl))));
+const railSource=fs.readFileSync(new URL("../www/railgun-effects.ts",import.meta.url),"utf8");
+const {RailgunEffects}=await import(url(compile(railSource).replace('"@babylonjs/core"',JSON.stringify(babylonUrl))));
+const railEngine=new NullEngine(),railScene=new Scene(railEngine),worldEffects=new WorldCombatEffects(),rail=new RailgunEffects(railScene,worldEffects);
+try{
+ const shot={...p.shots[1],weapon:"railgun",hit:true},a=new Vector3(1,2,3),b=new Vector3(5,2,3);
+ rail.frame([{shot,anchors:{a,b},elapsed:shot.impact,progress:1,afterImpact:0}],1000);
+ assert.ok(railScene.getMeshByName("railgun-core").isEnabled());
+ assert.ok(railScene.getMeshByName("railgun-muzzle").position.equals(a));
+ worldEffects.update(1500);
+ assert.ok(!railScene.getMeshByName("railgun-core").isEnabled());
+ assert.ok(railScene.getMeshByName("railgun-ionisation").isEnabled());
+ worldEffects.update(2200);
+ assert.equal(railScene.meshes.length,0);
+ rail.frame([{shot:{...shot},anchors:{b},elapsed:shot.impact,progress:1,afterImpact:0}],2300);
+ assert.equal(railScene.getMeshByName("railgun-core"),null);
+ assert.ok(railScene.getMeshByName("railgun-impact"));
+}finally{worldEffects.dispose();railScene.dispose();railEngine.dispose();}
