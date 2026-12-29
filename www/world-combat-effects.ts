@@ -1,7 +1,8 @@
 import { Vector3 } from "@babylonjs/core";
 import type { CombatPlan, CombatShot } from "./combat-playback";
 
-export type CombatAnchors={a?:Vector3;b?:Vector3};
+export type HullVisual={centre:Vector3;dimensions:Vector3;rotation:Vector3};
+export type CombatAnchors={a?:Vector3;b?:Vector3;hull?:HullVisual};
 export type WorldShot={shot:CombatShot;anchors:CombatAnchors;elapsed:number;progress:number;afterImpact:number};
 type Effect={update(now:number):boolean;dispose():void};
 
@@ -10,6 +11,7 @@ export class WorldCombatEffects {
     private effects=new Set<Effect>();
     private anchors=new Map<CombatShot,CombatAnchors>();
     private plan?:CombatPlan;
+    private destroyed=new WeakSet<CombatShot>();
     private static readonly limit=128;
     add(effect:Effect){
         if(this.effects.size>=WorldCombatEffects.limit){effect.dispose();return false;}
@@ -29,16 +31,26 @@ export class WorldCombatEffects {
             const current=elapsed<=shot.impact||!previous?resolve(shot):previous;
             const anchors={
                 a:shot.from?current.a?.clone():undefined,
-                b:shot.to?current.b?.clone():undefined
+                b:shot.to?(current.b??previous?.b)?.clone():undefined,
+                hull:shot.to&&shot.destroyed?(current.hull??previous?.hull):undefined
             };
             this.anchors.set(shot,anchors);
             frames.push({shot,anchors,elapsed,progress:Math.min(1,(elapsed-shot.start)/Math.max(1,shot.impact-shot.start)),afterImpact:elapsed-shot.impact});
         }
         return frames;
     }
+    destructions(frames:WorldShot[]):{shot:CombatShot;hull:HullVisual;age:number}[]{
+        const result:{shot:CombatShot;hull:HullVisual;age:number}[]=[];
+        for(const {shot,anchors,afterImpact} of frames){
+            if(!shot.destroyed||!shot.hit||!shot.to||afterImpact<0||this.destroyed.has(shot)||!anchors.hull)continue;
+            this.destroyed.add(shot);
+            result.push({shot,hull:anchors.hull,age:afterImpact});
+        }
+        return result;
+    }
     clear(){
         for(const effect of this.effects)effect.dispose();
-        this.effects.clear();this.anchors.clear();this.plan=undefined;
+        this.effects.clear();this.anchors.clear();this.plan=undefined;this.destroyed=new WeakSet();
     }
     dispose(){this.clear();}
 }
