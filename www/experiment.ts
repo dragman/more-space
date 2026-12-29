@@ -1804,6 +1804,14 @@ engine.runRenderLoop(()=>{
     const centre=bounds.min.add(bounds.max).scale(.5);
     return Number.isFinite(centre.x+centre.y+centre.z)?centre:root.position.clone();
    };
+   const destructionHull=(shot:import("./combat-playback").CombatShot)=>{
+    if(!shot.destroyed||!shot.to)return;
+    const root=shot.targetId===undefined?undefined:units.get(shot.targetId);
+    if(!root?.isEnabled())return;
+    const bounds=root.getHierarchyBoundingVectors(true),dimensions=bounds.max.subtract(bounds.min),centre=bounds.min.add(bounds.max).scale(.5);
+    if(!Number.isFinite(centre.x+centre.y+centre.z+dimensions.x+dimensions.y+dimensions.z))return;
+    return {centre,dimensions,rotation:root.rotation.clone()};
+   };
    const muzzlePoint=(shot:import("./combat-playback").CombatShot)=>{
     const root=shot.attackerId===undefined?undefined:units.get(shot.attackerId);
     if(!root?.isEnabled())return;
@@ -1812,7 +1820,7 @@ engine.runRenderLoop(()=>{
     return hullPoint(shot.attackerId);
    };
    if(!reducedMotion){const frames=worldCombatEffects.frame(p.combat,performance.now()-p.start,shot=>({
-    a:shot.from?muzzlePoint(shot):undefined,b:shot.to?hullPoint(shot.targetId):undefined
+    a:shot.from?muzzlePoint(shot):undefined,b:shot.to?hullPoint(shot.targetId):undefined,hull:destructionHull(shot)
    }));
    pulseLaserEffects.frame(frames);railgunEffects.frame(frames,performance.now());}
    const projectAnchor=(v:{x:number;y:number;z:number})=>projectPoint(new Vector3(v.x,v.y,v.z));
