@@ -32,6 +32,13 @@ pub fn init_game(seed: u64) {
 }
 
 #[wasm_bindgen]
+pub fn init_deathmatch(seed: u64) {
+    GAME.with(|g| {
+        *g.borrow_mut() = Some(Game::new_deathmatch(seed));
+    });
+}
+
+#[wasm_bindgen]
 pub fn revision() -> u64 {
     with_game_mut(|game| game.revision()).unwrap_or_default()
 }
@@ -399,4 +406,24 @@ pub fn fitted_weapon_sectors(request_json: &str) -> String {
             "damage_profile": weapon.radial_damage_profile()
         })).collect();
     serde_json::json!({"ok":true,"value":sectors}).to_string()
+}
+
+
+#[cfg(test)]
+mod deathmatch_api_tests {
+    use super::*;
+
+    #[test]
+    fn deathmatch_initialisation_preserves_campaign() {
+        init_campaign();
+        let before = campaign_state();
+        init_deathmatch(42);
+        let arena: serde_json::Value = serde_json::from_str(&snapshot()).unwrap();
+        assert_eq!(arena["grid_radius"].as_u64(), Some(8));
+        assert_eq!(arena["teams"].as_array().unwrap().len(), 2);
+        assert!(arena["extraction_zones"].as_array().unwrap().is_empty());
+        assert_eq!(campaign_state(), before);
+        init_deathmatch(42);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&snapshot()).unwrap(), arena);
+    }
 }
