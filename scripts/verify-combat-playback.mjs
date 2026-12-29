@@ -101,7 +101,7 @@ try {
  assert.ok(!calls.some(c=>c[0]==="lineTo"),"weapon streaks no longer drawn on canvas");
  calls.length=0;
  effects.draw(p,p.shots[4].impact+25,false,project);
- assert.ok(calls.some(c=>c[0]==="arc"),"impact and destruction particles");
+ assert.ok(!calls.some(c=>c[0]==="arc"),"destruction no longer drawn on canvas");
  assert.ok(calls.some(c=>c[0]==="fillText"&&c[1]==="DESTROYED"));
  calls.length=0;
  effects.draw(p,0,true,project);
@@ -191,3 +191,19 @@ try{
  const hiddenFrames=destructionWorld.frame({...plan,shots:[hidden]},250,()=>({hull,b:hull.centre}));
  assert.equal(destructionWorld.destructions(hiddenFrames).length,0);
 }finally{destructionWorld.dispose();}
+
+const explosionSource=fs.readFileSync(new URL("../www/destruction-effects.ts",import.meta.url),"utf8");
+const {DestructionEffects}=await import(url(compile(explosionSource).replace('"@babylonjs/core"',JSON.stringify(babylonUrl))));
+const explosionEngine=new NullEngine(),explosionScene=new Scene(explosionEngine),explosionWorld=new WorldCombatEffects();
+try{
+ const explosions=new DestructionEffects(explosionScene,explosionWorld);
+ const event={shot:p.shots[1],hull:{centre:new Vector3(1,2,3),dimensions:new Vector3(2,1,4),rotation:Vector3.Zero()},age:0};
+ explosions.spawn(event,1000);
+ assert.ok(explosionScene.meshes.length>=3);
+ assert.equal(explosionScene.meshes.filter(m=>m.isEnabled()).length,1);
+ explosionWorld.update(1350);
+ assert.ok(explosionScene.meshes.filter(m=>m.isEnabled()).length>1);
+ explosionWorld.update(2500);
+ assert.equal(explosionScene.meshes.length,0);
+ assert.equal(explosionScene.materials.filter(m=>m.name==="destruction-glow").length,0);
+}finally{explosionWorld.dispose();explosionScene.dispose();explosionEngine.dispose();}
