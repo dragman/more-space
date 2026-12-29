@@ -39,12 +39,14 @@ export class WorldCombatEffects {
         }
         return frames;
     }
-    destructions(frames:WorldShot[]):{shot:CombatShot;hull:HullVisual;age:number}[]{
+    destructions(frames:WorldShot[],fallback?:(shot:CombatShot)=>HullVisual|undefined):{shot:CombatShot;hull:HullVisual;age:number}[]{
         const result:{shot:CombatShot;hull:HullVisual;age:number}[]=[];
         for(const {shot,anchors,afterImpact} of frames){
-            if(!shot.destroyed||!shot.hit||!shot.to||afterImpact<0||this.destroyed.has(shot)||!anchors.hull)continue;
+            if(!shot.destroyed||!shot.hit||!shot.to||afterImpact<0||this.destroyed.has(shot) )continue;
+            const hull=anchors.hull??fallback?.(shot);
+            if(!hull)continue;
             this.destroyed.add(shot);
-            result.push({shot,hull:anchors.hull,age:afterImpact});
+            result.push({shot,hull,age:afterImpact});
         }
         return result;
     }
