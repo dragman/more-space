@@ -26,6 +26,35 @@ impl Game {
         Self::new_formed(seed,seed,&Default::default(),None,true,&Default::default(),None)
     }
 
+    /// Standalone combat arena, using the canonical formed simulation.
+    pub fn new_deathmatch(seed: u64) -> Self {
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        let mut config = Self::formed_config(&mut rng);
+        config.grid_radius = 8;
+        config.team_count = 2;
+        config.exit_points_count = 0;
+        config.max_loot = 0;
+        let archetype = sim::AiArchetype::Scout;
+        let rosters: std::collections::BTreeMap<u8, Vec<equipment::DeploymentShip>> =
+            (0..2u8).map(|team| {
+                let ships = (0..2u32).map(|ship| {
+                    let modules = equipment::hardpoints(archetype).iter()
+                        .filter_map(|point| point.stock_kind().map(|kind| (point.key, kind)))
+                        .enumerate()
+                        .map(|(index, (key, kind))| (key.to_owned(), equipment::OwnedModule {
+                            id: 1 + u32::from(team) * 100 + ship * 10 + index as u32,
+                            kind, integrity: 100,
+                        })).collect();
+                    equipment::DeploymentShip { archetype, hp: campaign::max_hp(archetype), modules }
+                }).collect();
+                (team, ships)
+            }).collect();
+        let borrowed = rosters.iter().map(|(&id, ships)| (id, ships.as_slice())).collect();
+        let environment = environment::DeploymentEnvironment::for_encounter(seed, seed);
+        let sim = SimState::new_formed(&mut rng, config, &borrowed, None, false, environment, seed, &Default::default());
+        Self { rng, sim }
+    }
+
     /// One encounter constructor for the playable campaign and all native runners.
     pub(crate) fn new_formed(seed:u64,galaxy_seed:u64,rosters:&std::collections::BTreeMap<u8,Vec<equipment::DeploymentShip>>,groups:Option<&[u32]>,module_salvage:bool,doctrines:&std::collections::BTreeMap<u8,(bool,f64)>,team_count:Option<usize>)->Self {
         Self::new_formed_with_radius(seed,galaxy_seed,rosters,groups,module_salvage,doctrines,team_count,None)
@@ -171,6 +200,27 @@ mod tests {
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
     use std::collections::HashSet;
+
+    #[test]
+    fn deathmatch_arena_has_two_armed_fleets_and_no_extraction() {
+        for seed in 0..12 {
+            let mut game = Game::new_deathmatch(seed);
+            let snapshot = game.snapshot();
+            assert_eq!(snapshot.grid_radius, 8);
+            assert_eq!(snapshot.teams.len(), 2);
+            assert_eq!(snapshot.units.len(), 4);
+            assert!(snapshot.exits.is_empty());
+            assert!(snapshot.extraction_zones.is_empty());
+            assert!(snapshot.loot.is_empty());
+            for team in 0..2 {
+                assert_eq!(snapshot.units.iter().filter(|u| u.team_id == team).count(), 2);
+            }
+            assert!(snapshot.units.iter().all(|u| !u.loadout.is_empty() && u.hp > 0));
+            assert_eq!(serde_json::to_string(&snapshot).unwrap(),
+                serde_json::to_string(&Game::new_deathmatch(seed).snapshot()).unwrap());
+            game.tick();
+        }
+    }
 
     #[test]
     fn deterministic_with_same_seed() {
