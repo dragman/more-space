@@ -15,7 +15,7 @@ mod native {
     use more_space::playtest;
     use std::io::{self, Write};
 
-    const USAGE: &str = "playtest run|batch|campaign|economy|navigation [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--cash-only] [--strategy fixed|conservative|expansionist|quality|balanced] [--max-turns N] [--profile fleet-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--population mixed|salvagers|predators|cautious] [--scenario equal|wealthy|heavy|underdog|predation|wealthy-scavenger|heavy-scavenger] [--rule baseline|pressure|linear|progressive] [--format json] [--timeline]";
+    const USAGE: &str = "playtest run|batch|campaign|economy|navigation|deathmatch [--seed N | --seed-start N] [--runs N] [--expeditions N] [--fitting budget|combat|salvage|survival] [--cash-only] [--strategy fixed|conservative|expansionist|quality|balanced] [--max-turns N] [--profile fleet-ai|extraction-first|explorer|opportunist|cautious|greedy|hunter|selective-hunter] [--population mixed|salvagers|predators|cautious] [--scenario equal|wealthy|heavy|underdog|predation|wealthy-scavenger|heavy-scavenger] [--rule baseline|pressure|linear|progressive] [--format json] [--timeline]";
 
     fn navigation(mut args:impl Iterator<Item=String>)->Result<(),Box<dyn std::error::Error>> {
         let mut capture=None;
@@ -59,6 +59,26 @@ mod native {
             return Ok(());
         }
         if mode=="navigation" {return navigation(args);}
+        if mode=="deathmatch" {
+            let (mut seed, mut runs, mut max_turns) = (0u64, 20u64, 100u32);
+            while let Some(arg) = args.next() {
+                let value = args.next().ok_or_else(||format!("missing value for {arg}"))?;
+                match arg.as_str() {
+                    "--seed" | "--seed-start" => seed = value.parse()?,
+                    "--runs" => runs = value.parse()?,
+                    "--max-turns" => max_turns = value.parse()?,
+                    _ => return Err(format!("unsupported deathmatch option {arg}").into()),
+                }
+            }
+            if runs == 0 || runs > 100 || seed.checked_add(runs-1).is_none() || max_turns == 0 || max_turns > 1000 { return Err("invalid deathmatch bounds".into()); }
+            let stdout = io::stdout(); let mut out = stdout.lock();
+            for offset in 0..runs {
+                for record in playtest::run_deathmatch(seed+offset,max_turns) {
+                    serde_json::to_writer(&mut out,&record)?; writeln!(out)?;
+                }
+            }
+            return Ok(());
+        }
         if mode != "run" && mode != "batch" && mode != "campaign" && mode != "economy" {
             return Err(USAGE.into());
         }
