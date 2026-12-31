@@ -593,3 +593,17 @@ mod rival_economy;
 pub use rival_economy::*;
 
 pub use crate::game::sim::navigation_harness::{run_navigation, run_navigation_capture, NAVIGATION_SCENARIOS};
+
+/// Canonical AI versus AI Deathmatch, including the initial state.
+pub fn run_deathmatch(seed: u64, max_turns: u32) -> impl Iterator<Item = serde_json::Value> {
+    let mut game = Game::new_deathmatch(seed);
+    let mut initial = true;
+    let mut finished = false;
+    std::iter::from_fn(move || {
+        if finished { return None; }
+        let log = if initial { initial = false; game.snapshot() } else { game.tick() };
+        let teams: std::collections::BTreeSet<_> = log.units.iter().map(|u| u.team_id).collect();
+        finished = teams.len() <= 1 || log.turn >= max_turns;
+        Some(serde_json::json!({"seed": seed.to_string(), "finished": finished, "log": log}))
+    })
+}
