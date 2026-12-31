@@ -241,7 +241,7 @@ fn independent_firing_plan(
             for cell in footprint {if !blocked.contains(&cell){reserved.remove(&cell);}}
         }
         let best=best_firing_pose(grid,body,&[*u],&reserved,u.stats.movement_range,
-            target,threats,preferences,|_|true);
+            contacts,threats,preferences,|_|true);
         let (p,heading)=match best {
             Some((p,h,_,_))=>(p,HexHeading::ALL[h]),
             None=>(body.pose().anchor(),u.heading),
