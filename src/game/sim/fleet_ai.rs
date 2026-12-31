@@ -104,14 +104,8 @@ fn offensive_damage(u:&Unit,origin:&CubeCoord,heading:HexHeading,target:&CubeCoo
         .map(|mount|mount.expected_damage(origin,heading,target)).sum()
 }
 
-// Blend immediate directional exposure with worst-case reachable exposure.
-// Equal weights are an experimental baseline, not a movement incentive.
-fn threat_envelope(grid:&Grid,enemy:&Unit,blocked:&HashSet<CubeCoord>)->HashMap<CubeCoord,f64> {
-    let mut threat=HashMap::<CubeCoord,f64>::new();
-    let mounts:Vec<_>=equipment::fitted_weapons(enemy.archetype,enemy.fitted_modules.iter()
-        .map(|(key,module)|(key.as_str(),module.kind))).collect();
-    let radius=mounts.iter().map(|m|m.statistics.maximum_range.ceil() as i32).max().unwrap_or(0);
-    if radius==0 {return threat;}
+// Keep each reachable enemy position and heading together for response prediction.
+fn reachable_enemy_poses(grid:&Grid,enemy:&Unit,blocked:&HashSet<CubeCoord>)->Vec<(CubeCoord,HexHeading)> {
     let mut poses=vec![(enemy.pos,enemy.heading)];
     if let Ok(body)=super::formation_body::FormationBody::join(grid,&[enemy],blocked) {
         for ((p,h),_) in body.reachable_poses(grid,blocked,movement_steps(enemy.stats.movement_range) as u32) {
@@ -121,6 +115,18 @@ fn threat_envelope(grid:&Grid,enemy:&Unit,blocked:&HashSet<CubeCoord>)->HashMap<
             }
         }
     }
+    poses
+}
+
+// Blend immediate directional exposure with worst-case reachable exposure.
+// Equal weights are an experimental baseline, not a movement incentive.
+fn threat_envelope(grid:&Grid,enemy:&Unit,blocked:&HashSet<CubeCoord>)->HashMap<CubeCoord,f64> {
+    let mut threat=HashMap::<CubeCoord,f64>::new();
+    let mounts:Vec<_>=equipment::fitted_weapons(enemy.archetype,enemy.fitted_modules.iter()
+        .map(|(key,module)|(key.as_str(),module.kind))).collect();
+    let radius=mounts.iter().map(|m|m.statistics.maximum_range.ceil() as i32).max().unwrap_or(0);
+    if radius==0 {return threat;}
+    let poses=reachable_enemy_poses(grid,enemy,blocked);
     let mut current=HashMap::<CubeCoord,f64>::new();
     for (index,(origin,heading)) in poses.into_iter().enumerate() {
         for q in -radius..=radius {
@@ -1000,6 +1006,19 @@ mod tests {
             sim.plan_rival_turn(&mut rng,1);
             assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind==Goal::Engage,armed_hunter);
         }
+    }
+
+    #[test]
+    fn enemy_response_candidates_preserve_current_pose_and_reachability() {
+        let (sim,_)=fixture(Role::Hunter);
+        let mut u=armed_threat_scout(&sim);
+        let blocked=HashSet::new();
+        let stationary=reachable_enemy_poses(&sim.grid,&u,&blocked);
+        assert!(stationary.iter().all(|pose|*pose==(u.pos,u.heading)));
+        u.stats.movement_range=2;
+        let mobile=reachable_enemy_poses(&sim.grid,&u,&blocked);
+        assert_eq!(mobile[0],(u.pos,u.heading));
+        assert!(mobile.iter().any(|(p,_)|*p!=u.pos));
     }
 
     #[test]
