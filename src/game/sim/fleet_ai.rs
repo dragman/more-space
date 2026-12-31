@@ -168,7 +168,7 @@ fn firing_pose_candidates(
     blocked:&HashSet<CubeCoord>, range:u32, target:&CubeCoord,
     threats:&[HashMap<CubeCoord,f64>], preferences:Preferences,
     not_rejected:impl Fn(CubeCoord)->bool,
-)->Vec<(CubeCoord,usize,u32,f64,f64)> {
+)->Vec<PoseCandidate> {
     let anchor=body.pose().anchor();
     body.reachable_poses(grid,blocked,movement_steps(range) as u32)
         .into_iter().filter_map(|((p,h),cost)|{
@@ -182,17 +182,32 @@ fn firing_pose_candidates(
         }).collect()
 }
 
+type PoseCandidate=(CubeCoord,usize,u32,f64,f64);
+
+// Keep only the best width candidates, preserving the original tie-break order.
+fn ranked_pose_beam(candidates:impl Iterator<Item=PoseCandidate>,width:usize)->Vec<PoseCandidate> {
+    let mut beam=Vec::<PoseCandidate>::new();
+    for candidate in candidates {
+        let compare=|(a,ha,ca,da,_):&PoseCandidate,(b,hb,cb,db,_):&PoseCandidate|
+            da.total_cmp(db).then_with(||(cb,b.x,b.z,hb).cmp(&(ca,a.x,a.z,ha)));
+        let index=beam.partition_point(|existing|compare(existing,&candidate).is_gt());
+        if index<width {
+            beam.insert(index,candidate);
+            if beam.len()>width {beam.pop();}
+        }
+    }
+    beam
+}
+
 fn best_firing_pose(
     grid:&Grid, body:&super::formation_body::FormationBody, members:&[&Unit],
     blocked:&HashSet<CubeCoord>, range:u32, target:&CubeCoord,
     threats:&[HashMap<CubeCoord,f64>], preferences:Preferences,
     not_rejected:impl Fn(CubeCoord)->bool,
 )->Option<(CubeCoord,usize,u32,f64)> {
-    firing_pose_candidates(grid,body,members,blocked,range,target,threats,preferences,not_rejected)
-        .into_iter().filter(|(_,_,_,_,damage)|*damage>0.0)
-        .map(|(p,h,cost,score,_)|(p,h,cost,score))
-        .max_by(|(a,ha,ca,da),(b,hb,cb,db)|da.total_cmp(db)
-            .then_with(||(cb,b.x,b.z,hb).cmp(&(ca,a.x,a.z,ha))))
+    let candidates=firing_pose_candidates(grid,body,members,blocked,range,target,threats,preferences,not_rejected);
+    ranked_pose_beam(candidates.into_iter().filter(|(_,_,_,_,damage)|*damage>0.0),1)
+        .into_iter().next().map(|(p,h,cost,score,_)|(p,h,cost,score))
 }
 
 // Greedy independent plan. Reserve other ships' current footprints and
@@ -938,6 +953,16 @@ mod tests {
             .filter_map(|point|point.stock_kind().map(|kind|(point.key.to_string(),
                 ModuleCargo{kind,integrity:100,owned_id:None}))).collect();
         u
+    }
+
+    #[test]
+    fn pose_beam_is_bounded_and_deterministic() {
+        let candidates=vec![(c(1,0),0,2,4.0,4.0),(c(0,0),0,0,4.0,4.0),
+            (c(-1,0),0,1,5.0,0.0),(c(2,0),0,1,1.0,1.0)];
+        let beam=ranked_pose_beam(candidates.iter().copied(),2);
+        assert_eq!(beam,vec![candidates[2],candidates[1]]);
+        assert_eq!(ranked_pose_beam(candidates.iter().rev().copied(),2),beam);
+        assert!(ranked_pose_beam(candidates.into_iter(),0).is_empty());
     }
 
     #[test]
