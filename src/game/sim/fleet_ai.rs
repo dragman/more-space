@@ -302,12 +302,11 @@ fn exchange_score(own:&[&Unit],enemy:&[&Unit],preferences:Preferences)->f64 {
 // Predict an observed fleet's response to current friendly positions, not
 // to an order it cannot yet know. Reuse independent reservations and geometry.
 fn predicted_response(grid:&Grid,enemy:&[&Unit],own:&[&Unit],
-    blocked:&HashSet<CubeCoord>,preferences:Preferences,width:usize)->Vec<Unit> {
+    blocked:&HashSet<CubeCoord>,preferences:Preferences,width:usize,threats:&[HashMap<CubeCoord,f64>])->Vec<Unit> {
     let targets:Vec<_>=own.iter().map(|u|(u.id,u.pos)).collect();
-    let threats:Vec<_>=own.iter().map(|u|threat_envelope(grid,u,&HashSet::new())).collect();
     let mut best:Vec<Unit>=enemy.iter().map(|u|(**u).clone()).collect();
     let mut score=exchange_score(enemy,own,preferences);
-    for (orders,_) in independent_firing_candidates(grid,enemy,blocked,&targets,&threats,preferences,width) {
+    for (orders,_) in independent_firing_candidates(grid,enemy,blocked,&targets,threats,preferences,width) {
         let mut predicted:Vec<Unit>=enemy.iter().map(|u|(**u).clone()).collect();
         for (id,p,heading) in orders {
             if let Some(u)=predicted.iter_mut().find(|u|u.id==id) {
@@ -321,7 +320,7 @@ fn predicted_response(grid:&Grid,enemy:&[&Unit],own:&[&Unit],
     }
     if let Ok(body)=super::formation_body::FormationBody::join(grid,enemy,blocked) {
         let range=enemy.iter().map(|u|u.stats.movement_range).min().unwrap_or(0);
-        let candidates=firing_pose_candidates(grid,&body,enemy,blocked,range,&targets,&threats,preferences,|_|true);
+        let candidates=firing_pose_candidates(grid,&body,enemy,blocked,range,&targets,threats,preferences,|_|true);
         for (p,h,_,_,_) in ranked_pose_beam(candidates.into_iter(),width) {
             let heading=HexHeading::ALL[h];
             let mut predicted:Vec<Unit>=enemy.iter().map(|u|(**u).clone()).collect();
@@ -340,11 +339,12 @@ fn predicted_response(grid:&Grid,enemy:&[&Unit],own:&[&Unit],
 }
 
 // Evaluate a second simultaneous exchange from the first predicted positions.
-fn continuation_score(grid:&Grid,own:&[&Unit],enemy:&[&Unit],preferences:Preferences,width:usize)->f64 {
+fn continuation_score(grid:&Grid,own:&[&Unit],enemy:&[&Unit],preferences:Preferences,width:usize,enemy_threats:&[HashMap<CubeCoord,f64>])->f64 {
     let blocked=HashSet::new();
-    let response=predicted_response(grid,enemy,own,&blocked,preferences,width);
+    let own_threats:Vec<_>=own.iter().map(|u|threat_envelope(grid,u,&blocked)).collect();
+    let response=predicted_response(grid,enemy,own,&blocked,preferences,width,&own_threats);
     let response_refs:Vec<_>=response.iter().collect();
-    let next=predicted_response(grid,own,enemy,&blocked,preferences,width);
+    let next=predicted_response(grid,own,enemy,&blocked,preferences,width,enemy_threats);
     let next_refs:Vec<_>=next.iter().collect();
     exchange_score(&next_refs,&response_refs,preferences)
 }
@@ -732,12 +732,14 @@ impl SimState {
             // Score every canonical pose reachable within this turn, including holding.
             let targets:Vec<_>=contacts.iter().map(|u|(u.id,u.pos)).collect();
             const WIDTH:usize=3;
-            let response=predicted_response(&self.grid,&contacts,&members,&HashSet::new(),preferences,WIDTH);
+            let member_threats:Vec<_>=members.iter().map(|u|threat_envelope(&self.grid,u,&no_blockers)).collect();
+            let response=predicted_response(&self.grid,&contacts,&members,&no_blockers,preferences,WIDTH,&member_threats);
+            let response_threats:Vec<_>=response.iter().map(|u|threat_envelope(&self.grid,u,&no_blockers)).collect();
             let response_refs:Vec<_>=response.iter().collect();
             let evaluate=|predicted:&[Unit]| {
                 let refs:Vec<_>=predicted.iter().collect();
                 exchange_score(&refs,&response_refs,preferences)
-                    +continuation_score(&self.grid,&refs,&response_refs,preferences,WIDTH)
+                    +continuation_score(&self.grid,&refs,&response_refs,preferences,WIDTH,&response_threats)
             };
             let best=body.as_ref().and_then(|b| {
                 let candidates=firing_pose_candidates(&self.grid,b,&members,&occupied,range,&targets,&threats,preferences,not_rejected);
@@ -1199,7 +1201,8 @@ mod tests {
         b.id+=1;
         b.pos=c(2,0);
         let p=FleetProfile::Fleet.preferences(Role::Hunter);
-        let result=predicted_response(&sim.grid,&[&b],&[&a],&HashSet::new(),p,3);
+        let threats=vec![threat_envelope(&sim.grid,&a,&HashSet::new())];
+        let result=predicted_response(&sim.grid,&[&b],&[&a],&HashSet::new(),p,3,&threats);
         assert_eq!(result.len(),1);
         assert_eq!((result[0].pos,result[0].heading),(b.pos,b.heading));
     }
