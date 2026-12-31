@@ -319,6 +319,23 @@ fn predicted_response(grid:&Grid,enemy:&[&Unit],own:&[&Unit],
         let value=exchange_score(&refs,own,preferences);
         if value>score {score=value;best=predicted;}
     }
+    if let Ok(body)=super::formation_body::FormationBody::join(grid,enemy,blocked) {
+        let range=enemy.iter().map(|u|u.stats.movement_range).min().unwrap_or(0);
+        let candidates=firing_pose_candidates(grid,&body,enemy,blocked,range,&targets,&threats,preferences,|_|true);
+        for (p,h,_,_,_) in ranked_pose_beam(candidates.into_iter(),width) {
+            let heading=HexHeading::ALL[h];
+            let mut predicted:Vec<Unit>=enemy.iter().map(|u|(**u).clone()).collect();
+            for (id,at,_) in body.member_cells(super::formation_body::BodyPose::at(p,heading)) {
+                if let Some(u)=predicted.iter_mut().find(|u|u.id==id) {
+                    u.pos=at;
+                    u.heading=heading;
+                }
+            }
+            let refs:Vec<_>=predicted.iter().collect();
+            let value=exchange_score(&refs,own,preferences);
+            if value>=score {score=value;best=predicted;}
+        }
+    }
     best
 }
 
