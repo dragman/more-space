@@ -216,6 +216,50 @@ fn best_firing_pose(
         .into_iter().next().map(|(p,h,cost,score,_)|(p,h,cost,score))
 }
 
+// Initial bounded lookahead for a duel. Keep the ordinary fleet planner
+// for multi-ship engagements until comparable joint scores are available.
+fn duel_lookahead(
+    grid:&Grid,body:&super::formation_body::FormationBody,unit:&Unit,enemy:&Unit,
+    blocked:&HashSet<CubeCoord>,threats:&[HashMap<CubeCoord,f64>],
+    preferences:Preferences,not_rejected:impl Fn(CubeCoord)->bool,
+)->Option<(CubeCoord,usize,u32,f64)> {
+    use super::formation_body::BodyPose;
+    let candidates=firing_pose_candidates(grid,body,&[unit],blocked,unit.stats.movement_range,
+        &enemy.pos,threats,preferences,&not_rejected);
+    let mut beam=ranked_pose_beam(candidates.iter().copied().filter(|c|c.4>0.0),3);
+    beam.extend(ranked_pose_beam(candidates.into_iter().filter(|c|c.4==0.0),3));
+    let responses=reachable_enemy_poses(grid,enemy,&HashSet::new());
+    let mut plans=Vec::new();
+    for (p,h,cost,score,damage) in beam {
+        let heading=HexHeading::ALL[h];
+        let pose=BodyPose::at(p,heading);
+        let Some(route)=body.route_to_pose(grid,blocked,pose) else {continue;};
+        let mut next=body.clone();
+        if !route.into_iter().all(|step|step==next.pose()||next.advance(grid,step,blocked)) {continue;}
+        let Some((_,at,_))=next.member_cells(next.pose()).into_iter().next() else {continue;};
+        let response=responses.iter().copied().max_by(|(a,ha),(b,hb)|{
+            let value=|pos:&CubeCoord,dir:HexHeading|
+                offensive_damage(enemy,pos,dir,&at)-preferences.potential_incoming_damage_weight*
+                    offensive_damage(unit,&at,heading,pos);
+            value(a,*ha).total_cmp(&value(b,*hb))
+                .then_with(||(b.x,b.z,HexHeading::ALL.iter().position(|h|h==hb))
+                    .cmp(&(a.x,a.z,HexHeading::ALL.iter().position(|h|h==ha))))
+        });
+        let Some((ep,eh))=response else {continue;};
+        let follow=next.reachable_poses(grid,blocked,movement_steps(unit.stats.movement_range) as u32)
+            .into_iter().filter_map(|((q,j),steps)|{
+                if steps>0&&(q==p||!grid.orderable(&q)||!not_rejected(q)){return None;}
+                let dir=HexHeading::ALL[j];
+                let (_,cell,_)=next.member_cells(BodyPose::at(q,dir)).into_iter().next()?;
+                let outgoing=offensive_damage(unit,&cell,dir,&ep);
+                let incoming=offensive_damage(enemy,&ep,eh,&cell);
+                (damage>0.0||outgoing>0.0).then_some(firing_pose_score(outgoing,incoming,preferences))
+            }).max_by(f64::total_cmp);
+        if let Some(future)=follow {plans.push((p,h,cost,score+future,damage));}
+    }
+    ranked_pose_beam(plans.into_iter(),1).into_iter().next().map(|(p,h,cost,score,_)|(p,h,cost,score))
+}
+
 // Greedy independent plan. Reserve other ships' current footprints and
 // earlier destinations; do not assume simultaneous paths are conflict-free.
 fn independent_firing_plan(
@@ -643,8 +687,14 @@ impl SimState {
             let no_blockers=HashSet::new();
             let threats:Vec<_>=contacts.iter().map(|enemy|threat_envelope(&self.grid,enemy,&no_blockers)).collect();
             // Score every canonical pose reachable within this turn, including holding.
-            let best=body.as_ref().and_then(|b|best_firing_pose(
-                &self.grid,b,&members,&occupied,range,&enemy.pos,&threats,preferences,not_rejected));
+            let best=body.as_ref().and_then(|b|{
+                if members.len()==1 && contacts.len()==1 {
+                    if let Some(plan)=duel_lookahead(&self.grid,b,members[0],enemy,&occupied,&threats,preferences,not_rejected) {
+                        return Some(plan);
+                    }
+                }
+                best_firing_pose(&self.grid,b,&members,&occupied,range,&enemy.pos,&threats,preferences,not_rejected)
+            });
             let independent=if members.len()>1 {
                 independent_firing_plan(&self.grid,&members,&occupied,&enemy.pos,&threats,preferences)
             } else {None};
