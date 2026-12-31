@@ -289,6 +289,16 @@ fn prefer_independent_firing_plan(rigid:Option<f64>,independent:Option<f64>)->bo
     }
 }
 
+// Evaluate both sides of one coherent exchange using canonical weapon acquisition.
+// Contact order follows the supplied observation order.
+fn exchange_score(own:&[&Unit],enemy:&[&Unit],preferences:Preferences)->f64 {
+    let targets:Vec<_>=enemy.iter().map(|u|(u.id,u.pos)).collect();
+    let friendly:Vec<_>=own.iter().map(|u|(u.id,u.pos)).collect();
+    let outgoing=own.iter().map(|u|offensive_damage(u,&u.pos,u.heading,&targets)).sum();
+    let incoming=enemy.iter().map(|u|offensive_damage(u,&u.pos,u.heading,&friendly)).sum();
+    firing_pose_score(outgoing,incoming,preferences)
+}
+
 fn strength(u: &Unit) -> f64 {
     let damage: f64 = equipment::fitted_weapons(u.archetype,u.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
         .map(|mount| f64::from(mount.damage) * f64::from(mount.statistics.shots_per_turn) * mount.statistics.optimal_accuracy).sum();
@@ -1105,6 +1115,22 @@ mod tests {
         let manoeuvre=best_firing_pose(&sim.grid,&body,&[&u],&blocked,2,&[(99,c(-2,0))],&[],p,|_|true).unwrap();
         assert!(manoeuvre.2>0);
         assert!(manoeuvre.3>0.0);
+    }
+
+    #[test]
+    fn coherent_exchange_respects_both_sides_weapon_arcs() {
+        let (sim,_)=fixture(Role::Hunter);
+        let a=armed_threat_scout(&sim);
+        let mut b=a.clone();
+        b.id+=1;
+        b.pos=c(2,0);
+        let p=FleetProfile::Fleet.preferences(Role::Hunter);
+        let exposed=exchange_score(&[&a],&[&b],p);
+        b.heading=HexHeading::West;
+        let contested=exchange_score(&[&a],&[&b],p);
+        assert!(exposed>contested);
+        assert!((exposed-6.4).abs()<1e-9);
+        assert!((contested-3.2).abs()<1e-9);
     }
 
     #[test]
