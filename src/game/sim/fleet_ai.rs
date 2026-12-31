@@ -146,6 +146,22 @@ fn firing_pose_score(outgoing:f64,potential_incoming:f64,preferences:Preferences
     outgoing-preferences.potential_incoming_damage_weight*potential_incoming
 }
 
+// Evaluate a coherent set of ship poses without changing simulation state.
+fn pose_damage<'a>(
+    poses:impl Iterator<Item=(&'a Unit,CubeCoord,HexHeading)>,
+    target:&CubeCoord, threats:&[HashMap<CubeCoord,f64>],
+)->(f64,f64) {
+    let mut outgoing=0.0;
+    let mut exposure=vec![0.0_f64;threats.len()];
+    for (unit,at,heading) in poses {
+        outgoing+=offensive_damage(unit,&at,heading,target);
+        for (maximum,threat) in exposure.iter_mut().zip(threats) {
+            *maximum=maximum.max(threat.get(&at).copied().unwrap_or(0.0));
+        }
+    }
+    (outgoing,exposure.into_iter().sum())
+}
+
 // Shared evaluator for a rigid body of any size, including a single ship.
 fn best_firing_pose(
     grid:&Grid, body:&super::formation_body::FormationBody, members:&[&Unit],
@@ -159,12 +175,9 @@ fn best_firing_pose(
             if cost>0 && (p==anchor || !grid.orderable(&p) || !not_rejected(p)) {return None;}
             let heading=HexHeading::ALL[h];
             let cells=body.member_cells(super::formation_body::BodyPose::at(p,heading));
-            let damage:f64=cells.iter()
-                .filter_map(|(id,at,_)|members.iter().find(|u|u.id==*id)
-                    .map(|u|offensive_damage(u,at,heading,target))).sum();
-            let risk:f64=threats.iter().map(|threat|cells.iter()
-                .map(|(_,at,_)|threat.get(at).copied().unwrap_or(0.0))
-                .fold(0.0_f64,f64::max)).sum();
+            let (damage,risk)=pose_damage(
+                cells.iter().filter_map(|(id,at,_)|members.iter().find(|u|u.id==*id)
+                    .map(|u|(*u,*at,heading))),target,threats);
             (damage>0.0).then_some((p,h,cost,firing_pose_score(damage,risk,preferences)))
         }).max_by(|(a,ha,ca,da),(b,hb,cb,db)|da.total_cmp(db)
             .then_with(||(cb,b.x,b.z,hb).cmp(&(ca,a.x,a.z,ha))))
@@ -185,8 +198,7 @@ fn independent_firing_plan(
     }
     bodies.sort_by_key(|(u,_)|u.id);
     let mut orders=Vec::new();
-    let mut positions=Vec::new();
-    let mut outgoing=0.0;
+    let mut poses=Vec::new();
     for (u,body) in &bodies {
         for (_,_,footprint) in body.member_cells(body.pose()) {
             for cell in footprint {if !blocked.contains(&cell){reserved.remove(&cell);}}
@@ -200,13 +212,11 @@ fn independent_firing_plan(
         for (_,at,footprint) in body.member_cells(super::formation_body::BodyPose::at(p,heading)) {
             if footprint.iter().any(|cell|reserved.contains(cell)){return None;}
             reserved.extend(footprint);
-            positions.push(at);
-            outgoing+=offensive_damage(u,&at,heading,target);
+            poses.push((*u,at,heading));
         }
         orders.push((u.id,p,heading));
     }
-    let risk:f64=threats.iter().map(|threat|positions.iter()
-        .map(|at|threat.get(at).copied().unwrap_or(0.0)).fold(0.0_f64,f64::max)).sum();
+    let (outgoing,risk)=pose_damage(poses.into_iter(),target,threats);
     (outgoing>0.0).then_some((orders,firing_pose_score(outgoing,risk,preferences)))
 }
 
