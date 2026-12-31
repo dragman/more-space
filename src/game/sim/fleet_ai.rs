@@ -243,7 +243,7 @@ fn independent_firing_candidates(
             }
             let candidates=firing_pose_candidates(grid,body,&[*u],&reserved,u.stats.movement_range,
                 contacts,threats,preferences,|_|true);
-            let mut ranked=ranked_pose_beam(candidates.into_iter().filter(|c|c.4>0.0),width);
+            let mut ranked=ranked_pose_beam(candidates.into_iter(),width);
             if ranked.is_empty() {
                 ranked.push((body.pose().anchor(),HexHeading::ALL.iter().position(|h|*h==u.heading).unwrap(),0,0.0,0.0));
             }
@@ -270,7 +270,7 @@ fn independent_firing_candidates(
         }
         beam=next;
     }
-    beam.into_iter().filter(|entry|entry.4>0.0).map(|(_,orders,_,score,_)|(orders,score)).collect()
+    beam.into_iter().map(|(_,orders,_,score,_)|(orders,score)).collect()
 }
 
 fn independent_firing_plan(
@@ -1135,6 +1135,18 @@ mod tests {
         assert!(plans.iter().all(|(orders,_)|orders.len()==2));
         assert_eq!(plans,independent_firing_candidates(&sim.grid,&[&b,&a],&blocked,&targets,&[],p,3));
         assert!(independent_firing_candidates(&sim.grid,&[&a,&b],&blocked,&targets,&[],p,0).is_empty());
+    }
+
+    #[test]
+    fn independent_candidates_retain_non_firing_poses() {
+        let (sim,_)=fixture(Role::Hunter);
+        let mut a=armed_threat_scout(&sim);
+        a.fitted_modules.clear();
+        let p=FleetProfile::Fleet.preferences(Role::Hunter);
+        let plans=independent_firing_candidates(&sim.grid,&[&a],&HashSet::new(),
+            &[(99,c(2,0))],&[],p,3);
+        assert!(!plans.is_empty());
+        assert!(plans.iter().all(|(_,score)|*score==0.0));
     }
 
     #[test]
