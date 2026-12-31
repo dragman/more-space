@@ -5,6 +5,7 @@ use super::*;
 #[cfg(test)]
 use super::formation_body::FormationBody;
 use std::collections::{HashMap, HashSet};
+use rustc_hash::FxHashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FleetProfile { Fleet, ExtractionFirst, Explorer, Opportunist, Cautious, Greedy, Hunter, SelectiveHunter }
@@ -124,14 +125,14 @@ fn reachable_enemy_poses(grid:&Grid,enemy:&Unit,blocked:&HashSet<CubeCoord>)->Ve
 
 // Blend immediate directional exposure with worst-case reachable exposure.
 // Equal weights are an experimental baseline, not a movement incentive.
-fn threat_envelope(grid:&Grid,enemy:&Unit,blocked:&HashSet<CubeCoord>)->HashMap<CubeCoord,f64> {
-    let mut threat=HashMap::<CubeCoord,f64>::new();
+fn threat_envelope(grid:&Grid,enemy:&Unit,blocked:&HashSet<CubeCoord>)->FxHashMap<CubeCoord,f64> {
+    let mut threat=FxHashMap::<CubeCoord,f64>::default();
     let mounts:Vec<_>=equipment::fitted_weapons(enemy.archetype,enemy.fitted_modules.iter()
         .map(|(key,module)|(key.as_str(),module.kind))).collect();
     let radius=mounts.iter().map(|m|m.statistics.maximum_range.ceil() as i32).max().unwrap_or(0);
     if radius==0 {return threat;}
     let poses=reachable_enemy_poses(grid,enemy,blocked);
-    let mut current=HashMap::<CubeCoord,f64>::new();
+    let mut current=FxHashMap::<CubeCoord,f64>::default();
     for (index,(origin,heading)) in poses.into_iter().enumerate() {
         for q in -radius..=radius {
             for r in -radius..=radius {
@@ -159,7 +160,7 @@ fn firing_pose_score(outgoing:f64,potential_incoming:f64,preferences:Preferences
 // Evaluate a coherent set of ship poses without changing simulation state.
 fn pose_damage<'a>(
     poses:impl Iterator<Item=(&'a Unit,CubeCoord,HexHeading)>,
-    contacts:&[(u32,CubeCoord)], threats:&[HashMap<CubeCoord,f64>],
+    contacts:&[(u32,CubeCoord)], threats:&[FxHashMap<CubeCoord,f64>],
 )->(f64,f64) {
     let mut outgoing=0.0;
     let mut exposure=vec![0.0_f64;threats.len()];
@@ -176,7 +177,7 @@ fn pose_damage<'a>(
 fn firing_pose_candidates(
     grid:&Grid, body:&super::formation_body::FormationBody, members:&[&Unit],
     blocked:&HashSet<CubeCoord>, range:u32, contacts:&[(u32,CubeCoord)],
-    threats:&[HashMap<CubeCoord,f64>], preferences:Preferences,
+    threats:&[FxHashMap<CubeCoord,f64>], preferences:Preferences,
     not_rejected:impl Fn(CubeCoord)->bool,
 )->Vec<PoseCandidate> {
     let anchor=body.pose().anchor();
@@ -212,7 +213,7 @@ fn ranked_pose_beam(candidates:impl Iterator<Item=PoseCandidate>,width:usize)->V
 fn best_firing_pose(
     grid:&Grid, body:&super::formation_body::FormationBody, members:&[&Unit],
     blocked:&HashSet<CubeCoord>, range:u32, contacts:&[(u32,CubeCoord)],
-    threats:&[HashMap<CubeCoord,f64>], preferences:Preferences,
+    threats:&[FxHashMap<CubeCoord,f64>], preferences:Preferences,
     not_rejected:impl Fn(CubeCoord)->bool,
 )->Option<(CubeCoord,usize,u32,f64)> {
     let candidates=firing_pose_candidates(grid,body,members,blocked,range,contacts,threats,preferences,not_rejected);
@@ -223,7 +224,7 @@ fn best_firing_pose(
 // Reserve other ships' current footprints and earlier destinations.
 fn independent_firing_candidates(
     grid:&Grid,members:&[&Unit],blocked:&HashSet<CubeCoord>,contacts:&[(u32,CubeCoord)],
-    threats:&[HashMap<CubeCoord,f64>],preferences:Preferences,width:usize,
+    threats:&[FxHashMap<CubeCoord,f64>],preferences:Preferences,width:usize,
 )->Vec<(Vec<(u32,CubeCoord,HexHeading)>,f64)> {
     if width==0 {return Vec::new();}
     let mut reserved=blocked.clone();
@@ -275,7 +276,7 @@ fn independent_firing_candidates(
 
 fn independent_firing_plan(
     grid:&Grid,members:&[&Unit],blocked:&HashSet<CubeCoord>,contacts:&[(u32,CubeCoord)],
-    threats:&[HashMap<CubeCoord,f64>],preferences:Preferences,
+    threats:&[FxHashMap<CubeCoord,f64>],preferences:Preferences,
 )->Option<(Vec<(u32,CubeCoord,HexHeading)>,f64)> {
     independent_firing_candidates(grid,members,blocked,contacts,threats,preferences,1).into_iter().next()
 }
@@ -302,7 +303,7 @@ fn exchange_score(own:&[&Unit],enemy:&[&Unit],preferences:Preferences)->f64 {
 // Predict an observed fleet's response to current friendly positions, not
 // to an order it cannot yet know. Reuse independent reservations and geometry.
 fn predicted_response(grid:&Grid,enemy:&[&Unit],own:&[&Unit],
-    blocked:&HashSet<CubeCoord>,preferences:Preferences,width:usize,threats:&[HashMap<CubeCoord,f64>])->Vec<Unit> {
+    blocked:&HashSet<CubeCoord>,preferences:Preferences,width:usize,threats:&[FxHashMap<CubeCoord,f64>])->Vec<Unit> {
     let targets:Vec<_>=own.iter().map(|u|(u.id,u.pos)).collect();
     let mut best:Vec<Unit>=enemy.iter().map(|u|(**u).clone()).collect();
     let mut score=exchange_score(enemy,own,preferences);
@@ -339,7 +340,7 @@ fn predicted_response(grid:&Grid,enemy:&[&Unit],own:&[&Unit],
 }
 
 // Evaluate a second simultaneous exchange from the first predicted positions.
-fn continuation_score(grid:&Grid,own:&[&Unit],enemy:&[&Unit],preferences:Preferences,width:usize,enemy_threats:&[HashMap<CubeCoord,f64>])->f64 {
+fn continuation_score(grid:&Grid,own:&[&Unit],enemy:&[&Unit],preferences:Preferences,width:usize,enemy_threats:&[FxHashMap<CubeCoord,f64>])->f64 {
     let blocked=HashSet::new();
     let own_threats:Vec<_>=own.iter().map(|u|threat_envelope(grid,u,&blocked)).collect();
     let response=predicted_response(grid,enemy,own,&blocked,preferences,width,&own_threats);
@@ -1272,7 +1273,7 @@ mod tests {
         let mut b=a.clone();
         b.id+=1;
         b.pos=c(0,1);
-        let threat=HashMap::from([(a.pos,2.0),(b.pos,2.0)]);
+        let threat:FxHashMap<_,_>=[(a.pos,2.0),(b.pos,2.0)].into_iter().collect();
         let p=FleetProfile::Fleet.preferences(Role::Hunter);
         let target=c(1,0);
         let (orders,score)=independent_firing_plan(&sim.grid,&[&a,&b],&HashSet::new(),
