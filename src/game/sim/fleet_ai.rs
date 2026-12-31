@@ -299,6 +299,29 @@ fn exchange_score(own:&[&Unit],enemy:&[&Unit],preferences:Preferences)->f64 {
     firing_pose_score(outgoing,incoming,preferences)
 }
 
+// Predict an observed fleet's response to current friendly positions, not
+// to an order it cannot yet know. Reuse independent reservations and geometry.
+fn predicted_response(grid:&Grid,enemy:&[&Unit],own:&[&Unit],
+    blocked:&HashSet<CubeCoord>,preferences:Preferences,width:usize)->Vec<Unit> {
+    let targets:Vec<_>=own.iter().map(|u|(u.id,u.pos)).collect();
+    let threats:Vec<_>=own.iter().map(|u|threat_envelope(grid,u,&HashSet::new())).collect();
+    let mut best:Vec<Unit>=enemy.iter().map(|u|(**u).clone()).collect();
+    let mut score=exchange_score(enemy,own,preferences);
+    for (orders,_) in independent_firing_candidates(grid,enemy,blocked,&targets,&threats,preferences,width) {
+        let mut predicted:Vec<Unit>=enemy.iter().map(|u|(**u).clone()).collect();
+        for (id,p,heading) in orders {
+            if let Some(u)=predicted.iter_mut().find(|u|u.id==id) {
+                u.pos=p;
+                u.heading=heading;
+            }
+        }
+        let refs:Vec<_>=predicted.iter().collect();
+        let value=exchange_score(&refs,own,preferences);
+        if value>score {score=value;best=predicted;}
+    }
+    best
+}
+
 fn strength(u: &Unit) -> f64 {
     let damage: f64 = equipment::fitted_weapons(u.archetype,u.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
         .map(|mount| f64::from(mount.damage) * f64::from(mount.statistics.shots_per_turn) * mount.statistics.optimal_accuracy).sum();
@@ -1115,6 +1138,19 @@ mod tests {
         let manoeuvre=best_firing_pose(&sim.grid,&body,&[&u],&blocked,2,&[(99,c(-2,0))],&[],p,|_|true).unwrap();
         assert!(manoeuvre.2>0);
         assert!(manoeuvre.3>0.0);
+    }
+
+    #[test]
+    fn stationary_response_preserves_observed_pose() {
+        let (sim,_)=fixture(Role::Hunter);
+        let a=armed_threat_scout(&sim);
+        let mut b=a.clone();
+        b.id+=1;
+        b.pos=c(2,0);
+        let p=FleetProfile::Fleet.preferences(Role::Hunter);
+        let result=predicted_response(&sim.grid,&[&b],&[&a],&HashSet::new(),p,3);
+        assert_eq!(result.len(),1);
+        assert_eq!((result[0].pos,result[0].heading),(b.pos,b.heading));
     }
 
     #[test]
