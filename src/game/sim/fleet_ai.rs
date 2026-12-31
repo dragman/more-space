@@ -104,7 +104,8 @@ fn offensive_damage(u:&Unit,origin:&CubeCoord,heading:HexHeading,target:&CubeCoo
         .map(|mount|mount.expected_damage(origin,heading,target)).sum()
 }
 
-// Conservative independent-ship threat envelope, using only known occupancy.
+// Blend immediate directional exposure with worst-case reachable exposure.
+// Equal weights are an experimental baseline, not a movement incentive.
 fn threat_envelope(grid:&Grid,enemy:&Unit,blocked:&HashSet<CubeCoord>)->HashMap<CubeCoord,f64> {
     let mut threat=HashMap::<CubeCoord,f64>::new();
     let mounts:Vec<_>=equipment::fitted_weapons(enemy.archetype,enemy.fitted_modules.iter()
@@ -120,18 +121,23 @@ fn threat_envelope(grid:&Grid,enemy:&Unit,blocked:&HashSet<CubeCoord>)->HashMap<
             }
         }
     }
-    for (origin,heading) in poses {
+    let mut current=HashMap::<CubeCoord,f64>::new();
+    for (index,(origin,heading)) in poses.into_iter().enumerate() {
         for q in -radius..=radius {
             for r in -radius..=radius {
                 if (q+r).abs()>radius {continue;}
                 let target=CubeCoord::new(origin.x+q,origin.y-q-r,origin.z+r);
                 let damage:f64=mounts.iter().map(|m|m.expected_damage(&origin,heading,&target)).sum();
                 if damage>0.0 {
+                    if index==0 {current.insert(target,damage);}
                     let value=threat.entry(target).or_default();
                     *value=value.max(damage);
                 }
             }
         }
+    }
+    for (cell,damage) in &mut threat {
+        *damage=0.5*(*damage+current.get(cell).copied().unwrap_or(0.0));
     }
     threat
 }
@@ -978,6 +984,18 @@ mod tests {
         u.fitted_modules.clear();
         assert!(threat_envelope(&sim.grid,&u,&blocked).is_empty());
         assert!(threat_envelope(&sim.grid,&u,&blocked).is_empty());
+    }
+
+    #[test]
+    fn mobile_threat_preserves_directional_advantage() {
+        let (sim,_)=fixture(Role::Hunter);
+        let mut u=armed_threat_scout(&sim);
+        u.stats.movement_range=2;
+        let threat=threat_envelope(&sim.grid,&u,&HashSet::new());
+        assert!((threat[&c(1,0)]-6.4).abs()<1e-9);
+        let rear=threat.get(&c(-1,0)).copied().unwrap_or(0.0);
+        assert!(rear<=3.2+1e-9);
+        assert!(rear<threat[&c(1,0)]);
     }
 
     #[test]
