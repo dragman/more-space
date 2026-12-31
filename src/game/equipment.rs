@@ -231,7 +231,7 @@ impl FittedWeapon {
         let r = f64::from(r1) - f64::from(r0);
         if q == 0.0 && r == 0.0 { return accuracy; }
         // Pointy-top world bearing, clockwise from +Z, matching ship-heading.ts.
-        let bearing = (q + r * 0.5).atan2(r * 3.0_f64.sqrt() * 0.5).to_degrees();
+        let bearing = hex_bearing(q, r);
         let index = super::sim::HexHeading::ALL.iter().position(|&h| h == heading).unwrap();
         let yaw = 30.0 + index as f64 * 60.0 + f64::from(self.yaw_degrees);
         let delta = (bearing - yaw + 180.0).rem_euclid(360.0) - 180.0;
@@ -246,6 +246,28 @@ impl FittedWeapon {
     ) -> f64 {
         self.damage_at_accuracy(self.target_accuracy(origin, heading, target))
     }
+}
+
+// Cache the canonical bearing for offsets within current weapon reach.
+const BEARING_RADIUS: i32 = 12;
+const BEARING_SIDE: usize = (2 * BEARING_RADIUS + 1) as usize;
+
+fn calculate_bearing(q: f64, r: f64) -> f64 {
+    (q + r * 0.5).atan2(r * 3.0_f64.sqrt() * 0.5).to_degrees()
+}
+
+fn hex_bearing(q: f64, r: f64) -> f64 {
+    static BEARINGS: std::sync::OnceLock<[[f64; BEARING_SIDE]; BEARING_SIDE]> = std::sync::OnceLock::new();
+    let radius = f64::from(BEARING_RADIUS);
+    if q.abs() > radius || r.abs() > radius {
+        return calculate_bearing(q, r);
+    }
+    let table = BEARINGS.get_or_init(|| {
+        std::array::from_fn(|i| std::array::from_fn(|j| {
+            calculate_bearing((i as i32 - BEARING_RADIUS) as f64, (j as i32 - BEARING_RADIUS) as f64)
+        }))
+    });
+    table[(q as i32 + BEARING_RADIUS) as usize][(r as i32 + BEARING_RADIUS) as usize]
 }
 
 pub(crate) fn fitted_weapons<'a>(
@@ -274,6 +296,15 @@ pub fn supports_slot(hull: AiArchetype, slot: Slot) -> bool {
 #[cfg(test)]
 mod physical_tests {
     use super::*;
+    #[test]
+    fn cached_bearings_match_canonical_formula() {
+        for q in -15..=15 {
+            for r in -15..=15 {
+                let (q,r) = (f64::from(q), f64::from(r));
+                assert_eq!(hex_bearing(q,r).to_bits(), calculate_bearing(q,r).to_bits());
+            }
+        }
+    }
     #[test]
     fn weapon_effectiveness_rotates_and_respects_broadsides() {
         use crate::hex::CubeCoord;
