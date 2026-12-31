@@ -760,6 +760,8 @@ impl SimState {
                         (orders,score)
                     }).max_by(|a,b|a.1.total_cmp(&b.1))
             } else {None};
+            #[cfg(test)]
+            eprintln!("two-turn candidates: rigid={best:?}, independent={independent:?}");
             if prefer_independent_firing_plan(best.as_ref().map(|p|p.3),independent.as_ref().map(|p|p.1)) || (body.is_none() && independent.is_some()) {
                 independent_orders=independent.map(|(orders,_)|orders.into_iter()
                     .filter_map(|(id,p,heading)|{
