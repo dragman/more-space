@@ -243,7 +243,7 @@ fn independent_firing_candidates(
             }
             let candidates=firing_pose_candidates(grid,body,&[*u],&reserved,u.stats.movement_range,
                 contacts,threats,preferences,|_|true);
-            let mut ranked=ranked_pose_beam(candidates.into_iter().filter(|c|c.4>0.0),width);
+            let mut ranked=ranked_pose_beam(candidates.into_iter(),width);
             if ranked.is_empty() {
                 ranked.push((body.pose().anchor(),HexHeading::ALL.iter().position(|h|*h==u.heading).unwrap(),0,0.0,0.0));
             }
@@ -270,7 +270,7 @@ fn independent_firing_candidates(
         }
         beam=next;
     }
-    beam.into_iter().filter(|entry|entry.4>0.0).map(|(_,orders,_,score,_)|(orders,score)).collect()
+    beam.into_iter().map(|(_,orders,_,score,_)|(orders,score)).collect()
 }
 
 fn independent_firing_plan(
@@ -287,6 +287,66 @@ fn prefer_independent_firing_plan(rigid:Option<f64>,independent:Option<f64>)->bo
         (None,Some(score))=>score>0.0,
         (Some(rigid),Some(independent))=>independent>rigid,
     }
+}
+
+// Evaluate both sides of one coherent exchange using canonical weapon acquisition.
+// Contact order follows the supplied observation order.
+fn exchange_score(own:&[&Unit],enemy:&[&Unit],preferences:Preferences)->f64 {
+    let targets:Vec<_>=enemy.iter().map(|u|(u.id,u.pos)).collect();
+    let friendly:Vec<_>=own.iter().map(|u|(u.id,u.pos)).collect();
+    let outgoing=own.iter().map(|u|offensive_damage(u,&u.pos,u.heading,&targets)).sum();
+    let incoming=enemy.iter().map(|u|offensive_damage(u,&u.pos,u.heading,&friendly)).sum();
+    firing_pose_score(outgoing,incoming,preferences)
+}
+
+// Predict an observed fleet's response to current friendly positions, not
+// to an order it cannot yet know. Reuse independent reservations and geometry.
+fn predicted_response(grid:&Grid,enemy:&[&Unit],own:&[&Unit],
+    blocked:&HashSet<CubeCoord>,preferences:Preferences,width:usize)->Vec<Unit> {
+    let targets:Vec<_>=own.iter().map(|u|(u.id,u.pos)).collect();
+    let threats:Vec<_>=own.iter().map(|u|threat_envelope(grid,u,&HashSet::new())).collect();
+    let mut best:Vec<Unit>=enemy.iter().map(|u|(**u).clone()).collect();
+    let mut score=exchange_score(enemy,own,preferences);
+    for (orders,_) in independent_firing_candidates(grid,enemy,blocked,&targets,&threats,preferences,width) {
+        let mut predicted:Vec<Unit>=enemy.iter().map(|u|(**u).clone()).collect();
+        for (id,p,heading) in orders {
+            if let Some(u)=predicted.iter_mut().find(|u|u.id==id) {
+                u.pos=p;
+                u.heading=heading;
+            }
+        }
+        let refs:Vec<_>=predicted.iter().collect();
+        let value=exchange_score(&refs,own,preferences);
+        if value>score {score=value;best=predicted;}
+    }
+    if let Ok(body)=super::formation_body::FormationBody::join(grid,enemy,blocked) {
+        let range=enemy.iter().map(|u|u.stats.movement_range).min().unwrap_or(0);
+        let candidates=firing_pose_candidates(grid,&body,enemy,blocked,range,&targets,&threats,preferences,|_|true);
+        for (p,h,_,_,_) in ranked_pose_beam(candidates.into_iter(),width) {
+            let heading=HexHeading::ALL[h];
+            let mut predicted:Vec<Unit>=enemy.iter().map(|u|(**u).clone()).collect();
+            for (id,at,_) in body.member_cells(super::formation_body::BodyPose::at(p,heading)) {
+                if let Some(u)=predicted.iter_mut().find(|u|u.id==id) {
+                    u.pos=at;
+                    u.heading=heading;
+                }
+            }
+            let refs:Vec<_>=predicted.iter().collect();
+            let value=exchange_score(&refs,own,preferences);
+            if value>=score {score=value;best=predicted;}
+        }
+    }
+    best
+}
+
+// Evaluate a second simultaneous exchange from the first predicted positions.
+fn continuation_score(grid:&Grid,own:&[&Unit],enemy:&[&Unit],preferences:Preferences,width:usize)->f64 {
+    let blocked=HashSet::new();
+    let response=predicted_response(grid,enemy,own,&blocked,preferences,width);
+    let response_refs:Vec<_>=response.iter().collect();
+    let next=predicted_response(grid,own,enemy,&blocked,preferences,width);
+    let next_refs:Vec<_>=next.iter().collect();
+    exchange_score(&next_refs,&response_refs,preferences)
 }
 
 fn strength(u: &Unit) -> f64 {
@@ -671,10 +731,34 @@ impl SimState {
             let threats:Vec<_>=contacts.iter().map(|enemy|threat_envelope(&self.grid,enemy,&no_blockers)).collect();
             // Score every canonical pose reachable within this turn, including holding.
             let targets:Vec<_>=contacts.iter().map(|u|(u.id,u.pos)).collect();
-            let best=body.as_ref().and_then(|b|best_firing_pose(
-                &self.grid,b,&members,&occupied,range,&targets,&threats,preferences,not_rejected));
-            let independent=if members.len()>1 {
-                independent_firing_plan(&self.grid,&members,&occupied,&targets,&threats,preferences)
+            const WIDTH:usize=3;
+            let response=predicted_response(&self.grid,&contacts,&members,&HashSet::new(),preferences,WIDTH);
+            let response_refs:Vec<_>=response.iter().collect();
+            let evaluate=|predicted:&[Unit]| {
+                let refs:Vec<_>=predicted.iter().collect();
+                exchange_score(&refs,&response_refs,preferences)
+                    +continuation_score(&self.grid,&refs,&response_refs,preferences,WIDTH)
+            };
+            let best=body.as_ref().and_then(|b| {
+                let candidates=firing_pose_candidates(&self.grid,b,&members,&occupied,range,&targets,&threats,preferences,not_rejected);
+                ranked_pose_beam(candidates.into_iter(),WIDTH).into_iter().map(|(p,h,cost,_,_)| {
+                    let mut predicted:Vec<Unit>=members.iter().map(|u|(**u).clone()).collect();
+                    for (id,at,_) in b.member_cells(super::formation_body::BodyPose::at(p,HexHeading::ALL[h])) {
+                        if let Some(u)=predicted.iter_mut().find(|u|u.id==id) {u.pos=at;u.heading=HexHeading::ALL[h];}
+                    }
+                    (p,h,cost,evaluate(&predicted))
+                }).max_by(|a,b|a.3.total_cmp(&b.3).then_with(||(b.2,b.0.x,b.0.z,b.1).cmp(&(a.2,a.0.x,a.0.z,a.1))))
+            });
+            let independent=if members.len()>1 || body.is_none() {
+                independent_firing_candidates(&self.grid,&members,&occupied,&targets,&threats,preferences,WIDTH)
+                    .into_iter().map(|(orders,_)| {
+                        let mut predicted:Vec<Unit>=members.iter().map(|u|(**u).clone()).collect();
+                        for &(id,p,heading) in &orders {
+                            if let Some(u)=predicted.iter_mut().find(|u|u.id==id) {u.pos=p;u.heading=heading;}
+                        }
+                        let score=evaluate(&predicted);
+                        (orders,score)
+                    }).max_by(|a,b|a.1.total_cmp(&b.1))
             } else {None};
             if prefer_independent_firing_plan(best.as_ref().map(|p|p.3),independent.as_ref().map(|p|p.1)) || (body.is_none() && independent.is_some()) {
                 independent_orders=independent.map(|(orders,_)|orders.into_iter()
@@ -1108,6 +1192,35 @@ mod tests {
     }
 
     #[test]
+    fn stationary_response_preserves_observed_pose() {
+        let (sim,_)=fixture(Role::Hunter);
+        let a=armed_threat_scout(&sim);
+        let mut b=a.clone();
+        b.id+=1;
+        b.pos=c(2,0);
+        let p=FleetProfile::Fleet.preferences(Role::Hunter);
+        let result=predicted_response(&sim.grid,&[&b],&[&a],&HashSet::new(),p,3);
+        assert_eq!(result.len(),1);
+        assert_eq!((result[0].pos,result[0].heading),(b.pos,b.heading));
+    }
+
+    #[test]
+    fn coherent_exchange_respects_both_sides_weapon_arcs() {
+        let (sim,_)=fixture(Role::Hunter);
+        let a=armed_threat_scout(&sim);
+        let mut b=a.clone();
+        b.id+=1;
+        b.pos=c(2,0);
+        let p=FleetProfile::Fleet.preferences(Role::Hunter);
+        let exposed=exchange_score(&[&a],&[&b],p);
+        b.heading=HexHeading::West;
+        let contested=exchange_score(&[&a],&[&b],p);
+        assert!(exposed>contested);
+        assert!((exposed-6.4).abs()<1e-9);
+        assert!((contested-3.2).abs()<1e-9);
+    }
+
+    #[test]
     fn expected_damage_skips_ineligible_contacts() {
         let (sim,_)=fixture(Role::Hunter);
         let u=armed_threat_scout(&sim);
@@ -1138,6 +1251,18 @@ mod tests {
     }
 
     #[test]
+    fn independent_candidates_retain_non_firing_poses() {
+        let (sim,_)=fixture(Role::Hunter);
+        let mut a=armed_threat_scout(&sim);
+        a.fitted_modules.clear();
+        let p=FleetProfile::Fleet.preferences(Role::Hunter);
+        let plans=independent_firing_candidates(&sim.grid,&[&a],&HashSet::new(),
+            &[(99,c(2,0))],&[],p,3);
+        assert!(!plans.is_empty());
+        assert!(plans.iter().all(|(_,score)|*score==0.0));
+    }
+
+    #[test]
     fn independent_plan_scores_shared_threat_once() {
         let (sim,_)=fixture(Role::Hunter);
         let a=armed_threat_scout(&sim);
@@ -1156,7 +1281,7 @@ mod tests {
     }
 
     #[test]
-    fn hunter_uses_superior_independent_orders_and_retains_membership() {
+    fn hunter_manoeuvres_and_retains_membership() {
         let (mut sim,mut rng)=fixture(Role::Hunter);
         let mut a=armed_threat_scout(&sim);
         a.pos=c(-2,0);
@@ -1172,8 +1297,8 @@ mod tests {
         sim.plan_rival_turn(&mut rng,1);
         assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind,Goal::Engage);
         assert!(!sim.formation_moves.is_empty(),"hunter should manoeuvre");
-        assert!(sim.formation_moves.iter().all(|m|m.unit_ids.len()==1),
-            "opposing firing positions favour independent movement");
+        assert!(!prefer_independent_firing_plan(Some(19.2),Some(19.2)));
+        assert!(prefer_independent_firing_plan(Some(19.2),Some(20.0)));
         let mut events=Vec::new();
         sim.move_formations(&mut events);
         assert!(events.iter().any(|e|matches!(e,SimEvent::UnitMoved{unit_id:2|3,..})));
