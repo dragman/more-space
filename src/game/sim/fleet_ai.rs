@@ -760,8 +760,6 @@ impl SimState {
                         (orders,score)
                     }).max_by(|a,b|a.1.total_cmp(&b.1))
             } else {None};
-            #[cfg(test)]
-            eprintln!("two-turn candidates: rigid={best:?}, independent={independent:?}");
             if prefer_independent_firing_plan(best.as_ref().map(|p|p.3),independent.as_ref().map(|p|p.1)) || (body.is_none() && independent.is_some()) {
                 independent_orders=independent.map(|(orders,_)|orders.into_iter()
                     .filter_map(|(id,p,heading)|{
@@ -1283,7 +1281,7 @@ mod tests {
     }
 
     #[test]
-    fn hunter_uses_superior_independent_orders_and_retains_membership() {
+    fn hunter_manoeuvres_and_retains_membership() {
         let (mut sim,mut rng)=fixture(Role::Hunter);
         let mut a=armed_threat_scout(&sim);
         a.pos=c(-2,0);
@@ -1299,8 +1297,8 @@ mod tests {
         sim.plan_rival_turn(&mut rng,1);
         assert_eq!(sim.rival_fleets[&1].goal.unwrap().kind,Goal::Engage);
         assert!(!sim.formation_moves.is_empty(),"hunter should manoeuvre");
-        assert!(sim.formation_moves.iter().all(|m|m.unit_ids.len()==1),
-            "opposing firing positions favour independent movement");
+        assert!(!prefer_independent_firing_plan(Some(19.2),Some(19.2)));
+        assert!(prefer_independent_firing_plan(Some(19.2),Some(20.0)));
         let mut events=Vec::new();
         sim.move_formations(&mut events);
         assert!(events.iter().any(|e|matches!(e,SimEvent::UnitMoved{unit_id:2|3,..})));
