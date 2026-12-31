@@ -99,9 +99,13 @@ fn translated(p: CubeCoord, from: CubeCoord, to: CubeCoord) -> CubeCoord {
         p.z + to.z - from.z,
     )
 }
-fn offensive_damage(u:&Unit,origin:&CubeCoord,heading:HexHeading,target:&CubeCoord)->f64 {
+fn offensive_damage(u:&Unit,origin:&CubeCoord,heading:HexHeading,contacts:&[(u32,CubeCoord)])->f64 {
     equipment::fitted_weapons(u.archetype,u.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
-        .map(|mount|mount.expected_damage(origin,heading,target)).sum()
+        .filter_map(|mount| {
+            let (_,target)=combat_targeting::acquire(contacts.iter().copied(),
+                |pos|mount.target_accuracy(origin,heading,pos),None)?;
+            Some(mount.expected_damage(origin,heading,&target))
+        }).sum()
 }
 
 // Keep each reachable enemy position and heading together for response prediction.
@@ -155,12 +159,12 @@ fn firing_pose_score(outgoing:f64,potential_incoming:f64,preferences:Preferences
 // Evaluate a coherent set of ship poses without changing simulation state.
 fn pose_damage<'a>(
     poses:impl Iterator<Item=(&'a Unit,CubeCoord,HexHeading)>,
-    target:&CubeCoord, threats:&[HashMap<CubeCoord,f64>],
+    contacts:&[(u32,CubeCoord)], threats:&[HashMap<CubeCoord,f64>],
 )->(f64,f64) {
     let mut outgoing=0.0;
     let mut exposure=vec![0.0_f64;threats.len()];
     for (unit,at,heading) in poses {
-        outgoing+=offensive_damage(unit,&at,heading,target);
+        outgoing+=offensive_damage(unit,&at,heading,contacts);
         for (maximum,threat) in exposure.iter_mut().zip(threats) {
             *maximum=maximum.max(threat.get(&at).copied().unwrap_or(0.0));
         }
@@ -171,7 +175,7 @@ fn pose_damage<'a>(
 // Shared evaluator for a rigid body of any size, including a single ship.
 fn firing_pose_candidates(
     grid:&Grid, body:&super::formation_body::FormationBody, members:&[&Unit],
-    blocked:&HashSet<CubeCoord>, range:u32, target:&CubeCoord,
+    blocked:&HashSet<CubeCoord>, range:u32, contacts:&[(u32,CubeCoord)],
     threats:&[HashMap<CubeCoord,f64>], preferences:Preferences,
     not_rejected:impl Fn(CubeCoord)->bool,
 )->Vec<PoseCandidate> {
@@ -183,7 +187,7 @@ fn firing_pose_candidates(
             let cells=body.member_cells(super::formation_body::BodyPose::at(p,heading));
             let (damage,risk)=pose_damage(
                 cells.iter().filter_map(|(id,at,_)|members.iter().find(|u|u.id==*id)
-                    .map(|u|(*u,*at,heading))),target,threats);
+                    .map(|u|(*u,*at,heading))),contacts,threats);
             Some((p,h,cost,firing_pose_score(damage,risk,preferences),damage))
         }).collect()
 }
@@ -207,11 +211,11 @@ fn ranked_pose_beam(candidates:impl Iterator<Item=PoseCandidate>,width:usize)->V
 
 fn best_firing_pose(
     grid:&Grid, body:&super::formation_body::FormationBody, members:&[&Unit],
-    blocked:&HashSet<CubeCoord>, range:u32, target:&CubeCoord,
+    blocked:&HashSet<CubeCoord>, range:u32, contacts:&[(u32,CubeCoord)],
     threats:&[HashMap<CubeCoord,f64>], preferences:Preferences,
     not_rejected:impl Fn(CubeCoord)->bool,
 )->Option<(CubeCoord,usize,u32,f64)> {
-    let candidates=firing_pose_candidates(grid,body,members,blocked,range,target,threats,preferences,not_rejected);
+    let candidates=firing_pose_candidates(grid,body,members,blocked,range,contacts,threats,preferences,not_rejected);
     ranked_pose_beam(candidates.into_iter().filter(|(_,_,_,_,damage)|*damage>0.0),1)
         .into_iter().next().map(|(p,h,cost,score,_)|(p,h,cost,score))
 }
@@ -219,7 +223,7 @@ fn best_firing_pose(
 // Greedy independent plan. Reserve other ships' current footprints and
 // earlier destinations; do not assume simultaneous paths are conflict-free.
 fn independent_firing_plan(
-    grid:&Grid,members:&[&Unit],blocked:&HashSet<CubeCoord>,target:&CubeCoord,
+    grid:&Grid,members:&[&Unit],blocked:&HashSet<CubeCoord>,contacts:&[(u32,CubeCoord)],
     threats:&[HashMap<CubeCoord,f64>],preferences:Preferences,
 )->Option<(Vec<(u32,CubeCoord,HexHeading)>,f64)> {
     let mut reserved=blocked.clone();
@@ -249,7 +253,7 @@ fn independent_firing_plan(
         }
         orders.push((u.id,p,heading));
     }
-    let (outgoing,risk)=pose_damage(poses.into_iter(),target,threats);
+    let (outgoing,risk)=pose_damage(poses.into_iter(),contacts,threats);
     (outgoing>0.0).then_some((orders,firing_pose_score(outgoing,risk,preferences)))
 }
 
@@ -585,9 +589,8 @@ impl SimState {
                     .then_with(||separation(*b).cmp(&separation(*a)))
                     .then_with(||(ca,a.x,a.z,ha).cmp(&(cb,b.x,b.z,hb))));
             let defensive=if best.as_ref().is_some_and(|p|p.3>0.0) && own_power>0.0 {
-                contacts.iter().filter_map(|enemy|best_firing_pose(
-                    &self.grid,b,&members,&occupied,range,&enemy.pos,&threats,preferences,not_rejected))
-                    .max_by(|a,b|a.3.total_cmp(&b.3))
+                let targets:Vec<_>=contacts.iter().map(|u|(u.id,u.pos)).collect();
+                best_firing_pose(&self.grid,b,&members,&occupied,range,&targets,&threats,preferences,not_rejected)
             } else {None};
             if let Some((p,h,cost,_))=defensive {
                 if cost>0 {arrival_heading=Some(HexHeading::ALL[h]);}
@@ -644,10 +647,11 @@ impl SimState {
             let no_blockers=HashSet::new();
             let threats:Vec<_>=contacts.iter().map(|enemy|threat_envelope(&self.grid,enemy,&no_blockers)).collect();
             // Score every canonical pose reachable within this turn, including holding.
+            let targets:Vec<_>=contacts.iter().map(|u|(u.id,u.pos)).collect();
             let best=body.as_ref().and_then(|b|best_firing_pose(
-                &self.grid,b,&members,&occupied,range,&enemy.pos,&threats,preferences,not_rejected));
+                &self.grid,b,&members,&occupied,range,&targets,&threats,preferences,not_rejected));
             let independent=if members.len()>1 {
-                independent_firing_plan(&self.grid,&members,&occupied,&enemy.pos,&threats,preferences)
+                independent_firing_plan(&self.grid,&members,&occupied,&targets,&threats,preferences)
             } else {None};
             if prefer_independent_firing_plan(best.as_ref().map(|p|p.3),independent.as_ref().map(|p|p.1)) || (body.is_none() && independent.is_some()) {
                 independent_orders=independent.map(|(orders,_)|orders.into_iter()
@@ -1073,11 +1077,23 @@ mod tests {
         let blocked=HashSet::new();
         let p=FleetProfile::Fleet.preferences(Role::Hunter);
         let body=FormationBody::join(&sim.grid,&[&u],&blocked).unwrap();
-        let hold=best_firing_pose(&sim.grid,&body,&[&u],&blocked,2,&c(1,0),&[],p,|_|true).unwrap();
+        let hold=best_firing_pose(&sim.grid,&body,&[&u],&blocked,2,&[(99,c(1,0))],&[],p,|_|true).unwrap();
         assert_eq!(hold.2,0);
-        let manoeuvre=best_firing_pose(&sim.grid,&body,&[&u],&blocked,2,&c(-2,0),&[],p,|_|true).unwrap();
+        let manoeuvre=best_firing_pose(&sim.grid,&body,&[&u],&blocked,2,&[(99,c(-2,0))],&[],p,|_|true).unwrap();
         assert!(manoeuvre.2>0);
         assert!(manoeuvre.3>0.0);
+    }
+
+    #[test]
+    fn expected_damage_skips_ineligible_contacts() {
+        let (sim,_)=fixture(Role::Hunter);
+        let u=armed_threat_scout(&sim);
+        let front=c(1,0);
+        let rear=c(-1,0);
+        let expected=offensive_damage(&u,&u.pos,u.heading,&[(99,front)]);
+        assert!(expected>0.0);
+        assert_eq!(offensive_damage(&u,&u.pos,u.heading,&[(98,rear),(99,front)]),expected);
+        assert_eq!(offensive_damage(&u,&u.pos,u.heading,&[(98,rear)]),0.0);
     }
 
     #[test]
@@ -1091,10 +1107,10 @@ mod tests {
         let p=FleetProfile::Fleet.preferences(Role::Hunter);
         let target=c(1,0);
         let (orders,score)=independent_firing_plan(&sim.grid,&[&a,&b],&HashSet::new(),
-            &target,&[threat],p).unwrap();
+            &[(99,target)],&[threat],p).unwrap();
         assert_eq!(orders.len(),2);
-        let outgoing=offensive_damage(&a,&a.pos,a.heading,&target)
-            +offensive_damage(&b,&b.pos,b.heading,&target);
+        let outgoing=offensive_damage(&a,&a.pos,a.heading,&[(99,target)])
+            +offensive_damage(&b,&b.pos,b.heading,&[(99,target)]);
         assert!((score-firing_pose_score(outgoing,2.0,p)).abs()<1e-9);
     }
 
