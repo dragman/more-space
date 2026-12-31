@@ -368,6 +368,7 @@ impl SimState {
         team: TeamId,
     ) -> (TeamTurnIntent, HashMap<u32, IntentMeta>) {
         let mut brain = self.rival_fleets[&team].clone();
+        if self.combat_only {brain.role=Role::Hunter;}
         let preferences = brain.profile.preferences(brain.role);
         let members: Vec<_> = self
             .units
@@ -499,17 +500,17 @@ impl SimState {
         } else {
             loaded || self.turn >= preferences.search_turns
         };
-        let extracting = brain.goal.is_some_and(|g| g.kind == Goal::Extract)
+        let extracting = !self.combat_only && (brain.goal.is_some_and(|g| g.kind == Goal::Extract)
             || objective_complete
-            || health < preferences.extract_health;
+            || health < preferences.extract_health);
         // A cash-strapped captain takes greater risks, but never attacks a
         // visibly superior force purely because of economic pressure.
-        let can_hunt = (brain.role == Role::Hunter || brain.pressure >= 0.75)
+        let can_hunt = (self.combat_only && !contacts.is_empty() && own_power > 0.0) || ((brain.role == Role::Hunter || brain.pressure >= 0.75)
             && !extracting
             && health >= 0.8 - brain.pressure * 0.1
             && !contacts.is_empty()
             && own_power > 0.0
-            && own_power >= enemy_power * (preferences.hunt_ratio - brain.pressure * 0.40);
+            && own_power >= enemy_power * (preferences.hunt_ratio - brain.pressure * 0.40));
         // Once committed to extraction, make progress towards a viable exit.
         // Repeatedly fleeing merely potential weapon range can otherwise cancel
         // every charging attempt, even when neither fleet is firing.
@@ -697,7 +698,7 @@ impl SimState {
             let visible_loot: Vec<_> = self
                 .loot
                 .iter()
-                .filter(|l| !l.claimed && visible(l.pos) && not_rejected(l.pos))
+                .filter(|l| !self.combat_only && !l.claimed && visible(l.pos) && not_rejected(l.pos))
                 .collect();
             let candidates: Vec<_> = visible_loot
                 .into_iter()

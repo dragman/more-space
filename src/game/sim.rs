@@ -354,6 +354,7 @@ struct TeamState {
 pub struct SimState {
     config: SimConfig,
     module_salvage: bool,
+    pub(super) combat_only: bool,
     god_mode: bool,
     grid: Grid,
     rival_fleets: std::collections::BTreeMap<TeamId, fleet_ai::FleetBrain>,
@@ -436,6 +437,7 @@ impl SimState {
         let mut state = Self {
             config,
             module_salvage,
+            combat_only: false,
             god_mode: false,
             grid,
             rival_fleets: Default::default(),
