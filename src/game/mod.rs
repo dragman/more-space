@@ -70,7 +70,8 @@ impl Game {
             }).collect();
         let borrowed = rosters.iter().map(|(&id, ships)| (id, ships.as_slice())).collect();
         let environment = environment::DeploymentEnvironment::for_encounter(seed, seed);
-        let sim = SimState::new_formed(&mut rng, config, &borrowed, None, false, environment, seed, &Default::default());
+        let mut sim = SimState::new_formed(&mut rng, config, &borrowed, None, false, environment, seed, &Default::default());
+        sim.combat_only = true;
         (Self { rng, sim }, rosters.remove(&0).expect("player roster"))
     }
 
