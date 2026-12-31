@@ -339,6 +339,16 @@ fn predicted_response(grid:&Grid,enemy:&[&Unit],own:&[&Unit],
     best
 }
 
+// Evaluate a second simultaneous exchange from the first predicted positions.
+fn continuation_score(grid:&Grid,own:&[&Unit],enemy:&[&Unit],preferences:Preferences,width:usize)->f64 {
+    let blocked=HashSet::new();
+    let response=predicted_response(grid,enemy,own,&blocked,preferences,width);
+    let response_refs:Vec<_>=response.iter().collect();
+    let next=predicted_response(grid,own,enemy,&blocked,preferences,width);
+    let next_refs:Vec<_>=next.iter().collect();
+    exchange_score(&next_refs,&response_refs,preferences)
+}
+
 fn strength(u: &Unit) -> f64 {
     let damage: f64 = equipment::fitted_weapons(u.archetype,u.fitted_modules.iter().map(|(key,module)|(key.as_str(),module.kind)))
         .map(|mount| f64::from(mount.damage) * f64::from(mount.statistics.shots_per_turn) * mount.statistics.optimal_accuracy).sum();
@@ -721,10 +731,34 @@ impl SimState {
             let threats:Vec<_>=contacts.iter().map(|enemy|threat_envelope(&self.grid,enemy,&no_blockers)).collect();
             // Score every canonical pose reachable within this turn, including holding.
             let targets:Vec<_>=contacts.iter().map(|u|(u.id,u.pos)).collect();
-            let best=body.as_ref().and_then(|b|best_firing_pose(
-                &self.grid,b,&members,&occupied,range,&targets,&threats,preferences,not_rejected));
-            let independent=if members.len()>1 {
-                independent_firing_plan(&self.grid,&members,&occupied,&targets,&threats,preferences)
+            const WIDTH:usize=3;
+            let response=predicted_response(&self.grid,&contacts,&members,&HashSet::new(),preferences,WIDTH);
+            let response_refs:Vec<_>=response.iter().collect();
+            let evaluate=|predicted:&[Unit]| {
+                let refs:Vec<_>=predicted.iter().collect();
+                exchange_score(&refs,&response_refs,preferences)
+                    +continuation_score(&self.grid,&refs,&response_refs,preferences,WIDTH)
+            };
+            let best=body.as_ref().and_then(|b| {
+                let candidates=firing_pose_candidates(&self.grid,b,&members,&occupied,range,&targets,&threats,preferences,not_rejected);
+                ranked_pose_beam(candidates.into_iter(),WIDTH).into_iter().map(|(p,h,cost,_,_)| {
+                    let mut predicted:Vec<Unit>=members.iter().map(|u|(**u).clone()).collect();
+                    for (id,at,_) in b.member_cells(super::formation_body::BodyPose::at(p,HexHeading::ALL[h])) {
+                        if let Some(u)=predicted.iter_mut().find(|u|u.id==id) {u.pos=at;u.heading=HexHeading::ALL[h];}
+                    }
+                    (p,h,cost,evaluate(&predicted))
+                }).max_by(|a,b|a.3.total_cmp(&b.3).then_with(||(b.2,b.0.x,b.0.z,b.1).cmp(&(a.2,a.0.x,a.0.z,a.1))))
+            });
+            let independent=if members.len()>1 || body.is_none() {
+                independent_firing_candidates(&self.grid,&members,&occupied,&targets,&threats,preferences,WIDTH)
+                    .into_iter().map(|(orders,_)| {
+                        let mut predicted:Vec<Unit>=members.iter().map(|u|(**u).clone()).collect();
+                        for &(id,p,heading) in &orders {
+                            if let Some(u)=predicted.iter_mut().find(|u|u.id==id) {u.pos=p;u.heading=heading;}
+                        }
+                        let score=evaluate(&predicted);
+                        (orders,score)
+                    }).max_by(|a,b|a.1.total_cmp(&b.1))
             } else {None};
             if prefer_independent_firing_plan(best.as_ref().map(|p|p.3),independent.as_ref().map(|p|p.1)) || (body.is_none() && independent.is_some()) {
                 independent_orders=independent.map(|(orders,_)|orders.into_iter()
