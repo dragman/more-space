@@ -104,6 +104,20 @@ jobs:
       - name: Summarise selected batch
         if: github.event_name != 'pull_request'
         run: python3 scripts/summarise_playtests.py playtest-artifacts target/release/playtest
+      - name: Deathmatch diagnostic baseline
+        run: |
+          target/release/playtest deathmatch --seed-start "$SEED_START" --runs "$RUNS" --max-turns 100 > playtest-artifacts/deathmatch.jsonl
+          python3 - <<'PY'
+          import json
+          from collections import Counter
+          with open('playtest-artifacts/deathmatch.jsonl') as f:
+              for line in f:
+                  row = json.loads(line)
+                  log = row['log']
+                  events = Counter(e['type'] for e in log['events'])
+                  units = [(u['id'], u['team_id'], u['pos']['q'], u['pos']['r'], u['heading'], u['hp']) for u in log['units']]
+                  print(row['seed'], log['turn'], dict(events), units)
+          PY
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
