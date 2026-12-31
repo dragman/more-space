@@ -220,41 +220,64 @@ fn best_firing_pose(
         .into_iter().next().map(|(p,h,cost,score,_)|(p,h,cost,score))
 }
 
-// Greedy independent plan. Reserve other ships' current footprints and
-// earlier destinations; do not assume simultaneous paths are conflict-free.
-fn independent_firing_plan(
+// Reserve other ships' current footprints and earlier destinations.
+fn independent_firing_candidates(
     grid:&Grid,members:&[&Unit],blocked:&HashSet<CubeCoord>,contacts:&[(u32,CubeCoord)],
-    threats:&[HashMap<CubeCoord,f64>],preferences:Preferences,
-)->Option<(Vec<(u32,CubeCoord,HexHeading)>,f64)> {
+    threats:&[HashMap<CubeCoord,f64>],preferences:Preferences,width:usize,
+)->Vec<(Vec<(u32,CubeCoord,HexHeading)>,f64)> {
+    if width==0 {return Vec::new();}
     let mut reserved=blocked.clone();
     let mut bodies=Vec::new();
     for &u in members {
-        let body=super::formation_body::FormationBody::join(grid,&[u],blocked).ok()?;
+        let Ok(body)=super::formation_body::FormationBody::join(grid,&[u],blocked) else {return Vec::new();};
         for (_,_,footprint) in body.member_cells(body.pose()) {reserved.extend(footprint);}
         bodies.push((u,body));
     }
     bodies.sort_by_key(|(u,_)|u.id);
-    let mut orders=Vec::new();
-    let mut poses=Vec::new();
+    let mut beam=vec![(reserved,Vec::new(),Vec::new(),0.0_f64,0.0_f64)];
     for (u,body) in &bodies {
-        for (_,_,footprint) in body.member_cells(body.pose()) {
-            for cell in footprint {if !blocked.contains(&cell){reserved.remove(&cell);}}
+        let mut next=Vec::new();
+        for (mut reserved,orders,poses,_,_) in beam {
+            for (_,_,footprint) in body.member_cells(body.pose()) {
+                for cell in footprint {if !blocked.contains(&cell){reserved.remove(&cell);}}
+            }
+            let candidates=firing_pose_candidates(grid,body,&[*u],&reserved,u.stats.movement_range,
+                contacts,threats,preferences,|_|true);
+            let mut ranked=ranked_pose_beam(candidates.into_iter().filter(|c|c.4>0.0),width);
+            if ranked.is_empty() {
+                ranked.push((body.pose().anchor(),HexHeading::ALL.iter().position(|h|*h==u.heading).unwrap(),0,0.0,0.0));
+            }
+            for (p,h,_,_,_) in ranked {
+                let heading=HexHeading::ALL[h];
+                let mut occupied=reserved.clone();
+                let mut predicted=poses.clone();
+                let cells=body.member_cells(super::formation_body::BodyPose::at(p,heading));
+                if cells.iter().any(|(_,_,footprint)|footprint.iter().any(|cell|occupied.contains(cell))) {continue;}
+                for (_,at,footprint) in cells {
+                    occupied.extend(footprint);
+                    predicted.push((*u,at,heading));
+                }
+                let mut assigned=orders.clone();
+                assigned.push((u.id,p,heading));
+                let (outgoing,risk)=pose_damage(predicted.iter().copied(),contacts,threats);
+                let score=firing_pose_score(outgoing,risk,preferences);
+                let index=next.partition_point(|entry:&(_,_,_,f64,f64)|entry.3>=score);
+                if index<width {
+                    next.insert(index,(occupied,assigned,predicted,score,outgoing));
+                    if next.len()>width {next.pop();}
+                }
+            }
         }
-        let best=best_firing_pose(grid,body,&[*u],&reserved,u.stats.movement_range,
-            contacts,threats,preferences,|_|true);
-        let (p,heading)=match best {
-            Some((p,h,_,_))=>(p,HexHeading::ALL[h]),
-            None=>(body.pose().anchor(),u.heading),
-        };
-        for (_,at,footprint) in body.member_cells(super::formation_body::BodyPose::at(p,heading)) {
-            if footprint.iter().any(|cell|reserved.contains(cell)){return None;}
-            reserved.extend(footprint);
-            poses.push((*u,at,heading));
-        }
-        orders.push((u.id,p,heading));
+        beam=next;
     }
-    let (outgoing,risk)=pose_damage(poses.into_iter(),contacts,threats);
-    (outgoing>0.0).then_some((orders,firing_pose_score(outgoing,risk,preferences)))
+    beam.into_iter().filter(|entry|entry.4>0.0).map(|(_,orders,_,score,_)|(orders,score)).collect()
+}
+
+fn independent_firing_plan(
+    grid:&Grid,members:&[&Unit],blocked:&HashSet<CubeCoord>,contacts:&[(u32,CubeCoord)],
+    threats:&[HashMap<CubeCoord,f64>],preferences:Preferences,
+)->Option<(Vec<(u32,CubeCoord,HexHeading)>,f64)> {
+    independent_firing_candidates(grid,members,blocked,contacts,threats,preferences,1).into_iter().next()
 }
 
 // Prefer cohesion on ties. A missing firing plan is not a viable alternative.
@@ -1094,6 +1117,24 @@ mod tests {
         assert!(expected>0.0);
         assert_eq!(offensive_damage(&u,&u.pos,u.heading,&[(98,rear),(99,front)]),expected);
         assert_eq!(offensive_damage(&u,&u.pos,u.heading,&[(98,rear)]),0.0);
+    }
+
+    #[test]
+    fn independent_candidates_are_bounded_and_deterministic() {
+        let (sim,_)=fixture(Role::Hunter);
+        let mut a=armed_threat_scout(&sim);
+        a.stats.movement_range=2;
+        let mut b=a.clone();
+        b.id+=1;
+        b.pos=c(0,1);
+        let p=FleetProfile::Fleet.preferences(Role::Hunter);
+        let targets=[(99,c(2,0))];
+        let blocked=HashSet::new();
+        let plans=independent_firing_candidates(&sim.grid,&[&a,&b],&blocked,&targets,&[],p,3);
+        assert!(plans.len()>1 && plans.len()<=3);
+        assert!(plans.iter().all(|(orders,_)|orders.len()==2));
+        assert_eq!(plans,independent_firing_candidates(&sim.grid,&[&b,&a],&blocked,&targets,&[],p,3));
+        assert!(independent_firing_candidates(&sim.grid,&[&a,&b],&blocked,&targets,&[],p,0).is_empty());
     }
 
     #[test]
