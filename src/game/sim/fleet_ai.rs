@@ -163,12 +163,12 @@ fn pose_damage<'a>(
 }
 
 // Shared evaluator for a rigid body of any size, including a single ship.
-fn best_firing_pose(
+fn firing_pose_candidates(
     grid:&Grid, body:&super::formation_body::FormationBody, members:&[&Unit],
     blocked:&HashSet<CubeCoord>, range:u32, target:&CubeCoord,
     threats:&[HashMap<CubeCoord,f64>], preferences:Preferences,
     not_rejected:impl Fn(CubeCoord)->bool,
-)->Option<(CubeCoord,usize,u32,f64)> {
+)->Vec<(CubeCoord,usize,u32,f64,f64)> {
     let anchor=body.pose().anchor();
     body.reachable_poses(grid,blocked,movement_steps(range) as u32)
         .into_iter().filter_map(|((p,h),cost)|{
@@ -178,8 +178,20 @@ fn best_firing_pose(
             let (damage,risk)=pose_damage(
                 cells.iter().filter_map(|(id,at,_)|members.iter().find(|u|u.id==*id)
                     .map(|u|(*u,*at,heading))),target,threats);
-            (damage>0.0).then_some((p,h,cost,firing_pose_score(damage,risk,preferences)))
-        }).max_by(|(a,ha,ca,da),(b,hb,cb,db)|da.total_cmp(db)
+            Some((p,h,cost,firing_pose_score(damage,risk,preferences),damage))
+        }).collect()
+}
+
+fn best_firing_pose(
+    grid:&Grid, body:&super::formation_body::FormationBody, members:&[&Unit],
+    blocked:&HashSet<CubeCoord>, range:u32, target:&CubeCoord,
+    threats:&[HashMap<CubeCoord,f64>], preferences:Preferences,
+    not_rejected:impl Fn(CubeCoord)->bool,
+)->Option<(CubeCoord,usize,u32,f64)> {
+    firing_pose_candidates(grid,body,members,blocked,range,target,threats,preferences,not_rejected)
+        .into_iter().filter(|(_,_,_,_,damage)|*damage>0.0)
+        .map(|(p,h,cost,score,_)|(p,h,cost,score))
+        .max_by(|(a,ha,ca,da),(b,hb,cb,db)|da.total_cmp(db)
             .then_with(||(cb,b.x,b.z,hb).cmp(&(ca,a.x,a.z,ha))))
 }
 
