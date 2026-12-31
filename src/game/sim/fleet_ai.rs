@@ -153,6 +153,18 @@ fn firing_pose_score(outgoing:f64,potential_incoming:f64,preferences:Preferences
 }
 
 // Evaluate a coherent set of ship poses without changing simulation state.
+// A predicted fleet pose is independent of how its movement orders were generated.
+type FleetPose<'a> = Vec<(&'a Unit,CubeCoord,HexHeading)>;
+
+fn rigid_fleet_pose<'a>(
+    body:&super::formation_body::FormationBody,members:&[&'a Unit],
+    pose:super::formation_body::BodyPose,
+)->FleetPose<'a> {
+    body.member_cells(pose).into_iter().filter_map(|(id,at,_)|
+        members.iter().find(|u|u.id==id).map(|u|(*u,at,pose.heading))
+    ).collect()
+}
+
 fn pose_damage<'a>(
     poses:impl Iterator<Item=(&'a Unit,CubeCoord,HexHeading)>,
     target:&CubeCoord, threats:&[HashMap<CubeCoord,f64>],
@@ -180,10 +192,8 @@ fn firing_pose_candidates(
         .into_iter().filter_map(|((p,h),cost)|{
             if cost>0 && (p==anchor || !grid.orderable(&p) || !not_rejected(p)) {return None;}
             let heading=HexHeading::ALL[h];
-            let cells=body.member_cells(super::formation_body::BodyPose::at(p,heading));
-            let (damage,risk)=pose_damage(
-                cells.iter().filter_map(|(id,at,_)|members.iter().find(|u|u.id==*id)
-                    .map(|u|(*u,*at,heading))),target,threats);
+            let poses=rigid_fleet_pose(body,members,super::formation_body::BodyPose::at(p,heading));
+            let (damage,risk)=pose_damage(poses.into_iter(),target,threats);
             Some((p,h,cost,firing_pose_score(damage,risk,preferences),damage))
         }).collect()
 }
@@ -231,7 +241,7 @@ fn independent_firing_plan(
     }
     bodies.sort_by_key(|(u,_)|u.id);
     let mut orders=Vec::new();
-    let mut poses=Vec::new();
+    let mut poses=FleetPose::new();
     for (u,body) in &bodies {
         for (_,_,footprint) in body.member_cells(body.pose()) {
             for cell in footprint {if !blocked.contains(&cell){reserved.remove(&cell);}}
