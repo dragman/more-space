@@ -497,10 +497,7 @@ function createBodyGhost(pose:{pivot:{q:number;r:number};heading:HexHeading},mem
   if(!root)continue;
   root.position.copyFrom(world(hullCentre({q:pose.pivot.q+member.cell.q,r:pose.pivot.r+member.cell.r},unit.hull_dimensions.length,headingYaw(pose.heading)),.35));
   root.rotation.set(0,headingYaw(pose.heading),0);
-  for(const mesh of root.getChildMeshes(false)){
-   if(mesh.metadata?.idleMuzzleEmission){mesh.dispose(false,false);continue;}
-   mesh.isPickable=false;mesh.material=material;mesh.applyFog=false;
-  }
+  for(const mesh of root.getChildMeshes(false)){mesh.isPickable=false;mesh.material=material;mesh.applyFog=false;}
   roots.push(root);
  }
  return {roots,material,pose,members};
@@ -1879,7 +1876,7 @@ engine.runRenderLoop(()=>{
   }
  }
  else pulseLaserEffects.frame([]);
- combatLighting.frame(lightingFrames,cam.position,units.values());
+ combatLighting.frame(lightingFrames,cam.position);
  if(options.instrumentation)canvas.dataset.testLightingActive=String(combatLighting.activeCount);
  if((!playback||playback.reconciled)&&combatEffects.hasAfterglow&&!reducedMotion){
   const rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),viewport=cam.viewport.toGlobal(rw,rh),transform=scene.getTransformMatrix();

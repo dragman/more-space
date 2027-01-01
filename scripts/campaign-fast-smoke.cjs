@@ -155,9 +155,8 @@ async function waitTurn(page,turn) {
    });
    assert.equal(await canvas.getAttribute("data-lighting-mode"),clusteredCapable?"clustered":"legacy");
    assert.equal(await canvas.getAttribute("data-lighting-budget"),clusteredCapable?"16":"2");
-   const active=Number(await canvas.getAttribute("data-test-lighting-active"));
-   assert.ok(active>0&&active<=(clusteredCapable?16:2),"fitted weapon muzzles use the light pool");
-   console.log("Tactical lighting:",{clusteredCapable,active});
+   assert.equal(await canvas.getAttribute("data-test-lighting-active"),"0","weapon lights remain off outside combat");
+   console.log("Tactical lighting:",{clusteredCapable,active:0});
    const models=JSON.parse(await canvas.getAttribute("data-test-models"));
    assert.equal(models["1"],"scout");
    assert.equal(models["2"],"dreadnaught");
