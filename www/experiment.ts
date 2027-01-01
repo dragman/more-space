@@ -13,7 +13,6 @@ import { Axis } from "@babylonjs/core/Maths/math.axis";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
-import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { GlowLayer } from "@babylonjs/core/Layers/glowLayer";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -124,7 +123,8 @@ const maxZoom=campaign?Math.max(120,manoeuvreRadius*9):120;
 cam.lowerRadiusLimit=7;cam.upperRadiusLimit=maxZoom;cam.lowerBetaLimit=.65;cam.upperBetaLimit=Math.PI/2.05;
 cam.allowUpsideDown=false;cam.panningAxis=new Vector3(1,0,1);cam.panningSensibility=850;cam.minZ=.1;cam.maxZ=18000;
 cam.inputs.removeByType("ArcRotateCameraMouseWheelInput");cam.inputs.removeByType("ArcRotateCameraKeyboardMoveInput");cam.attachControl(canvas,true);
-const light=new HemisphericLight("light",Vector3.Up(),scene);light.intensity=.32;light.groundColor=new Color3(.04,.07,.12);
+// Low cool fill preserves hull readability without competing with the stellar key.
+const light=new HemisphericLight("light",Vector3.Up(),scene);light.intensity=.18;light.diffuse=new Color3(.65,.78,1);light.groundColor=new Color3(.04,.07,.12);
 if(!lite){const glow=new GlowLayer("hex-glow",scene,{blurKernelSize:32});glow.intensity=.1;}
 
 setText("expeditionTitle",env.location);
@@ -139,7 +139,6 @@ const salvageMat=material("salvage",new Color3(.85,.63,.25));salvageMat.emissive
 const cargoMaterials=createSalvageMaterials(scene);
 const cargoHullMat=cargoMaterials.hull;
 const cargoFrameMat=cargoMaterials.frame;
-const cargoKey=new DirectionalLight("cargo-key",new Vector3(-1,-2,-1),scene);cargoKey.intensity=1.4;
 const openSalvageMat=material("opened-salvage",new Color3(.24,.95,.85));openSalvageMat.emissiveColor=new Color3(.05,.65,.53);
 const enemyMat=material("hostile",new Color3(.8,.2,.2));enemyMat.emissiveColor=new Color3(.25,.02,.02);
 let selected=0;let selectedIds:number[]=[];let multiSelect=false;const groupOrders=new FormationOrders();let visible=new Set<string>();let orders=new Map<number,string[]>();let units=new Map<number,TransformNode>();
