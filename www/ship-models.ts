@@ -100,6 +100,7 @@ export class ShipModels {
     constructor(private scene:Scene) { this.equipmentAssets = new EquipmentAssets(scene); }
     private addMuzzleEmission(muzzle:TransformNode,pulse:boolean){
         const kind=pulse?"pulse":"railgun";
+        muzzle.metadata={...muzzle.metadata,idleMuzzleKind:kind};
         let material=this.muzzlePaint.get(kind);
         if(!material){
             material=new PBRMaterial("idle-"+kind+"-emission",this.scene);
