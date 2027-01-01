@@ -52,7 +52,7 @@ import { DestructionDebris } from "./destruction-debris";
 import { DestructionEffects } from "./destruction-effects";
 import { RailgunEffects } from "./railgun-effects";
 import { PulseLaserEffects } from "./pulse-laser-effects";
-import { WorldCombatEffects } from "./world-combat-effects";
+import { WorldCombatEffects, type WorldShot } from "./world-combat-effects";
 import { CombatLighting } from "./combat-lighting";
 import { ExpeditionAudio } from "./expedition-audio";
 import { buildCombatPlan, combatPositions, combatTargetState, overlapCombatPlayback, REDUCED_COMBAT_MS, type CombatPlan } from "./combat-playback";
@@ -1812,6 +1812,7 @@ engine.runRenderLoop(()=>{
  propulsion.update([...units].map(([id,root])=>({root,friendly:log.units.find(u=>u.id===id)?.team_id===0,moving:movingIds.has(id)})),engine.getDeltaTime()/1000,!reducedMotion&&!options.skipAnimations,options.instrumentation);
  if(options.instrumentation)canvas.dataset.testPropulsion=JSON.stringify({...propulsion.diagnostic,reducedMotion,skipAnimations:options.skipAnimations});
  worldCombatEffects.update(performance.now());
+ let lightingFrames:WorldShot[]=[];
  scene.render();
  if(options.instrumentation)observePersistentVisuals();
  audio.updateCamera(cam.radius);
@@ -1858,7 +1859,7 @@ engine.runRenderLoop(()=>{
     a:shot.from?muzzlePoint(shot):undefined,b:shot.to?hullPoint(shot.targetId):undefined,hull:destructionHull(shot)
    }));
    pulseLaserEffects.frame(frames);railgunEffects.frame(frames,performance.now());
-   if(!options.skipAnimations)combatLighting.frame(frames,cam.position);else combatLighting.clear();
+   if(!options.skipAnimations)lightingFrames=frames;
    for(const event of worldCombatEffects.destructions(frames,shot=>shot.to?{centre:world(shot.to,.55),dimensions:new Vector3(1,1,1),rotation:Vector3.Zero()}:undefined)){const now=performance.now();destructionEffects.spawn(event,now);destructionDebris.spawn(event,now);}}
    const projectAnchor=(v:{x:number;y:number;z:number})=>projectPoint(new Vector3(v.x,v.y,v.z));
    combatEffects.draw(p.combat,performance.now()-p.start,reducedMotion,cell=>projectPoint(world(cell,.55)),shot=>{
@@ -1868,14 +1869,15 @@ engine.runRenderLoop(()=>{
    }),projectAnchor);
    canvas.dataset.combatRendered="true";
   }catch(error){
-   combatLighting.clear();
+   lightingFrames=[];
    console.error("Combat effects failed",error);
    if(campaign)setTactical("Playback interrupted");
    log=p.resolved;recalc(false);setResolvedTrails(p);finishPlayback(p);
    canvas.dataset.error=String(error);
   }
  }
- else {pulseLaserEffects.frame([]);combatLighting.clear();}
+ else pulseLaserEffects.frame([]);
+ combatLighting.frame(lightingFrames,cam.position,units.values());
  if((!playback||playback.reconciled)&&combatEffects.hasAfterglow&&!reducedMotion){
   const rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),viewport=cam.viewport.toGlobal(rw,rh),transform=scene.getTransformMatrix();
   const projectAfterglow=(v:Vector3)=>{
