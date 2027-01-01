@@ -1,22 +1,30 @@
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
+import { ClusteredLightContainer } from "@babylonjs/core/Lights/Clustered/clusteredLightContainer";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import type { WorldShot } from "./world-combat-effects";
 
-// Leave room for the two global lights in the default four-light material budget.
+// The cluster occupies one material light slot; legacy mode leaves two slots for the global lights.
 export class CombatLighting {
     private lights:PointLight[];
+    private cluster?:ClusteredLightContainer;
+    get mode(){return this.cluster?"clustered":"legacy";}
+    get budget(){return this.lights.length;}
+    get activeCount(){return this.lights.filter(light=>light.isEnabled()).length;}
     private pulse=new Color3(.12,.65,1);
     private railgun=new Color3(.8,.65,1);
-    constructor(scene:Scene,limit:number){
-        this.lights=Array.from({length:limit},(_,i)=>{
-            const light=new PointLight("combat-light-"+i,Vector3.Zero(),scene);
+    constructor(scene:Scene,legacyLimit:number,preferClustered:boolean){
+        const first=new PointLight("combat-light-0",Vector3.Zero(),scene);
+        const clustered=preferClustered&&ClusteredLightContainer.IsLightSupported(first);
+        this.lights=Array.from({length:clustered?16:legacyLimit},(_,i)=>{
+            const light=i===0?first:new PointLight("combat-light-"+i,Vector3.Zero(),scene,clustered);
             light.range=5;
-            light.setEnabled(false);
             return light;
         });
+        if(clustered)this.cluster=new ClusteredLightContainer("combat-light-cluster",this.lights,scene);
+        this.clear();
     }
     frame(frames:readonly WorldShot[],camera:Vector3,ships:Iterable<TransformNode>){
         const candidates=frames.flatMap(f=>{
@@ -63,5 +71,5 @@ export class CombatLighting {
         });
     }
     clear(){for(const light of this.lights)light.setEnabled(false);}
-    dispose(){for(const light of this.lights)light.dispose();}
+    dispose(){if(this.cluster)this.cluster.dispose();else for(const light of this.lights)light.dispose();}
 }

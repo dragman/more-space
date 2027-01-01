@@ -146,9 +146,18 @@ async function waitTurn(page,turn) {
    // standalone replay, environments, and screenshots are the full suite.
    page=await tracedPage({viewport:{width:960,height:720},deviceScaleFactor:1});
    const errors=watchErrors(page);
-   await page.goto(base+"/sim.html?test=1&testFleet=1&lite=1");
-   await page.waitForURL("**/experiment.html?test=1&testFleet=1&lite=1");
+   await page.goto(base+"/sim.html?test=1&testFleet=1");
+   await page.waitForURL("**/experiment.html?test=1&testFleet=1");
    const canvas=await ready(page);
+   const clusteredCapable=await canvas.evaluate(c=>{
+    const gl=c.getContext("webgl2");
+    return !!(gl&&gl.getExtension("EXT_color_buffer_float")&&gl.getExtension("EXT_float_blend")&&gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision);
+   });
+   assert.equal(await canvas.getAttribute("data-lighting-mode"),clusteredCapable?"clustered":"legacy");
+   assert.equal(await canvas.getAttribute("data-lighting-budget"),clusteredCapable?"16":"2");
+   const active=Number(await canvas.getAttribute("data-test-lighting-active"));
+   assert.ok(active>0&&active<=(clusteredCapable?16:2),"fitted weapon muzzles use the light pool");
+   console.log("Tactical lighting:",{clusteredCapable,active});
    const models=JSON.parse(await canvas.getAttribute("data-test-models"));
    assert.equal(models["1"],"scout");
    assert.equal(models["2"],"dreadnaught");
