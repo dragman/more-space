@@ -1,3 +1,5 @@
+// Register scene ray-picking methods when using direct Babylon imports.
+import "@babylonjs/core/Culling/ray";
 import { createTitleFlight } from "./title-flight";
 import { createTitleHologram } from "./title-hologram";
 import { createTitleTunnel } from "./title-tunnel";
