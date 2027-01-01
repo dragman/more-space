@@ -1,3 +1,4 @@
+import {resolveBabylonImports} from "./babylon-module-url.mjs";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
@@ -406,7 +407,7 @@ try {
  // Exercise the production particle system against actual imported component frames.
  const ts=await import("typescript");
  const source=fs.readFileSync(new URL("../www/propulsion-particles.ts",import.meta.url),"utf8");
- const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace('"@babylonjs/core"',JSON.stringify(import.meta.resolve("@babylonjs/core")));
+ const js=resolveBabylonImports(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
  const {PropulsionParticles}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
  const {FreeCamera}=await import("@babylonjs/core");
  const diagnosticEngine=new NullEngine(),diagnosticScene=new Scene(diagnosticEngine);
