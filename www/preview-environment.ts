@@ -81,7 +81,8 @@ export function createPreviewEnvironment(scene: Scene, env: EnvironmentDescripto
     const starColor=new Color3(...env.star.color);
     createSystemStar(scene,{color:starColor,intensity:1.3,size:env.star.radius*2,position:starPosition,name:env.star.name});
     const key=new DirectionalLight("system-key",starPosition.negate().normalize(),scene);
-    key.diffuse=starColor; key.intensity=.85;
+    // The visible star is the single dominant directional light for the tactical scene.
+    key.diffuse=starColor; key.intensity=1.6;
     for(const p of env.bodies){
         const orb={name:p.name,kind:p.kind};
         const style={...bodyStyle(orb,700),radius:p.radius,baseColor:p.baseColor,highlightColor:p.highlightColor,ring:null};
