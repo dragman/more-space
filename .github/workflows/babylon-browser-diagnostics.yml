@@ -1,0 +1,30 @@
+name: Babylon browser diagnostics
+on:
+  push:
+    branches: [upgrade/babylon-9]
+    paths: [.github/workflows/babylon-browser-diagnostics.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read failed browser console
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 53117728063 --repo "$GITHUB_REPOSITORY" --name campaign-browser-53117728063-1 --dir "$RUNNER_TEMP/evidence"
+          python - <<'PY'
+          import pathlib,json
+          for p in pathlib.Path("$RUNNER_TEMP").glob("never"): pass
+          import os
+          for p in pathlib.Path(os.environ["RUNNER_TEMP"],"evidence").rglob("*console*.json"):
+              print(p.name)
+              try:
+                  data=json.loads(p.read_text())
+                  for item in data:
+                      if isinstance(item,dict) and item.get("type") in ("pageerror","error"):
+                          print(json.dumps(item)[:4000])
+              except Exception as e: print(e)
+          PY
