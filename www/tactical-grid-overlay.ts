@@ -187,6 +187,7 @@ export class TacticalGridOverlay {
         if(mesh)this.weapons.push(mesh);
     }
     animatePerception(now:number,reducedMotion:boolean){
+        for(const mesh of this.weapons)(mesh.material as ShaderMaterial).setFloat("scanTime",reducedMotion?0:now*.001);
         const animation=this.ringAnimation;if(!animation)return;
         animation.material.setFloat("scanTime",reducedMotion?0:now*.001);
         if(!animation.active)return;
