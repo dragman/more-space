@@ -42,7 +42,6 @@ function attachPulseMuzzle(mesh:TransformNode,hardpoint:string,mirrored:boolean)
     muzzle.parent=mesh;
     muzzle.position.set(mirrored?-.0136830:.0136831,.0031000,-.3705326);
     muzzle.metadata={weaponMuzzle:hardpoint};
-    return muzzle;
 }
 
 // Add an angular exhaust shroud and twin longitudinal ribs in the authored
@@ -94,27 +93,9 @@ function reinforceEngine(stock:AbstractMesh,hardpoint:string){
 export class ShipModels {
     private assets=new Map<Hull,{asset:AssetContainer,paints:ReturnType<typeof captureComponentPaint>}>();
     private rareEnginePaint=new Map<Material,Material>();
-    private muzzlePaint=new Map<string,PBRMaterial>();
     private disposed=false;
     private equipmentAssets: EquipmentAssets;
     constructor(private scene:Scene) { this.equipmentAssets = new EquipmentAssets(scene); }
-    private addMuzzleEmission(muzzle:TransformNode,pulse:boolean){
-        const kind=pulse?"pulse":"railgun";
-        muzzle.metadata={...muzzle.metadata,idleMuzzleKind:kind};
-        let material=this.muzzlePaint.get(kind);
-        if(!material){
-            material=new PBRMaterial("idle-"+kind+"-emission",this.scene);
-            material.albedoColor=Color3.Black();
-            material.emissiveColor=pulse?new Color3(.12,.48,.8):new Color3(.22,.32,.48);
-            material.disableLighting=true;
-            this.muzzlePaint.set(kind,material);
-        }
-        const core=MeshBuilder.CreateSphere(muzzle.name+"-idle-emission",{diameter:pulse ? .025 : .055,segments:8},this.scene);
-        core.parent=muzzle;
-        core.material=material;
-        core.isPickable=false;
-        core.metadata={idleMuzzleEmission:true};
-    }
     async load(includeCapital=true):Promise<number>{
         await Promise.all(Object.entries(models).filter(([name])=>includeCapital||name!=="capital").map(async ([name,{url,ship}])=>{
             let asset:AssetContainer|undefined;
@@ -230,7 +211,7 @@ export class ShipModels {
                         pulse.setEnabled(true);
                         if(!stock&&scout)applyComponentPaint([pulse],friendly?"Blue":"Red",scout.paints,()=>source.name);
                         pulse.metadata={...pulse.metadata,fittedHardpoint:point.id};
-                        this.addMuzzleEmission(attachPulseMuzzle(pulse,point.id,sourcePoint.stock_component==="equipment-positive-x"),true);
+                        attachPulseMuzzle(pulse,point.id,sourcePoint.stock_component==="equipment-positive-x");
                         continue;
                     }
                     const {root:equipment,mount,functional:muzzle,weapon}=this.equipmentAssets.instantiateWeapon(fitted.kind);
@@ -246,7 +227,7 @@ export class ShipModels {
                         mesh.metadata={...mesh.metadata,fittedHardpoint:point.id};
                         if(weapon.recoilParts.includes(mesh.name))mesh.parent=recoil;
                     }
-                    if(muzzle){muzzle.parent=recoil;this.addMuzzleEmission(muzzle,false);}
+                    if(muzzle)muzzle.parent=recoil;
                 }
             }
         }
@@ -290,7 +271,5 @@ export class ShipModels {
         this.equipmentAssets.dispose();
         for(const paint of this.rareEnginePaint.values())paint.dispose();
         this.rareEnginePaint.clear();
-        for(const paint of this.muzzlePaint.values())paint.dispose();
-        this.muzzlePaint.clear();
     }
 }
