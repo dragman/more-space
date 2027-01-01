@@ -496,7 +496,7 @@ function createBodyGhost(pose:{pivot:{q:number;r:number};heading:HexHeading},mem
   for(const mesh of root.getChildMeshes(false)){mesh.isPickable=false;mesh.material=material;mesh.applyFog=false;}
   roots.push(root);
  }
- return {roots,material};
+ return {roots,material,pose,members};
 }
 const ghostKey=(ids:readonly number[],target:string,heading:HexHeading)=>groupKey(ids)+":"+target+":"+heading;
 const committedGhosts=new Map<string,ReturnType<typeof createBodyGhost>>();
@@ -529,12 +529,16 @@ function updateWeaponEnvelope(members:Unit[]){
  const pose=ghostPoseIndex===undefined?undefined:response?.poses[ghostPoseIndex];
  const geometry=pose&&!pose.uncertain?response?.geometry.find(g=>g.heading===pose.heading):undefined;
  const sectors=members.flatMap(u=>{
-  const member=geometry?.members.find(m=>m.unit_id===u.id);
-  if(pose&&(!geometry||!member))return [];
+  const order=groupOrders.forUnit(u.id);
+  const committed=order?.arrivalHeading?committedGhosts.get(ghostKey(order.unitIds,order.targets[0],order.arrivalHeading)):undefined;
+  const previewMember=geometry?.members.find(m=>m.unit_id===u.id);
+  const committedMember=committed?.members.find(m=>m.unit_id===u.id);
+  const target=pose&&previewMember?pose:committedMember?committed?.pose:undefined;
+  const member=pose&&previewMember?previewMember:committedMember;
   return weaponSectors({
    archetype:u.archetype,modules:Object.entries(u.loadout??{}).flatMap(([socket,kind])=>kind===undefined?[]:[[socket,kind] as [string,string]]),
-   origin:pose&&member?{q:pose.pivot.q+member.cell.q,r:pose.pivot.r+member.cell.r}:u.pos,
-   yaw:headingYaw(pose&&member?pose.heading:u.heading)
+   origin:target&&member?{q:target.pivot.q+member.cell.q,r:target.pivot.r+member.cell.r}:u.pos,
+   yaw:headingYaw(target&&member?target.heading:u.heading)
   });
  });
  tacticalOverlay.showWeaponEnvelope(sectors);
@@ -594,6 +598,7 @@ function updateEdgeIndicator(){
 let plannedRoutes:PlannedRoute[]=[];
 function updateOrders(){
  syncCommittedGhosts();
+ updateWeaponEnvelope(selectedUnits());
  const queued=campaign?groupOrders.segments(friendly(),formations(),byId):orderSegments(orders,friendly(),byId);
  if(campaign){
   // Keep the pre-resolution preview until canonical reconciliation.
