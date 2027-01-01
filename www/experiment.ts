@@ -254,7 +254,9 @@ const tacticalOverlay=new TacticalGridOverlay(scene,world,HEX_SIZE);
 const activityHud=campaign?new ActivityHud(canvas.parentElement!):undefined;
 const combatEffects=new CombatEffects(canvas.parentElement!);
 const worldCombatEffects=new WorldCombatEffects();
-const combatLighting=new CombatLighting(scene,lite?1:2);
+const combatLighting=new CombatLighting(scene,lite?1:2,!lite&&params.get("lighting")!=="legacy");
+canvas.dataset.lightingMode=combatLighting.mode;
+canvas.dataset.lightingBudget=String(combatLighting.budget);
 const pulseLaserEffects=new PulseLaserEffects(scene);
 const railgunEffects=new RailgunEffects(scene,worldCombatEffects);
 const destructionEffects=new DestructionEffects(scene,worldCombatEffects);
@@ -1878,6 +1880,7 @@ engine.runRenderLoop(()=>{
  }
  else pulseLaserEffects.frame([]);
  combatLighting.frame(lightingFrames,cam.position,units.values());
+ if(options.instrumentation)canvas.dataset.testLightingActive=String(combatLighting.activeCount);
  if((!playback||playback.reconciled)&&combatEffects.hasAfterglow&&!reducedMotion){
   const rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),viewport=cam.viewport.toGlobal(rw,rh),transform=scene.getTransformMatrix();
   const projectAfterglow=(v:Vector3)=>{
