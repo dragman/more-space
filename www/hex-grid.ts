@@ -1,3 +1,5 @@
+// Register scene ray-picking methods when using direct Babylon imports.
+import "@babylonjs/core/Culling/ray";
 import { HEX_SIZE, axialToWorld as projectAxial, worldToAxial } from "./spatial";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
