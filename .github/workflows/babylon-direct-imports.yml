@@ -1,0 +1,67 @@
+name: Babylon direct imports
+on:
+  push:
+    branches: [upgrade/babylon-9]
+    paths: [.github/workflows/babylon-direct-imports.yml]
+permissions:
+  contents: write
+jobs:
+  rewrite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - name: Rewrite verified named imports
+        run: |
+          node --input-type=module <<'JS'
+          import ts from 'typescript';
+          import { execFileSync } from 'node:child_process';
+          import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+          import path from 'node:path';
+          const files = execFileSync('git', ['ls-files', '-z']).toString().split('\0').filter(f => /\.(ts|js|mjs|tsx)$/.test(f));
+          const program = ts.createProgram(files, { allowJs: true, noEmit: true, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, skipLibCheck: true });
+          const checker = program.getTypeChecker();
+          let count = 0;
+          for (const file of files) {
+            const source = program.getSourceFile(file);
+            if (!source) continue;
+            const edits = [];
+            for (const stmt of source.statements) {
+              if (!ts.isImportDeclaration(stmt) || stmt.moduleSpecifier.text !== '@babylonjs/core') continue;
+              const bindings = stmt.importClause?.namedBindings;
+              if (!bindings || !ts.isNamedImports(bindings) || stmt.importClause.name) throw Error('Manual review: ' + file);
+              const groups = new Map();
+              for (const el of bindings.elements) {
+                const symbol = checker.getSymbolAtLocation(el.name);
+                const target = symbol && (symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol);
+                const candidates = [...new Set((target?.declarations ?? []).map(d => d.getSourceFile().fileName).map(f => f.replaceAll('\\', '/').split('/node_modules/@babylonjs/core/').pop()).filter(f => f.endsWith('.d.ts')).map(f => f.replace(/\.d\.ts$/, '').replace(/\.pure$/, '')).filter(f => !f.endsWith('.types') && existsSync(path.join('node_modules/@babylonjs/core', f + '.js'))))];
+                if (candidates.length !== 1) throw Error('Ambiguous: ' + file + ' ' + el.getText(source) + ' ' + candidates);
+                const p = candidates[0];
+                if (!groups.has(p)) groups.set(p, []);
+                groups.get(p).push(el.getText(source));
+              }
+              const replacement = [...groups].map(([p, names]) => 'import ' + (stmt.importClause.isTypeOnly ? 'type ' : '') + '{ ' + names.join(', ') + ' } from "@babylonjs/core/' + p + (file.endsWith('.ts') || file.endsWith('.tsx') ? '' : '.js') + '";').join('\n');
+              edits.push([stmt.getStart(source), stmt.end, replacement]);
+            }
+            if (!edits.length) continue;
+            let content = readFileSync(file, 'utf8');
+            for (const [start, end, replacement] of edits.reverse()) content = content.slice(0, start) + replacement + content.slice(end);
+            writeFileSync(file, content);
+            console.log(file);
+            count++;
+          }
+          if (!count) throw Error('No imports rewritten');
+          console.log('Rewritten files: ' + count);
+          JS
+      - name: Commit import changes
+        run: |
+          git diff --stat
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -u
+          git commit -m 'Use direct Babylon module imports'
+          git push origin HEAD:upgrade/babylon-9
