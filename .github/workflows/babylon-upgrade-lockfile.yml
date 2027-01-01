@@ -1,0 +1,25 @@
+name: Remove Babylon Inspector
+on:
+  push:
+    branches: [upgrade/babylon-9]
+    paths: [.github/workflows/babylon-upgrade-lockfile.yml]
+permissions:
+  contents: write
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Check Inspector references
+        run: git grep -n -i -E 'inspector|debugLayer' -- '*.ts' '*.js' '*.mjs' '*.html' || true
+      - run: npm uninstall --package-lock-only --ignore-scripts @babylonjs/inspector
+      - name: Commit generated dependency files
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package.json package-lock.json
+          git commit -m 'Remove Babylon Inspector dependency'
+          git push origin HEAD:upgrade/babylon-9
