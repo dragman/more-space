@@ -1,0 +1,23 @@
+name: Babylon upgrade lockfile
+on:
+  push:
+    branches: [upgrade/babylon-9]
+    paths: [.github/workflows/babylon-upgrade-lockfile.yml]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm install --package-lock-only --ignore-scripts --save-exact @babylonjs/core@9.40.0 @babylonjs/inspector@9.40.0 @babylonjs/materials@9.40.0 @babylonjs/loaders@9.40.0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: babylon-upgrade-lockfile
+          path: |
+            package.json
+            package-lock.json
+          if-no-files-found: error
