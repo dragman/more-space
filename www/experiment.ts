@@ -53,6 +53,7 @@ import { DestructionEffects } from "./destruction-effects";
 import { RailgunEffects } from "./railgun-effects";
 import { PulseLaserEffects } from "./pulse-laser-effects";
 import { WorldCombatEffects } from "./world-combat-effects";
+import { CombatLighting } from "./combat-lighting";
 import { ExpeditionAudio } from "./expedition-audio";
 import { buildCombatPlan, combatPositions, combatTargetState, overlapCombatPlayback, REDUCED_COMBAT_MS, type CombatPlan } from "./combat-playback";
 import type { SimEvent } from "./bindings/SimEvent";
@@ -253,6 +254,7 @@ const tacticalOverlay=new TacticalGridOverlay(scene,world,HEX_SIZE);
 const activityHud=campaign?new ActivityHud(canvas.parentElement!):undefined;
 const combatEffects=new CombatEffects(canvas.parentElement!);
 const worldCombatEffects=new WorldCombatEffects();
+const combatLighting=new CombatLighting(scene,lite?1:2);
 const pulseLaserEffects=new PulseLaserEffects(scene);
 const railgunEffects=new RailgunEffects(scene,worldCombatEffects);
 const destructionEffects=new DestructionEffects(scene,worldCombatEffects);
@@ -1856,6 +1858,7 @@ engine.runRenderLoop(()=>{
     a:shot.from?muzzlePoint(shot):undefined,b:shot.to?hullPoint(shot.targetId):undefined,hull:destructionHull(shot)
    }));
    pulseLaserEffects.frame(frames);railgunEffects.frame(frames,performance.now());
+   if(!options.skipAnimations)combatLighting.frame(frames,cam.position);else combatLighting.clear();
    for(const event of worldCombatEffects.destructions(frames,shot=>shot.to?{centre:world(shot.to,.55),dimensions:new Vector3(1,1,1),rotation:Vector3.Zero()}:undefined)){const now=performance.now();destructionEffects.spawn(event,now);destructionDebris.spawn(event,now);}}
    const projectAnchor=(v:{x:number;y:number;z:number})=>projectPoint(new Vector3(v.x,v.y,v.z));
    combatEffects.draw(p.combat,performance.now()-p.start,reducedMotion,cell=>projectPoint(world(cell,.55)),shot=>{
@@ -1865,13 +1868,14 @@ engine.runRenderLoop(()=>{
    }),projectAnchor);
    canvas.dataset.combatRendered="true";
   }catch(error){
+   combatLighting.clear();
    console.error("Combat effects failed",error);
    if(campaign)setTactical("Playback interrupted");
    log=p.resolved;recalc(false);setResolvedTrails(p);finishPlayback(p);
    canvas.dataset.error=String(error);
   }
  }
- else {pulseLaserEffects.frame([]);}
+ else {pulseLaserEffects.frame([]);combatLighting.clear();}
  if((!playback||playback.reconciled)&&combatEffects.hasAfterglow&&!reducedMotion){
   const rw=engine.getRenderWidth(),rh=engine.getRenderHeight(),viewport=cam.viewport.toGlobal(rw,rh),transform=scene.getTransformMatrix();
   const projectAfterglow=(v:Vector3)=>{
@@ -1958,7 +1962,7 @@ window.addEventListener("resize",()=>engine.resize(),{signal});
 return ()=>{
  setCombatLogOpen(false);combatLogEntries?.replaceChildren();
  for(const id of ["chargeBtn","salvageBtn"])if(element(id))button(id).hidden=true;
- clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();rotationHandle.remove();targetAction.remove();clearTargetAction.remove();for(const marker of targetMarkers.values())marker.remove();targetMarkers.clear();rotationAnchors.forEach(b=>b.remove());activityHud?.dispose();pulseLaserEffects.dispose();worldCombatEffects.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();for(const ghost of committedGhosts.values()){for(const root of ghost.roots)root.dispose(false,false);ghost.material.dispose();}committedGhosts.clear();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();propulsion.dispose();shipModels.dispose();scene.dispose();engine.dispose();
+ clearAuto();clearDrill();listeners.abort();selectionBox.remove();edgeButton.remove();rotationHandle.remove();targetAction.remove();clearTargetAction.remove();for(const marker of targetMarkers.values())marker.remove();targetMarkers.clear();rotationAnchors.forEach(b=>b.remove());activityHud?.dispose();pulseLaserEffects.dispose();combatLighting.dispose();worldCombatEffects.dispose();combatEffects.dispose();audio.dispose();clearBodyGhost();for(const ghost of committedGhosts.values()){for(const root of ghost.roots)root.dispose(false,false);ghost.material.dispose();}committedGhosts.clear();tacticalOverlay.clearAll();engine.stopRenderLoop();cam.detachControl();for(const root of units.values())root.dispose();propulsion.dispose();shipModels.dispose();scene.dispose();engine.dispose();
  for(const id of ["endTurn","modeBtn","focusSelection","fleetTab","logTab","multiSelect","holdBtn","chargeBtn","salvageBtn","combatLogBtn","closeCombatLog","overview","scout","dread"]){const e=element(id);if(e)e.onclick=null;}
 };
 }
