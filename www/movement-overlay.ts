@@ -1,6 +1,8 @@
 import { hexPerimeter } from "./hex-perimeter";
 import { movementSteps } from "./spatial";
-import { Color3, Scene, Vector3 } from "@babylonjs/core";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { Scene } from "@babylonjs/core/scene";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder.js";
 import type { PlannedRoute } from "./formation-orders";
 import type { MovementCell, MovementTrail } from "./movement-trails";

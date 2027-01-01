@@ -1,5 +1,8 @@
 import { createSalvageMaterials } from "./materials";
-import { Mesh, MeshBuilder, Material, Scene } from "@babylonjs/core";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { Material } from "@babylonjs/core/Materials/material";
+import { Scene } from "@babylonjs/core/scene";
 import type { LootKind } from "../../bindings/LootKind";
 import { buildCargoCapsule } from "./cargo-capsule";
 

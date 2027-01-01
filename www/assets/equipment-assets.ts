@@ -1,4 +1,6 @@
-import { Scene, Mesh, TransformNode } from "@babylonjs/core";
+import { Scene } from "@babylonjs/core/scene";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { ModuleKind } from "../bindings/ModuleKind";
 import { buildEquipment } from "./procedural/equipment-kit";
 import { createSalvageMaterials } from "./procedural/materials";

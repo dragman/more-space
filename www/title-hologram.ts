@@ -1,4 +1,9 @@
-import { Camera, DynamicTexture, MeshBuilder, Scene, ShaderMaterial, Vector3 } from "@babylonjs/core";
+import { Camera } from "@babylonjs/core/Cameras/camera";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { Scene } from "@babylonjs/core/scene";
+import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 
 // The texture is a glyph mask; all colour and scanning is performed on the GPU.
 export function createTitleHologram(scene:Scene,camera:Camera,animate:boolean){

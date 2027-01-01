@@ -3,7 +3,14 @@ import { buildRingProfile, writeRingFrame, type RingProfile } from "./perception
 import { weaponEnvelopeMesh } from "./weapon-envelope-mesh";
 import type { WeaponSector } from "./weapon-envelope-data";
 import { referenceToWorld } from "./spatial";
-import { Color3, Mesh, Scene, ShaderMaterial, StandardMaterial, Vector3, VertexData, VertexBuffer } from "@babylonjs/core";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { Scene } from "@babylonjs/core/scene";
+import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder.js";
 import { headingYaw } from "./ship-heading";
 import type { MovementCell } from "./movement-trails";

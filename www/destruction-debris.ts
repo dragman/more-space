@@ -1,4 +1,9 @@
-import { Color3, Color4, MeshBuilder, Scene, SolidParticleSystem, StandardMaterial, Vector3 } from "@babylonjs/core";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { Scene } from "@babylonjs/core/scene";
+import { SolidParticleSystem } from "@babylonjs/core/Particles/solidParticleSystem";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { WorldCombatEffects } from "./world-combat-effects";
 
 export class DestructionDebris {

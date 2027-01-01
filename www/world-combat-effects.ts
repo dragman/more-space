@@ -1,4 +1,4 @@
-import { Vector3 } from "@babylonjs/core";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { CombatPlan, CombatShot } from "./combat-playback";
 
 export type HullVisual={centre:Vector3;dimensions:Vector3;rotation:Vector3};

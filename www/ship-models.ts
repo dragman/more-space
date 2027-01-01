@@ -1,5 +1,14 @@
 import { rareEquipmentPaint, equipmentPresentation } from "./assets/rarity-paint";
-import { AbstractMesh, AssetContainer, Color3, LoadAssetContainerAsync, Material, MeshBuilder, PBRMaterial, Scene, TransformNode, Vector3 } from "@babylonjs/core";
+import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { AssetContainer } from "@babylonjs/core/assetContainer";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader";
+import { Material } from "@babylonjs/core/Materials/material";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
+import { Scene } from "@babylonjs/core/scene";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import "@babylonjs/loaders/glTF";
 import { KHR_materials_variants } from "@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_variants";
 import { equipment_catalogue } from "../pkg/more_space.js";

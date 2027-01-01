@@ -1,4 +1,6 @@
-import { Mesh, Scene, VertexData } from "@babylonjs/core";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { Scene } from "@babylonjs/core/scene";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 
 // Flat shaded polygon faces, with outward winding supplied by the caller.
 function faces(name:string,scene:Scene,polygons:number[][][]){

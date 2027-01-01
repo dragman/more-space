@@ -1,4 +1,9 @@
-import { Color4, ParticleSystem, RawTexture, Scene, TransformNode, Vector3 } from "@babylonjs/core";
+import { Color4 } from "@babylonjs/core/Maths/math.color";
+import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
+import { Scene } from "@babylonjs/core/scene";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 
 type Exhaust = { system:ParticleSystem; origin:Vector3 };
 const MAX_EMITTERS=32;

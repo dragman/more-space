@@ -1,5 +1,6 @@
 import { equipment_catalogue } from "../../pkg/more_space.js";
-import { Color3, PBRMaterial } from "@babylonjs/core";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 
 export function rareEquipmentColor(base: Color3): Color3 {
     return Color3.Lerp(base, new Color3(.48,.32,.72), .25);

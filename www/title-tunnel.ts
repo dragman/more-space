@@ -1,4 +1,8 @@
-import { Mesh, Scene, ShaderMaterial, Vector3, VertexData } from "@babylonjs/core";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { Scene } from "@babylonjs/core/scene";
+import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { hyperspaceNoise } from "./hyperspace";
 
 // Smooth deterministic centreline; the first section points along +Z.
