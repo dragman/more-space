@@ -1,4 +1,4 @@
-import type { Vector3 } from "@babylonjs/core";
+import type { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { MovementCell } from "./movement-trails";
 
 // Full-size hex rings share edges. Deduplicate cells before cancelling edges.

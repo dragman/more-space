@@ -1,4 +1,10 @@
-import { Color3, Engine, Mesh, Scene, StandardMaterial, Vector3, VertexData } from "@babylonjs/core";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { Engine } from "@babylonjs/core/Engines/engine";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { Scene } from "@babylonjs/core/scene";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { sectorGeometry, type SectorVertex, type WeaponSector } from "./weapon-envelope-data";
 
 // Additive blending makes overlapping expected damage brighter without

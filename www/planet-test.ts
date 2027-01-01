@@ -1,20 +1,17 @@
-import {
-    AbstractMesh,
-    ArcRotateCamera,
-    Color3,
-    Color4,
-    Engine,
-    GlowLayer,
-    HemisphericLight,
-    LinesMesh,
-    Mesh,
-    MeshBuilder,
-    PointLight,
-    Scene,
-    StandardMaterial,
-    TransformNode,
-    Vector3,
-} from "@babylonjs/core";
+import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { Engine } from "@babylonjs/core/Engines/engine";
+import { GlowLayer } from "@babylonjs/core/Layers/glowLayer";
+import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
+import { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { PointLight } from "@babylonjs/core/Lights/pointLight";
+import { Scene } from "@babylonjs/core/scene";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import {
     bodyStyle,
     createOrbitLine,

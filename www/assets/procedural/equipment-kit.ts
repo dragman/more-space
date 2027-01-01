@@ -1,5 +1,9 @@
 import { rareEquipmentColor, equipmentPresentation } from "../rarity-paint";
-import { Mesh, MeshBuilder, Scene, TransformNode, Material } from "@babylonjs/core";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { Scene } from "@babylonjs/core/scene";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { Material } from "@babylonjs/core/Materials/material";
 import { chamferedBox, hollowTube } from "./geometry";
 import type { ModuleKind } from "../../bindings/ModuleKind";
 import { createSalvageMaterials } from "./materials";

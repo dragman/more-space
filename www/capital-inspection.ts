@@ -2,7 +2,19 @@ import { createHyperspace } from "./hyperspace";
 import { campaignOptions } from "./campaign-options";
 // A separate, short-lived inspection scene. Uses the same owned hull models
 // as tactical rendering; no simulation state or collision geometry here.
-import { ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Mesh, Matrix, MeshBuilder, PointerEventTypes, Scene, ShaderMaterial, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
+import { Engine } from "@babylonjs/core/Engines/engine";
+import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents";
+import { Scene } from "@babylonjs/core/scene";
+import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { equipment_catalogue, fitted_weapon_sectors } from "../pkg/more_space.js";
 import { weaponEnvelopeMesh } from "./weapon-envelope-mesh";
 import { createWeaponSectorResolver, type WeaponCatalogue } from "./weapon-envelope-data";

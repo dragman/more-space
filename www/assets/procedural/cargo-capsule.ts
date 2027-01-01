@@ -1,4 +1,7 @@
-import { Mesh, MeshBuilder, Material, Scene } from "@babylonjs/core";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { Material } from "@babylonjs/core/Materials/material";
+import { Scene } from "@babylonjs/core/scene";
 
 // Shared deterministic geometry; callers own the root and materials.
 export function buildCargoCapsule(scene:Scene,root:Mesh,open:boolean,cargoHullMat:Material,cargoFrameMat:Material,mat:Material):void {

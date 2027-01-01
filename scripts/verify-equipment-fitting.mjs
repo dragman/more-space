@@ -1,3 +1,4 @@
+import {resolveBabylonImports} from "./babylon-module-url.mjs";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import ts from "typescript";
@@ -7,7 +8,7 @@ const compile=name=>ts.transpileModule(fs.readFileSync(new URL("../www/"+name+".
 const url=s=>"data:text/javascript;base64,"+Buffer.from(s).toString("base64");
 const fittingUrl=url(compile("equipment-fitting"));
 const optionsUrl=url(compile("campaign-options"));
-const rarityUrl=url(compile("assets/rarity-paint").replace('"../../pkg/more_space.js"',JSON.stringify(new URL("../pkg/more_space.js",import.meta.url).href)).replace('"@babylonjs/core"',JSON.stringify(import.meta.resolve("@babylonjs/core"))));
+const rarityUrl=url(resolveBabylonImports(compile("assets/rarity-paint").replace('"../../pkg/more_space.js"',JSON.stringify(new URL("../pkg/more_space.js",import.meta.url).href))));
 const {definition,fittingProblem,hullHardpoints,moduleBonuses}=await import(fittingUrl);
 wasm.initSync({module:fs.readFileSync(new URL("../pkg/more_space_bg.wasm",import.meta.url))});
 const unwrap=s=>{const r=JSON.parse(s);assert.equal(r.ok,true,JSON.stringify(r));return r.value;};

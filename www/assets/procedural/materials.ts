@@ -1,4 +1,8 @@
-import { Color3, PBRMaterial, RawTexture, Scene, Texture } from "@babylonjs/core";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
+import { Scene } from "@babylonjs/core/scene";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 
 // Deterministic micro-surface variation; no external texture or random state.
 export function createSalvageMaterials(scene: Scene) {

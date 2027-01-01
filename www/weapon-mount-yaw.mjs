@@ -1,4 +1,4 @@
-import {Vector3,Quaternion} from "@babylonjs/core";
+import { Vector3, Quaternion } from "@babylonjs/core/Maths/math.vector.js";
 // Called before the visual is attached to the ship's tactical pose.
 export function weaponMountYaw(parent,yawDegrees,forwardYaw){
  const yaw=yawDegrees*Math.PI/180;
@@ -20,7 +20,7 @@ export function pulseSurfaceRotation(parent,yawDegrees,normal){
 
  // A weapon's local normal and forward define its asset frame. All traverse
  // nodes use +Y normal and +Z forward, independent of asset geometry.
- import {TransformNode} from "@babylonjs/core";
+ import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
  export function weaponFrame(normal,forward){
   const y=Vector3.FromArray(normal).normalize();
   const f=Vector3.FromArray(forward);

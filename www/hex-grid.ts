@@ -1,28 +1,24 @@
+// Register scene ray-picking methods when using direct Babylon imports.
+import "@babylonjs/core/Culling/ray";
 import { HEX_SIZE, axialToWorld as projectAxial, worldToAxial } from "./spatial";
-import {
-    AbstractMesh,
-    ArcRotateCamera,
-    Axis,
-    Color3,
-    Color4,
-    DynamicTexture,
-    Engine,
-    GlowLayer,
-    HemisphericLight,
-    LinesMesh,
-    Matrix,
-    Mesh,
-    MeshBuilder,
-    Plane,
-    PointerEventTypes,
-    PointerInfo,
-    Scene,
-    StandardMaterial,
-    TransformNode,
-    Vector3,
-} from "@babylonjs/core";
+import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
+import { Axis } from "@babylonjs/core/Maths/math.axis";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { Engine } from "@babylonjs/core/Engines/engine";
+import { GlowLayer } from "@babylonjs/core/Layers/glowLayer";
+import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
+import { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { Plane } from "@babylonjs/core/Maths/math.plane";
+import { PointerEventTypes, PointerInfo } from "@babylonjs/core/Events/pointerEvents";
+import { Scene } from "@babylonjs/core/scene";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { CreateGreasedLine } from "@babylonjs/core/Meshes/Builders/greasedLineBuilder";
-import "@babylonjs/inspector";
 import initWasm, { hex_window } from "../pkg/more_space.js";
 import {
     bodyStyle,
@@ -432,9 +428,6 @@ function ensureScene(): Scene {
     if (app.scene) return app.scene;
 
     app.scene = new Scene(app.engine as Engine);
-    // app.scene.debugLayer.show({
-    //     embedMode: true,
-    // });
     app.scene.clearColor = new Color4(0.02, 0.04, 0.08, 1);
     app.glowLayer = new GlowLayer("hex-glow", app.scene, { blurKernelSize: 32 });
     app.glowLayer.intensity = 0.1;

@@ -1,22 +1,20 @@
-import {
-    AbstractMesh,
-    ArcRotateCamera,
-    Color3,
-    Color4,
-    DynamicTexture,
-    Engine,
-    GlowLayer,
-    HemisphericLight,
-    Mesh,
-    MeshBuilder,
-    PointerEventTypes,
-    PointerInfo,
-    PointLight,
-    Scene,
-    StandardMaterial,
-    TransformNode,
-    Vector3,
-} from "@babylonjs/core";
+// Register scene ray-picking methods when using direct Babylon imports.
+import "@babylonjs/core/Culling/ray";
+import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { Engine } from "@babylonjs/core/Engines/engine";
+import { GlowLayer } from "@babylonjs/core/Layers/glowLayer";
+import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { PointerEventTypes, PointerInfo } from "@babylonjs/core/Events/pointerEvents";
+import { PointLight } from "@babylonjs/core/Lights/pointLight";
+import { Scene } from "@babylonjs/core/scene";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import initWasm, { generate_universe } from "../pkg/more_space.js";
 import {
     bodyStyle,
