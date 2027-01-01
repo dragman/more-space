@@ -1,3 +1,4 @@
+import {resolveBabylonImports} from "./babylon-module-url.mjs";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import ts from "typescript";
@@ -139,7 +140,7 @@ assert.equal(shared.shots[2].start,p.shots[2].start+500,"hidden shooter stays hi
  const babylonUrl=import.meta.resolve("@babylonjs/core");
  const {NullEngine,Scene,Vector3}=await import(babylonUrl);
  const pulseSource=fs.readFileSync(new URL("../www/pulse-laser-effects.ts",import.meta.url),"utf8");
- const {PulseLaserEffects}=await import(url(compile(pulseSource).replace('"@babylonjs/core"',JSON.stringify(babylonUrl))));
+ const {PulseLaserEffects}=await import(url(resolveBabylonImports(compile(pulseSource))));
  const engine=new NullEngine(),scene=new Scene(engine),pulse=new PulseLaserEffects(scene);
  try{
   const shot=p.shots[0],a=new Vector3(42,43,44),b=new Vector3(46,43,44);
@@ -156,9 +157,9 @@ assert.equal(shared.shots[2].start,p.shots[2].start+500,"hidden shooter stays hi
  }finally{pulse.dispose();scene.dispose();engine.dispose();}
 
 const worldSource=fs.readFileSync(new URL("../www/world-combat-effects.ts",import.meta.url),"utf8");
-const {WorldCombatEffects}=await import(url(compile(worldSource).replace('"@babylonjs/core"',JSON.stringify(babylonUrl))));
+const {WorldCombatEffects}=await import(url(resolveBabylonImports(compile(worldSource))));
 const railSource=fs.readFileSync(new URL("../www/railgun-effects.ts",import.meta.url),"utf8");
-const {RailgunEffects}=await import(url(compile(railSource).replace('"@babylonjs/core"',JSON.stringify(babylonUrl))));
+const {RailgunEffects}=await import(url(resolveBabylonImports(compile(railSource))));
 const railEngine=new NullEngine(),railScene=new Scene(railEngine),worldEffects=new WorldCombatEffects(),rail=new RailgunEffects(railScene,worldEffects);
 try{
  const shot={...p.shots[1],weapon:"railgun",hit:true},a=new Vector3(1,2,3),b=new Vector3(5,2,3);
@@ -193,7 +194,7 @@ try{
 }finally{destructionWorld.dispose();}
 
 const explosionSource=fs.readFileSync(new URL("../www/destruction-effects.ts",import.meta.url),"utf8");
-const {DestructionEffects}=await import(url(compile(explosionSource).replace('"@babylonjs/core"',JSON.stringify(babylonUrl))));
+const {DestructionEffects}=await import(url(resolveBabylonImports(compile(explosionSource))));
 const explosionEngine=new NullEngine(),explosionScene=new Scene(explosionEngine),explosionWorld=new WorldCombatEffects();
 try{
  const explosions=new DestructionEffects(explosionScene,explosionWorld);
@@ -209,7 +210,7 @@ try{
 }finally{explosionWorld.dispose();explosionScene.dispose();explosionEngine.dispose();}
 
 const debrisSource=fs.readFileSync(new URL("../www/destruction-debris.ts",import.meta.url),"utf8");
-const {DestructionDebris}=await import(url(compile(debrisSource).replace('"@babylonjs/core"',JSON.stringify(babylonUrl))));
+const {DestructionDebris}=await import(url(resolveBabylonImports(compile(debrisSource))));
 const debrisEngine=new NullEngine(),debrisScene=new Scene(debrisEngine),debrisWorld=new WorldCombatEffects();
 try{
  const debris=new DestructionDebris(debrisScene,debrisWorld);
