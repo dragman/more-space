@@ -1,3 +1,4 @@
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { Effect } from "@babylonjs/core/Materials/effect";
@@ -46,12 +47,50 @@ function createSky(scene: Scene, env: EnvironmentDescriptor): void {
     sky.material=mat; sky.isPickable=false; sky.infiniteDistance=true; sky.applyFog=false;
 }
 
+// Periodic value noise keeps the shared texture seamless and deterministic.
+function createRockMaterial(scene: Scene, seed: number, lite: boolean): StandardMaterial {
+    const size=lite?128:256;
+    const hash=(x:number,y:number)=> {
+        let h=Math.imul(x,374761393)+Math.imul(y,668265263)+seed;
+        h=Math.imul(h^(h>>>13),1274126177);
+        return ((h^(h>>>16))>>>0)/4294967295;
+    };
+    const noise=(u:number,v:number,n:number)=>{
+        const x=u*n,y=v*n,ix=Math.floor(x),iy=Math.floor(y);
+        const fx=x-ix,fy=y-iy,s=fx*fx*(3-2*fx),t=fy*fy*(3-2*fy);
+        const at=(a:number,b:number)=>hash((a%n+n)%n,(b%n+n)%n);
+        const a=at(ix,iy)*(1-s)+at(ix+1,iy)*s;
+        const b=at(ix,iy+1)*(1-s)+at(ix+1,iy+1)*s;
+        return a*(1-t)+b*t;
+    };
+    const height=new Float32Array(size*size);
+    const colour=new Uint8Array(size*size*4),normal=new Uint8Array(size*size*4);
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+        const u=x/size,v=y/size,i=y*size+x;
+        const coarse=noise(u,v,5),detail=noise(u,v,17),grain=noise(u,v,53);
+        height[i]=coarse*.5+detail*.35+grain*.15;
+        const shade=.48+height[i]*.65;
+        colour.set([Math.round(135*shade),Math.round(123*shade),Math.round(111*shade),255],i*4);
+    }
+    const at=(x:number,y:number)=>height[((y+size)%size)*size+(x+size)%size];
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+        const dx=(at(x+1,y)-at(x-1,y))*size*.045;
+        const dy=(at(x,y+1)-at(x,y-1))*size*.045;
+        const length=Math.hypot(dx,dy,1);
+        normal.set([Math.round(127.5*(1-dx/length)),Math.round(127.5*(1-dy/length)),Math.round(127.5*(1+1/length)),255],(y*size+x)*4);
+    }
+    const material=new StandardMaterial("belt-rock",scene);
+    material.diffuseTexture=RawTexture.CreateRGBATexture(colour,size,size,scene,true,false);
+    material.bumpTexture=RawTexture.CreateRGBATexture(normal,size,size,scene,true,false);
+    material.bumpTexture.gammaSpace=false;
+    material.specularColor=new Color3(.025,.025,.025);
+    return material;
+}
+
 function createBelt(scene: Scene, env: EnvironmentDescriptor, lite: boolean): void {
     let state=env.seed;
     const random=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
-    const material=new StandardMaterial("belt-rock",scene);
-    material.diffuseColor=new Color3(.32,.29,.26);
-    material.specularColor=new Color3(.025,.025,.025);
+    const material=createRockMaterial(scene,env.seed,lite);
     // Background belt, not collision geometry. Keep every rock below the board.
     for(let variant=0;variant<3;variant++){
         const base=MeshBuilder.CreateIcoSphere("belt-"+variant,{radius:1,subdivisions:1,flat:true},scene);
