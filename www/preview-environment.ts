@@ -110,6 +110,58 @@ function createBelt(scene: Scene, env: EnvironmentDescriptor, lite: boolean): vo
     }
 }
 
+// A separate transparent shell leaves the existing surface shader untouched.
+function createAtmosphere(scene: Scene, body: ReturnType<typeof createPlanetMesh>, radius: number, lightDir: Vector3, seed: number, lite: boolean): void {
+    Effect.ShadersStore.planetCloudVertexShader=`
+    precision highp float;
+    attribute vec3 position;
+    uniform mat4 world;
+    uniform mat4 worldViewProjection;
+    varying vec3 localDirection;
+    varying vec3 worldNormal;
+    void main(){
+        localDirection=normalize(position);
+        worldNormal=normalize(mat3(world)*localDirection);
+        gl_Position=worldViewProjection*vec4(position,1.0);
+    }`;
+    Effect.ShadersStore.planetCloudFragmentShader=`
+    precision highp float;
+    varying vec3 localDirection;
+    varying vec3 worldNormal;
+    uniform vec3 lightDir;
+    uniform float seed;
+    float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7))+seed)*43758.5453);}
+    float noise(vec3 p){
+        vec3 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
+        return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+                   mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
+    }
+    void main(){
+        vec3 d=normalize(localDirection);
+        vec3 p=d*vec3(7.0,18.0,7.0);
+        p+=vec3(noise(d*5.0),noise(d*8.0),noise(d*6.0))*2.5;
+        float density=noise(p)*.55+noise(p*2.1)*.30+noise(p*4.3)*.15;
+        float cloud=smoothstep(.44,.72,density);
+        float day=smoothstep(-.12,.65,dot(normalize(worldNormal),lightDir));
+        gl_FragColor=vec4(mix(vec3(.09,.12,.19),vec3(.86,.91,1.0),day),cloud*.58);
+    }`;
+    const shell=MeshBuilder.CreateSphere("planet-clouds",{diameter:radius*2.024,segments:lite?24:48},scene);
+    shell.parent=body.root;
+    shell.rotation.z=body.mesh.rotation.z;
+    shell.isPickable=false;
+    shell.applyFog=false;
+    const material=new ShaderMaterial("planet-cloud-material",scene,{vertex:"planetCloud",fragment:"planetCloud"},
+        {attributes:["position"],uniforms:["world","worldViewProjection","lightDir","seed"],needAlphaBlending:true});
+    material.disableDepthWrite=true;
+    material.setVector3("lightDir",lightDir);
+    material.setFloat("seed",seed%997);
+    shell.material=material;
+    const observer=scene.onBeforeRenderObservable.add(()=>{
+        shell.rotation.y=(shell.rotation.y+Math.min(scene.getEngine().getDeltaTime(),100)*.000035)%(Math.PI*2);
+    });
+    shell.onDisposeObservable.add(()=>scene.onBeforeRenderObservable.remove(observer));
+}
+
 export function createPreviewEnvironment(scene: Scene, env: EnvironmentDescriptor, lite = false): void {
     createSky(scene,env);
     createStarfield(scene,{baseName:"far-stars",radius:12500,count:lite?3000:12500,
@@ -131,7 +183,9 @@ export function createPreviewEnvironment(scene: Scene, env: EnvironmentDescripto
         const material=body.mesh.material as ShaderMaterial;
         material.setFloat("u_realistic",1);
         material.setFloat("u_rimStrength",p.rim);
-        material.setVector3("u_lightDir",starPosition.subtract(body.root.position).normalize());
+        const lightDir=starPosition.subtract(body.root.position).normalize();
+        material.setVector3("u_lightDir",lightDir);
+        if(p.kind==="Planetoid")createAtmosphere(scene,body,p.radius,lightDir,env.seed,lite);
     }
     if(env.belt)createBelt(scene,env,lite);
 }
