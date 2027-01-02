@@ -36,16 +36,25 @@ export function createTitleHologram(scene:Scene,camera:Camera,animate:boolean){
                 float glyph=texture2D(glyphs,vUV).a;
                 float grain=noise(vec3(floor(vUV*vec2(256.0,128.0)),floor(scanTime*12.0)*17.0));
                 float phase=vUV.y*440.0-scanTime*9.0+(grain-.5)*1.8;
-                float stripe=.62+.38*cos(phase);
+                float stripe=.83+.17*cos(phase);
                 float sweep=pow(.5+.5*cos(vUV.y*12.0-scanTime*2.0),12.0);
                 vec3 colour=mix(vec3(.95,.24,.8),vec3(.38,.91,1.0),smoothstep(.1,.9,vUV.y));
-                colour*=stripe*(.8+.2*grain)+sweep*.5;
-                float halo=0.0;
+                colour=mix(colour,vec3(1.0),.28);
+                colour*=stripe*(.92+.08*grain)+sweep*.35;
+                float halo=0.0,edge=0.0;
                 for(int i=0;i<8;i++){
                     float angle=float(i)*.785398;
-                    halo+=texture2D(glyphs,vUV+vec2(cos(angle),sin(angle))*.006).a;
+                    vec2 direction=vec2(cos(angle)/1024.0,sin(angle)/512.0);
+                    edge=max(edge,texture2D(glyphs,vUV+direction*3.0).a);
+                    halo+=texture2D(glyphs,vUV+direction*7.0).a;
                 }
-                gl_FragColor=vec4(colour+vec3(.16,.28,.4)*sweep,max(glyph*(.7+.3*stripe),halo*.035));
+                float outline=max(0.0,edge-glyph);
+                vec3 rim=mix(vec3(1.0,.65,.94),vec3(.72,.97,1.0),smoothstep(.1,.9,vUV.y));
+                float fill=glyph*(.94+.06*stripe);
+                float glow=halo*.025;
+                float alpha=max(max(fill,outline*.95),glow);
+                vec3 rgb=(colour*fill+rim*outline*.95+rim*max(0.0,glow-max(fill,outline*.95)))/max(.001,alpha);
+                gl_FragColor=vec4(rgb,alpha);
             }
         `
     },{attributes:["position","uv"],uniforms:["worldViewProjection","scanTime"],samplers:["glyphs"],needAlphaBlending:true});
