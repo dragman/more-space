@@ -1,3 +1,4 @@
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
@@ -135,8 +136,54 @@ function createBelt(scene: Scene, env: EnvironmentDescriptor, lite: boolean): vo
     }
 }
 
+// Bake periodic cloud density once; the render shader only samples the map.
+function createCloudTexture(scene: Scene, seed: number, lite: boolean): RawTexture {
+    const width=lite?1024:2048,height=width/2;
+    const hash=(x:number,y:number,salt:number)=>{
+        let h=Math.imul(x,374761393)+Math.imul(y,668265263)+seed+salt;
+        h=Math.imul(h^(h>>>13),1274126177);
+        return ((h^(h>>>16))>>>0)/4294967295;
+    };
+    // Precompute small noise lattices rather than hashing for every texel.
+    const lattice=(nx:number,ny:number,salt:number)=>{
+        const values=new Float32Array(nx*(ny+1));
+        for(let y=0;y<=ny;y++)for(let x=0;x<nx;x++)
+            values[y*nx+x]=hash(y===0||y===ny?0:x,y,salt);
+        return (u:number,v:number)=>{
+            const x=(u-Math.floor(u))*nx,y=Math.max(0,Math.min(1,v))*ny;
+            const ix=Math.floor(x),iy=Math.min(ny-1,Math.floor(y));
+            const fx=x-ix,fy=y-iy,s=fx*fx*(3-2*fx),t=fy*fy*(3-2*fy);
+            const next=(ix+1)%nx;
+            const a=values[iy*nx+ix]*(1-s)+values[iy*nx+next]*s;
+            const b=values[(iy+1)*nx+ix]*(1-s)+values[(iy+1)*nx+next]*s;
+            return a*(1-t)+b*t;
+        };
+    };
+    const warp=lattice(12,10,7919);
+    const layers=Array.from({length:6},(_,i)=>lattice(12*2**i,10*2**i,104729*i));
+    const weights=[.34,.24,.17,.12,.08,.05];
+    const data=new Uint8Array(width*height);
+    for(let y=0;y<height;y++){
+        const v=(y+.5)/height,polar=Math.sin(Math.PI*v);
+        for(let x=0;x<width;x++){
+            const u=(x+.5)/width;
+            const a=u+(warp(u,v)-.5)*.16*polar;
+            const b=v+(warp(u+.37,v)-.5)*.10*polar;
+            let density=0;
+            for(let i=0;i<layers.length;i++)density+=layers[i](a,b)*weights[i];
+            const cloud=Math.max(0,Math.min(1,(density-.43)/.24));
+            data[y*width+x]=Math.round(255*cloud*cloud*(3-2*cloud));
+        }
+    }
+    const texture=RawTexture.CreateRTexture(data,width,height,scene,true,false,Texture.TRILINEAR_SAMPLINGMODE);
+    texture.gammaSpace=false;
+    texture.wrapU=Texture.WRAP_ADDRESSMODE;
+    texture.wrapV=Texture.CLAMP_ADDRESSMODE;
+    return texture;
+}
+
 // A separate transparent shell leaves the existing surface shader untouched.
-function createAtmosphere(scene: Scene, body: ReturnType<typeof createPlanetMesh>, radius: number, lightDir: Vector3, seed: number, lite: boolean): void {
+function createAtmosphere(scene: Scene, body: ReturnType<typeof createPlanetMesh>, radius: number, lightDir: Vector3, clouds: RawTexture, lite: boolean): void {
     Effect.ShadersStore.planetCloudVertexShader=`
     precision highp float;
     attribute vec3 position;
@@ -154,19 +201,14 @@ function createAtmosphere(scene: Scene, body: ReturnType<typeof createPlanetMesh
     varying vec3 localDirection;
     varying vec3 worldNormal;
     uniform vec3 lightDir;
-    uniform float seed;
-    float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7))+seed)*43758.5453);}
-    float noise(vec3 p){
-        vec3 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
-        return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
-                   mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
-    }
+    uniform sampler2D cloudMap;
+    uniform float cloudTime;
     void main(){
         vec3 d=normalize(localDirection);
-        vec3 p=d*vec3(7.0,18.0,7.0);
-        p+=vec3(noise(d*5.0),noise(d*8.0),noise(d*6.0))*2.5;
-        float density=noise(p)*.55+noise(p*2.1)*.30+noise(p*4.3)*.15;
-        float cloud=smoothstep(.44,.72,density);
+        float v=acos(clamp(d.y,-1.0,1.0))/3.14159265;
+        float u=atan(d.z,d.x)/6.2831853+.5;
+        float drift=cloudTime*.0015*(1.0-d.y*d.y);
+        float cloud=texture2D(cloudMap,vec2(u+drift,v)).r;
         float day=smoothstep(-.12,.65,dot(normalize(worldNormal),lightDir));
         gl_FragColor=vec4(mix(vec3(.09,.12,.19),vec3(.86,.91,1.0),day),cloud*.58);
     }`;
@@ -176,13 +218,18 @@ function createAtmosphere(scene: Scene, body: ReturnType<typeof createPlanetMesh
     shell.isPickable=false;
     shell.applyFog=false;
     const material=new ShaderMaterial("planet-cloud-material",scene,{vertex:"planetCloud",fragment:"planetCloud"},
-        {attributes:["position"],uniforms:["world","worldViewProjection","lightDir","seed"],needAlphaBlending:true});
+        {attributes:["position"],uniforms:["world","worldViewProjection","lightDir","cloudTime"],samplers:["cloudMap"],needAlphaBlending:true});
     material.disableDepthWrite=true;
     material.setVector3("lightDir",lightDir);
-    material.setFloat("seed",seed%997);
+    material.setTexture("cloudMap",clouds);
+    material.setFloat("cloudTime",0);
     shell.material=material;
+    let elapsed=0;
     const observer=scene.onBeforeRenderObservable.add(()=>{
-        shell.rotation.y=(shell.rotation.y+Math.min(scene.getEngine().getDeltaTime(),100)*.000035)%(Math.PI*2);
+        const dt=Math.min(scene.getEngine().getDeltaTime(),100);
+        elapsed+=dt/1000;
+        material.setFloat("cloudTime",elapsed);
+        shell.rotation.y=(shell.rotation.y+dt*.000035)%(Math.PI*2);
     });
     shell.onDisposeObservable.add(()=>scene.onBeforeRenderObservable.remove(observer));
 }
@@ -199,6 +246,7 @@ export function createPreviewEnvironment(scene: Scene, env: EnvironmentDescripto
     const key=new DirectionalLight("system-key",starPosition.negate().normalize(),scene);
     // The visible star is the single dominant directional light for the tactical scene.
     key.diffuse=starColor; key.intensity=1.6;
+    let clouds: RawTexture | undefined;
     for(const p of env.bodies){
         const orb={name:p.name,kind:p.kind};
         const style={...bodyStyle(orb,700),radius:p.radius,baseColor:p.baseColor,highlightColor:p.highlightColor,ring:null};
@@ -210,7 +258,10 @@ export function createPreviewEnvironment(scene: Scene, env: EnvironmentDescripto
         material.setFloat("u_rimStrength",p.rim);
         const lightDir=starPosition.subtract(body.root.position).normalize();
         material.setVector3("u_lightDir",lightDir);
-        if(p.kind==="Planetoid")createAtmosphere(scene,body,p.radius,lightDir,env.seed,lite);
+        if(p.kind==="Planetoid"){
+            clouds??=createCloudTexture(scene,env.seed,lite);
+            createAtmosphere(scene,body,p.radius,lightDir,clouds,lite);
+        }
     }
     if(env.belt)createBelt(scene,env,lite);
 }
