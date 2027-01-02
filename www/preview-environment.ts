@@ -91,11 +91,15 @@ function createBelt(scene: Scene, env: EnvironmentDescriptor, lite: boolean): vo
     let state=env.seed;
     const random=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
     const material=createRockMaterial(scene,env.seed,lite);
+    // Separate random stream preserves existing belt placement and initial orientations.
+    let spinState=env.seed^0x9e3779b9;
+    const spinRandom=()=>{spinState=(Math.imul(spinState,1664525)+1013904223)>>>0;return spinState/4294967296;};
     // Background belt, not collision geometry. Keep every rock below the board.
     for(let variant=0;variant<3;variant++){
         const base=MeshBuilder.CreateIcoSphere("belt-"+variant,{radius:1,subdivisions:1,flat:true},scene);
         base.material=material;base.isPickable=false;base.applyFog=false;
         const count=lite?30:85, matrices=new Float32Array(count*16);
+        const rocks: {scale:Vector3; position:Vector3; rotation:Quaternion; axis:Vector3; speed:number}[]=[];
         for(let i=0;i<count;i++){
             const x=(random()-.5)*2600;
             const z=(random()-.5)*2300;
@@ -103,10 +107,31 @@ function createBelt(scene: Scene, env: EnvironmentDescriptor, lite: boolean): vo
             const size=2+Math.pow(random(),3)*22;
             const scale=new Vector3(size*(.6+random()),size*(.5+random()),size*(.6+random()));
             const rotation=Quaternion.RotationYawPitchRoll(random()*6.28,random()*6.28,random()*6.28);
-            Matrix.Compose(scale,rotation,new Vector3(x,y,z)).copyToArray(matrices,16*i);
+            const position=new Vector3(x,y,z);
+            const azimuth=spinRandom()*Math.PI*2, vertical=spinRandom()*2-1;
+            const radial=Math.sqrt(1-vertical*vertical);
+            const axis=new Vector3(radial*Math.cos(azimuth),vertical,radial*Math.sin(azimuth));
+            rocks.push({scale,position,rotation,axis,speed:.025+spinRandom()*.065});
+            Matrix.Compose(scale,rotation,position).copyToArray(matrices,16*i);
         }
-        base.thinInstanceSetBuffer("matrix",matrices,16);
+        base.thinInstanceSetBuffer("matrix",matrices,16,false);
         base.thinInstanceRefreshBoundingInfo(true);
+        // Keep the original instance bounds conservative as irregular rocks tumble.
+        base.alwaysSelectAsActiveMesh=true;
+        const matrix=Matrix.Identity(),spin=Quaternion.Identity(),orientation=Quaternion.Identity();
+        let elapsed=0;
+        const observer=scene.onBeforeRenderObservable.add(()=>{
+            elapsed+=Math.min(scene.getEngine().getDeltaTime(),100)/1000;
+            for(let i=0;i<count;i++){
+                const rock=rocks[i];
+                Quaternion.RotationAxisToRef(rock.axis,(elapsed*rock.speed)%(Math.PI*2),spin);
+                rock.rotation.multiplyToRef(spin,orientation);
+                Matrix.ComposeToRef(rock.scale,orientation,rock.position,matrix);
+                matrix.copyToArray(matrices,i*16);
+            }
+            base.thinInstanceBufferUpdated("matrix");
+        });
+        base.onDisposeObservable.add(()=>scene.onBeforeRenderObservable.remove(observer));
     }
 }
 
