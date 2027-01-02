@@ -41,11 +41,14 @@ export class PropulsionParticles {
                     system.emitter=origin;
                     system.particleTexture=this.texture;
                     system.isLocal=false;
-                    system.color1=friendly?new Color4(.45,.9,1,1):new Color4(1,.55,.22,1);
-                    system.color2=friendly?new Color4(.12,.5,1,.8):new Color4(1,.15,.06,.8);
-                    system.colorDead=new Color4(0,0,0,0);
+                    system.addColorGradient(0,new Color4(1,1,1,1));
+                    system.addColorGradient(.18,friendly?new Color4(.45,.9,1,1):new Color4(1,.65,.3,1));
+                    system.addColorGradient(.55,friendly?new Color4(.12,.5,1,.65):new Color4(1,.15,.06,.65));
+                    system.addColorGradient(1,new Color4(0,0,0,0));
+                    system.addSizeGradient(0,.12);
+                    system.addSizeGradient(.35,.26);
+                    system.addSizeGradient(1,.48);
                     system.minLifeTime=.35;system.maxLifeTime=.65;
-                    system.minSize=.18;system.maxSize=.38;
                     system.minEmitPower=.5;system.maxEmitPower=1.6;
                     system.blendMode=ParticleSystem.BLENDMODE_ADD;
                     system.emitRate=0;system.start();
@@ -56,8 +59,8 @@ export class PropulsionParticles {
                 anchor.computeWorldMatrix(true);
                 origin.copyFrom(anchor.getAbsolutePosition());
                 const aft=Vector3.TransformNormal(new Vector3(0,0,-1),root.computeWorldMatrix(true)).normalize();
-                system.direction1.copyFrom(aft).addInPlaceFromFloats(-.12,-.12,-.12);
-                system.direction2.copyFrom(aft).addInPlaceFromFloats(.12,.12,.12);
+                system.direction1.copyFrom(aft).addInPlaceFromFloats(-.055,-.055,-.055);
+                system.direction2.copyFrom(aft).addInPlaceFromFloats(.055,.055,.055);
                 system.emitRate=moving?Math.min(180,60+speed*12):0;
                 if(observe){const d=this.diagnostic;d.maxRate=Math.max(d.maxRate,system.emitRate);d.maxLive=Math.max(d.maxLive,system.getActiveCount());d.ready ||= system.isReady();d.textureReady ||= this.texture.isReady();}
             }
